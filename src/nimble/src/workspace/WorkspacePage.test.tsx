@@ -428,6 +428,8 @@ describe("WorkspacePage", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "2 windows at Left half · Built-in" }));
     const picker = screen.getByRole("dialog");
+    expect(screen.getByRole("region", { name: "Windows" })).not.toContainElement(picker);
+    expect(inspector()).not.toContainElement(picker);
     expect(within(picker).getAllByRole("listitem")).toHaveLength(2);
     fireEvent.click(within(picker).getByRole("button", { name: /Figma · Assets/ }));
     expect(orderItem("Figma")).toHaveAttribute("aria-pressed", "true");
@@ -709,7 +711,27 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     fireEvent.click(await within(inspector()).findByRole("button", { name: "Launch" }));
-    expect(await within(inspector()).findByText(/profile changed/)).toBeInTheDocument();
+    const alert = await within(inspector()).findByRole("alert");
+    expect(alert).toHaveTextContent("profile changed");
+    expect(orderItem("Figma").closest(".wi-scroll")).not.toContainElement(alert);
+  });
+
+  it("shows a launch that fails to start while the narrow details sheet is expanded", async () => {
+    window.innerWidth = 480;
+    backend({
+      activate: () => {
+        throw new Error("profile changed");
+      },
+    });
+    renderPage();
+    await loaded();
+    fireEvent.click(orderItem("Figma"));
+    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Expand details" }));
+    fireEvent.click(within(inspector()).getByRole("button", { name: "Launch" }));
+    const alert = await within(inspector()).findByRole("alert");
+    expect(alert).toHaveTextContent("profile changed");
+    expect(alert.closest("[inert]")).toBeNull();
+    expect(within(itemDetails()).getByRole("button", { name: "Shrink details" })).toBeInTheDocument();
   });
 
   it("explains when Rearrange is unavailable and keeps another Bench’s run visible", async () => {

@@ -242,7 +242,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           </>
         )}
       </div>
-      {picker && <Dialog title={picker.title} eyebrow="Choose a window" onClose={() => setPicker(null)}>
+      {picker && createPortal(<Dialog title={picker.title} eyebrow="Choose a window" onClose={() => setPicker(null)}>
         <ul className="dlg-body bench-window-picker">
           {picker.items.map((choice) => {
             const item = byId.get(choice.itemId);
@@ -254,7 +254,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
             </button></li>;
           })}
         </ul>
-      </Dialog>}
+      </Dialog>, document.body)}
       {capture && createPortal(<Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
         <><button type="button" className="btn ghost" onClick={() => setCapture(null)}>Cancel</button>
           <button type="button" className="btn" disabled={!selectedWindows.size} onClick={() => {

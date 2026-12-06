@@ -321,7 +321,8 @@
 .bench-mini-active.excluded { border: 1px dashed var(--warn); background: var(--warn-soft); }
 .bench-other-targets .target-fields { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 
-.bench-run-area { padding: 8px 20px 0; min-width: 0; }
+.bench-run-area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 20px 0; min-width: 0; }
+.bench-run-error { margin: 0; max-height: 22dvh; overflow: auto; overflow-wrap: anywhere; }
 .bench-run { padding: 8px 11px; gap: 5px; border-radius: 10px; }
 .bench-run.running { border-color: var(--accent-edge); }
 .bench-run .tick { height: 3px; }

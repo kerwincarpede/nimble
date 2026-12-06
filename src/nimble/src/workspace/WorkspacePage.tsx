@@ -221,7 +221,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               profiles={profiles}
               compact={compact}
               detailsFold={[detailsFolded, foldDetails]}
-              warning={snapshot.profileErrors[current.id] || activation.error}
+              runError={activation.error}
               damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}
               save={save}

@@ -34,7 +34,7 @@ interface Props {
   profiles: Profile[];
   compact: boolean;
   detailsFold: readonly [boolean, (folded: boolean) => void];
-  warning?: string | null;
+  runError: string | null;
   damaged?: string;
   displays: Displays | null;
   deskNames?: string[] | null;
@@ -386,11 +386,14 @@ export default function Inspector(props: Props) {
         ]}><Icon name="more" /></Menu>
       </div>
       </header>
-      {visibleRun && <div className="bench-run-area"><RunProgress key={visibleRun.id} activation={visibleRun} profile={mine ? profile : undefined}
-        busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} /></div>}
+      {(props.runError || visibleRun) && <div className="bench-run-area">
+        {props.runError && <p className="notice bad bench-run-error" role="alert"><Icon name="warn" /><FileText text={props.runError} /></p>}
+        {visibleRun && <RunProgress key={visibleRun.id} activation={visibleRun} profile={mine ? profile : undefined}
+          busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} />}
+      </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
-      {props.warning && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.warning} /></p>}
+      {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
         <div className="confirm" role="alert">
