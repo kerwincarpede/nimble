@@ -587,7 +587,7 @@ impl InputGate {
         None
     }
 
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     fn next_deadline(&self) -> Option<Instant> {
         self.pending.as_ref()?.deadline
     }

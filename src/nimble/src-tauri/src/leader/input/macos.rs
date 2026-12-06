@@ -49,6 +49,8 @@ fn apply_hyper_flags(
     CGEventFlags::from_bits_retain(base | hyper_flags(include_shift).bits())
 }
 
+use core_foundation::runloop as cf;
+
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopDefaultMode: *const c_void;
@@ -62,25 +64,65 @@ unsafe extern "C" {
 const IDLE_WAIT: Duration = Duration::from_secs(60);
 const SECURE_INPUT_POLL: Duration = Duration::from_millis(48);
 
-pub(super) struct RunLoopWaker(*mut c_void);
+/// Wakes the leader run loop from another thread.
+///
+/// `CFRunLoopWakeUp` alone does not end `CFRunLoopRunInMode` while the loop
+/// has other sources, such as the event tap, so the waker adds its own
+/// version-0 source and signals it before waking the loop. A signal sent
+/// before the loop starts waiting stays pending and ends the next wait.
+pub(super) struct RunLoopWaker {
+    run_loop: *mut c_void,
+    source: cf::CFRunLoopSourceRef,
+}
 
 unsafe impl Send for RunLoopWaker {}
 
+extern "C" fn wake_source_perform(_info: *const c_void) {}
+
 impl RunLoopWaker {
     fn current() -> Self {
-        let rl = unsafe { CFRunLoopGetCurrent() };
-        unsafe { CFRetain(rl) };
-        Self(rl)
+        let run_loop = unsafe { CFRunLoopGetCurrent() };
+        unsafe { CFRetain(run_loop) };
+        let mut context = cf::CFRunLoopSourceContext {
+            version: 0,
+            info: std::ptr::null_mut(),
+            retain: None,
+            release: None,
+            copyDescription: None,
+            equal: None,
+            hash: None,
+            schedule: None,
+            cancel: None,
+            perform: wake_source_perform,
+        };
+        let source = unsafe { cf::CFRunLoopSourceCreate(std::ptr::null(), 0, &mut context) };
+        if !source.is_null() {
+            unsafe {
+                cf::CFRunLoopAddSource(run_loop.cast(), source, cf::kCFRunLoopDefaultMode);
+            }
+        }
+        Self { run_loop, source }
     }
 
     pub(super) fn wake(&self) {
-        unsafe { CFRunLoopWakeUp(self.0) };
+        unsafe {
+            if !self.source.is_null() {
+                cf::CFRunLoopSourceSignal(self.source);
+            }
+            CFRunLoopWakeUp(self.run_loop);
+        }
     }
 }
 
 impl Drop for RunLoopWaker {
     fn drop(&mut self) {
-        unsafe { CFRelease(self.0) };
+        unsafe {
+            if !self.source.is_null() {
+                cf::CFRunLoopSourceInvalidate(self.source);
+                CFRelease(self.source.cast());
+            }
+            CFRelease(self.run_loop);
+        }
     }
 }
 
@@ -485,6 +527,13 @@ mod tests {
         let thread_input = input.clone();
         std::thread::spawn(move || {
             let _guard = RunLoopGuard::attach(&thread_input);
+            // With the waker's source attached, an unsignalled wait runs to its
+            // timeout, as it does on the leader thread with the event tap.
+            let started = Instant::now();
+            unsafe {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
+            }
+            assert!(started.elapsed() >= Duration::from_millis(40));
             let _ = ready_tx.send(());
             let started = Instant::now();
             unsafe {

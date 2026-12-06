@@ -1700,6 +1700,14 @@ impl Manager {
                 .or_else(|| self.last_good_tiling());
             let mut prefetched = Some(prefetched);
             let tile = |state: &mut State, tiler: &mut Tiler| {
+                // `refresh_with` skips its own tiling update here, so report a
+                // newly read tiling config as a change, as it would have.
+                let tiling_changed = state.ownership() == "manager"
+                    && prefetched.as_ref().is_some_and(|read| {
+                        read.as_ref().is_ok_and(|tiling| {
+                            *tiling != state.tiling_config || state.tiling_unread
+                        })
+                    });
                 let (next, changed) = Self::tile_state(
                     state,
                     tiler,
@@ -1710,7 +1718,7 @@ impl Manager {
                     debounce,
                 );
                 sample = next;
-                Self::sample_window_app(state, tiler) || changed
+                Self::sample_window_app(state, tiler) || changed || tiling_changed
             };
             self.refresh_with(Some(refresh_tiling), false, tile);
         } else {
@@ -7687,5 +7695,43 @@ mod tests {
         assert_eq!(settings_calls.load(Ordering::Relaxed), 1);
         assert_eq!(tiling_reader_calls.load(Ordering::Relaxed), 0);
         assert_eq!(isolation_calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn active_tick_reports_a_changed_tiling_config() {
+        let manager = Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                conflict: None,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(TestDesktop),
+        );
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        let revision = || manager.state.lock().unwrap().revision;
+        let mut config = crate::tiling::TilingConfig::default();
+        manager.tick(true, &mut config, || {
+            Ok(crate::tiling::TilingConfig::default())
+        });
+        manager.tick(true, &mut config, || {
+            Ok(crate::tiling::TilingConfig::default())
+        });
+        let steady = revision();
+
+        let changed = crate::tiling::TilingConfig {
+            accordion_padding: 41,
+            ..Default::default()
+        };
+        let next = changed.clone();
+        manager.tick(true, &mut config, move || Ok(next));
+
+        assert!(revision() > steady);
+        assert_eq!(manager.state.lock().unwrap().tiling_config, changed);
     }
 }

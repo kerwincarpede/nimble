@@ -254,7 +254,6 @@ const AX_ERROR_VALUE: u32 = 5;
 const API_DISABLED: i32 = -25211;
 const INVALID_ELEMENT: i32 = -25202;
 const CANNOT_COMPLETE: i32 = -25204;
-const NOT_IMPLEMENTED: i32 = -25208;
 const ATTRIBUTE_UNSUPPORTED: i32 = -25205;
 const NO_VALUE: i32 = -25212;
 const APP_TIMEOUT: f32 = 0.1;
@@ -677,10 +676,10 @@ fn eligible_with_attributes(
         }
         return eligible_sequential(window, overlay);
     }
-    match result {
-        NOT_IMPLEMENTED | -25200 => eligible_sequential(window, overlay),
-        code => Err(code),
-    }
+    // Any failure of the batch call falls back to one-at-a-time reads, so a
+    // window is judged exactly as before batching, including which errors
+    // skip only that window and which stop the app's scan.
+    eligible_sequential(window, overlay)
 }
 
 fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
