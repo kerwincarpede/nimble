@@ -1,15 +1,32 @@
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { reducedMotion } from "../app/motion";
 import "./dropzone.css";
 
-export const DROPZONE_STATE_EVENT = "dropzone://state";
+import { DROPZONE_STATE_EVENT, dropzoneState, type DropZoneState, type ZonePreview } from "./api";
+export { DROPZONE_STATE_EVENT } from "./api";
 
-export interface DropZoneState {
-  label?: string;
-  rect: { x: number; y: number; width: number; height: number } | null;
-  swap: boolean;
+function ZoneTargets({ preview }: { preview: ZonePreview }) {
+  const { zones, selected, switchesLayout, workspace, layout } = preview;
+  const left = Math.min(...zones.map(({ rect }) => rect.x));
+  const right = Math.max(...zones.map(({ rect }) => rect.x + rect.width));
+  const top = Math.min(...zones.map(({ rect }) => rect.y));
+  return (
+    <div className="dz-surface">
+      {zones.map(({ rect, number, occupants }, index) => (
+        <div key={number} className="dz-target" data-active={index === selected}
+          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+          <span className="dz-target-label">{index === selected
+            ? occupants === 0 ? `Place in zone ${number}` : `Stack in zone ${number} · ${occupants} ${occupants === 1 ? "window" : "windows"}`
+            : number}</span>
+        </div>
+      ))}
+      <div className="dz-layout" style={{ left: (left + right) / 2, top: top + 12 }}>
+        <strong>{workspace ? `${workspace} · ${layout}` : layout}</strong>
+        {switchesLayout && <span>{selected === null ? "Drag over a zone to switch layouts" : "Drop to switch to Zones"}</span>}
+      </div>
+    </div>
+  );
 }
 
 function ownLabel(): string | null {
@@ -32,7 +49,7 @@ export default function DropZoneWindow() {
       live = true;
       setState(event.payload);
     });
-    invoke<DropZoneState>("dropzone_state", { label: label ?? "" })
+    dropzoneState(label ?? "")
       .then((current) => {
         if (!live) setState(current);
       })
@@ -42,6 +59,7 @@ export default function DropZoneWindow() {
     };
   }, []);
 
+  if (state?.zones?.zones.length) return <ZoneTargets preview={state.zones} />;
   const rect = state?.rect;
   if (!rect) return <div className="dz-surface" />;
   return (
@@ -52,7 +70,9 @@ export default function DropZoneWindow() {
         data-kind={state.swap ? "swap" : "insert"}
         className={reducedMotion() ? "dz-zone dz-still" : "dz-zone"}
         style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
-      />
+      >
+        <span className="dz-target-label">{state.swap ? "Swap windows" : "Insert window"}</span>
+      </div>
     </div>
   );
 }

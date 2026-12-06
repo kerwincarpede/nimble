@@ -78,6 +78,11 @@ fn suppressed(config: &ShortcutConfig, key: Shortcut, binding: &Binding) -> bool
 }
 
 fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> {
+    let cycle_key = if !service && cfg!(target_os = "macos") {
+        Some(parse("Alt+T")?)
+    } else {
+        None
+    };
     let mut out = Bindings::new();
     if service {
         let escape = parse("Escape")?;
@@ -110,7 +115,15 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
         if !service && key.mods.is_empty() {
             return Err(format!("Direct shortcut {chord} needs a modifier."));
         }
-        let binding = binding?;
+        let mut binding = binding?;
+        if cycle_key == Some(key)
+            && matches!(
+                binding,
+                Binding::Window(Action::Layout | Action::ChooseLayout)
+            )
+        {
+            binding = Binding::Window(Action::CycleLayout);
+        }
         if !service && suppressed(config, key, &binding) {
             continue;
         }
@@ -127,6 +140,18 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
         }
         if cfg!(target_os = "macos") {
             add_workspace_layer(&mut out, config);
+        }
+        if let Some(key) = cycle_key
+            && !out
+                .values()
+                .any(|(_, binding)| *binding == Binding::Window(Action::CycleLayout))
+            && !config
+                .service
+                .values()
+                .any(|command| Action::parse(command.trim()) == Some(Action::CycleLayout))
+        {
+            out.entry(key.id())
+                .or_insert((key, Binding::Window(Action::CycleLayout)));
         }
     }
     Ok(out)
@@ -432,7 +457,10 @@ mod tests {
             refused.as_deref(),
             Some(format!("Cannot register {taken}: HotKey already registered").as_str())
         );
-        assert_eq!(fake.live.borrow().len(), config().direct.len() - 1);
+        assert_eq!(
+            fake.live.borrow().len(),
+            bindings(&config(), false).unwrap().len() - 1
+        );
         let tab = parse("Alt+Tab").unwrap();
         assert_eq!(
             keys.key(tab.id(), true, now),
@@ -733,6 +761,45 @@ mod tests {
             taken[&parse("Alt+Backquote").unwrap().id()].1,
             Binding::Window(Action::Next)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn option_t_cycles_once_per_press_and_keeps_unrelated_bindings() {
+        let key = parse("Alt+T").unwrap();
+        let cycle = Binding::Window(Action::CycleLayout);
+        let config =
+            direct(serde_json::json!({"Option+T": "toggle-layout", "Alt+Y": "toggle-layout"}));
+        let active = bindings(&config, false).unwrap();
+        assert_eq!(active[&key.id()].1, cycle);
+        assert_eq!(
+            active[&parse("Alt+Y").unwrap().id()].1,
+            Binding::Window(Action::Layout)
+        );
+        assert_eq!(
+            bindings(&ShortcutConfig::default(), false).unwrap()[&key.id()].1,
+            cycle
+        );
+        assert!(!standing(&config).contains_key(&key.id()));
+
+        let taken = direct(serde_json::json!({"Alt+T": "next"}));
+        assert_eq!(
+            bindings(&taken, false).unwrap()[&key.id()].1,
+            Binding::Window(Action::Next)
+        );
+        let moved = direct(serde_json::json!({"Alt+Y": "cycle-layout"}));
+        assert!(!bindings(&moved, false).unwrap().contains_key(&key.id()));
+
+        let now = Instant::now();
+        let mut keys = Shortcuts {
+            registered: active,
+            ..Shortcuts::default()
+        };
+        assert_eq!(keys.key(key.id(), true, now), Some(cycle.clone()));
+        assert_eq!(keys.key(key.id(), true, now), None);
+        assert_eq!(keys.repeat(now + Duration::from_secs(1)), None);
+        assert_eq!(keys.key(key.id(), false, now), None);
+        assert_eq!(keys.key(key.id(), true, now), Some(cycle));
     }
 
     #[test]

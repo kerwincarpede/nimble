@@ -1,3 +1,5 @@
+import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
 import { initials, tileTone } from "../../workspace/apps";
@@ -81,28 +83,55 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
   }
 }
 
-export function Overview({ data, displayId, onSwitch }: {
+const workspaceLayouts: WorkspaceLayout[] = ["tiles", "accordion", "zones"];
+
+function CurrentLayout({ workspace, onLayout }: {
+  workspace: BarOverviewWorkspace;
+  onLayout: (name: string, layout: WorkspaceLayout | null) => void;
+}) {
+  return (
+    <div className="bar-overview-layout">
+      <div role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
+        {workspaceLayouts.map((layout) => (
+          <button key={layout} type="button" aria-pressed={workspace.layout === layout}
+            onClick={() => onLayout(workspace.name, layout)}>{layoutTitle(layout)}</button>
+        ))}
+      </div>
+      <div className="bar-overview-layout-detail">
+        <span role="status">{workspace.layout === "zones" ? workspace.zoneLayoutName ?? "Zones" : layoutTitle(workspace.layout ?? "tiles")}</span>
+        {workspace.layoutOverride && <button type="button" onClick={() => onLayout(workspace.name, null)}>Use default layout</button>}
+      </div>
+    </div>
+  );
+}
+
+export function Overview({ data, displayId, onSwitch, onLayout, focusLayout }: {
   data: BarOverview | null;
   displayId: string;
   onSwitch: (name: string) => void;
+  focusLayout?: boolean;
+  onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const ready = Boolean(data);
   useLayoutEffect(() => {
     if (!ready) return;
-    reveal(root.current?.querySelector<HTMLButtonElement>("button[aria-current]")
+    const layout = focusLayout ? root.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']") : null;
+    reveal(layout ?? root.current?.querySelector<HTMLButtonElement>("button[aria-current]")
       ?? root.current?.querySelector<HTMLButtonElement>("button"));
-  }, [ready]);
+  }, [ready, focusLayout]);
 
   if (!data) return <p role="status" className="bar-overview-status">Loading Workspaces…</p>;
   const displays = [
     ...data.displays.filter((display) => display.id === displayId),
     ...data.displays.filter((display) => display.id !== displayId),
   ];
+  const current = displays.find((display) => display.id === displayId)?.workspaces.find((workspace) => workspace.showing);
   if (displays.length === 0) return <p className="bar-overview-status">No Workspaces</p>;
 
   return (
     <div ref={root} className="bar-overview" onKeyDown={navigate}>
+      {current?.layout && onLayout && <CurrentLayout workspace={current} onLayout={onLayout} />}
       {displays.map((display) => (
         <section key={display.id} aria-label={display.name}>
           <h3>{display.name}</h3>

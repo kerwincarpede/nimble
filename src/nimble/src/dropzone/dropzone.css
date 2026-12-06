@@ -18,6 +18,8 @@ html.dropzone-window #root {
   border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 28%, transparent);
   animation: dz-fade 140ms ease-out;
+  display: grid;
+  place-items: center;
 }
 
 .dz-zone.dz-still {
@@ -37,4 +39,47 @@ html.dropzone-window #root {
   .dz-zone {
     animation: none;
   }
+}
+
+.dz-target {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-edge);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.dz-target[data-active="true"] {
+  border: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.dz-target-label,
+.dz-layout {
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--lift);
+  text-align: center;
+  font: 600 13px var(--ui);
+}
+
+.dz-target-label {
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+}
+
+.dz-layout {
+  position: absolute;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+}
+
+.dz-layout span {
+  font-weight: 400;
+  color: var(--ink-2);
 }

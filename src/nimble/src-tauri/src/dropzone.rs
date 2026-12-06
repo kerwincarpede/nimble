@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::tiling::Rect;
 use crate::tiling::dropzone::Zone;
+use crate::tiling::placement::ZonePreview;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const LABEL_PREFIX: &str = "dropzone-";
@@ -9,12 +10,21 @@ pub const LABEL_PREFIX: &str = "dropzone-";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const STATE_EVENT: &str = "dropzone://state";
 
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DropPreview {
+    Tile(Rect, Zone, crate::tiling::dropzone::OverlayOrder),
+    Zones(Rect, ZonePreview),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZoneState {
     pub label: String,
     pub rect: Option<Rect>,
     pub swap: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) zones: Option<ZonePreview>,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -36,6 +46,7 @@ pub fn states_for(displays: &[(String, Rect)], zone: Option<(Rect, Zone)>) -> Ve
                     ..rect
                 }),
                 swap: shown.is_some_and(|(_, zone)| zone == Zone::Swap),
+                zones: None,
             }
         })
         .collect()
@@ -56,6 +67,7 @@ pub fn dropzone_state(label: String) -> ZoneState {
             label,
             rect: None,
             swap: false,
+            zones: None,
         })
 }
 
@@ -67,11 +79,11 @@ mod macos {
     use objc2_app_kit::{NSWindow, NSWindowOrderingMode};
     use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
-    use super::{LABEL_PREFIX, STATE_EVENT, states_for};
+    use super::{DropPreview, LABEL_PREFIX, STATE_EVENT, states_for};
     use crate::tiling::Rect;
-    use crate::tiling::dropzone::{OverlayOrder, Zone};
+    use crate::tiling::dropzone::OverlayOrder;
 
-    static SHOWN: Mutex<Option<(Rect, Zone, OverlayOrder)>> = Mutex::new(None);
+    static SHOWN: Mutex<Option<DropPreview>> = Mutex::new(None);
 
     static APP: OnceLock<AppHandle<tauri::Wry>> = OnceLock::new();
 
@@ -79,12 +91,12 @@ mod macos {
         let _ = APP.set(app);
     }
 
-    pub fn follow(dragging: bool) {
+    pub fn follow(modifiers: Option<u64>) {
         let Some(app) = APP.get() else {
             return;
         };
-        let zone = if dragging {
-            match crate::manager::drop_zone_now() {
+        let zone = if let Some(modifiers) = modifiers {
+            match crate::manager::drag_preview(modifiers) {
                 Ok(zone) => zone,
                 Err(crate::manager::Busy) => return,
             }
@@ -96,19 +108,21 @@ mod macos {
             if *shown == zone {
                 return;
             }
-            *shown = zone;
+            *shown = zone.clone();
         }
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || show(&handle, zone));
     }
 
-    fn show<R: Runtime>(app: &AppHandle<R>, preview: Option<(Rect, Zone, OverlayOrder)>) {
-        let zone = preview.map(|(rect, zone, _)| (rect, zone));
-        let placement = preview.map_or(OverlayOrder::Front, |(_, _, order)| order);
+    fn show<R: Runtime>(app: &AppHandle<R>, preview: Option<DropPreview>) {
+        let placement = match &preview {
+            Some(DropPreview::Tile(_, _, order)) => *order,
+            _ => OverlayOrder::Front,
+        };
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        let monitors = if zone.is_some() {
+        let monitors = if matches!(preview, Some(DropPreview::Tile(..))) {
             app.available_monitors().unwrap_or_default()
         } else {
             Vec::new()
@@ -133,10 +147,30 @@ mod macos {
                 displays.push((label, area));
             }
         }
-        let states = if zone.is_some() {
-            states_for(&displays, zone)
-        } else {
-            Vec::new()
+        let states = match preview {
+            Some(DropPreview::Tile(rect, zone, _)) => states_for(&displays, Some((rect, zone))),
+            Some(DropPreview::Zones(area, mut zones)) => {
+                let label = format!("{LABEL_PREFIX}zones");
+                app.get_webview_window(&label)
+                    .or_else(|| crate::highlight::create_panel(app, &label, "dropzone"))
+                    .map(|window| {
+                        let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
+                        let _ = window.set_size(tauri::LogicalSize::new(area.width, area.height));
+                        for zone in &mut zones.zones {
+                            zone.rect.x -= area.x;
+                            zone.rect.y -= area.y;
+                        }
+                        super::ZoneState {
+                            label,
+                            rect: None,
+                            swap: false,
+                            zones: Some(zones),
+                        }
+                    })
+                    .into_iter()
+                    .collect()
+            }
+            None => Vec::new(),
         };
         *super::CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = states.clone();
         for (label, window) in app.webview_windows() {
@@ -144,11 +178,14 @@ mod macos {
                 continue;
             }
             let state = states.iter().find(|s| s.label == label).cloned();
-            let visible = state.as_ref().is_some_and(|s| s.rect.is_some());
+            let visible = state
+                .as_ref()
+                .is_some_and(|s| s.rect.is_some() || s.zones.is_some());
             let payload = state.unwrap_or(super::ZoneState {
                 label: label.clone(),
                 rect: None,
                 swap: false,
+                zones: None,
             });
             let _ = window.emit_to(label.as_str(), STATE_EVENT, &payload);
             order(mtm, &window, visible, placement);
@@ -191,8 +228,8 @@ pub fn install(app: tauri::AppHandle<tauri::Wry>) {
 }
 
 #[cfg(target_os = "macos")]
-pub fn follow(dragging: bool) {
-    macos::follow(dragging);
+pub fn follow(modifiers: Option<u64>) {
+    macos::follow(modifiers);
 }
 
 #[cfg(test)]

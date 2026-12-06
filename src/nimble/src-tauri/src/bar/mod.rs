@@ -209,12 +209,12 @@ const FOCUS_EVENT: &str = "bar://focus";
 #[cfg(target_os = "macos")]
 const RESIGNED_EVENT: &str = "bar://resigned";
 
-pub(crate) fn focus(app: &AppHandle) -> Result<(), String> {
+pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return macos::focus(app);
+    return macos::focus(app, choose_layout);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = app;
+        let _ = (app, choose_layout);
         Err("The Workspace bar is only available on macOS.".into())
     }
 }
@@ -289,6 +289,25 @@ pub(crate) async fn bar_close(window: WebviewWindow) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
+    Err("This window has no Workspace bar.".into())
+}
+
+#[tauri::command]
+pub(crate) async fn bar_set_workspace_layout(
+    window: WebviewWindow,
+    workspace: String,
+    layout: Option<crate::tiling::tree::Mode>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if macos::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::set_bar_workspace_layout(&workspace, layout)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, workspace, layout);
     Err("This window has no Workspace bar.".into())
 }
 

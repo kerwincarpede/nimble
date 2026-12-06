@@ -3,6 +3,7 @@ pub mod animation;
 pub mod dropzone;
 #[cfg(unix)]
 pub(crate) mod isolation;
+pub(crate) mod placement;
 #[cfg(unix)]
 pub(crate) mod restart;
 pub mod rule_edit;
@@ -135,6 +136,8 @@ pub struct Engine {
     trees: BTreeMap<String, Container>,
     /// The layout each tree's display had when it was last checked, so a move to a display with another layout re-modes the tree.
     tree_layouts: BTreeMap<String, tree::Mode>,
+    workspace_modes: BTreeMap<String, tree::Mode>,
+    zone_placement_changed: bool,
     active_zones: BTreeMap<String, zones::ZoneLayout>,
     zone_assignments: BTreeMap<String, zones::Assignments>,
     windows: BTreeMap<WindowId, Tracked>,
@@ -145,6 +148,7 @@ pub struct Engine {
     placed: BTreeSet<WindowId>,
     apps: BTreeMap<WindowId, (Option<String>, String)>,
     float_overrides: BTreeMap<WindowId, bool>,
+    zone_floats: BTreeSet<WindowId>,
     overlay: String,
     fullscreen: BTreeMap<String, WindowId>,
     float_slots: BTreeMap<WindowId, FloatSlot>,
@@ -168,6 +172,7 @@ struct Drop {
     id: WindowId,
     point: (i32, i32),
     hit: Option<dropzone::Hit>,
+    gesture: placement::Gesture,
     at: std::time::Instant,
 }
 
@@ -244,6 +249,7 @@ impl Engine {
         self.floating_frames.remove(&id);
         self.placed.remove(&id);
         self.float_overrides.remove(&id);
+        self.zone_floats.remove(&id);
         self.reassigned.remove(&id);
         self.desks.members.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
@@ -285,6 +291,30 @@ impl Engine {
             })
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    fn current_mode(&self, screens: &[Screen], config: &TilingConfig, key: &str) -> tree::Mode {
+        self.trees
+            .get(key)
+            .map(|tree| tree.mode)
+            .or_else(|| self.workspace_modes.get(key).copied())
+            .unwrap_or_else(|| self.layout_for(screens, config, key))
+    }
+
+    fn set_mode(&mut self, key: &str, mode: tree::Mode) {
+        self.workspace_modes.insert(key.into(), mode);
+        if let Some(tree) = self.trees.get_mut(key) {
+            tree.mode = mode;
+        }
+        self.areas.remove(key);
+    }
+
+    fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
+        let base = self.layout_for(screens, config, key);
+        let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
+        join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
+        self.tree_layouts.insert(key.into(), base);
+    }
+
     fn zone_layout_for(
         &self,
         screens: &[Screen],
@@ -324,7 +354,7 @@ impl Engine {
             if let Some(tree) = self.trees.get_mut(&key)
                 && before.unwrap_or(tree.mode) != mode
             {
-                tree.mode = mode;
+                tree.mode = self.workspace_modes.get(&key).copied().unwrap_or(mode);
                 self.areas.remove(&key);
                 changed.push(key);
             }
@@ -394,6 +424,7 @@ impl Engine {
                             != config.excludes_macos(window.bundle_id.as_deref(), &window.app_name)
                     {
                         self.float_overrides.remove(&window.id);
+                        self.zone_floats.remove(&window.id);
                     }
                 }
             }
@@ -454,6 +485,9 @@ impl Engine {
             self.areas.remove(&key);
         }
 
+        self.workspace_modes.retain(|key, _| {
+            self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
+        });
         dirty.extend(self.relayout(screens, config));
 
         let present: BTreeSet<WindowId> = observed
@@ -469,6 +503,9 @@ impl Engine {
             .collect();
         for id in closed {
             self.floating_frames.remove(&id);
+            if self.zone_floats.remove(&id) {
+                self.float_overrides.remove(&id);
+            }
             self.minimums.remove(&id);
             if let Some(Tracked {
                 tree: Some(key), ..
@@ -521,6 +558,25 @@ impl Engine {
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
+            if floating
+                && self.zone_floats.contains(&id)
+                && self.dropped.as_ref().is_some_and(|drop| {
+                    drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
+                })
+                && let Some(Drop {
+                    gesture: placement::Gesture::Place(target),
+                    ..
+                }) = self.take_drop(id)
+                && let Some(to) = self.apply_zone_drop(id, None, target, screens, config)
+            {
+                self.floating_frames.insert(id, window.frame);
+                self.zone_floats.remove(&id);
+                self.float_overrides.remove(&id);
+                dirty.insert(to);
+                self.zone_placement_changed = true;
+                continue;
+            }
+            let tracked = self.windows.get_mut(&id).expect("tracked above");
             if floating {
                 tracked.tree = None;
                 tracked.target = None;
@@ -593,8 +649,7 @@ impl Engine {
                         .is_some_and(|tree| tree.insert_beside(slot.anchor, id, slot.after))
                 });
                 if !beside {
-                    let mode = self.layout_for(screens, config, &key);
-                    join(&mut self.trees, &mut self.tree_layouts, &key, id, mode);
+                    self.join_window(screens, config, &key, id);
                 }
                 let member = self.enrol(id, &key, member.as_ref(), false);
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
@@ -628,6 +683,42 @@ impl Engine {
                 .trees
                 .get(&key)
                 .is_some_and(|tree| tree.mode == tree::Mode::Zones);
+            let handle_zone_drag = self.dropped.as_ref().is_some_and(|drop| {
+                drop.id == id
+                    && (!matches!(drop.gesture, placement::Gesture::Ordinary)
+                        || (zoned
+                            && self.fullscreen.get(&key) != Some(&id)
+                            && tracked.target.is_some_and(|target| {
+                                !target.contains(drop.point.0, drop.point.1)
+                            })))
+            });
+            if handle_zone_drag && let Some(drop) = self.take_drop(id) {
+                let tracked = self.windows.get_mut(&id).expect("tracked above");
+                tracked.target = None;
+                tracked.settled = false;
+                dirty.insert(key.clone());
+                match drop.gesture {
+                    placement::Gesture::Place(target) => {
+                        if let Some(to) =
+                            self.apply_zone_drop(id, Some(&key), target, screens, config)
+                        {
+                            dirty.insert(to);
+                            self.zone_placement_changed = true;
+                        }
+                    }
+                    placement::Gesture::Ordinary => {
+                        if let Some(movement) =
+                            self.unsnap(id, &key, window.frame, drop.point, screens)
+                        {
+                            moves.push(movement);
+                            self.zone_placement_changed = true;
+                        }
+                    }
+                    placement::Gesture::Cancel => {}
+                }
+                continue;
+            }
+            let tracked = self.windows.get_mut(&id).expect("tracked above");
             let Some(target) = tracked.target else {
                 dirty.insert(key);
                 continue;
@@ -692,8 +783,7 @@ impl Engine {
                     let next = self.desks.tree_for(None, here);
                     self.windows.get_mut(&id).expect("tracked above").tree = Some(next.clone());
                     self.leave(screens, id, &key);
-                    let mode = self.layout_for(screens, config, &next);
-                    join(&mut self.trees, &mut self.tree_layouts, &next, id, mode);
+                    self.join_window(screens, config, &next, id);
                     let member = self.enrol(id, &next, member.as_ref(), true);
                     self.windows.get_mut(&id).expect("tracked above").member = member;
                     dirty.insert(next);
@@ -766,8 +856,7 @@ impl Engine {
         }
         merges.sort();
         for (_, id, next) in merges {
-            let mode = self.layout_for(screens, config, &next);
-            join(&mut self.trees, &mut self.tree_layouts, &next, id, mode);
+            self.join_window(screens, config, &next, id);
         }
         let previous_focus = if let Some(focus) = self.focus
             && let Some(key) = self.windows.get(&focus).and_then(|t| t.tree.clone())
@@ -957,14 +1046,14 @@ impl Engine {
         self.is_drag(id, frame).then(|| Drop {
             id,
             point: (x, y),
-            hit: (!self
+            hit: self
                 .windows
                 .get(&id)
                 .and_then(|window| window.tree.as_ref())
                 .and_then(|key| self.trees.get(key))
-                .is_some_and(|tree| tree.mode == tree::Mode::Zones))
-            .then(|| dropzone::hit(&self.tiles(), id, x, y, frontmost))
-            .flatten(),
+                .filter(|tree| tree.mode != tree::Mode::Zones)
+                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
+            gesture: placement::Gesture::Ordinary,
             at: std::time::Instant::now(),
         })
     }
@@ -1014,8 +1103,7 @@ impl Engine {
                     .get_mut(&to)
                     .is_some_and(|tree| dropzone::insert(tree, root, hit.target, id, edge));
                 if !placed {
-                    let mode = self.layout_for(screens, config, &to);
-                    join(&mut self.trees, &mut self.tree_layouts, &to, id, mode);
+                    self.join_window(screens, config, &to, id);
                 }
                 if let Some(tree) = self.trees.get_mut(&to) {
                     tree.normalise(root);
@@ -1046,17 +1134,20 @@ impl Engine {
     #[cfg(any(unix, test))]
     fn drag_target(&self, id: WindowId) -> Option<Rect> {
         let tracked = self.windows.get(&id)?;
-        if tracked.tree.is_none() || self.parked.contains(&id) || self.gliding.contains(&id) {
+        if self.parked.contains(&id) || self.gliding.contains(&id) {
             return None;
         }
-        tracked.target
+        tracked
+            .target
+            .or_else(|| self.zone_floats.contains(&id).then_some(tracked.last))
     }
 
     #[cfg(any(unix, test))]
     fn is_drag(&self, id: WindowId, frame: Rect) -> bool {
         self.drag_target(id).is_some_and(|target| {
-            !frame.near(target, TOLERANCE)
-                && (self.held_move == Some(id) || !resized(frame, target))
+            (self.zone_floats.contains(&id) && self.held_move == Some(id))
+                || (!frame.near(target, TOLERANCE)
+                    && (self.held_move == Some(id) || !resized(frame, target)))
         })
     }
 
@@ -1351,6 +1442,84 @@ impl Tiler {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn workspace_mode(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+    ) -> tree::Mode {
+        self.engine.current_mode(screens, config, key)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn workspace_zone_name(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+    ) -> String {
+        self.engine.zone_layout_for(screens, config, key).name
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn take_zone_placement_changed(&mut self) -> bool {
+        std::mem::take(&mut self.engine.zone_placement_changed)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn has_workspace_mode(&self, key: &str) -> bool {
+        self.engine.workspace_modes.contains_key(key)
+    }
+
+    #[cfg(any(target_os = "macos", all(unix, test)))]
+    pub(crate) fn cycle_workspace_mode(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        current: &str,
+    ) -> Result<(), String> {
+        use tree::Mode;
+        let key = self
+            .focused()
+            .and_then(|id| self.engine.desks.members.get(&id))
+            .filter(|key| self.engine.desks.shown(key))
+            .map_or(current, String::as_str)
+            .to_owned();
+        let next = match self.engine.current_mode(screens, config, &key) {
+            Mode::Zones => Mode::Tiles,
+            Mode::Tiles => Mode::Accordion,
+            Mode::Accordion => Mode::Zones,
+        };
+        self.change_workspace_mode(screens, config, &key, Some(next))
+    }
+
+    #[cfg(any(target_os = "macos", all(unix, test)))]
+    pub(crate) fn change_workspace_mode(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+        mode: Option<tree::Mode>,
+    ) -> Result<(), String> {
+        if !self.active || self.restart.pending.is_some() {
+            return Err("Wait for the Workspace layout to restore, then try again.".into());
+        }
+        if !self.engine.desks.is_desk(key) || !self.engine.desks.shown(key) {
+            return Err("Switch to this Workspace before changing its layout.".into());
+        }
+        let windows = self.desktop.windows()?;
+        let windows = self.logical_windows(windows)?;
+        let next = mode.unwrap_or_else(|| self.engine.layout_for(screens, config, key));
+        self.engine.set_mode(key, next);
+        if mode.is_none() {
+            self.engine.workspace_modes.remove(key);
+        }
+        self.engine.focus = self.focused();
+        self.finish_action(screens, windows, config);
+        Ok(())
+    }
+
     #[cfg(any(test, target_os = "macos"))]
     pub(crate) fn overview_tiles(
         &self,
@@ -1517,6 +1686,9 @@ impl Tiler {
             return;
         }
         let engine = &mut self.engine;
+        if let Some(mode) = engine.workspace_modes.remove(old) {
+            engine.workspace_modes.insert(new.into(), mode);
+        }
         if let Some(tree) = engine.trees.remove(old) {
             engine.trees.insert(new.into(), tree);
         }
@@ -1735,21 +1907,28 @@ impl Tiler {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn track_drag(&mut self) -> bool {
+    pub(crate) fn track_drag(&mut self, moved: Option<core_foundation::base::CFType>) -> bool {
         if !self.active {
             return false;
         }
         if self.engine.held_move.is_some() {
             return true;
         }
-        let Ok(id) = self.desktop.focused() else {
-            return false;
+        let moved = moved.and_then(|moved| {
+            self.desktop
+                .capture_elements()
+                .into_iter()
+                .find_map(|(id, element)| (element == moved).then_some(id))
+        });
+        let focused = self.desktop.focused().ok().filter(|id| Some(*id) != moved);
+        let mut track = |id| {
+            self.engine.drag_target(id).is_some()
+                && self
+                    .desktop
+                    .drag_frame(id)
+                    .is_some_and(|frame| self.engine.track_drag(id, frame))
         };
-        self.engine.drag_target(id).is_some()
-            && self
-                .desktop
-                .drag_frame(id)
-                .is_some_and(|frame| self.engine.track_drag(id, frame))
+        moved.is_some_and(&mut track) || focused.is_some_and(track)
     }
 
     #[cfg(unix)]
@@ -1764,9 +1943,42 @@ impl Tiler {
             })
     }
 
-    #[cfg(all(unix, any(test, target_os = "macos")))]
+    #[cfg(all(unix, test))]
     pub(crate) fn record_drop(&mut self, point: Option<(i32, i32)>) {
         self.engine.dropped = point.and_then(|point| self.drag_at(point));
+        self.engine.held_move = None;
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn finish_drag(
+        &mut self,
+        screens: &[Screen],
+        modifiers: u64,
+        previewed_zones: bool,
+    ) {
+        let point = self.desktop.pointer();
+        let held = self.zone_key_held(modifiers);
+        self.engine.dropped = self
+            .active
+            .then(|| {
+                let point = point?;
+                let mut drop = self.drag_at(point)?;
+                if held || previewed_zones {
+                    drop.hit = None;
+                    drop.gesture = if held {
+                        self.engine
+                            .config
+                            .as_ref()
+                            .and_then(|config| self.engine.targets(drop.id, screens, config, point))
+                            .and_then(|targets| targets.placement)
+                            .map_or(placement::Gesture::Cancel, placement::Gesture::Place)
+                    } else {
+                        placement::Gesture::Cancel
+                    };
+                }
+                Some(drop)
+            })
+            .flatten();
         self.engine.held_move = None;
     }
 
@@ -1980,6 +2192,9 @@ impl Tiler {
         } else {
             return Err("Focus a tiled window first.".into());
         };
+        if let Some(mode) = self.engine.workspace_modes.get_mut(&key) {
+            *mode = self.engine.trees[&key].mode;
+        }
         self.engine.areas.remove(&key);
         self.finish_action(screens, observed, config);
         Ok(())
@@ -2050,6 +2265,7 @@ impl Tiler {
         self.apply_action_layout(screens, &observed, config);
         let tree = self.engine.windows[&id].tree.clone();
         if action == Float {
+            self.engine.zone_floats.remove(&id);
             let want_float = tree.is_some();
             let rule_floats = config.floats(
                 focused_window.bundle_id.as_deref(),
@@ -2117,6 +2333,13 @@ impl Tiler {
             }
         } else {
             let key = tree.ok_or("Focus a tiled window first.")?;
+            if let actions::Action::Move(direction) = action
+                && self.engine.active_zones.contains_key(&key)
+            {
+                self.move_between_zones(&key, id, direction, screens)?;
+                self.finish_action(screens, observed, config);
+                return Ok(());
+            }
             let (_, area, gap) = self
                 .engine
                 .areas
@@ -2181,6 +2404,11 @@ impl Tiler {
             }
             if action == Fullscreen {
                 self.engine.areas.remove(&key);
+            }
+            if action == actions::Action::Flatten
+                && let Some(mode) = self.engine.workspace_modes.get_mut(&key)
+            {
+                *mode = tree.mode;
             }
         }
         self.finish_action(screens, observed, config);
@@ -3027,6 +3255,261 @@ mod tests {
             layouts: BTreeMap::new(),
             ..Default::default()
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cycling_an_empty_workspace_wraps_from_zones_without_changing_its_default() {
+        use tree::Mode;
+
+        struct EmptyDesktop;
+        impl Desktop for EmptyDesktop {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(Vec::new())
+            }
+
+            fn apply(&mut self, _: &[Move]) {}
+        }
+
+        let screens = [screen("A", "Display", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..TilingConfig::default()
+        };
+        let mut tiler = Tiler::new(Box::new(EmptyDesktop));
+        tiler.set_desks(desks(
+            &[],
+            &[("Code", "A"), ("Mail", "A")],
+            &[("A", "Code")],
+        ));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        for expected in [Mode::Tiles, Mode::Accordion, Mode::Zones, Mode::Tiles] {
+            tiler
+                .cycle_workspace_mode(&screens, &config, "Code")
+                .unwrap();
+            assert_eq!(
+                tiler.engine.current_mode(&screens, &config, "Code"),
+                expected
+            );
+            assert_eq!(
+                tiler.engine.layout_for(&screens, &config, "Code"),
+                Mode::Zones
+            );
+            assert_eq!(
+                tiler.engine.current_mode(&screens, &config, "Mail"),
+                Mode::Zones
+            );
+        }
+    }
+
+    #[test]
+    fn dropping_into_zones_switches_the_destination_and_keeps_the_mode_when_empty() {
+        use placement::Gesture;
+        use tree::Mode;
+
+        let config = TilingConfig {
+            layout: Mode::Accordion,
+            ..TilingConfig::default()
+        };
+        let screens = [
+            screen("A", "Built-in", rect(0, 0, 1200, 800), true),
+            screen("B", "External", rect(1200, 0, 1200, 800), false),
+        ];
+        let mut engine = Engine {
+            desks: desks(
+                &[(1, "Code"), (2, "Mail")],
+                &[("Code", "A"), ("Mail", "B")],
+                &[("A", "Code"), ("B", "Mail")],
+            ),
+            ..Engine::default()
+        };
+        let mut windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(1300, 60, 400, 300)),
+        ];
+        let initial = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &initial);
+        engine.step(&screens, &windows, &config);
+        let point = (2100, 300);
+        let target = engine.targets(1, &screens, &config, point).unwrap();
+        assert_eq!(target.area.x, 1210);
+        assert_eq!(target.preview.workspace.as_deref(), Some("Mail"));
+        assert!(target.preview.switches_layout);
+        assert_eq!(target.preview.selected, Some(1));
+        let expected = target.preview.zones[1].rect;
+        windows[0].frame.x = 1850;
+        let mut drop = engine
+            .drag_at(1, windows[0].frame, point, |_| None)
+            .unwrap();
+        drop.gesture = Gesture::Place(target.placement.unwrap());
+        engine.dropped = Some(drop);
+        let placements = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            placements
+                .iter()
+                .find(|movement| movement.id == 1)
+                .unwrap()
+                .frame,
+            expected
+        );
+        assert_eq!(engine.desks.members[&1], "Mail");
+        assert_eq!(
+            engine.current_mode(&screens, &config, "Code"),
+            Mode::Accordion
+        );
+        assert_eq!(engine.zone_assignments["Mail"][&1], "halves-2");
+        assert_eq!(engine.current_mode(&screens, &config, "Mail"), Mode::Zones);
+        settle(&mut windows, &placements);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+
+        engine.step(&screens, &[], &config);
+        assert!(!engine.trees.contains_key("Mail"));
+        assert_eq!(engine.current_mode(&screens, &config, "Mail"), Mode::Zones);
+        engine.step(
+            &screens,
+            &[window(3, "New", rect(1300, 60, 400, 300))],
+            &config,
+        );
+        assert_eq!(engine.trees["Mail"].mode, Mode::Zones);
+        engine.set_mode("Mail", Mode::Tiles);
+        assert_eq!(engine.current_mode(&screens, &config, "Mail"), Mode::Tiles);
+    }
+
+    #[test]
+    fn cancelling_zone_placement_returns_the_window_and_dragging_out_floats_it() {
+        use placement::Gesture;
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..TilingConfig::default()
+        };
+        let mut engine = Engine::default();
+        let original = rect(50, 50, 300, 200);
+        let mut windows = vec![window(1, "Editor", original)];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+        let snapped = windows[0].frame;
+        windows[0].frame.x -= 50;
+        let point = (900, 300);
+        let mut drop = engine
+            .drag_at(1, windows[0].frame, point, |_| None)
+            .unwrap();
+        drop.gesture = Gesture::Cancel;
+        engine.dropped = Some(drop);
+        let cancelled = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            cancelled,
+            [Move {
+                id: 1,
+                frame: snapped
+            }]
+        );
+        settle(&mut windows, &cancelled);
+        engine.step(&screens, &windows, &config);
+
+        windows[0].frame.x += 100;
+        engine.record_drop(1, windows[0].frame, point.0, point.1);
+        let floated = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            floated,
+            [Move {
+                id: 1,
+                frame: rect(
+                    windows[0].frame.x,
+                    windows[0].frame.y,
+                    original.width,
+                    original.height
+                )
+            }]
+        );
+        assert_eq!(engine.current_mode(&screens, &config, "A"), Mode::Zones);
+        assert!(!engine.zone_assignments.contains_key("A"));
+        assert!(engine.is_floating(&windows[0], &config));
+
+        settle(&mut windows, &floated);
+        windows[0].frame.x += 50;
+        let target = engine.targets(1, &screens, &config, point).unwrap();
+        assert!(!target.preview.switches_layout);
+        let mut drop = engine
+            .drag_at(1, windows[0].frame, point, |_| None)
+            .unwrap();
+        assert!(drop.hit.is_none());
+        drop.gesture = Gesture::Place(target.placement.unwrap());
+        engine.dropped = Some(drop);
+        engine.step(&screens, &windows, &config);
+        assert!(!engine.is_floating(&windows[0], &config));
+        assert_eq!(engine.zone_assignments["A"][&1], "halves-2");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn directional_moves_use_empty_zones_and_swap_with_only_the_front_window() {
+        use actions::{Action, Direction};
+        use tree::Mode;
+
+        struct ZoneDesktop(Arc<Mutex<Vec<Observed>>>);
+        impl Desktop for ZoneDesktop {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(self.0.lock().unwrap().clone())
+            }
+            fn apply(&mut self, moves: &[Move]) {
+                settle(&mut self.0.lock().unwrap(), moves);
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(1)
+            }
+            fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+                candidates.last().copied()
+            }
+        }
+
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            zone_layout: Some("thirds".into()),
+            ..no_gaps()
+        };
+        let screens = [screen("A", "Display", rect(0, 0, 1200, 800), true)];
+        let windows = Arc::new(Mutex::new(vec![
+            window(1, "Editor", rect(20, 20, 100, 100)),
+            window(2, "Mail", rect(30, 30, 100, 100)),
+            window(3, "Notes", rect(40, 40, 100, 100)),
+        ]));
+        let mut tiler = Tiler::new(Box::new(ZoneDesktop(windows.clone())));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let assignments = tiler.engine.zone_assignments.get_mut("A").unwrap();
+        assignments.insert(2, "thirds-3".into());
+        assignments.insert(3, "thirds-3".into());
+        tiler.engine.areas.remove("A");
+
+        let right = Action::Move(Direction::Right);
+        tiler.action(right, &screens, &config).unwrap();
+        assert_eq!(tiler.engine.zone_assignments["A"][&1], "thirds-2");
+        assert_eq!(windows.lock().unwrap()[0].frame.x, 400);
+
+        tiler.action(right, &screens, &config).unwrap();
+        let assignments = &tiler.engine.zone_assignments["A"];
+        assert_eq!(assignments[&1], "thirds-3");
+        assert_eq!(assignments[&2], "thirds-3");
+        assert_eq!(assignments[&3], "thirds-2");
+        let frames: Vec<_> = windows
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|window| window.frame.x)
+            .collect();
+        assert_eq!(frames, [800, 800, 400]);
+        assert_eq!(
+            tiler.action(right, &screens, &config).unwrap_err(),
+            "No zone in that direction."
+        );
+        assert_eq!(tiler.engine.trees["A"].mode, Mode::Zones);
     }
 
     #[test]

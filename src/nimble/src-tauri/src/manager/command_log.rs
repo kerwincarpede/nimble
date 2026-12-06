@@ -38,6 +38,8 @@ pub(super) enum Verb {
     Reload,
     Service,
     BarFocus,
+    ChooseLayout,
+    CycleLayout,
     ToggleDisplayAwake,
     ToggleNimble,
     WorkspaceSwitch,
@@ -74,6 +76,8 @@ impl From<Action> for Verb {
             Action::Reload => Self::Reload,
             Action::Service => Self::Service,
             Action::BarFocus => Self::BarFocus,
+            Action::ChooseLayout => Self::ChooseLayout,
+            Action::CycleLayout => Self::CycleLayout,
             Action::ToggleDisplayAwake => Self::ToggleDisplayAwake,
             Action::ToggleNimble => Self::ToggleNimble,
         }

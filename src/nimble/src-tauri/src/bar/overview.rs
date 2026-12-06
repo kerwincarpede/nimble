@@ -20,6 +20,9 @@ pub(crate) struct OverviewWorkspace {
     pub showing: bool,
     pub windows: usize,
     pub chord: Option<String>,
+    pub layout: crate::tiling::tree::Mode,
+    pub zone_layout_name: Option<String>,
+    pub layout_override: bool,
     pub tiles: Vec<Tile>,
 }
 

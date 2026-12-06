@@ -107,7 +107,8 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
             const showing = chosen ?? active;
             const apps = live ? showing?.id.state?.apps ?? (showing ? [] : undefined) : undefined;
             const { gap } = displayLayout(tiling, display, known);
-            const { layout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
+            const { layout: defaultLayout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
+            const layout = (live ? showing?.id.state?.activeLayout : undefined) ?? defaultLayout;
             const barHeight = macos ? Math.max(14, Math.round(rect.height * 0.07)) : 0;
             const area = { x: 0, y: 0, width: rect.width - 8, height: rect.height - 8 - barHeight };
             const zones = layout === "zones" ? mapZones(layoutZones, display, tiling, known, area) : [];

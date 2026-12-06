@@ -43,7 +43,13 @@ name = "Mail"
 layout = "accordion"
 ```
 
-`layout` is `"tiles"` or `"accordion"`. Nimble uses the first layout it finds: the Workspace's own `layout`, then the `layout` of the `[[displays]]` rule for the display the Workspace is on, then the `layout` at the top of `tiling.toml`. A key bound to `toggle-layout` switches the focused group's layout. If you have one display and no tiled window has focus, it switches the visible Workspace's top-level layout. On macOS, Nimble saves the switch and restores it for matching open windows when you restart Nimble. The default in `tiling.toml` still applies to new layouts.
+`layout` is `"tiles"`, `"accordion"` or `"zones"`. The Workspace's default takes precedence over the display's default and the top-level layout in `tiling.toml`. You can also set a layout for a specific Workspace on a specific display.
+
+On macOS, press `⌥ T` to cycle through Tiles, Accordion and Zones on the current Workspace, or click it in the bar to choose a layout. To open the same picker from the keyboard, bind **Choose Workspace layout** in **Keys** or use `choose-layout` in `tiling.toml`. The separate `toggle-layout` command switches the focused group between Tiles and Accordion.
+
+Hold `⌘` while dragging a window to show the zones on the display under the pointer. Release the mouse on the highlighted zone to place the window and switch the destination Workspace to Zones. A drop on an occupied zone stacks the windows. Drag a window out of its zone without the modifier to float it. The Workspace stays in Zones. The Workspace remembers its layout until you choose another one or select **Use default layout**. Change or disable the drag modifier in **Layout and spacing**.
+
+In Zones, **Move left**, **Move right**, **Move up** and **Move down** use the same keys as in Tiles. The focused window moves to the neighbouring zone. If the zone is occupied, it swaps with the front window. When two zones share the same side, the move follows the longer shared edge.
 
 In **Layout and spacing**, pick a display under **Spacing** to see its default. Use **Preview layout** to compare Tiles and Accordion, and bring a sample window to the front to see which edges stay visible. This doesn't move your windows or save a layout. **Accordion offset** adjusts how much of the windows behind peeks out.
 

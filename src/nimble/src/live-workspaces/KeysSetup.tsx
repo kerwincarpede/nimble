@@ -8,7 +8,7 @@ import { recordedKey } from "../leader/triggers";
 import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
-  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
+  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
   setWrap, suggestions, unbind, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { plateStyle } from "./presentation";
@@ -25,6 +25,7 @@ const WINDOW_NAMES: Record<WindowCommand, string> = {
   "move left": "Move left", "move down": "Move down", "move up": "Move up", "move right": "Move right",
   "join left": "Join left", "join down": "Join down", "join up": "Join up", "join right": "Join right",
   previous: "Previous window", next: "Next window", "resize shrink": "Shrink", "resize grow": "Grow",
+  "choose-layout": "Choose Workspace layout", "cycle-layout": "Cycle Workspace layout",
   balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
@@ -33,6 +34,8 @@ const WINDOW_NAMES: Record<WindowCommand, string> = {
 
 const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   previous: "In layout order", next: "In layout order", "resize shrink": "By 50 points", "resize grow": "By 50 points",
+  "choose-layout": "Opens Tiles, Accordion and Zones on the Workspace bar",
+  "cycle-layout": "Switches the whole Workspace through Tiles, Accordion and Zones",
   "toggle-layout": "For the focused window’s group", "toggle-float": "Takes it out of the layout, or puts it back",
   "toggle-fullscreen": "Inside the edge gaps; press again to go back", flatten: "Puts every window back in one row",
   "bar-focus": "Arrows move, Return switches, Esc leaves",
@@ -42,8 +45,8 @@ const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
 
 const DIRECTIONS = ["left", "down", "up", "right"] as const;
 const DIRECTION_NAMES = { left: "Left", down: "Down", up: "Up", right: "Right" } as const;
-const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"], ["move", "Move", "Swap the window with its neighbour"], ["join", "Join", "Group the window with its neighbour"]] as const;
-const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble"];
+const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"], ["move", "Move", "Swap with the neighbouring window or move into an empty zone"], ["join", "Join", "Group the window with its neighbour"]] as const;
+const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble"];
 
 function cellName(cell: KeyCell): string {
   switch (cell.kind) {
@@ -208,8 +211,12 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const cellProps = (cell: KeyCell) => {
     const id = cellId(cell);
     const saved = chordsFor(tiling, cell);
-    const builtIn = cell.kind === "window" && cell.command === "toggle-nimble" && defaultToggleActive(tiling, platform);
-    const chords = builtIn ? [DEFAULT_TOGGLE_NIMBLE] : saved;
+    const builtIn = cell.kind === "window" && cell.command === "toggle-nimble" && defaultToggleActive(tiling, platform)
+      ? DEFAULT_TOGGLE_NIMBLE
+      : cell.kind === "window" && cell.command === "cycle-layout" && defaultCycleActive(tiling, platform)
+        ? DEFAULT_CYCLE_LAYOUT
+        : null;
+    const chords = builtIn ? [builtIn] : saved;
     return {
       cell, chords, platform, disabled,
       recording: recording === id,

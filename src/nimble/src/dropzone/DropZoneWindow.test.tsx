@@ -48,6 +48,25 @@ describe("DropZoneWindow", () => {
     await waitFor(() => expect(zone()).toHaveClass("dz-still"));
   });
 
+  it("shows the destination layout and highlights only the zone that will receive the drop", async () => {
+    mockCommands({});
+    render(<DropZoneWindow />);
+    const preview = {
+      layout: "Halves", workspace: "Code", switchesLayout: true,
+      zones: [{ rect: RECT, number: 1, occupants: 0 }, { rect: { ...RECT, x: 508 }, number: 2, occupants: 1 }],
+      selected: 1,
+    };
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: null, swap: false, zones: preview }));
+    expect(screen.getByText("Code · Halves")).toBeVisible();
+    expect(screen.getByText("Drop to switch to Zones")).toBeVisible();
+    expect(screen.getByText("Stack in zone 2 · 1 window").parentElement).toHaveAttribute("data-active", "true");
+    expect(screen.getByText("1").parentElement).toHaveAttribute("data-active", "false");
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: null, swap: false, zones: { ...preview, selected: 0 } }));
+    expect(screen.getByText("Place in zone 1")).toBeVisible();
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: null, swap: false }));
+    expect(screen.queryByText("Place in zone 1")).not.toBeInTheDocument();
+  });
+
   it("keeps only the states sent to its own window", async () => {
     window.history.replaceState(null, "", "/?window=dropzone&label=dropzone-0");
     mockCommands({});

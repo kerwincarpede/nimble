@@ -26,6 +26,8 @@ pub enum Action {
     Reload,
     Service,
     BarFocus,
+    ChooseLayout,
+    CycleLayout,
     ToggleDisplayAwake,
     ToggleNimble,
 }
@@ -47,6 +49,8 @@ impl Action {
             "reload" => Reload,
             "service" => Service,
             "bar-focus" => BarFocus,
+            "choose-layout" => ChooseLayout,
+            "cycle-layout" => CycleLayout,
             "toggle-display-awake" => ToggleDisplayAwake,
             "toggle-nimble" => ToggleNimble,
             _ => {

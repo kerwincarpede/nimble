@@ -1,3 +1,4 @@
+import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { barPanelFit, type BarLayout, type BarPanel, type BarPanelId } from "../api";
 import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
@@ -13,12 +14,14 @@ interface ContentProps {
   panel: BarPanel;
   displayId: string;
   onSwitch: (name: string) => void;
+  focusLayout?: boolean;
+  onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
 }
 
 const panels: Record<BarPanelId, { title: string; content: (props: ContentProps) => React.ReactNode }> = {
   overview: {
     title: "Workspaces overview",
-    content: ({ panel, displayId, onSwitch }) => <Overview data={panel.overview} displayId={displayId} onSwitch={onSwitch} />,
+    content: ({ panel, displayId, onSwitch, onLayout, focusLayout }) => <Overview data={panel.overview} displayId={displayId} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />,
   },
   cpu: {
     title: "CPU",
@@ -48,7 +51,7 @@ const panels: Record<BarPanelId, { title: string; content: (props: ContentProps)
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelHost({ panel, displayId, layout, trigger: openedBy, onSwitch }: ContentProps & {
+export function PanelHost({ panel, displayId, layout, trigger: openedBy, onSwitch, onLayout, focusLayout }: ContentProps & {
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
 }) {
@@ -141,7 +144,7 @@ export function PanelHost({ panel, displayId, layout, trigger: openedBy, onSwitc
       <PanelTitleContext value={title}>
         <div ref={body} className="bar-panel-body">
           {panel.id === "overview" && <PanelHeader title={entry.title} />}
-          {entry.content({ panel, displayId, onSwitch })}
+          {entry.content({ panel, displayId, onSwitch, onLayout, focusLayout })}
         </div>
       </PanelTitleContext>
     </section>

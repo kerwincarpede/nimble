@@ -4,7 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
 import { liveWorkspaces } from "../live-workspaces/api";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barPanelClose, barPanelOpen, barRelease, barState, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { CentreWing } from "./centre-wing/CentreWing";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
@@ -57,6 +57,7 @@ function Bar() {
   const [keyboard, setKeyboard] = useState(false);
   const passing = useRef(false);
   const bar = useRef<HTMLElement>(null);
+  const [focusLayout, setFocusLayout] = useState(false);
   const [panelTrigger, setPanelTrigger] = useState<HTMLButtonElement | null>(null);
   const panel = state?.panel;
   const active = presetValues(state?.display.preset);
@@ -166,7 +167,10 @@ function Bar() {
       return barPanelOpen(id);
     });
   };
-  const toggleOverview = (trigger: HTMLButtonElement) => togglePanel("overview", trigger);
+  const toggleOverview = (trigger: HTMLButtonElement) => {
+    setFocusLayout(false);
+    togglePanel("overview", trigger);
+  };
   const switchTo = (name: string) => run(liveWorkspaces({ kind: "manage", action: { switch: name } }));
 
   const switchFromOverview = (name: string) => changePanel(async () => {
@@ -271,6 +275,14 @@ function Bar() {
       if (disposed) return;
       passing.current = false;
       setKeyboard(true);
+      if (payload === "layout") {
+        const trigger = bar.current?.querySelector<HTMLButtonElement>(".bar-workspace[aria-current]");
+        if (!trigger) return;
+        if (openPanel.current?.id !== "overview") trigger.click();
+        setFocusLayout(true);
+        bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();
+        return;
+      }
       if (document.activeElement?.closest(".bar-panel")) return;
       const buttons = Array.from(bar.current?.querySelectorAll<HTMLButtonElement>(FOCUS_STOPS) ?? []);
       const start = payload === "first" ? buttons[0]
@@ -414,6 +426,8 @@ function Bar() {
       layout={display.layout}
       trigger={panelTrigger}
       onSwitch={switchFromOverview}
+      onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
+      focusLayout={focusLayout}
     />
   );
 

@@ -116,3 +116,9 @@
 .ws-layout-preview.zones i { inset: 5px 68% 5px 5px; border-style: dashed; }
 .ws-layout-preview.zones i:nth-child(2) { left: 35%; right: 35%; }
 .ws-layout-preview.zones i:last-child { left: 68%; right: 5px; }
+
+.ws-zone-drag-key {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
