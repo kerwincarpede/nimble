@@ -229,6 +229,7 @@ li.dragging > .node { background: var(--surface); box-shadow: var(--pop); }
 .ikeys { display: flex; gap: 4px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-3); align-items: center; }
 
 .lc-resizer { position: relative; cursor: col-resize; touch-action: none; user-select: none; background: linear-gradient(to right, transparent 4px, var(--line) 4px 5px, transparent 5px); }
+.lc-resizer + .lc-col { border-left: 0; }
 .lc-split { position: relative; z-index: 2; flex: none; height: 9px; margin: -5px 0 -4px; cursor: row-resize; touch-action: none; user-select: none; }
 .lc-split:focus-visible { outline: none; }
 .lc.dragging { user-select: none; cursor: row-resize; }
