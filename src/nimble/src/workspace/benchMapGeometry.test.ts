@@ -17,19 +17,19 @@ describe("Bench map", () => {
     expect(closestSetup([], ["built-in"])).toBeNull();
   });
 
-  it("keeps relative position, scale and aspect ratios for connected displays", () => {
+  it("keeps left-to-right order, scale and aspect ratios for connected displays", () => {
     const displays: WorkspaceDisplay[] = [
       { id: "portrait", name: "Portrait", primary: false, workArea: { x: -900, y: -300, width: 900, height: 1800 } },
       { id: "laptop", name: "Laptop", primary: true, workArea: { x: 0, y: 0, width: 1600, height: 1000 } },
     ];
     const layout: SavedLayout = { platform: "macos", displays: ["laptop", "portrait"], placements: [] };
-    const { exact, width, height, screens } = displayGeometry(layout, displays);
-    expect({ exact, width, height }).toEqual({ exact: true, width: 2500, height: 1800 });
-    expect(screens[0].bounds.x).toBe(36);
-    expect(screens[0].bounds.y).toBeCloseTo(16.67);
-    expect(screens[0].ratio).toBe(1.6);
-    expect(screens[1].bounds).toEqual({ x: 0, y: 0, width: 36, height: 100 });
-    expect(screens[1].ratio).toBe(0.5);
+    const { exact, span, screens } = displayGeometry(layout, displays);
+    expect(exact).toBe(true);
+    expect(screens.map(({ id, scale, ratio }) => ({ id, scale, ratio }))).toEqual([
+      { id: "portrait", scale: 1, ratio: 0.5 },
+      { id: "laptop", scale: 1000 / 1800, ratio: 1.6 },
+    ]);
+    expect(span).toBeCloseTo(0.5 + 1600 / 1800);
 
     const preview = displayGeometry({ ...layout, displayNames: { portrait: "My portrait" } }, [displays[1]]);
     expect(preview.exact).toBe(false);

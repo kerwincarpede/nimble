@@ -65,6 +65,19 @@ pub(crate) fn desk_names(value: Option<&serde_json::Value>) -> Result<Vec<String
         .collect())
 }
 
+pub(crate) fn desk_colors(
+    value: Option<&serde_json::Value>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let named = desk_config::Config::parse(value)?.named;
+    Ok(named
+        .iter()
+        .enumerate()
+        .filter_map(|(index, desk)| {
+            Some((desk.name.clone(), desk_config::desk_color(&named, index)?))
+        })
+        .collect())
+}
+
 #[cfg(unix)]
 mod actions;
 #[cfg(unix)]

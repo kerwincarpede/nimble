@@ -56,13 +56,15 @@ export function Canvas({ profile, layout, live, platform, excluded: excludedApps
               {layout.placements.filter((placement) => placement.displayId === display.id).map((placement) => {
                 const item = profile.items.find(({ id }) => id === placement.itemId);
                 if (!item) return null;
+                const target = item.targets[platform];
+                const appId = target.type === "app" ? target.app : undefined;
                 const excluded = isExcludedItem(excludedApps, platform, item);
                 const style = { left: `${placement.rect.x}%`, top: `${placement.rect.y}%`, width: `${placement.rect.width}%`, height: `${placement.rect.height}%` };
                 const suffix = excluded ? EXCLUDED_LABEL : placement.desk ?? "No Workspace";
                 const body = (
                   <>
                     <span className="wr-bar">{excluded ? <Icon name="exclude" /> : <><i /><i /><i /></>}{item.label}{!mini && ` · ${suffix}`}</span>
-                    <span className="wr-body"><AppTile name={item.label} size={mini ? 14 : 20} /></span>
+                    <span className="wr-body"><AppTile name={item.label} app={appId} size={mini ? 14 : 20} /></span>
                   </>
                 );
                 return onSelect ? (
@@ -163,7 +165,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
         <p className="sub">Optional. Save where each app's window goes for a set of displays. When you launch, Nimble uses the setup that matches the displays you have connected.</p>
       </div>
       <p className="sub">With window management on macOS, windows join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
-      <WorkspacePicker label="Landing Workspace" empty="No landing Workspace" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
+      <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
       {current && ambiguousPlacements(profile, current.layout).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
       <div className="setups" role="tablist" aria-label="Display setups">
         {mine.map(({ layout }, index) => (
@@ -213,6 +215,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
                 {apps.length ? apps.map((app) => {
                   const placed = current.layout.placements.find((p) => p.itemId === app.id);
                   const excluded = isExcludedItem(excludedApps, platform, app);
+                  const target = app.targets[platform];
                   const on = !!placed && placed.id === selected;
                   return (
                     <button
@@ -224,7 +227,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
                       title={excluded ? EXCLUDED_LABEL : undefined}
                       onClick={() => pickApp(app.id)}
                     >
-                      <AppTile name={app.label} size={22} />
+                      <AppTile name={app.label} app={target.type === "app" ? target.app : undefined} size={22} />
                       {app.label}
                       <small>{excluded ? EXCLUDED_LABEL : placed ? layoutTopologyLabel({ ...current.layout, displays: [placed.displayId] }, displays?.displays ?? []) : "not placed"}</small>
                     </button>

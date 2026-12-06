@@ -1,9 +1,10 @@
 import FileText from "../app/FileText";
+import { Icon } from "../app/icons";
 import type { SaveState } from "./useWorkspaces";
 
 export function BenchSaveStatus({ save }: { save: SaveState }) {
-  if (save.state === "saved") return <span>changes save as you go</span>;
-  if (save.state === "saving") return <span>saving…</span>;
+  if (save.state === "saved") return <span className="bench-saved"><Icon name="check" />Saved</span>;
+  if (save.state === "saving") return <span>Saving…</span>;
   const message = save.state === "waiting" ? `not saved yet: ${save.problem}` : `not saved: ${save.message}`;
   return <span className="bad"><FileText text={message} /></span>;
 }

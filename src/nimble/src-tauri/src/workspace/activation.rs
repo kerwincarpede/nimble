@@ -1744,6 +1744,7 @@ mod tests {
                 height: 1000,
             },
             primary: true,
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }];
@@ -1899,6 +1900,7 @@ mod tests {
                 height: 1440,
             },
             primary: true,
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }];
@@ -2043,6 +2045,7 @@ mod tests {
                     height: 1080,
                 },
                 primary: true,
+                screen: Default::default(),
                 #[cfg(target_os = "macos")]
                 app_kit: None,
             }],
@@ -2272,6 +2275,7 @@ mod tests {
                 height: 800,
             },
             primary: true,
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }];

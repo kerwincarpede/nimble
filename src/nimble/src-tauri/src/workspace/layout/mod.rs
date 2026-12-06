@@ -142,9 +142,18 @@ pub(super) struct Display {
     pub(super) name: String,
     pub(super) work_area: Rect,
     pub(super) primary: bool,
+    #[serde(flatten)]
+    pub(super) screen: Screen,
     #[cfg(target_os = "macos")]
     #[serde(skip)]
     pub(super) app_kit: Option<AppKitDisplay>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Screen {
+    pub(super) built_in: bool,
+    pub(super) resolution: Option<(i32, i32)>,
 }
 
 #[cfg(target_os = "macos")]
@@ -1165,6 +1174,7 @@ mod tests {
                 height,
             },
             primary,
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }

@@ -23,7 +23,7 @@ use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
 
-use super::{AppKitDisplay, Display, Rect, RunningApp, Window, WindowAccess};
+use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -192,6 +192,13 @@ fn displays_on_main() -> Result<Vec<Display>, String> {
                 name: screen.localizedName().to_string(),
                 work_area,
                 primary: index == 0,
+                screen: Screen {
+                    built_in: core_graphics::display::CGDisplay::new(raw_id).is_builtin(),
+                    resolution: Some((
+                        screen.frame().size.width as i32,
+                        screen.frame().size.height as i32,
+                    )),
+                },
                 app_kit: Some(AppKitDisplay {
                     index,
                     built_in: core_graphics::display::CGDisplay::new(raw_id).is_builtin(),

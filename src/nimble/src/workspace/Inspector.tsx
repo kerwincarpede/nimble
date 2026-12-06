@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
+import { FoldControl } from "../leader/foldControl";
 import PanelRow from "../leader/PanelRow";
 import { useLeaders } from "../leader/useLeaders";
 import { workspacePaths } from "../leader/triggers";
@@ -15,19 +18,22 @@ import { Adder, AddMenu } from "./AddItem";
 import BenchDetails from "./BenchDetails";
 import BenchMap, { type BenchSelection } from "./BenchMap";
 import { closestSetup } from "./benchMapGeometry";
+import { DeskTag } from "./DeskTag";
 import { WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
 import BenchOrder from "./BenchOrder";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import Plate from "./Plate";
 import {
-  appsOf, canRearrange, canRerunOnSwitch, duplicateName, metaLine, moveItem, plural, removeProfileItem, restoreProfileItem, toggleProfileRerun, type AddKind,
+  appsOf, canRearrange, canRerunOnSwitch, duplicateName, moveItem, plural, removeProfileItem, restoreProfileItem, toggleProfileRerun, type AddKind,
 } from "./profile";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
 import { sameTopology } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
 import type { SaveState } from "./useWorkspaces";
+
+const ADD_TITLES: Record<AddKind, string> = { app: "Choose apps", folder: "Add a folder", url: "Add a website", command: "Add a command" };
 
 interface Props {
   profile: Profile;
@@ -43,6 +49,7 @@ interface Props {
   onDiscardEdits: () => void;
   health: (item: Profile["items"][number]) => Health;
   activation: Activation | null;
+  failures: Map<string, string>;
   running: boolean;
   busy: boolean;
   arrive: boolean;
@@ -107,11 +114,15 @@ export default function Inspector(props: Props) {
   const blocked = running || busy || save.state !== "saved" || !!props.damaged;
   const rearrange = canRearrange(profile, platform, wayland);
   const runBlocked = props.damaged ?? (save.state !== "saved" ? "Save your changes before running the Bench." : null);
-  const launchHint = runBlocked ?? "Open the items in order and arrange their windows.";
-  const switchHint = runBlocked ?? "Open missing apps without moving open windows. Other items run again only when chosen.";
-  const rearrangeHint = runBlocked ?? (rearrange ? "Move open windows into place without opening anything new."
-    : wayland ? "Add a compositor command to rearrange windows on Wayland." : "Save a window position on this platform to rearrange.");
-
+  const launchHint = runBlocked ?? "Opens everything in order, then puts each window in its saved place.";
+  const switchHint = runBlocked ?? "Opens only what isn't running. Open windows stay where they are.";
+  const rearrangeHint = runBlocked ?? (rearrange ? "Moves open windows back to their saved places. Opens nothing."
+    : wayland ? "Add a compositor command to rearrange windows on Wayland." : "Save a window position first.");
+  const [hinted, setHinted] = useState<"launch" | "switch" | "rearrange">("launch");
+  const hints = { launch: launchHint, switch: switchHint, rearrange: rearrangeHint };
+  const hintOn = (mode: keyof typeof hints) => ({
+    onMouseEnter: () => setHinted(mode), onFocus: () => setHinted(mode), onMouseLeave: () => setHinted("launch"), onBlur: () => setHinted("launch"),
+  });
 
   useLayoutEffect(() => {
     if (renaming) {
@@ -233,13 +244,16 @@ export default function Inspector(props: Props) {
     toast(`Removed ${item.label}`, "info", { label: "Undo", run: () => props.onEdit((current) => restoreProfileItem(current, profile, item)) });
   };
 
-  const hasPositions = !wayland && !!layout?.placements.length;
+  const hasApps = !wayland && appsOf(profile.items, platform).length > 0;
+  const placed = wayland ? 0 : layout?.placements.filter(({ itemId }) => profile.items.some(({ id }) => id === itemId)).length ?? 0;
+  const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
         itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays}
-        excluded={excluded} health={props.health} selected={selected?.itemId} onSelect={selectItem}
+        excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem}
         onReorder={(items) => props.onChange({ ...profile, items })} add={<AddMenu onChoose={setAdding} />}
-        editor={adding && <Adder
+        editor={adding && createPortal(<Dialog title={ADD_TITLES[adding]} eyebrow={profile.name}
+          className={adding === "app" ? "bench-app-dialog" : "bench-add-dialog"} onClose={() => setAdding(null)}><div className="dlg-body"><Adder bare
           kind={adding}
           taken={appsOf(profile.items, platform)}
           onClose={() => setAdding(null)}
@@ -253,7 +267,7 @@ export default function Inspector(props: Props) {
             setAdding(null);
             toast(`Added ${plural(items.length, "app")} to ${profile.name}`);
           }}
-        />} />
+        /></div></Dialog>, document.body)} />
   );
   const arrangement = (
       <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} runSetup={runSetup} excluded={excluded} selected={selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null} onSelect={revealDetails}
@@ -270,7 +284,7 @@ export default function Inspector(props: Props) {
 
   const details = (
       <aside className={`bench-details${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
-        hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench details"}
+        hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench settings"}
         style={props.compact ? { "--bench-pinned-height": `${pinnedHeight}px` } as CSSProperties : undefined}
         onKeyDown={(event) => {
           if (event.key === "Escape" && (props.compact || selectedItem)) {
@@ -282,29 +296,37 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm ghost" aria-expanded={sheetExpanded} onClick={() => setSheetExpanded(!sheetExpanded)}>
             <Icon name={sheetExpanded ? "down" : "up"} />{sheetExpanded ? "Shrink details" : "Expand details"}
           </button>
-          <button type="button" className="icon-btn" aria-label={selectedItem ? "Close item details" : "Close Bench settings"} onClick={closeDetails}><Icon name="x" /></button>
+          <button type="button" className="btn sm" onClick={closeDetails}>Done</button>
         </header>}
-        {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} compact={props.compact} layout={layout} placement={placement}
-          displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} heading={detailsHeading}
+        {!props.compact && <div className="bench-details-top">
+          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button><kbd className="kc xs" title="Escape also goes back">esc</kbd></>
+            : <p className="bench-eyebrow">Bench settings</p>}
+          <FoldControl.Consumer>{(fold) => fold}</FoldControl.Consumer>
+        </div>}
+        {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} layout={layout} placement={placement}
+          displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} failure={props.failures.get(selectedItem.id)} heading={detailsHeading}
           onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
-          onTarget={(targetPlatform, target, label) => setTarget(selectedItem, targetPlatform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
+          onTarget={(target, label) => setTarget(selectedItem, platform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
           onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
-          onRemove={() => removeItem(selectedItem)} onClose={closeDetails} onAdjust={adjust}
+          onRemove={() => removeItem(selectedItem)} onAdjust={adjust}
           onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
-          onMove={(end) => props.onEdit((current) => {
+          onMove={(to) => props.onEdit((current) => {
             const from = current.items.findIndex(({ id }) => id === selectedItem.id);
-            const to = end === "first" ? 0 : current.items.length - 1;
             return { ...current, items: moveItem(current.items, from, to) };
           })} />
         : <>
-          <section className="wi-sec" aria-label="Bench settings">
-            <h2 ref={settingsHeading} tabIndex={-1} className="bench-section-title">When it finishes</h2>
-            <WorkspacePicker label="Landing Workspace" empty="No landing Workspace" names={props.deskNames ?? null} value={profile.landingDesk}
+          <section aria-label="When it finishes">
+            <h2 ref={settingsHeading} tabIndex={-1}>When it finishes</h2>
+            <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={props.deskNames ?? null} value={profile.landingDesk}
               onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
-            <p className="sub">Nimble shows this Workspace after a launch or switch.</p>
+            <p className="bench-help">After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place.</p>
           </section>
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
           <Activity profileId={profile.id} version={props.activityVersion} />
+          {!props.compact && <section className="row">
+            <button type="button" className="btn sm" onClick={props.onDuplicate}><Icon name="copy" />Duplicate</button>
+            <button type="button" className="btn sm danger" onClick={remove}><Icon name="trash" />Delete…</button>
+          </section>}
         </>}
       </aside>
   );
@@ -362,27 +384,29 @@ export default function Inspector(props: Props) {
             </h1>
           )}
           <p className="wi-meta" role="status">
-            {metaLine(profile, platform, wayland)} · <BenchSaveStatus save={save} />
+            {plural(profile.items.length, "thing")}{placed > 0 && ` · ${plural(placed, "window")} placed`} · <BenchSaveStatus save={save} />
           </p>
         </div>
       </div>
       <div className="wi-actions" role="group" aria-label="Run this Bench">
-        <button type="button" className="btn ink" disabled={blocked || !profile.items.length} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
-          <Icon name="play" />
+        <button type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
+          <Icon name="launch" />
           Launch
         </button>
-        <button type="button" className="btn" disabled={blocked || !profile.items.length} title={switchHint} aria-description={switchHint} onClick={props.onSwitch}>
-          <Icon name="launch" />
+        <button type="button" className="btn" disabled={blocked || !profile.items.length} {...hintOn("switch")} title={switchHint} aria-description={switchHint} onClick={props.onSwitch}>
+          <Icon name="follow" />
           Switch
         </button>
-        <button type="button" className="btn" disabled={blocked || !rearrange} title={rearrangeHint} aria-description={rearrangeHint} onClick={props.onRearrange}>
-          <Icon name="rearrange" />
+        <button type="button" className="btn" disabled={blocked || !rearrange} {...hintOn("rearrange")} title={rearrangeHint} aria-description={rearrangeHint} onClick={props.onRearrange}>
+          <Icon name="tiles" />
           Rearrange
         </button>
         <Menu label={`More for ${profile.name}`} className="icon-btn" align="end" items={[
-          { label: "Bench settings", icon: "config", onSelect: openSettings },
+          { label: "Rename", icon: "edit", onSelect: startRename },
+          ...(props.compact ? [{ label: "Bench settings", icon: "config" as const, onSelect: openSettings }] : []),
+          { label: wayland ? "Compositor command…" : "Arrange windows…", icon: "tiles", onSelect: adjust },
           { label: "Duplicate", icon: "copy", onSelect: props.onDuplicate },
-          { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: () => { setSelected(null); setSheetOpen(false); setDeleting(true); } },
+          { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: remove },
         ]}><Icon name="more" /></Menu>
       </div>
       </header>
@@ -393,6 +417,7 @@ export default function Inspector(props: Props) {
       </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
+      <p className="bench-hint">{hints[hinted]}{hinted === "launch" && !runBlocked && profile.landingDesk && <> You finish in <DeskTag name={profile.landingDesk} />.</>}</p>
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
@@ -402,8 +427,8 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm" autoFocus onClick={() => setDeleting(false)}>Keep</button>
         </div>
       )}
-      <div className={`bench-board${hasPositions ? " has-positions" : ""}`}>
-        {hasPositions ? [arrangement, order] : [order, arrangement]}
+      <div className={`bench-board${placed ? " has-positions" : ""}`}>
+        {hasApps ? [arrangement, order] : [order, arrangement]}
       </div>
       </div>
       {props.compact && details}

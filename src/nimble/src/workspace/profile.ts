@@ -72,6 +72,20 @@ export function canRearrange(profile: Profile, platform: Platform, wayland: bool
 
 export const TARGET_ICONS: Record<Exclude<Target["type"], "unavailable" | "app">, IconName> = { folder: "folder", url: "url", urls: "url", command: "cmd" };
 
+export const KIND_NAMES: Record<Target["type"], string> = {
+  app: "App",
+  folder: "Folder",
+  url: "Website",
+  urls: "Websites",
+  command: "Command",
+  unavailable: "Not set up here",
+};
+
+export function nth(count: number): string {
+  const teen = count % 100 >= 11 && count % 100 <= 13;
+  return `${count}${(!teen && ["th", "st", "nd", "rd"][count % 10]) || "th"}`;
+}
+
 export function canRerunOnSwitch(target: Target): boolean {
   return target.type === "folder" || target.type === "url" || target.type === "urls" || target.type === "command";
 }

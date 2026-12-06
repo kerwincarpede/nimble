@@ -36,6 +36,8 @@ export interface WorkspaceDisplay {
   name: string;
   workArea: DisplayRect;
   primary: boolean;
+  builtIn?: boolean;
+  resolution?: [number, number] | null;
 }
 
 export interface Displays {
@@ -187,6 +189,7 @@ export type WorkspaceRequest =
   | { kind: "load" }
   | { kind: "displays" }
   | { kind: "deskNames" }
+  | { kind: "deskColors" }
   | { kind: "appRules" }
   | { kind: "excludedApps"; apps: AppId[] }
   | { kind: "saveAppRule"; folder: string; basedOn: string; change: RuleChange }
@@ -199,6 +202,7 @@ export type WorkspaceRequest =
   | { kind: "save"; config: WorkspaceConfig; folder: string; basedOn: string }
   | { kind: "apps" }
   | { kind: "checkApps"; apps: AppId[] }
+  | { kind: "appIcons"; apps: AppId[] }
   | { kind: "bundleNames"; bundleIds: string[] }
   | { kind: "openWindows" }
   | { kind: "activity"; profileId: string };
@@ -208,6 +212,7 @@ export interface WorkspaceResults {
   load: WorkspaceSnapshot;
   displays: Displays;
   deskNames: string[];
+  deskColors: Record<string, string>;
   appRules: AppRulesSnapshot;
   excludedApps: boolean[];
   saveAppRule: AppRulesSnapshot;
@@ -220,6 +225,7 @@ export interface WorkspaceResults {
   save: WorkspaceSnapshot;
   apps: InstalledApp[];
   checkApps: boolean[];
+  appIcons: (string | null)[];
   bundleNames: (string | null)[];
   openWindows: OpenWindows;
   activity: ActivityEntry[];

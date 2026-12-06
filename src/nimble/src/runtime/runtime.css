@@ -42,3 +42,5 @@
 .app-pick[aria-pressed="true"] { border-color: var(--accent-edge); background: var(--accent-soft); }
 .app-picker-batch { display: grid; gap: 8px; }
 .app-picker-batch ul { list-style: none; margin: 0; padding: 0; }
+.tile.app-icon { display: block; background: none; object-fit: contain; }
+.adder.bare { padding: 0; border: 0; border-radius: 0; background: none; animation: none; }

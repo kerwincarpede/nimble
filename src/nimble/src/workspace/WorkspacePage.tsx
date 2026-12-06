@@ -10,6 +10,7 @@ import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
 import { workspace, type Displays, type Profile } from "./api";
 import Arrange from "./Arrange";
+import { DeskColors } from "./deskColors";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import { healthOf, needsAttention, useHealthChecks } from "./health";
 import Inspector from "./Inspector";
@@ -24,6 +25,7 @@ import { openConfigFile } from "../runtime/editor";
 import { runtime } from "../runtime/api";
 import FileText from "../app/FileText";
 import "./workspace.css";
+import "./benches.css";
 
 interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
@@ -48,6 +50,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     remember("nimble.benches.detailsFolded", String(folded));
   };
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
+  const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
   useEffect(() => {
@@ -72,6 +75,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     workspace({ kind: "deskNames" })
       .then((names) => { if (current) setDeskNames(names ?? null); })
       .catch(() => { if (current) setDeskNames(null); });
+    workspace({ kind: "deskColors" }).then((colors) => { if (current) setDeskColors(colors ?? {}); }).catch(() => {});
     return () => { current = false; };
   }, [snapshot?.revision]);
 
@@ -82,7 +86,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
   const runCount = runInProgress ? `${settledCount(run)}/${run.items.length}` : null;
-  const attention = profiles.filter((profile) => profile.items.some((item) => needsAttention(health(item))));
+  const lastRun = activation.activation;
+  const failures = new Map(lastRun?.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
+  const issuesOf = (profile: Profile) => profile.items.filter((item) => needsAttention(health(item)) || (lastRun?.profileId === profile.id && failures.has(item.id))).length;
+  const attention = profiles.filter((profile) => issuesOf(profile) > 0);
 
   const profileChange = (next: Profile, options?: { quiet?: boolean }) => change((list) => list.map((profile) => (profile.id === next.id ? next : profile)), options);
 
@@ -130,7 +137,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     }
   };
   const editAsCode = (
-    <button type="button" className="btn sm" disabled={!workspacesSettled(save)} title={!workspacesSettled(save) ? "Wait for your changes to save first" : undefined} onClick={() => void openCode()}>Open in editor</button>
+    <button type="button" className="btn sm ghost" disabled={!workspacesSettled(save)} title={!workspacesSettled(save) ? "Wait for your changes to save first" : "Open in editor"} onClick={() => void openCode()}><Icon name="code" />Open in editor</button>
   );
   const codeNotice = codeError && <p className="msg bad" role="alert"><FileText text={codeError} /></p>;
 
@@ -166,6 +173,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   }
 
   return (
+    <DeskColors value={deskColors}>
     <div className={`benches-page${compact ? " compact" : ""}`}>
       <PanelRow panel="benches-library" compact={compact} foldedBadge={runCount} minRemaining={520 + (detailsFolded ? 36 : 309)} first={(fold) => (
       <aside className="list-pane" aria-label="Benches">
@@ -177,7 +185,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
           </div>
         </div>
         {codeNotice}
-        <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")}</p>
+        <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")} · recipes you run</p>
         {attention.length > 0 && (
           <button type="button" className="health-sum" onClick={() => setSelected(attention[0].id)}>
             <Icon name="warn" />
@@ -188,31 +196,30 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
         <ul className="wsl" aria-label="Bench list">
           {profiles.map((profile) => {
             const keys = workspacePaths(config?.leaders ?? [], profile.id).find((path) => path.mode === "activate");
-            const issues = profile.items.filter((item) => needsAttention(health(item))).length;
+            const issues = issuesOf(profile);
             const mine = runInProgress && run.profileId === profile.id ? run : null;
             const damaged = snapshot.profileErrors[profile.id];
             return (
-              <li key={profile.id}>
+              <li key={profile.id} className={profile.id === current?.id ? "on" : undefined}>
                 <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, wayland)}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} onClick={() => setSelected(profile.id)}>
                   <Plate profile={profile} />
                   <span className="wsr-txt">
                     <b>{profile.name}</b>
-                    <small>{damaged ? "Needs fixing" : metaLine(profile, platform, wayland)}</small>
+                    <small className={(damaged || issues) && !mine ? "warn" : undefined}>{mine ? `${settledCount(mine)} of ${mine.items.length}` : damaged ? "Needs fixing" : issues ? "Needs attention" : plural(profile.items.length, "thing")}</small>
                   </span>
                   <span className="wsr-end">
                     {keys?.keys.map((key, index) => <kbd key={index} className="kc xs">{key}</kbd>)}
-                    {(issues > 0 || damaged) && <span className="hdot" title={damaged ?? `${plural(issues, "item")} ${issues === 1 ? "needs" : "need"} attention`} />}
                   </span>
                   {mine && <span className="rowprog" aria-hidden="true"><i style={{ width: `${(settledCount(mine) / Math.max(1, mine.items.length)) * 100}%` }} /></span>}
                 </button>
                 <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || save.state !== "saved" || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
-                  <Icon name="play" />
+                  <Icon name="launch" />
                 </button>
               </li>
             );
           })}
         </ul>
-        <div className="lp-foot">{editAsCode}</div>
+        <div className="lp-foot">{editAsCode}<p>Benches live in <code>benches.toml</code>. Selecting one never runs it.</p></div>
       </aside>
       )} second={current && (
             <Inspector
@@ -229,6 +236,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               onDiscardEdits={() => void discard()}
               health={health}
               activation={run}
+              failures={lastRun?.profileId === current.id ? failures : new Map<string, string>()}
               running={running}
               busy={activation.busy}
               arrive={arrived === current.id}
@@ -269,5 +277,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
         </Dialog>
       )}
     </div>
+    </DeskColors>
   );
 }

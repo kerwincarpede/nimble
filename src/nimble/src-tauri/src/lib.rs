@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::Manager;
 
+mod app_icon;
 pub mod appearance;
 pub mod background;
 mod bar;

@@ -102,7 +102,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         >
           <Grip />
         </button>
-        {target.type === "app" ? <AppTile name={item.label} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TARGET_ICONS[target.type]} /></span>}
+        {target.type === "app" ? <AppTile name={item.label} app={target.app} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TARGET_ICONS[target.type]} /></span>}
         <div className="item-txt">
           <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on switch</span>}</b>
           <span>{summary}</span>
@@ -151,6 +151,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
             <TargetFields
               target={target}
               platform={platform}
+              dropdown
               onChange={(next) => onChange({ ...item, targets: { ...item.targets, [platform]: next } })}
             />
           </div>

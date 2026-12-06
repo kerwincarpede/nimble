@@ -1,7 +1,7 @@
 import type { DisplayRect, Placement, SavedLayout, WorkspaceDisplay } from "./api";
 import { displayLabel, presetOf } from "./layouts";
 
-export const WINDOW_TITLE_HEIGHT = 16;
+export const WINDOW_TITLE_HEIGHT = 17;
 
 export function closestSetup(layouts: SavedLayout[], connectedIds: string[]): number | null {
   const connected = new Set(connectedIds);
@@ -16,30 +16,32 @@ export function closestSetup(layouts: SavedLayout[], connectedIds: string[]): nu
 }
 
 export function displayGeometry(layout: SavedLayout, live: WorkspaceDisplay[]) {
-  const known = layout.displays.map((id) => live.find((display) => display.id === id && display.workArea.width > 0 && display.workArea.height > 0));
-  const exact = known.every(Boolean);
-  let nextX = 0;
-  const screens = layout.displays.map((id, index) => {
-    const physical = known[index]?.workArea;
-    const size = physical ?? { x: 0, y: 0, width: 1600, height: 1000 };
-    const rect = exact ? size : { ...size, x: nextX, y: 0 };
-    nextX += rect.width + 120;
-    return { id, name: displayLabel(id, layout, live), rect, connected: !!known[index] };
-  });
-  const left = Math.min(...screens.map(({ rect }) => rect.x), Infinity);
-  const top = Math.min(...screens.map(({ rect }) => rect.y), Infinity);
-  const width = Math.max(1, ...screens.map(({ rect }) => rect.x + rect.width - left));
-  const height = Math.max(1, ...screens.map(({ rect }) => rect.y + rect.height - top));
+  const screens = layout.displays.map((id) => {
+    const display = live.find((other) => other.id === id && other.workArea.width > 0 && other.workArea.height > 0);
+    const { x, y, width, height } = display?.workArea ?? { x: Infinity, y: 0, width: 1600, height: 1000 };
+    return {
+      id, name: displayLabel(id, layout, live), x, y, height, ratio: width / height, connected: !!display,
+      builtIn: !!display?.builtIn, resolution: display?.resolution?.join(" × ") ?? null,
+    };
+  }).sort((left, right) => left.x === right.x ? left.y - right.y : left.x - right.x);
+  const tallest = Math.max(1, ...screens.map(({ height }) => height));
+  const scaled = screens.map(({ height, ...screen }) => ({ ...screen, scale: height / tallest }));
   return {
-    exact,
-    width,
-    height,
-    screens: screens.map(({ rect, ...screen }) => ({
-      ...screen,
-      ratio: rect.width / rect.height,
-      bounds: { x: (rect.x - left) * 100 / width, y: (rect.y - top) * 100 / height, width: rect.width * 100 / width, height: rect.height * 100 / height },
-    })),
+    exact: scaled.every(({ connected }) => connected),
+    span: scaled.reduce((total, { scale, ratio }) => total + scale * ratio, 0),
+    screens: scaled,
   };
+}
+
+const SHORT_POSITIONS: Record<string, string> = {
+  "Left half": "Left ½", "Right half": "Right ½", "Top half": "Top ½", "Bottom half": "Bottom ½",
+  "Left third": "Left ⅓", "Centre third": "Centre ⅓", "Right third": "Right ⅓", "Left two-thirds": "Left ⅔", "Right two-thirds": "Right ⅔",
+  "Top-left quarter": "Top left ¼", "Top-right quarter": "Top right ¼", "Bottom-left quarter": "Bottom left ¼", "Bottom-right quarter": "Bottom right ¼",
+};
+
+export function shortPosition(rect: Placement["rect"]) {
+  const name = presetOf(rect)?.name;
+  return name ? SHORT_POSITIONS[name] ?? name : "Custom";
 }
 
 export function rectStyle(rect: DisplayRect) {

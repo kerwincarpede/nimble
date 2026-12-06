@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../app/icons";
+import { FoldControl } from "./foldControl";
 import { doublePress } from "./doublePress";
 import { forget, remember, remembered } from "./storage";
 
@@ -128,7 +129,7 @@ export default function PanelRow({ panel, first, second, compact = false, folded
     </button>
   );
   const firstPanel = <Fragment key="first">{typeof first === "function" ? first(foldControl) : first}</Fragment>;
-  const secondPanel = <Fragment key="second">{second}</Fragment>;
+  const secondPanel = <FoldControl key="second" value={foldControl}>{second}</FoldControl>;
   if (fold && folded && !compact) {
     const foldedRail = railContent ? <div ref={railBox} className="lc-rail-box">
       <button type="button" className="icon-btn lc-rail-expand" aria-expanded={false} aria-label={`Show ${foldLabel}`} title={`Show ${foldLabel}`} onClick={() => toggle(false)}>
@@ -189,7 +190,7 @@ export default function PanelRow({ panel, first, second, compact = false, folded
           event.stopPropagation();
         }}
       />}
-      {fold && !firstFolds && !(panel === "benches-details" && compact) ? (
+      {fold && !firstFolds && panel !== "benches-details" ? (
         <div className="lc-col">
           <div className="lc-col-head">
             <span>{fold}</span>

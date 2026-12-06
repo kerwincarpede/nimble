@@ -175,7 +175,7 @@ describe("Items", () => {
     const done = screen.getByRole("button", { name: "Done editing Docs" });
     expect(done).toHaveAttribute("aria-expanded", "true");
     expect(done).toHaveTextContent("Done");
-    expect(screen.getByLabelText("macOS (this computer)")).toHaveValue("url");
+    expect(screen.getByLabelText("macOS (this computer)")).toHaveTextContent("Website");
     expect(screen.queryByLabelText("Windows")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Linux")).not.toBeInTheDocument();
 
@@ -190,7 +190,7 @@ describe("Items", () => {
     render(<Harness initial={[action("docs", "Docs", {})]} health={() => ({ kind: "off", text: "Not set up on macOS" })} />);
     fireEvent.click(screen.getByRole("button", { name: "Set it up" }));
     expect(screen.queryByRole("button", { name: "Set it up" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("macOS (this computer)")).toHaveValue("unavailable");
+    expect(screen.getByLabelText("macOS (this computer)")).toHaveTextContent("Not set up");
   });
 
   it("offers another app when this one isn't installed", async () => {
@@ -214,7 +214,7 @@ describe("Items", () => {
       { quiet: false },
     );
     expect(screen.queryByLabelText("Search apps")).not.toBeInTheDocument();
-    expect(calls.map(({ payload }) => payload)).toEqual([{ request: { kind: "apps" } }]);
+    expect(calls.map(({ payload }) => payload)).toContainEqual({ request: { kind: "apps" } });
   });
 
   it("closes the app picker, and removes the missing app from its warning", async () => {
@@ -235,7 +235,7 @@ describe("Items", () => {
     render(<Harness initial={[app]} host={{ platform: "windows", wayland: false }} health={() => ({ kind: "missing", text: "Not installed on this PC" })} />);
     expect(screen.getByText("Code isn't installed on this PC. Nimble skips it when you launch.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit Code" }));
-    expect(screen.getByLabelText("Windows (this computer)")).toHaveValue("app");
+    expect(screen.getByLabelText("Windows (this computer)")).toHaveTextContent("App");
     expect(screen.queryByRole("button", { name: /Other computers/ })).not.toBeInTheDocument();
   });
 
