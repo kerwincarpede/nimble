@@ -72,7 +72,7 @@ interface Options {
   profiles?: Profile[];
   leaders?: Leader[];
   installed?: (app: AppId) => boolean;
-  open?: () => OpenWindows;
+  open?: () => OpenWindows | Promise<OpenWindows>;
   activation?: () => Activation | null;
   activate?: () => Activation;
   switch?: () => Activation;
@@ -286,12 +286,20 @@ describe("WorkspacePage", () => {
     item.focus();
     fireEvent.click(item);
     const sheet = itemDetails();
+    await waitFor(() => expect(within(sheet).getByRole("heading", { name: "Figma" })).toHaveFocus());
     expect(within(sheet).getByRole("button", { name: "Expand details" })).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(within(sheet).getByRole("button", { name: "Expand details" }));
     expect(within(sheet).getByRole("button", { name: "Shrink details" })).toHaveAttribute("aria-expanded", "true");
     expect(item.closest("[inert]")).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("list", { name: "Things to open" })).not.toBeInTheDocument();
     expect(within(modes).getByRole("button", { name: "Switch" })).not.toHaveAttribute("tabindex", "-1");
+    const more = within(modes).getByRole("button", { name: "More for Client work" });
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu", { name: "More for Client work" });
+    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: "Bench settings" })).toHaveFocus());
+    fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "Bench settings" }), { key: "Escape" });
+    expect(more).toHaveFocus();
+    expect(within(sheet).getByRole("button", { name: "Shrink details" })).toBeInTheDocument();
     fireEvent.keyDown(within(sheet).getByRole("heading", { name: "Figma" }), { key: "Escape" });
     expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
     expect(item.closest("[inert]")).toBeNull();
@@ -985,6 +993,33 @@ describe("WorkspacePage", () => {
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  });
+
+  it("keeps a delayed capture dialog keyboard accessible above the narrow details sheet", async () => {
+    window.innerWidth = 480;
+    let answer!: (value: OpenWindows) => void;
+    const pending = new Promise<OpenWindows>((resolve) => { answer = resolve; });
+    backend({ open: () => pending });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update from what's open" }));
+    fireEvent.click(orderItem("Figma"));
+    const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    await act(async () => answer(openWindows()));
+    const dialog = await screen.findByRole("dialog", { name: "Update from what's open" });
+    expect(dialog.closest("[inert]")).toBeNull();
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    const save = within(dialog).getByRole("button", { name: "Save chosen windows" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(save).toHaveFocus();
+    fireEvent.keyDown(save, { key: "Tab" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Escape" });
+    expect(dialog).not.toBeInTheDocument();
+    expect(heading).toHaveFocus();
   });
 
   it("keeps captured positions visible without claiming a failed capture was saved", async () => {

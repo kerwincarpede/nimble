@@ -151,13 +151,21 @@ export default function Inspector(props: Props) {
     if (name.trim() !== profile.name) props.onChange({ ...profile, name: name.trim() });
   };
 
+  const focusDetailsHeading = (heading: () => HTMLHeadingElement | null) => {
+    const before = document.activeElement;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const focusMoved = active !== before && active !== document.body && before?.isConnected;
+      if (!focusMoved && !active?.closest('[aria-modal="true"], [role="menu"]')) heading()?.focus({ preventScroll: true });
+    });
+  };
   const revealDetails = (next: BenchSelection) => {
     if (document.activeElement instanceof HTMLElement && !document.activeElement.closest(".bench-details")) {
       source.current = document.activeElement;
     }
     setSelected(next);
     props.detailsFold[1](false);
-    requestAnimationFrame(() => detailsHeading.current?.focus({ preventScroll: true }));
+    focusDetailsHeading(() => detailsHeading.current);
   };
   const selectItem = (itemId: string) => {
     setMapLayer(null);
@@ -168,7 +176,7 @@ export default function Inspector(props: Props) {
     setSelected(null);
     setSheetOpen(true);
     props.detailsFold[1](false);
-    requestAnimationFrame(() => settingsHeading.current?.focus({ preventScroll: true }));
+    focusDetailsHeading(() => settingsHeading.current);
   };
   const closeDetails = () => {
     setSelected(null);
@@ -258,6 +266,47 @@ export default function Inspector(props: Props) {
           orderHeading.current?.focus({ preventScroll: true });
           orderHeading.current?.scrollIntoView?.({ block: "start" });
         }} />
+  );
+
+  const details = (
+      <aside className={`bench-details${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
+        hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench details"}
+        style={props.compact ? { "--bench-pinned-height": `${pinnedHeight}px` } as CSSProperties : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && (props.compact || selectedItem)) {
+            event.stopPropagation();
+            closeDetails();
+          }
+        }}>
+        {props.compact && <header className="bench-sheet-toolbar">
+          <button type="button" className="btn sm ghost" aria-expanded={sheetExpanded} onClick={() => setSheetExpanded(!sheetExpanded)}>
+            <Icon name={sheetExpanded ? "down" : "up"} />{sheetExpanded ? "Shrink details" : "Expand details"}
+          </button>
+          <button type="button" className="icon-btn" aria-label={selectedItem ? "Close item details" : "Close Bench settings"} onClick={closeDetails}><Icon name="x" /></button>
+        </header>}
+        {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} compact={props.compact} layout={layout} placement={placement}
+          displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} heading={detailsHeading}
+          onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
+          onTarget={(targetPlatform, target, label) => setTarget(selectedItem, targetPlatform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
+          onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
+          onRemove={() => removeItem(selectedItem)} onClose={closeDetails} onAdjust={adjust}
+          onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
+          onMove={(end) => props.onEdit((current) => {
+            const from = current.items.findIndex(({ id }) => id === selectedItem.id);
+            const to = end === "first" ? 0 : current.items.length - 1;
+            return { ...current, items: moveItem(current.items, from, to) };
+          })} />
+        : <>
+          <section className="wi-sec" aria-label="Bench settings">
+            <h2 ref={settingsHeading} tabIndex={-1} className="bench-section-title">When it finishes</h2>
+            <WorkspacePicker label="Landing Workspace" empty="No landing Workspace" names={props.deskNames ?? null} value={profile.landingDesk}
+              onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
+            <p className="sub">Nimble shows this Workspace after a launch or switch.</p>
+          </section>
+          <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
+          <Activity profileId={profile.id} version={props.activityVersion} />
+        </>}
+      </aside>
   );
 
   return (
@@ -354,47 +403,9 @@ export default function Inspector(props: Props) {
         {hasPositions ? [arrangement, order] : [order, arrangement]}
       </div>
       </div>
+      {props.compact && details}
     </div>
     </section>
-    } second={
-      <aside className={`bench-details${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
-        hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench details"}
-        style={props.compact ? { "--bench-pinned-height": `${pinnedHeight}px` } as CSSProperties : undefined}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && (props.compact || selectedItem)) {
-            event.stopPropagation();
-            closeDetails();
-          }
-        }}>
-        {props.compact && <header className="bench-sheet-toolbar">
-          <button type="button" className="btn sm ghost" aria-expanded={sheetExpanded} onClick={() => setSheetExpanded(!sheetExpanded)}>
-            <Icon name={sheetExpanded ? "down" : "up"} />{sheetExpanded ? "Shrink details" : "Expand details"}
-          </button>
-          <button type="button" className="icon-btn" aria-label={selectedItem ? "Close item details" : "Close Bench settings"} onClick={closeDetails}><Icon name="x" /></button>
-        </header>}
-        {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} compact={props.compact} layout={layout} placement={placement}
-          displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} heading={detailsHeading}
-          onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
-          onTarget={(targetPlatform, target, label) => setTarget(selectedItem, targetPlatform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
-          onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
-          onRemove={() => removeItem(selectedItem)} onClose={closeDetails} onAdjust={adjust}
-          onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
-          onMove={(end) => props.onEdit((current) => {
-            const from = current.items.findIndex(({ id }) => id === selectedItem.id);
-            const to = end === "first" ? 0 : current.items.length - 1;
-            return { ...current, items: moveItem(current.items, from, to) };
-          })} />
-        : <>
-          <section className="wi-sec" aria-label="Bench settings">
-            <h2 ref={settingsHeading} tabIndex={-1} className="bench-section-title">When it finishes</h2>
-            <WorkspacePicker label="Landing Workspace" empty="No landing Workspace" names={props.deskNames ?? null} value={profile.landingDesk}
-              onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
-            <p className="sub">Nimble shows this Workspace after a launch or switch.</p>
-          </section>
-          <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
-          <Activity profileId={profile.id} version={props.activityVersion} />
-        </>}
-      </aside>
-    } />
+    } second={!props.compact && details} />
   );
 }

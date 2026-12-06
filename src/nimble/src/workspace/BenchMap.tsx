@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
 import { Icon } from "../app/icons";
@@ -254,7 +255,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           })}
         </ul>
       </Dialog>}
-      {capture && <Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
+      {capture && createPortal(<Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
         <><button type="button" className="btn ghost" onClick={() => setCapture(null)}>Cancel</button>
           <button type="button" className="btn" disabled={!selectedWindows.size} onClick={() => {
             change((list) => list.map((current) => current.id === profile.id ? mergeCapturedWindows(current, capture, selectedWindows, platform, assignments) : current));
@@ -262,7 +263,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
             onExpand(true);
             onSetup(null);
           }}>Save chosen windows</button></>
-      }><div className="dlg-body"><CaptureWindows open={capture} chosen={selectedWindows} onChoose={setSelectedWindows} assignments={assignments} onAssignments={setAssignments} /></div></Dialog>}
+      }><div className="dlg-body"><CaptureWindows open={capture} chosen={selectedWindows} onChoose={setSelectedWindows} assignments={assignments} onAssignments={setAssignments} /></div></Dialog>, document.body)}
     </section>
   );
 }

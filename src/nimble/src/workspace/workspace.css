@@ -339,7 +339,7 @@
   .bench-run-area { padding-inline: 12px; }
 }
 
-.bench-pinned { position: relative; z-index: 2; background: var(--bg); }
+.bench-pinned { position: relative; z-index: 4; background: var(--bg); }
 .benches-page.compact .list-pane { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .benches-page.compact .wsl { grid-row: 1; grid-column: 1; display: grid; grid-auto-flow: column; grid-auto-columns: max-content; overflow: auto hidden; scrollbar-width: thin; padding: 2px; gap: 4px; }
 .benches-page.compact .wsr { grid-template-columns: 24px minmax(0, 1fr) auto; max-width: 174px; padding: 4px 7px; gap: 5px; }
