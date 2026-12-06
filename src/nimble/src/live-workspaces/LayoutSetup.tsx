@@ -8,7 +8,7 @@ import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
-import { DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
+import { allDisplays, DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
 
 export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys, openZones }: SetupProps & {
   openSpacing: () => void;
@@ -20,8 +20,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
   const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
-  const connected = snapshot.status.displays;
-  const displays = [...connected, ...(snapshot.status.knownDisplays ?? []).filter((display) => !connected.some(({ id }) => id === display.id))];
+  const displays = allDisplays(snapshot.status.displays, snapshot.status.knownDisplays);
   const key = (command: WindowCommand) => chordsFor(tiling, { kind: "window", command })[0];
   const toggleKey = key("toggle-layout");
   const floatKey = key("toggle-float");

@@ -36,6 +36,7 @@ import { hiddenReadings, type Reading } from "./map/readings";
 import type { ZoneCommit } from "./zones/commit";
 import ZoneEditor, { type ZoneEditorTarget } from "./zones/ZoneEditor";
 import { DEFAULT_LEVEL, layoutTitle, resolveZones } from "./zones/settings";
+import { allDisplays } from "./tiling";
 import "./workspaces.css";
 import "./map/map.css";
 import "./setup.css";
@@ -583,13 +584,13 @@ export default function WorkspacesPage({ start = null }: {
                 rename={() => openDialog({ kind: "rename", row: rows[selected] })}
                 remove={() => openDialog({ kind: "remove", row: rows[selected] })}
                 switchTo={() => void manage({ switch: rows[selected].name })}
-                openZones={() => {
+                openZones={(scope) => {
                   const row = rows[selected];
                   const shown = displayState(row, snapshot.status).display?.id;
-                  setZoneEditor({ level: { workspace: row.name, display: shown && row.displayLayouts?.[shown] ? shown : null }, shown });
+                  setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown });
                 }}
-                zoneResolution={resolveZones({ workspace: rows[selected].name, display: displayState(rows[selected], snapshot.status).display?.id ?? null }, tiling, rows, snapshot.status.displays)}
-                displayLayout={displayLayout(tiling, displayState(rows[selected], snapshot.status).display, snapshot.status.displays).layout}
+                zoneResolution={resolveZones({ workspace: rows[selected].name, display: displayState(rows[selected], snapshot.status).display?.id ?? null }, tiling, rows, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays))}
+                displayLayout={displayLayout(tiling, displayState(rows[selected], snapshot.status).display, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays)).layout}
                 keyDigit={platform === "macos" ? {
                   value: switchDigit(tiling, rows[selected].name),
                   free: freeDigits(tiling, snapshot.leaderKeys, platform, rows[selected].name),

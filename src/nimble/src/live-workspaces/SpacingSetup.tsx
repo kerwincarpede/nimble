@@ -8,7 +8,7 @@ import type { WorkspaceLayout } from "./api";
 import { displayLayout } from "./map/layout";
 import { NumberField, type SetupProps } from "./SetupControls";
 import {
-  DEFAULT_ACCORDION, SIDES, bounded, clearDisplayGaps, clearDisplayGapsAt, displayOf, effectiveGaps, findRule, hasOwnGaps,
+  allDisplays, DEFAULT_ACCORDION, SIDES, bounded, clearDisplayGaps, clearDisplayGapsAt, effectiveGaps, findRule, hasOwnGaps,
   innerAxes, linkInner, linkOuter, linked, outerSides, ownValues, ruleFor, setDisplayGap, setGap,
   type DisplayInfo, type Gaps, type TilingSettings,
 } from "./tiling";
@@ -86,6 +86,7 @@ function summary(gaps: Gaps): string {
 export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const tiling: TilingSettings = snapshot.tiling ?? {};
   const displays: DisplayInfo[] = snapshot.status.displays;
+  const known = allDisplays(displays, snapshot.status.knownDisplays);
   const rules = tiling.displays ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
   const [editing, setEditing] = useState<Set<string>>(() => new Set());
@@ -99,19 +100,19 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
   const [front, setFront] = useState<SampleWindow>("2");
   const previewId = useId();
   const shown = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.primary) ?? displays[0];
-  const gaps = effectiveGaps(tiling, shown, displays);
+  const gaps = effectiveGaps(tiling, shown, known);
   const inner = innerAxes(tiling.inner);
   const outer = outerSides(tiling.outer);
   const innerLinked = linked(tiling.inner);
   const outerLinked = linked(tiling.outer);
-  const shownHasGaps = shown && hasOwnGaps(tiling, shown, displays);
+  const shownHasGaps = shown && hasOwnGaps(tiling, shown, known);
   const setGlobal = (field: keyof Gaps) => (value: number | null) => value !== null && void save((current) => setGap(current, field, value));
-  const defaultLayout = displayLayout(tiling, shown, displays).layout;
+  const defaultLayout = displayLayout(tiling, shown, known).layout;
   const layout = previewMode === "default" ? defaultLayout : previewMode;
   const offset = tiling.accordionPadding ?? DEFAULT_ACCORDION;
-  const shared = effectiveGaps({ ...tiling, displays: [] }, undefined, displays);
+  const shared = effectiveGaps({ ...tiling, displays: [] }, undefined, known);
   const away = rules.map((rule, index) => ({ rule, index, own: ownValues(rule) }))
-    .filter(({ index, own }) => Object.keys(own).length && !displayOf(rules, index, displays));
+    .filter(({ index, own }) => Object.keys(own).length && !displays.some((display) => ruleFor(rules, display, known) === index));
 
   return (
     <>
@@ -141,7 +142,7 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
           </select>
         </label>
         <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front}
-          zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, displays).zones} />
+          zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, known).zones} />
         {layout === "accordion" && <div className="ws-field">
           <span>Bring a sample window to the front</span>
           <Segmented<SampleWindow> id={previewId} label="Front sample window" value={front} onChange={setFront}
@@ -192,12 +193,12 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
         <p className="ws-muted">Window gaps start at the edges of the usable display area after the system and the Workspace bar reserve space.</p>
         <ul className="ws-displays">
           {displays.map((display) => {
-            const index = ruleFor(rules, display, displays);
+            const index = ruleFor(rules, display, known);
             const rule = rules[index];
             const own = rule ? ownValues(rule) : {};
             const hasGaps = Object.keys(own).length > 0;
             const expanded = hasGaps || editing.has(display.id);
-            const effective = effectiveGaps(tiling, display, displays);
+            const effective = effectiveGaps(tiling, display, known);
             return (
               <li key={display.id} className="ws-display">
                 <div className="ws-display-head">
@@ -205,7 +206,7 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
                   <Switch label={`Own spacing for ${display.name}`} checked={expanded} disabled={disabled}
                     onChange={(on) => {
                       editSpacing(display.id, on);
-                      if (!on) void save((current) => clearDisplayGaps(current, display, displays));
+                      if (!on) void save((current) => clearDisplayGaps(current, display, known));
                     }} />
                 </div>
                 {expanded
@@ -215,7 +216,7 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
                         value={own[field]} placeholder={shared[field]} disabled={disabled}
                         onCommit={(value) => {
                           editSpacing(display.id, true);
-                          void save((current) => setDisplayGap(current, display, displays, field, value));
+                          void save((current) => setDisplayGap(current, display, known, field, value));
                         }} />
                     ))}
                     <small className="ws-muted">Empty fields use the shared value, shown in grey.</small>

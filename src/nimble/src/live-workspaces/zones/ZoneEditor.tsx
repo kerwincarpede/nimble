@@ -5,7 +5,7 @@ import { Icon } from "../../app/icons";
 import { useHost } from "../../app/platform";
 import { displayState } from "../presentation";
 import type { WorkspaceSnapshot } from "../api";
-import { effectiveGaps, type DisplayInfo } from "../tiling";
+import { allDisplays, effectiveGaps, type DisplayInfo } from "../tiling";
 import { ScopeTitle } from "./ScopePicker";
 import { joinNames, layoutTitle, levelName, sameLevel, type ZoneLevel } from "./settings";
 import { changeDraft, draftSettings, originalLevel, readDraft, resolveDraft, type LevelDraft, type ZoneDraft } from "./draft";
@@ -48,8 +48,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const { tiling, workspaces } = base;
   const connected = status.displays;
   const connectedIds = new Set(connected.map(({ id }) => id));
-  const away = (status.knownDisplays ?? []).filter(({ id }) => !connectedIds.has(id));
-  const displays: DisplayInfo[] = [...connected, ...away];
+  const displays: DisplayInfo[] = allDisplays(connected, status.knownDisplays);
   const main = connected.find(({ primary }) => primary) ?? connected[0];
   const [level, setLevel] = useState(target.level);
   const [previewId, setPreviewId] = useState(target.shown ?? target.level.display ?? main?.id ?? null);
@@ -233,6 +232,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
                 layout: on ? "zones" : original.layout !== "zones" && original.layout ? original.layout : parent.layout === "zones" ? "tiles" : null,
               })} />
               <span><b aria-hidden="true">Use zones</b>
+                {level.workspace && level.display && own.layout !== undefined &&
+                  <button type="button" className="ws-link" onClick={() => update({ layout: null })}>
+                    Use inherited layout ({layoutTitle(parent.layout)})
+                  </button>}
                 {!useZones && <small>{name === "the default" ? "The default" : name} uses {layoutTitle(resolved.layout)}. These zones are kept for later.</small>}
                 {useZones && onDisplay.layout !== "zones" && moreSpecific(winner) && <small>
                   {levelName(winner, displays)} uses {layoutTitle(onDisplay.layout)} when shown here.

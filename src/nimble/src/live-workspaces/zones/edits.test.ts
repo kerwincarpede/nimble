@@ -69,7 +69,7 @@ describe("zone edits", () => {
     let i = 0;
     const inferred = fromWindows(windows, area, () => String(++i));
     expect(inferred).toHaveLength(3);
-    expect(inferred[0]).toMatchObject({ x: 0, y: 0, height: 10_000, width: 5969 });
+    expect(inferred[0]).toMatchObject({ x: 0, y: 0, height: 10_000, width: 5979 });
     expect(inferred.map(({ id }) => id)).toEqual(["1", "2", "3"]);
     expect(fromWindows([], area, () => "unused")).toEqual([]);
   });

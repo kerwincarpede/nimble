@@ -43,7 +43,7 @@ function usages(id: string, draft: ZoneDraft, base: WorkspaceSnapshot, displays:
   const scopes = new Map(levels.map((level) => [scopeKey(level), level]));
   const explicit = [...scopes.values()].flatMap((level) => {
     const settings = draftSettings(readDraft(draft, level), originalLevel(level, base, displays));
-    if (settings.zoneLayout !== id) return [];
+    if ((settings.geometry?.id ?? settings.zoneLayout) !== id) return [];
     return [{ level, name: level.workspace || level.display ? levelName(level, displays) : "Default" }];
   });
   return [
@@ -88,6 +88,8 @@ export function prepareCommit(draft: ZoneDraft, choices: Record<string, Sharing>
   const undo: ZoneCommit = { layouts: [], levels: [] };
   const saved = base.tiling?.zoneLayouts ?? [];
   const names = new Set(saved.map(({ name }) => name));
+  const sharedOwners = new Map(draft.flatMap(({ level, geometry }) => geometry && choices[scopeKey(level)] === "all"
+    ? [[geometry.id, scopeKey(level)] as const] : []));
   const changedIds = new Set<string>();
   for (const change of draft) {
     const { level, geometry } = change;
@@ -96,7 +98,9 @@ export function prepareCommit(draft: ZoneDraft, choices: Record<string, Sharing>
     let zoneLayout = settings.zoneLayout;
     if (geometry) {
       const existing = saved.find(({ id }) => id === geometry.id);
-      const copy = !existing || choices[scopeKey(level)] === "only" || changedIds.has(geometry.id);
+      const key = scopeKey(level);
+      const sharedOwner = sharedOwners.get(geometry.id);
+      const copy = !existing || choices[key] === "only" || (sharedOwner ? sharedOwner !== key : changedIds.has(geometry.id));
       const value = copy ? {
         ...geometry,
         id: globalThis.crypto.randomUUID(),

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "../api";
 import { displayState, plateStyle } from "../presentation";
 import { BAR_PART_NAMES, guidance, type Selection } from "../selection";
-import { setDisplayLayout, type TilingSettings } from "../tiling";
+import { allDisplays, setDisplayLayout, type TilingSettings } from "../tiling";
 import { displayLayout } from "./layout";
 import { BarControls, DisplayBarControls, FocusControls, NumbersControls, ReadingControls } from "./BarFocusPanes";
 import DesktopSummary from "./DesktopSummary";
@@ -45,10 +45,11 @@ export interface MapPaneProps {
 
 export default function MapPane({ selection, status, rows, tiling, macos, saveStatus, onSelect, onCreate, barOn = true, onBarChanged = () => {}, saveTiling, away = [], onForget, openZones, wayland = false }: MapPaneProps) {
   const display = "display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined;
+  const known = allDisplays(status.displays, status.knownDisplays);
   const name = display?.name ?? "every display";
-  const resolved = displayLayout(tiling, display, status.displays);
+  const resolved = displayLayout(tiling, display, known);
   const editZones = display && openZones ? () => openZones(display.id) : undefined;
-  const displayZones = resolveZones({ workspace: null, display: display?.id ?? null }, tiling, rows, status.displays);
+  const displayZones = resolveZones({ workspace: null, display: display?.id ?? null }, tiling, rows, known);
   const zoneButton = editZones && <div className="zone-layout-list">
     <div className="zone-layout-summary">
       <div><strong>{displayZones.zones.name}</strong><small>{displayZones.zoneSource?.display ? `Only ${name}` : "From the default"} · {displayZones.zones.zones.length} zones</small></div>
@@ -61,7 +62,7 @@ export default function MapPane({ selection, status, rows, tiling, macos, saveSt
   </div>;
   const layoutPicker = <LayoutPicker label={`Layout on ${name}`} disabled={!display || !saveTiling} onZones={editZones}
     value={resolved.own ? resolved.layout : null} inherited={{ title: "Global default", layout: tiling?.layout ?? "tiles" }}
-    onChange={(layout: WorkspaceLayout | null) => display && saveTiling?.((settings) => setDisplayLayout(settings, display, status.displays, layout))} />;
+    onChange={(layout: WorkspaceLayout | null) => display && saveTiling?.((settings) => setDisplayLayout(settings, display, known, layout))} />;
   const unplugged = selection.kind === "display" && !display && away.find((entry) => entry.id === selection.display);
   if (selection.kind === "disconnected" || (selection.kind === "display" && !display && !unplugged)) {
     return <>
@@ -145,7 +146,7 @@ export default function MapPane({ selection, status, rows, tiling, macos, saveSt
             <button type="button" className="ws-link" onClick={() => onSelect({ kind: "workspace", workspace: row.name, index })}>{row.name}</button>
           </li>)}</ul>
         </section>}
-        {display && <DisplayGaps display={display} displays={status.displays} tiling={tiling} saveTiling={saveTiling} />}
+        {display && <DisplayGaps display={display} displays={known} tiling={tiling} saveTiling={saveTiling} />}
       </>;
     }
   }

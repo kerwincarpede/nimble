@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
 import type { NamedWorkspace, WorkspaceSnapshot } from "../api";
-import { savedLayoutUsages } from "./commit";
+import { prepareCommit, savedLayoutUsages, scopeKey } from "./commit";
 import { changeDraft, resolveDraft } from "./draft";
 import { HALVES } from "./presets";
 import { DEFAULT_LEVEL, resolveZones } from "./settings";
@@ -12,7 +12,7 @@ import ZoneOverlayWindow from "./ZoneOverlayWindow";
 import type { ZoneOverlayState } from "./api";
 
 const home = { id: "built-in", name: "Built-in", primary: true, workArea: { x: 0, y: 0, width: 1600, height: 1000 }, availableArea: { x: 0, y: 32, width: 1600, height: 968 } };
-const external = { id: "external", name: "Studio", workArea: { x: -1600, y: 0, width: 1600, height: 900 } };
+const external = { id: "external", name: "Studio", primary: false, workArea: { x: -1600, y: 0, width: 1600, height: 900 } };
 const docs: NamedWorkspace = { name: "Docs", display: external.id, color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
 const saved = { id: "desk", name: "Desk", zones: HALVES.zones };
 const base: WorkspaceSnapshot = {
@@ -64,7 +64,7 @@ describe("zone editor", () => {
     fireEvent.keyDown(within(displayMenu).getByRole("option", { name: "Every display" }), { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Display, every display" }));
-    fireEvent.click(within(dialog).getByRole("option", { name: "Studio" }));
+    fireEvent.click(within(within(dialog).getByRole("listbox", { name: "Display" })).getByRole("option", { name: "Studio" }));
     fireEvent.click(within(dialog).getByRole("radio", { name: "Thirds" }));
     expect(within(dialog).getByRole("switch", { name: "Use zones" })).not.toBeChecked();
     expect(onApply).not.toHaveBeenCalled();
@@ -137,6 +137,69 @@ describe("zone editor", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Changed on disk");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("resolves competing edits to the same saved layout across Default and Built-in", async () => {
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { ...base, tiling: { layout: "tiles" as const, zoneLayouts: [saved] } };
+    const { unmount } = render(<ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByRole("combobox", { name: "Your layouts" }), { target: { value: saved.id } });
+    fireEvent.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Top and bottom" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Display, every display" }));
+    fireEvent.click(within(dialog.getByRole("listbox", { name: "Display" })).getByRole("option", { name: /Built-in/ }));
+    fireEvent.click(dialog.getByRole("button", { name: /^Zone 2,/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Side by side" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+    expect(dialog.getByText("Desk is also used by Built-in.")).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Change all 2" }));
+    expect(dialog.getByText("Desk already has changes for other levels.")).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /Change all/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Only Built-in" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    const [, batch] = onApply.mock.calls[0];
+    expect(batch.layouts).toHaveLength(2);
+    expect(batch.layouts[0].id).toBe(saved.id);
+    expect(batch.layouts[1].id).not.toBe(saved.id);
+    expect(batch.levels).toEqual([
+      { workspace: null, display: null, displayRuleName: undefined, settings: { layout: "tiles", zoneLayout: saved.id } },
+      { workspace: null, display: home.id, displayRuleName: undefined, settings: { layout: undefined, zoneLayout: batch.layouts[1].id } },
+    ]);
+    unmount();
+
+    const defaultGeometry = { ...saved, zones: HALVES.zones.slice(0, 1) };
+    const builtInGeometry = { ...saved, zones: HALVES.zones };
+    const direct = prepareCommit([
+      { level: DEFAULT_LEVEL, zoneLayout: saved.id, geometry: defaultGeometry },
+      { level: { workspace: null, display: home.id }, geometry: builtInGeometry },
+    ], { [scopeKey({ workspace: null, display: home.id })]: "all" }, snapshot, snapshot.status.displays);
+    expect(direct.update.layouts[0].id).not.toBe(saved.id);
+    expect(direct.update.layouts[1].id).toBe(saved.id);
+  });
+
+  it("clears a Workspace-on-display layout override independently while the Workspace uses Zones", async () => {
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot: WorkspaceSnapshot = {
+      ...base,
+      workspaces: [{ ...docs, layout: "zones", displayLayouts: { [home.id]: { layout: "zones", zoneLayout: "thirds" } } }],
+    };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: docs.name, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("switch", { name: "Use zones" })).toBeChecked();
+    fireEvent.click(dialog.getByRole("switch", { name: "Use zones" }));
+    expect(dialog.getByRole("switch", { name: "Use zones" })).not.toBeChecked();
+    fireEvent.click(dialog.getByRole("switch", { name: "Use zones" }));
+    expect(dialog.getByRole("switch", { name: "Use zones" })).toBeChecked();
+    fireEvent.click(dialog.getByRole("button", { name: "Use inherited layout (Zones)" }));
+    expect(dialog.queryByRole("button", { name: /Use inherited layout/ })).toBeNull();
+    expect(dialog.getByRole("switch", { name: "Use zones" })).toBeChecked();
+    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls[0][1]).toEqual({
+      layouts: [],
+      levels: [{ workspace: docs.name, display: home.id, displayRuleName: undefined, settings: { layout: undefined, zoneLayout: "thirds" } }],
+    });
   });
 });
 

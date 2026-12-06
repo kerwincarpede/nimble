@@ -1531,6 +1531,8 @@ mod tests {
             name: "1".into(),
             color: None,
             layout: None,
+            zone_layout: None,
+            display_layouts: BTreeMap::new(),
             display: String::new(),
             enter: Vec::new(),
             leave: Vec::new(),

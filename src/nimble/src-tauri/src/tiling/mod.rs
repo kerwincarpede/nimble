@@ -178,12 +178,21 @@ struct FloatSlot {
     after: bool,
 }
 
-fn join(trees: &mut BTreeMap<String, Container>, key: &str, id: WindowId, layout: tree::Mode) {
+fn join(
+    trees: &mut BTreeMap<String, Container>,
+    tree_layouts: &mut BTreeMap<String, tree::Mode>,
+    key: &str,
+    id: WindowId,
+    layout: tree::Mode,
+) {
     trees
         .entry(key.to_owned())
-        .or_insert_with(|| Container {
-            mode: layout,
-            ..Container::default()
+        .or_insert_with(|| {
+            tree_layouts.entry(key.to_owned()).or_insert(layout);
+            Container {
+                mode: layout,
+                ..Container::default()
+            }
         })
         .insert(id);
 }
@@ -312,8 +321,8 @@ impl Engine {
         let mut changed = Vec::new();
         for (key, mode) in wanted {
             let before = self.tree_layouts.insert(key.clone(), mode);
-            if before.is_some_and(|before| before != mode)
-                && let Some(tree) = self.trees.get_mut(&key)
+            if let Some(tree) = self.trees.get_mut(&key)
+                && before.unwrap_or(tree.mode) != mode
             {
                 tree.mode = mode;
                 self.areas.remove(&key);
@@ -585,7 +594,7 @@ impl Engine {
                 });
                 if !beside {
                     let mode = self.layout_for(screens, config, &key);
-                    join(&mut self.trees, &key, id, mode);
+                    join(&mut self.trees, &mut self.tree_layouts, &key, id, mode);
                 }
                 let member = self.enrol(id, &key, member.as_ref(), false);
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
@@ -684,7 +693,7 @@ impl Engine {
                     self.windows.get_mut(&id).expect("tracked above").tree = Some(next.clone());
                     self.leave(screens, id, &key);
                     let mode = self.layout_for(screens, config, &next);
-                    join(&mut self.trees, &next, id, mode);
+                    join(&mut self.trees, &mut self.tree_layouts, &next, id, mode);
                     let member = self.enrol(id, &next, member.as_ref(), true);
                     self.windows.get_mut(&id).expect("tracked above").member = member;
                     dirty.insert(next);
@@ -758,7 +767,7 @@ impl Engine {
         merges.sort();
         for (_, id, next) in merges {
             let mode = self.layout_for(screens, config, &next);
-            join(&mut self.trees, &next, id, mode);
+            join(&mut self.trees, &mut self.tree_layouts, &next, id, mode);
         }
         let previous_focus = if let Some(focus) = self.focus
             && let Some(key) = self.windows.get(&focus).and_then(|t| t.tree.clone())
@@ -890,6 +899,8 @@ impl Engine {
             self.focus_display = Some(screen_for(screens, frame).id.clone());
         }
         self.trees.retain(|_, tree| !tree.children.is_empty());
+        self.tree_layouts
+            .retain(|key, _| self.trees.contains_key(key));
         self.areas.retain(|key, _| self.trees.contains_key(key));
         self.active_zones
             .retain(|key, _| self.trees.contains_key(key));
@@ -1004,7 +1015,7 @@ impl Engine {
                     .is_some_and(|tree| dropzone::insert(tree, root, hit.target, id, edge));
                 if !placed {
                     let mode = self.layout_for(screens, config, &to);
-                    join(&mut self.trees, &to, id, mode);
+                    join(&mut self.trees, &mut self.tree_layouts, &to, id, mode);
                 }
                 if let Some(tree) = self.trees.get_mut(&to) {
                     tree.normalise(root);
@@ -1355,7 +1366,28 @@ impl Tiler {
             .copied()
             .filter(|id| tree.holds(*id));
         let fullscreen = engine.fullscreen.get(desk);
-        tree.frames(area, inner, config.accordion_padding, focus)
+        let frames = if tree.mode == tree::Mode::Zones {
+            let layout = engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
+                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
+            });
+            let mut assignments = engine
+                .zone_assignments
+                .get(desk)
+                .cloned()
+                .unwrap_or_default();
+            let orientation = Orientation::automatic(screen.work_area);
+            layout.frames(
+                &mut assignments,
+                &tree.windows(),
+                [focus, None],
+                area,
+                inner,
+                orientation,
+            )
+        } else {
+            tree.frames(area, inner, config.accordion_padding, focus)
+        };
+        frames
             .into_iter()
             .filter_map(|(id, frame)| {
                 let app = &engine.apps.get(&id)?.1;
@@ -3067,8 +3099,10 @@ mod tests {
         };
         let laptop = screen("A", "Built-in", rect(0, 0, 1200, 800), true);
         let desk = screen("B", "Desk", rect(1200, 0, 1500, 900), false);
-        let mut engine = Engine::default();
-        engine.desks = desks(&[(1, "Docs")], &[("Docs", "B")], &[("B", "Docs")]);
+        let mut engine = Engine {
+            desks: desks(&[(1, "Docs")], &[("Docs", "B")], &[("B", "Docs")]),
+            ..Engine::default()
+        };
         engine
             .desks
             .layouts
@@ -3104,6 +3138,39 @@ mod tests {
         engine.desks.displays.insert("Docs".into(), "B".into());
         engine.desks.selected = BTreeMap::from([("B".into(), "Docs".into())]);
         assert_eq!(engine.step(&[laptop, desk], &observed, &config), first);
+    }
+
+    #[test]
+    fn changing_a_workspace_mode_to_zones_between_the_first_and_second_steps_relayouts() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = no_gaps();
+        let mut engine = Engine {
+            desks: desks(&[(1, "Docs")], &[("Docs", "A")], &[("A", "Docs")]),
+            ..Engine::default()
+        };
+        let mut windows = [window(1, "Editor", rect(10, 10, 100, 100))];
+        let first = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            first,
+            [Move {
+                id: 1,
+                frame: rect(0, 0, 1000, 500)
+            }]
+        );
+        settle(&mut windows, &first);
+        engine
+            .desks
+            .layouts
+            .insert("Docs".into(), tree::Mode::Zones);
+        let second = engine.step(&screens, &windows, &config);
+        assert_eq!(engine.trees["Docs"].mode, tree::Mode::Zones);
+        assert_eq!(
+            second,
+            [Move {
+                id: 1,
+                frame: rect(0, 0, 500, 500)
+            }]
+        );
     }
 
     #[cfg(unix)]
@@ -3328,6 +3395,47 @@ mod tests {
                 .overview_tiles("Shown", &screens[0], &config)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn overview_draws_assigned_zone_frames_with_a_stack_and_an_empty_zone() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let mut tiler = Tiler::new(Box::new(Fake {
+            windows: Arc::new(Mutex::new(Ok(Vec::new()))),
+            applied: Arc::new(Mutex::new(Vec::new())),
+        }));
+        tiler.engine.desks = desks(
+            &[(1, "Docs"), (2, "Docs"), (3, "Docs")],
+            &[("Docs", "A")],
+            &[("A", "Docs")],
+        );
+        tiler
+            .engine
+            .desks
+            .layouts
+            .insert("Docs".into(), tree::Mode::Zones);
+        let config = no_gaps();
+        let mut windows = vec![
+            window(1, "Notes", rect(10, 10, 100, 100)),
+            window(2, "Safari", rect(20, 20, 100, 100)),
+        ];
+        let initial = tiler.engine.step(&screens, &windows, &config);
+        settle(&mut windows, &initial);
+        tiler.engine.focus = Some(2);
+        windows.push(window(3, "Terminal", rect(30, 30, 100, 100)));
+        let stacked = tiler.engine.step(&screens, &windows, &config);
+        settle(&mut windows, &stacked);
+        windows.remove(0);
+        tiler.engine.step(&screens, &windows, &config);
+
+        let tiles = tiler.overview_tiles("Docs", &screens[0], &config);
+        assert_eq!(tiles.len(), 2);
+        for tile in tiles {
+            assert_eq!(
+                (tile.x, tile.y, tile.width, tile.height),
+                (0.5, 0.0, 0.5, 1.0)
+            );
+        }
     }
 
     #[test]

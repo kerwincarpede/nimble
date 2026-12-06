@@ -57,6 +57,11 @@ export interface DisplayInfo {
   systemBottomInset?: number;
 }
 
+export function allDisplays(connected: DisplayInfo[], known?: { id: string; name: string }[]): DisplayInfo[] {
+  const ids = new Set(connected.map(({ id }) => id));
+  return [...connected, ...(known ?? []).filter(({ id }) => !ids.has(id))];
+}
+
 export function innerAxes(inner: InnerGap | undefined, fallback: Axes = { horizontal: DEFAULT_INNER, vertical: DEFAULT_INNER }): Axes {
   if (typeof inner === "number") return { horizontal: Math.max(0, inner), vertical: Math.max(0, inner) };
   return {

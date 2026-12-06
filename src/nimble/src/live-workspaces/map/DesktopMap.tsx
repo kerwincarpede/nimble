@@ -5,7 +5,7 @@ import type { Platform } from "../../runtime/types";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { displayState, plateStyle } from "../presentation";
 import { BAR_PART_NAMES, type BarPart, type Selection } from "../selection";
-import type { TilingSettings } from "../tiling";
+import { allDisplays, type TilingSettings } from "../tiling";
 import WorkspaceKeys from "./WorkspaceKeys";
 import MapActions from "./MapActions";
 import type { NotConnected } from "./remembered";
@@ -69,6 +69,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const known = allDisplays(status.displays, status.knownDisplays);
   const { placed, scale, scrolls } = placeDisplays(status.displays, room);
   const now = new Date();
   const macos = platform === "macos";
@@ -105,11 +106,11 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
             const chosen = selection.kind === "workspace" ? shelf.find(({ row }) => row.name === selection.workspace) : undefined;
             const showing = chosen ?? active;
             const apps = live ? showing?.id.state?.apps ?? (showing ? [] : undefined) : undefined;
-            const { gap } = displayLayout(tiling, display, status.displays);
-            const { layout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, status.displays);
+            const { gap } = displayLayout(tiling, display, known);
+            const { layout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
             const barHeight = macos ? Math.max(14, Math.round(rect.height * 0.07)) : 0;
             const area = { x: 0, y: 0, width: rect.width - 8, height: rect.height - 8 - barHeight };
-            const zones = layout === "zones" ? mapZones(layoutZones, display, tiling, status.displays, area) : [];
+            const zones = layout === "zones" ? mapZones(layoutZones, display, tiling, known, area) : [];
             const count = Math.min(MAX_DRAWN, apps?.length ?? (portrait || display.builtIn ? 2 : 3));
             const occupants = live ? showing?.id.state?.zoneWindows : undefined;
             const groups = zones.map((zone, index) => (occupants
@@ -125,7 +126,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
               : sampleWindows(area, layout, Math.max(5, gap * 0.5 * scale), portrait || !!display.builtIn, apps?.length).map((frame, index, list) => ({
                 frame, app: apps?.[index] || (apps ? "Window" : ""), extra: index === list.length - 1 ? (apps?.length ?? list.length) - list.length : 0, focus: index === 0,
               }));
-            const focused = display === focusDisplay?.display;
+            const focused = display === focusDisplay?.display && (!chosen || chosen === active);
             return (
               <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ width: Math.max(rect.width, 140), marginTop: rect.y }}>
                 <div className="map-frame" style={{ width: rect.width, height: rect.height }}>
@@ -168,7 +169,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
                   : <span className="map-stand" aria-hidden="true"><i /><b /></span>}
                 <div className="map-name"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}{display.builtIn && <span className="map-tag">Built-in</span>}
                   <small>{display.workArea.width} × {display.workArea.height}</small>
-                  {chosen && layout === "zones" && <span className="map-tag">{chosen.row.name}’s layout</span>}</div>
+                  {chosen && <span className="map-tag">{chosen.row.name}’s layout</span>}</div>
                 <ul className={`map-shelf${over === display.id ? " drop" : ""}`} aria-label={`Workspaces on ${display.name}`}
                   onDragOver={(event) => { if (dragging.current && onMove) { event.preventDefault(); setOver(display.id); } }}
                   onDragLeave={() => setOver(null)}

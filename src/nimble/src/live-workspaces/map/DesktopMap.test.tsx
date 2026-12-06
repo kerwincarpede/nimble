@@ -95,7 +95,8 @@ describe("DesktopMap with live windows", () => {
       selection={{ kind: "workspace", workspace: "Mail", index: 0 }} barOn paused={false} onSelect={vi.fn()} />);
     expect(screen.getByRole("img", { name: "Zone 1, empty" })).toHaveClass("empty");
     expect(screen.getByRole("img", { name: "Zone 2" })).not.toHaveClass("empty");
-    expect(screen.getByRole("button", { name: "Focus highlight" })).toHaveTextContent("Safari +1");
+    expect(screen.getAllByRole("button", { name: "Focus highlight" }).find((button) => button.textContent?.includes("Safari")))
+      .toHaveTextContent("Safari +1");
     expect(screen.getByText("Mail’s layout")).toBeVisible();
   });
 
@@ -109,6 +110,32 @@ describe("DesktopMap with live windows", () => {
     expect(screen.getByRole("button", { name: "Window window on Built-in" })).toBeInTheDocument();
     expect(screen.getByText("No windows on Design")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Sample window/ })).toBeNull();
+  });
+
+  it("identifies an inactive Workspace preview on the focused display without giving it live focus", () => {
+    const live: ManagementStatus = { ...status, enabled: true, workspaces: [
+      { name: "Mail", displayId: "1", fallback: false, active: true, focused: true, members: 1, parked: 0, apps: ["Safari"] },
+      { name: "Docs", displayId: "1", fallback: false, active: false, focused: false, members: 1, parked: 0, apps: ["Preview"] },
+    ] };
+    render(<DesktopMap status={live} rows={[{ ...rows[0], layout: "tiles" }, { ...row("Docs", "Built-in"), layout: "tiles" }]}
+      tiling={null} platform="macos" selection={{ kind: "workspace", workspace: "Docs", index: 1 }} barOn paused={false} onSelect={vi.fn()} />);
+    expect(screen.getByText("Docs’s layout")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Preview window on Built-in" })).toBeVisible();
+    const map = screen.getByRole("region", { name: "Your desktop" });
+    expect(within(map).getAllByRole("button", { name: "Focus highlight" })).toHaveLength(1);
+    expect(within(screen.getByRole("navigation", { name: "Next actions" })).getByRole("button", { name: "Focus highlight" })).toBeVisible();
+  });
+
+  it("ignores a name-only zone rule when another remembered display shares that name", () => {
+    const remembered: ManagementStatus = {
+      ...status,
+      displays: [status.displays[1]],
+      knownDisplays: [{ id: "2", name: "DELL" }, { id: "3", name: "DELL" }],
+    };
+    render(<DesktopMap status={remembered} rows={[rows[1]]}
+      tiling={{ displays: [{ name: "DELL", layout: "zones", zoneLayout: "thirds" }] }}
+      platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={vi.fn()} />);
+    expect(screen.queryByRole("img", { name: /^Zone / })).toBeNull();
   });
 });
 
