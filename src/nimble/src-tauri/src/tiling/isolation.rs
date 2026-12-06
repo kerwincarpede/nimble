@@ -713,6 +713,13 @@ impl Isolation {
             }
             next.remove(&id);
         }
+        let mut reassigned = false;
+        for (id, entry) in &mut next {
+            if let Some(desk) = view.members.get(id).filter(|desk| **desk != entry.desk) {
+                entry.desk.clone_from(desk);
+                reassigned = true;
+            }
+        }
         if !desktop.fresh_isolation_snapshot() {
             return Err("The desk's Accessibility sample is incomplete.".into());
         }
@@ -814,7 +821,7 @@ impl Isolation {
         if now != topology {
             return Err("The display arrangement changed during desk preflight.".into());
         }
-        if changes.is_empty() && next.len() == self.parked.len() {
+        if changes.is_empty() && next.len() == self.parked.len() && !reassigned {
             self.skipped.extend(skipped);
             self.topology = Some(topology);
             return Ok(());
@@ -1783,6 +1790,53 @@ mod tests {
             ]
         );
         assert!(read(&path).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_failed_save_keeps_a_hidden_window_in_its_old_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let (mut fake, windows, screens) = window_setup();
+        let mut view = view();
+        view.displays.insert("3".into(), "A".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        fake.written.clear();
+        view.members.insert(1, "3".into());
+        let saved = std::fs::read(&path).unwrap();
+        for failing in [1, 2] {
+            let request = Switch {
+                topology: fake.topology.clone(),
+                screens: &screens,
+                view: &view,
+                windows: &windows,
+                display: "A",
+                unparked_transfers: &[],
+                transfers: &[],
+                selection_only: false,
+            };
+            let mut writes = 0;
+            let store = |path: &Path, journal: &Journal| {
+                writes += 1;
+                save(path, journal)?;
+                if writes == failing {
+                    return Err("Directory sync failed after rename.".into());
+                }
+                Ok(())
+            };
+            assert_eq!(
+                isolation.switch_with_store(&mut fake, request, store),
+                Err("Directory sync failed after rename.".into())
+            );
+            assert_eq!([isolation.count_for("1"), isolation.count_for("3")], [2, 0]);
+            assert_eq!(isolation.parked[&1].desk, "1");
+            assert_eq!(std::fs::read(&path).unwrap(), saved);
+        }
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!([isolation.count_for("1"), isolation.count_for("3")], [1, 1]);
+        assert_eq!(isolation.parked[&1].desk, "3");
+        assert_eq!(Isolation::open(Ok(path)).count_for("3"), 1);
+        assert!(fake.written.is_empty());
     }
 
     #[test]
