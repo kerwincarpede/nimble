@@ -37,4 +37,8 @@ name = "Mail"
 layout = "accordion"
 ```
 
-`layout` is `"tiles"` or `"accordion"`. Nimble uses the first layout it finds: the Workspace's own `layout`, then the `layout` of the `[[displays]]` rule for the display the Workspace is on, then the `layout` at the top of `tiling.toml`. A key bound to `toggle-layout` switches the focused group's layout without saving it.
+`layout` is `"tiles"` or `"accordion"`. Nimble uses the first layout it finds: the Workspace's own `layout`, then the `layout` of the `[[displays]]` rule for the display the Workspace is on, then the `layout` at the top of `tiling.toml`. A key bound to `toggle-layout` switches the focused group's layout without changing the saved default.
+
+In **Layout and spacing**, pick a display under **Spacing** to see its default. Use **Preview layout** to compare Tiles and Accordion, and bring a sample window to the front to see which edges stay visible. This doesn't move your windows or save a layout. **Accordion offset** adjusts how much of the windows behind peeks out.
+
+On macOS, drag a managed window over another window's centre to swap them, or onto an edge to insert it there. When windows overlap, the drop targets the frontmost tile under the pointer, not a tile hidden behind it. Click an exposed edge to bring that window forward. **Set window keys** opens the window shortcuts, where **Use suggested window keys…** adds shortcuts such as **Previous window** and **Next window** without changing your Workspace keys.

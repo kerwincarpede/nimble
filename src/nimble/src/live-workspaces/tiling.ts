@@ -209,9 +209,12 @@ export function setDisplayGap(settings: TilingSettings, display: DisplayInfo, di
 }
 
 export function clearDisplayGaps(settings: TilingSettings, display: DisplayInfo, displays: DisplayInfo[]): TilingSettings {
+  return clearDisplayGapsAt(settings, ruleFor(settings.displays ?? [], display, displays));
+}
+
+export function clearDisplayGapsAt(settings: TilingSettings, index: number): TilingSettings {
   const rules = [...(settings.displays ?? [])];
-  const index = ruleFor(rules, display, displays);
-  if (index < 0) return settings;
+  if (!rules[index]) return settings;
   const next: DisplayRule = { ...rules[index] };
   delete next.inner;
   delete next.outer;

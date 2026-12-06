@@ -1066,6 +1066,22 @@ impl Desktop for AxDesktop {
     fn window_number(&self, id: WindowId) -> Option<u32> {
         self.known.iter().find(|k| k.id == id)?.number
     }
+    fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        use core_graphics::window::{
+            create_window_list, kCGNullWindowID, kCGWindowListOptionOnScreenOnly,
+        };
+        let numbers: HashMap<_, _> = candidates
+            .iter()
+            .filter_map(|&id| Some((self.window_number(id)?, id)))
+            .collect();
+        if numbers.is_empty() {
+            return None;
+        }
+        let order = create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)?;
+        order
+            .iter()
+            .find_map(|number| numbers.get(&*number).copied())
+    }
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         let known = self
             .known

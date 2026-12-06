@@ -91,18 +91,35 @@ pub fn zone_rect(tile: Rect, zone: Zone) -> Rect {
     }
 }
 
-pub fn hit(tiles: &[(WindowId, Rect)], dragged: WindowId, x: i32, y: i32) -> Option<Hit> {
-    tiles
-        .iter()
-        .filter(|(id, _)| *id != dragged)
-        .find_map(|&(target, tile)| {
-            let zone = zone_in(tile, x, y)?;
-            Some(Hit {
-                target,
-                zone,
-                rect: zone_rect(tile, zone),
-            })
+pub fn hit(
+    tiles: &[(WindowId, Rect)],
+    dragged: WindowId,
+    x: i32,
+    y: i32,
+    frontmost: impl FnOnce(&[WindowId]) -> Option<WindowId>,
+) -> Option<Hit> {
+    let mut hits = tiles.iter().filter_map(|&(target, tile)| {
+        if target == dragged {
+            return None;
+        }
+        let zone = zone_in(tile, x, y)?;
+        Some(Hit {
+            target,
+            zone,
+            rect: zone_rect(tile, zone),
         })
+    });
+    let first = hits.next()?;
+    let Some(second) = hits.next() else {
+        return Some(first);
+    };
+    let overlapping: Vec<_> = [first, second].into_iter().chain(hits).collect();
+    let candidates: Vec<_> = overlapping.iter().map(|hit| hit.target).collect();
+    Some(
+        frontmost(&candidates)
+            .and_then(|id| overlapping.into_iter().find(|hit| hit.target == id))
+            .unwrap_or(first),
+    )
 }
 
 pub fn swap(first: &mut Container, second: Option<&mut Container>, a: WindowId, b: WindowId) {
@@ -249,10 +266,25 @@ mod tests {
     #[test]
     fn the_dragged_window_s_own_tile_never_matches() {
         let tiles = [(1, tile(0)), (2, tile(400))];
-        assert_eq!(hit(&tiles, 1, 100, 200), None);
-        let found = hit(&tiles, 1, 600, 200).unwrap();
+        let unnecessary = |_: &[WindowId]| panic!("Non-overlapping hits don't need window order");
+        assert_eq!(hit(&tiles, 1, 100, 200, unnecessary), None);
+        let found = hit(&tiles, 1, 600, 200, unnecessary).unwrap();
         assert_eq!((found.target, found.zone), (2, Zone::Swap));
-        assert_eq!(hit(&tiles, 1, 900, 200), None);
+        assert_eq!(hit(&tiles, 1, 900, 200, unnecessary), None);
+    }
+
+    #[test]
+    fn overlapping_drops_target_the_frontmost_tile_but_leave_exposed_edges_reachable() {
+        let tiles = [(1, tile(0)), (2, tile(50)), (3, tile(0))];
+        let found = hit(&tiles, 3, 250, 200, |candidates| {
+            assert_eq!(candidates, &[1, 2]);
+            Some(2)
+        })
+        .unwrap();
+        assert_eq!((found.target, found.zone), (2, Zone::Swap));
+        let edge = hit(&tiles, 3, 25, 200, |_| panic!("Only the back tile is here")).unwrap();
+        assert_eq!((edge.target, edge.zone), (1, Zone::Insert(Edge::Left)));
+        assert_eq!(hit(&tiles, 3, 250, 200, |_| None).unwrap().target, 1);
     }
 
     #[test]

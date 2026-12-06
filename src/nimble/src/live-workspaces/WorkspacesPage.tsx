@@ -406,7 +406,9 @@ export default function WorkspacesPage({ start = null }: {
       case "layout":
       case "spacing": return <>
         <LayoutSetup {...setupProps}
-          openSpacing={() => document.getElementById("ws-accordion-title")?.focus()} openAppRules={() => showSetup("rules", "ws-rules-title")} />
+          openSpacing={() => document.getElementById("ws-accordion-title")?.focus()}
+          openAppRules={() => showSetup("rules", "ws-rules-title")}
+          openWindowKeys={() => showSetup("keys", "ws-window-keys-title")} />
         <SpacingSetup {...setupProps} saveStatus={null} />
       </>;
       case "keys": return <KeysSetup {...setupProps} />;

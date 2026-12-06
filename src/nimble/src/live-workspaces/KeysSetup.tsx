@@ -161,7 +161,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const [recording, setRecording] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ cell: string; text: string } | null>(null);
   const [clash, setClash] = useState<{ cell: KeyCell; chord: string; does: string } | null>(null);
-  const [plan, setPlan] = useState<Planned[] | null>(null);
+  const [plan, setPlan] = useState<{ scope: "all" | "window"; steps: Planned[] } | null>(null);
   const [clearing, setClearing] = useState(false);
   const [skipped, setSkipped] = useState<Planned[]>([]);
   const wrap = wrapState(tiling);
@@ -250,15 +250,15 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const bound = names.reduce((count, name) => count + chordsFor(tiling, { kind: "switch", workspace: name }).length + chordsFor(tiling, { kind: "send", workspace: name }).length, 0)
     + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0);
   const windowBound = windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
-  const suggest = () => {
+  const suggest = (scope: "all" | "window") => {
     setClearing(false);
     setSkipped([]);
-    setPlan([
-      ...suggestions(tiling, names, snapshot.leaderKeys, platform),
-      ...suggestions(tiling, names, snapshot.leaderKeys, platform, "window"),
-    ]);
+    const windows = suggestions(tiling, names, snapshot.leaderKeys, platform, "window");
+    setPlan({ scope, steps: scope === "window" ? windows : [
+      ...suggestions(tiling, names, snapshot.leaderKeys, platform), ...windows,
+    ] });
   };
-  const adding = plan?.filter((step) => !step.skipped).length ?? 0;
+  const adding = plan?.steps.filter((step) => !step.skipped).length ?? 0;
   const windowCell = (command: WindowCommand): KeyCell => ({ kind: "window", command });
   const lastName = names[names.length - 1];
   const nextKey = chordsFor(tiling, { kind: "next" })[0];
@@ -272,7 +272,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
       <p className="ws-muted">{mac ? "These work anywhere while Nimble manages windows." : "Saved here and used on your Mac, where Nimble manages windows."}{" "}
         Choose a key, then press the keys you want. Esc cancels; Backspace clears.</p>
       <div className="ws-actions ws-wrap">
-        <button type="button" className="btn" disabled={disabled} onClick={suggest}>Use the suggested keys…</button>
+        <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
         {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
           setSkipped(renumber(tiling, names).skipped);
           void apply((current) => renumber(current, names).settings);
@@ -280,16 +280,16 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
         <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
       </div>
       {snapshot.status.shortcutError && <p className="ws-clash" role="alert"><Icon name="warn" /> {snapshot.status.shortcutError}</p>}
-      {plan && <Dialog title="Suggested keys" className="ws-plan-dialog" onClose={() => setPlan(null)}
+      {plan && <Dialog title={plan.scope === "window" ? "Suggested window keys" : "Suggested keys"} className="ws-plan-dialog" onClose={() => setPlan(null)}
         footer={<>
           <button type="button" className="btn ghost" onClick={() => setPlan(null)}>Cancel</button>
           {adding > 0 && <button type="button" className="btn ink" disabled={disabled} data-autofocus
-            onClick={() => { void apply((current) => applyPlan(current, plan, stop)); setPlan(null); }}>Add {adding} {adding === 1 ? "key" : "keys"}</button>}
+            onClick={() => { void apply((current) => applyPlan(current, plan.steps, stop)); setPlan(null); }}>Add {adding} {adding === 1 ? "key" : "keys"}</button>}
         </>}>
         <div className="dlg-body">
           <p>{adding > 0 ? "Fills the keys you haven’t set. Keys you’ve set stay as they are." : "There’s nothing to add: every suggested key is set or taken."}</p>
-          <PlanTable title="Workspaces" platform={platform} plan={plan.filter((step) => step.cell.kind !== "window")} />
-          <PlanTable title="Windows" platform={platform} plan={plan.filter((step) => step.cell.kind === "window")} />
+          <PlanTable title="Workspaces" platform={platform} plan={plan.steps.filter((step) => step.cell.kind !== "window")} />
+          <PlanTable title="Windows" platform={platform} plan={plan.steps.filter((step) => step.cell.kind === "window")} />
         </div>
       </Dialog>}
       {clearing && <section className="ws-card" role="alert">
@@ -353,8 +353,9 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
         </div>
       </section>
       <section className="ws-card" aria-labelledby="ws-window-keys-title">
-        <h3 id="ws-window-keys-title">Windows</h3>
+        <h3 id="ws-window-keys-title" tabIndex={-1}>Windows</h3>
         <p className="ws-muted">Keys for windows, the Workspace bar and the display.{windowBound ? "" : " None set yet."}</p>
+        <button type="button" className="btn" disabled={disabled} onClick={() => suggest("window")}>Use suggested window keys…</button>
         <div className="ws-key-table ws-direction-table">
           <table>
             <thead><tr><th scope="col"><span className="ws-hidden">Action</span></th>{DIRECTIONS.map((direction) => <th key={direction} scope="col">{DIRECTION_NAMES[direction]}</th>)}</tr></thead>
