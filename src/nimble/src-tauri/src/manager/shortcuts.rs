@@ -216,15 +216,25 @@ impl Registrar for tauri::AppHandle {
     }
 }
 
+struct DesiredCache {
+    config: ShortcutConfig,
+    scope: Scope,
+    service: bool,
+    error: Option<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Shortcuts {
     registered: Bindings,
     wanted: Bindings,
+    cached: Option<DesiredCache>,
     refused: Option<String>,
     retry_at: Option<Instant>,
     service: bool,
     held: BTreeSet<u32>,
     repeat: Option<(u32, Action, Instant)>,
+    #[cfg(test)]
+    rebuilds: usize,
 }
 impl Shortcuts {
     pub(super) fn has_registered(&self) -> bool {
@@ -261,21 +271,58 @@ impl Shortcuts {
         scope: Scope,
         now: Instant,
     ) -> Result<Option<String>, String> {
-        let next = match scope {
-            Scope::All => bindings(config, self.service)?,
-            Scope::Nimble => {
-                self.cancel();
-                standing(config)
-            }
-            Scope::Off => {
-                self.cancel();
-                Bindings::new()
-            }
-        };
-        let retry = self.retry_at.is_some_and(|at| now >= at);
-        if self.wanted == next && !retry {
-            return Ok(self.refused.clone());
+        if scope != Scope::All {
+            self.cancel();
         }
+        let retry = self.retry_at.is_some_and(|at| now >= at);
+        let cache_hit = self.cached.as_ref().is_some_and(|cached| {
+            cached.scope == scope && cached.service == self.service && cached.config == *config
+        });
+        let rebuilt = if cache_hit {
+            if let Some(error) = self.cached.as_ref().and_then(|cached| cached.error.clone()) {
+                return Err(error);
+            }
+            if !retry {
+                return Ok(self.refused.clone());
+            }
+            None
+        } else {
+            #[cfg(test)]
+            {
+                self.rebuilds += 1;
+            }
+            let built = match scope {
+                Scope::All => bindings(config, self.service),
+                Scope::Nimble => Ok(standing(config)),
+                Scope::Off => Ok(Bindings::new()),
+            };
+            let next = match built {
+                Ok(next) => next,
+                Err(error) => {
+                    self.cached = Some(DesiredCache {
+                        config: config.clone(),
+                        scope,
+                        service: self.service,
+                        error: Some(error.clone()),
+                    });
+                    return Err(error);
+                }
+            };
+            if self.wanted == next && !retry {
+                self.cached = Some(DesiredCache {
+                    config: config.clone(),
+                    scope,
+                    service: self.service,
+                    error: None,
+                });
+                return Ok(self.refused.clone());
+            }
+            Some(next)
+        };
+        if rebuilt.is_some() {
+            self.cached = None;
+        }
+        let next = rebuilt.as_ref().unwrap_or(&self.wanted);
         let mut changed = false;
         let obsolete: Vec<_> = self
             .registered
@@ -291,7 +338,7 @@ impl Shortcuts {
         }
         let mut refused = Vec::new();
         let mut reason = String::new();
-        for (&id, (key, binding)) in &next {
+        for (&id, (key, binding)) in next {
             if let Some((_, old)) = self.registered.get_mut(&id) {
                 *old = binding.clone();
                 continue;
@@ -313,7 +360,15 @@ impl Shortcuts {
             self.held.clear();
             self.repeat = None;
         }
-        self.wanted = next;
+        if let Some(next) = rebuilt {
+            self.wanted = next;
+        }
+        self.cached = Some(DesiredCache {
+            config: config.clone(),
+            scope,
+            service: self.service,
+            error: None,
+        });
         if refused.is_empty() {
             self.refused = None;
             self.retry_at = None;
@@ -831,5 +886,102 @@ mod tests {
             fake.live.borrow().len(),
             usize::from(DEFAULT_TOGGLE_NIMBLE.is_some())
         );
+    }
+
+    #[test]
+    fn sync_caches_desired_bindings_across_steady_passes_and_preserves_retries_and_transitions() {
+        let (tx, _rx) = mpsc::channel();
+        let fake = Fake::default();
+        let taken = parse("Alt+1").unwrap();
+        fake.refused.borrow_mut().insert(taken.to_string());
+        let mut keys = Shortcuts::default();
+        let now = Instant::now();
+        let cfg = config();
+
+        assert!(
+            keys.sync(&fake, &tx, &cfg, Scope::All, now)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(keys.rebuilds, 1);
+
+        let grow = parse("Alt+Equal").unwrap().id();
+        assert_eq!(
+            keys.key(grow, true, now),
+            Some(Binding::Window(Action::Grow))
+        );
+        assert!(keys.repeat_at().is_some());
+
+        for step in 1..=5 {
+            assert!(
+                keys.sync(
+                    &fake,
+                    &tx,
+                    &cfg,
+                    Scope::All,
+                    now + Duration::from_secs(step)
+                )
+                .unwrap()
+                .is_some()
+            );
+        }
+        assert_eq!(keys.rebuilds, 1);
+        assert!(keys.repeat_at().is_some());
+
+        fake.refused.borrow_mut().clear();
+        let retry_time = now + RETRY_REFUSED;
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::All, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 1);
+        assert!(fake.live.borrow().contains(&taken.to_string()));
+
+        keys.service();
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::All, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 2);
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::All, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 2);
+
+        let j = parse("J").unwrap().id();
+        assert_eq!(
+            keys.key(j, true, retry_time),
+            Action::parse("join left").map(Binding::Window)
+        );
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::All, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 3);
+
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::Nimble, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 4);
+        assert_eq!(
+            keys.sync(&fake, &tx, &cfg, Scope::Nimble, retry_time),
+            Ok(None)
+        );
+        assert_eq!(keys.rebuilds, 4);
+
+        let mut invalid = cfg.clone();
+        invalid.direct.insert("J".into(), "next".into());
+        assert!(
+            keys.sync(&fake, &tx, &invalid, Scope::All, retry_time)
+                .is_err()
+        );
+        assert_eq!(keys.rebuilds, 5);
+        assert!(
+            keys.sync(&fake, &tx, &invalid, Scope::All, retry_time)
+                .is_err()
+        );
+        assert_eq!(keys.rebuilds, 5);
     }
 }

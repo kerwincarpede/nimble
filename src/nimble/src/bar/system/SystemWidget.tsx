@@ -30,8 +30,8 @@ function PercentGlyphs({ percent }: { percent: number | null }) {
   );
 }
 
-export function SystemReadings({ children }: { children: ReactNode }) {
-  const reading = useSystemReading();
+export function SystemReadings({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
+  const reading = useSystemReading(enabled);
   return (
     <CpuPercent value={reading?.cpuPercent ?? null}>
       <MemoryPercent value={reading?.memory?.usedPercent ?? null}>

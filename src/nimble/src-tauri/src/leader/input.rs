@@ -65,6 +65,8 @@ struct Rules {
 pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
+    #[cfg(target_os = "macos")]
+    macos_waker: Arc<Mutex<Option<macos::RunLoopWaker>>>,
     #[cfg(target_os = "linux")]
     x11_applied: Arc<X11Applied>,
     #[cfg(target_os = "windows")]
@@ -142,17 +144,32 @@ impl NativeInput {
         Ok(status.clone())
     }
 
+    fn wake_native(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(waker) = lock(&self.macos_waker).as_ref() {
+            waker.wake();
+        }
+    }
+
     pub(super) fn configure(&self, triggers: &[LeaderTrigger]) {
         let bindings = triggers
             .iter()
             .filter(|trigger| trigger.mode != TriggerMode::Shortcut)
             .filter_map(|trigger| Some((native_code(&trigger.key)?, trigger.clone())))
             .collect();
-        let mut rules = lock(&self.rules);
-        if rules.bindings != bindings {
-            rules.bindings = bindings;
-            rules.version += 1;
-            rules.cancelled += 1;
+        let changed = {
+            let mut rules = lock(&self.rules);
+            if rules.bindings != bindings {
+                rules.bindings = bindings;
+                rules.version += 1;
+                rules.cancelled += 1;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.wake_native();
         }
     }
 
@@ -161,22 +178,38 @@ impl NativeInput {
     }
 
     pub(super) fn pause(&self, paused: bool) {
-        let mut rules = lock(&self.rules);
-        if paused != rules.paused {
-            rules.paused = paused;
-            rules.version += 1;
-            rules.cancelled += 1;
+        let changed = {
+            let mut rules = lock(&self.rules);
+            if paused != rules.paused {
+                rules.paused = paused;
+                rules.version += 1;
+                rules.cancelled += 1;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.wake_native();
         }
     }
 
     pub(super) fn set_hyper(&self, config: Option<HyperRuntime>) -> u64 {
-        let mut rules = lock(&self.rules);
-        if rules.hyper != config {
-            rules.hyper = config;
-            rules.version += 1;
-            rules.cancelled += 1;
+        let (version, changed) = {
+            let mut rules = lock(&self.rules);
+            if rules.hyper != config {
+                rules.hyper = config;
+                rules.version += 1;
+                rules.cancelled += 1;
+                (rules.version, true)
+            } else {
+                (rules.version, false)
+            }
+        };
+        if changed {
+            self.wake_native();
         }
-        rules.version
+        version
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -206,9 +239,12 @@ impl NativeInput {
     }
 
     pub(super) fn menu(&self, open: bool) {
-        let mut rules = lock(&self.rules);
-        rules.menu_open = open;
-        rules.cancelled += 1;
+        {
+            let mut rules = lock(&self.rules);
+            rules.menu_open = open;
+            rules.cancelled += 1;
+        }
+        self.wake_native();
     }
 }
 
@@ -549,6 +585,11 @@ impl InputGate {
             Decision::Pass | Decision::Consume => {}
         }
         None
+    }
+
+    #[cfg(target_os = "macos")]
+    fn next_deadline(&self) -> Option<Instant> {
+        self.pending.as_ref()?.deadline
     }
 
     fn expire(&mut self, now: Instant) -> Option<Vec<String>> {

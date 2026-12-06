@@ -312,6 +312,24 @@ pub(crate) async fn bar_set_workspace_layout(
 }
 
 #[tauri::command]
+pub(crate) async fn bar_switch_workspace(
+    window: WebviewWindow,
+    workspace: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if macos::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::editor::switch_workspace(&workspace)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, workspace);
+    Err("This window has no Workspace bar.".into())
+}
+
+#[tauri::command]
 pub(crate) fn bar_open_workspaces(window: WebviewWindow) -> Result<(), String> {
     open_main_at(&window, "bar://open-workspaces")
 }

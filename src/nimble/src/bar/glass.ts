@@ -35,32 +35,86 @@ export function clipInsets(clipPath: string, width: number, height: number): [nu
   return [length(top, height), length(right, width), length(bottom, height), length(left, width)];
 }
 
-export function glassRects(root: HTMLElement, theme: string, sleeve: string): GlassRect[] {
-  return [...root.querySelectorAll<HTMLElement>(glassSelector(theme, sleeve))]
-    .map((element) => {
-      const box = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      const scaleX = element.offsetWidth > 0 ? box.width / element.offsetWidth : 1;
-      const scaleY = element.offsetHeight > 0 ? box.height / element.offsetHeight : 1;
-      const [top, right, bottom, left] = clipInsets(style.clipPath || "none", element.offsetWidth, element.offsetHeight);
-      const opacity = Number.parseFloat(style.opacity);
-      return {
-        x: Math.round(box.left + left * scaleX),
-        y: Math.round(box.top + top * scaleY),
-        width: Math.round(box.width - (left + right) * scaleX),
-        height: Math.round(box.height - (top + bottom) * scaleY),
-        radius: px(style.borderBottomLeftRadius),
-        topRadius: px(style.borderTopLeftRadius),
-        alpha: Number.isFinite(opacity) ? Math.round(Math.min(1, Math.max(0, opacity)) * 100) / 100 : 1,
-      };
-    })
-    .filter((rect) => rect.width >= 1 && rect.height >= 1);
+function measureGlassElement(element: HTMLElement): GlassRect | null {
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const clipPath = style.clipPath;
+  let x = Math.round(box.left);
+  let y = Math.round(box.top);
+  let width = Math.round(box.width);
+  let height = Math.round(box.height);
+  if (clipPath && clipPath !== "none") {
+    const offsetWidth = element.offsetWidth;
+    const offsetHeight = element.offsetHeight;
+    const scaleX = offsetWidth > 0 ? box.width / offsetWidth : 1;
+    const scaleY = offsetHeight > 0 ? box.height / offsetHeight : 1;
+    const [top, right, bottom, left] = clipInsets(clipPath, offsetWidth, offsetHeight);
+    x = Math.round(box.left + left * scaleX);
+    y = Math.round(box.top + top * scaleY);
+    width = Math.round(box.width - (left + right) * scaleX);
+    height = Math.round(box.height - (top + bottom) * scaleY);
+  }
+  if (width < 1 || height < 1) return null;
+  const opacity = Number.parseFloat(style.opacity);
+  return {
+    x,
+    y,
+    width,
+    height,
+    radius: px(style.borderBottomLeftRadius),
+    topRadius: px(style.borderTopLeftRadius),
+    alpha: Number.isFinite(opacity) ? Math.round(Math.min(1, Math.max(0, opacity)) * 100) / 100 : 1,
+  };
 }
 
-export function animating(root: HTMLElement): boolean {
+function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
+  const rects: GlassRect[] = [];
+  for (const element of targets) {
+    if (!element.isConnected) continue;
+    const rect = measureGlassElement(element);
+    if (rect) rects.push(rect);
+  }
+  return rects;
+}
+
+export function glassRects(root: HTMLElement, theme: string, sleeve: string): GlassRect[] {
+  return measureGlassTargets(root.querySelectorAll<HTMLElement>(glassSelector(theme, sleeve)));
+}
+
+export function sameGlassRects(a: GlassRect[], b: GlassRect[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      left.x !== right.x
+      || left.y !== right.y
+      || left.width !== right.width
+      || left.height !== right.height
+      || left.radius !== right.radius
+      || left.topRadius !== right.topRadius
+      || left.alpha !== right.alpha
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function affectsGlassTarget(target: EventTarget | null | undefined, selector: string): boolean {
+  if (!(target instanceof Element)) return true;
+  return target.matches(selector) || target.querySelector(selector) !== null;
+}
+
+export function animating(root: HTMLElement, selector?: string): boolean {
   return typeof root.getAnimations === "function"
-    && root.getAnimations({ subtree: true }).some((animation) =>
-      (animation.pending || animation.playState === "running") && animation.effect?.getComputedTiming().iterations !== Infinity);
+    && root.getAnimations({ subtree: true }).some((animation) => {
+      if (!animation.pending && animation.playState !== "running") return false;
+      if (animation.effect?.getComputedTiming().iterations === Infinity) return false;
+      if (!selector) return true;
+      const target = (animation.effect as KeyframeEffect | null | undefined)?.target;
+      return affectsGlassTarget(target, selector);
+    });
 }
 
 export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sleeve: string, layoutKey: unknown) {
@@ -68,31 +122,19 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
     const element = root.current;
     if (!element) return;
     if (theme !== "glass" && sleeve === "black") return;
-    let last = "[]";
+    const selector = glassSelector(theme, sleeve);
+    let last: GlassRect[] = [];
     let frame = 0;
-    const tick = () => {
-      frame = 0;
-      watchSizes();
-      const rects = glassRects(element, theme, sleeve);
-      const key = JSON.stringify(rects);
-      if (key !== last) {
-        last = key;
-        void barGlassUpdate(rects).catch(() => {});
-      }
-      if (animating(element)) frame = requestAnimationFrame(tick);
-    };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(tick); };
-    const moves = (records: MutationRecord[]) => {
-      const quiet = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(".bar-system-value");
-      if (records.some((record) => !quiet(record.target))) schedule();
-    };
-    const mutation = typeof MutationObserver === "function" ? new MutationObserver(moves) : null;
-    mutation?.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"] });
-    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+    let targets: HTMLElement[] = [];
+    let targetsDirty = true;
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
     const sized = new Set<Element>();
-    const watchSizes = () => {
+    const syncTargets = () => {
+      if (!targetsDirty) return;
+      targetsDirty = false;
+      targets = Array.from(element.querySelectorAll<HTMLElement>(selector));
       if (!resize) return;
-      for (const target of element.querySelectorAll(glassSelector(theme, sleeve))) {
+      for (const target of targets) {
         if (!sized.has(target)) {
           sized.add(target);
           resize.observe(target);
@@ -105,17 +147,48 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
         }
       }
     };
-    const events = ["animationstart", "transitionrun", MOTION_EVENT] as const;
-    for (const name of events) element.addEventListener(name, schedule);
+    const tick = () => {
+      frame = 0;
+      syncTargets();
+      const rects = measureGlassTargets(targets);
+      if (!sameGlassRects(last, rects)) {
+        last = rects;
+        void barGlassUpdate(rects).catch(() => {});
+      }
+      if (animating(element, selector)) frame = requestAnimationFrame(tick);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    const moves = (records: MutationRecord[]) => {
+      let relevant = false;
+      for (const record of records) {
+        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value");
+        if (quiet) continue;
+        relevant = true;
+        if (record.type === "childList" || record.attributeName === "class") {
+          targetsDirty = true;
+        }
+      }
+      if (relevant) schedule();
+    };
+    const onAnimation = (event: Event) => {
+      if (affectsGlassTarget(event.target, selector)) schedule();
+    };
+    const mutation = typeof MutationObserver === "function" ? new MutationObserver(moves) : null;
+    mutation?.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style"] });
+    element.addEventListener("animationstart", onAnimation);
+    element.addEventListener("transitionrun", onAnimation);
+    element.addEventListener(MOTION_EVENT, schedule);
     window.addEventListener("resize", schedule);
     schedule();
     return () => {
       if (frame) cancelAnimationFrame(frame);
       mutation?.disconnect();
       resize?.disconnect();
-      for (const name of events) element.removeEventListener(name, schedule);
+      element.removeEventListener("animationstart", onAnimation);
+      element.removeEventListener("transitionrun", onAnimation);
+      element.removeEventListener(MOTION_EVENT, schedule);
       window.removeEventListener("resize", schedule);
-      if (last !== "[]") void barGlassUpdate([]).catch(() => {});
+      if (last.length > 0) void barGlassUpdate([]).catch(() => {});
     };
   }, [root, theme, sleeve, layoutKey]);
 }

@@ -16,8 +16,9 @@ export function useDeviceReading() {
   return useSyncExternalStore(readings.subscribe, readings.current);
 }
 
-export function useDeviceSubscription(readings: DeviceReadings) {
+export function useDeviceSubscription(readings: DeviceReadings, enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
     const update = (sample: DeviceReading) => {
       if (!disposed) readings.observe(sample);
@@ -29,5 +30,5 @@ export function useDeviceSubscription(readings: DeviceReadings) {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [readings]);
+  }, [readings, enabled]);
 }

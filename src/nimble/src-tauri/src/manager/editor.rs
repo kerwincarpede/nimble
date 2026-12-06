@@ -574,6 +574,32 @@ pub(crate) async fn live_workspace_request(
         .map_err(|error| error.to_string())?
 }
 
+#[cfg(unix)]
+fn switch_workspace_on(manager: &super::Manager, name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Choose a Workspace to switch to.".into());
+    }
+    manager.refresh();
+    manager.desk_command("desk-switch", Some(name), false)
+}
+
+pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Choose a Workspace to switch to.".into());
+    }
+    #[cfg(unix)]
+    {
+        let manager = super::MANAGER
+            .get()
+            .ok_or("Window management is starting.")?;
+        switch_workspace_on(manager, name)
+    }
+    #[cfg(not(unix))]
+    {
+        Err("Window management is unavailable.".into())
+    }
+}
+
 fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
     let runtime = app.state::<RuntimeState>();
     match request {
@@ -598,12 +624,13 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
             runtime.adopt_displays(&earlier)?;
             snapshot(app, &runtime)
         }
+        Request::Manage {
+            action: Management::Switch(name),
+        } => {
+            switch_workspace(&name)?;
+            snapshot(app, &runtime)
+        }
         Request::Manage { action } => {
-            if let Management::Switch(name) = &action
-                && name.trim().is_empty()
-            {
-                return Err("Choose a Workspace to switch to.".into());
-            }
             #[cfg(unix)]
             {
                 let manager = super::MANAGER
@@ -618,10 +645,9 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
                     Management::Recover => manager.recover(true)?,
                     Management::RetryRelease => manager.retry_exclusion_release()?,
                     Management::Restore => manager.recover(false)?,
-                    Management::Switch(name) => {
-                        manager.desk_command("desk-switch", Some(&name), false)?
-                    }
-                    Management::ForgetDisplay(_) | Management::RememberDisplays(_) => {}
+                    Management::Switch(_)
+                    | Management::ForgetDisplay(_)
+                    | Management::RememberDisplays(_) => {}
                 }
                 snapshot(app, &runtime)
             }
@@ -1982,5 +2008,61 @@ display = \"built-in\"
             [json!({"name": "Main", "key": "Alt+Space"})]
         );
         assert!(leader_keys(None).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn switch_workspace_validates_refreshes_and_switches_without_snapshot_disk_work() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct EmptyDesktop;
+
+        impl crate::tiling::Desktop for EmptyDesktop {
+            fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+                Ok(Vec::new())
+            }
+
+            fn apply(&mut self, _: &[crate::tiling::Move]) {}
+        }
+
+        let observations = Arc::new(AtomicUsize::new(0));
+        let obs_count = observations.clone();
+        let manager = super::super::Manager::with_config(
+            move || {
+                obs_count.fetch_add(1, Ordering::Relaxed);
+                super::super::Observation {
+                    supported: true,
+                    permission: true,
+                    conflict: None,
+                    focused: None,
+                    displays: json!([
+                        {
+                            "id": "main",
+                            "name": "Main",
+                            "primary": true,
+                            "workArea": {"x": 0, "y": 0, "width": 1440, "height": 900}
+                        }
+                    ]),
+                }
+            },
+            || Ok(Config::legacy()),
+            Box::new(EmptyDesktop),
+        );
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        let before_obs = observations.load(Ordering::Relaxed);
+
+        assert_eq!(
+            switch_workspace_on(&manager, "   ").unwrap_err(),
+            "Choose a Workspace to switch to."
+        );
+        assert_eq!(observations.load(Ordering::Relaxed), before_obs);
+
+        switch_workspace_on(&manager, "2").unwrap();
+        assert_eq!(observations.load(Ordering::Relaxed), before_obs + 1);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
     }
 }

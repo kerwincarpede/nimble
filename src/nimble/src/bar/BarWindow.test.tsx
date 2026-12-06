@@ -138,15 +138,15 @@ describe("Workspace bar", () => {
     const state = displayState(3, false);
     const calls = mockCommands({
       bar_state: () => state,
-      live_workspace_request: () => { throw new Error("Could not switch"); },
+      bar_switch_workspace: () => { throw new Error("Could not switch"); },
     });
     render(<BarWindow />);
     expect(await screen.findByRole("main")).toHaveClass("bar-full");
     fireEvent.click(screen.getByRole("button", { name: "Workspace 2" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch");
     expect(calls).toContainEqual({
-      cmd: "live_workspace_request",
-      payload: { request: { kind: "manage", action: { switch: "2" } } },
+      cmd: "bar_switch_workspace",
+      payload: { workspace: "2" },
     });
 
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, workspaces: { managing: false, rows: [] } }));
@@ -201,7 +201,7 @@ describe("Workspace bar", () => {
     const calls = mockCommands({
       bar_state: () => displayState(4),
       bar_release: () => null,
-      live_workspace_request: () => null,
+      bar_switch_workspace: () => null,
     });
     render(<BarWindow />);
     const bar = await screen.findByRole("main");
@@ -224,8 +224,8 @@ describe("Workspace bar", () => {
     fireEvent.keyDown(current, { key: "ArrowLeft" });
     fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
     await waitFor(() => expect(calls).toContainEqual({
-      cmd: "live_workspace_request",
-      payload: { request: { kind: "manage", action: { switch: "3" } } },
+      cmd: "bar_switch_workspace",
+      payload: { workspace: "3" },
     }));
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ cmd: "bar_release" })));
@@ -304,7 +304,7 @@ describe("Workspace bar", () => {
       bar_state: () => displayState(12),
       bar_release: () => null,
       bar_panel_open: () => null,
-      live_workspace_request: () => null,
+      bar_switch_workspace: () => null,
     });
     render(<BarWindow />);
     const bar = await screen.findByRole("main");
@@ -313,7 +313,7 @@ describe("Workspace bar", () => {
     fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
     const first = document.activeElement as HTMLElement;
     fireEvent.keyDown(first, { key: " " });
-    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ cmd: "live_workspace_request" })));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ cmd: "bar_switch_workspace" })));
     await waitFor(() => expect(bar).not.toHaveAttribute("data-keyboard"));
     await act(() => emit(BAR_FOCUS_EVENT));
     await waitFor(() => expect(bar).toHaveAttribute("data-keyboard", "true"));
@@ -997,7 +997,7 @@ describe("Workspaces overview", () => {
       bar_state: () => state,
       bar_panel_open: async () => { await push(openPanel); return null; },
       bar_panel_close: async () => { await push(null); return null; },
-      live_workspace_request: () => null,
+      bar_switch_workspace: () => null,
     });
     render(<BarWindow />);
     return { calls, push };
@@ -1078,11 +1078,11 @@ describe("Workspaces overview", () => {
     expect(currentCard).toHaveFocus();
     fireEvent.keyDown(currentCard, { key: "Enter" });
     await waitFor(() => expect(calls).toContainEqual({
-      cmd: "live_workspace_request", payload: { request: { kind: "manage", action: { switch: longName } } },
+      cmd: "bar_switch_workspace", payload: { workspace: longName },
     }));
     expect(overview).not.toBeInTheDocument();
     expect(calls.findIndex(({ cmd }) => cmd === "bar_panel_close")).toBeLessThan(
-      calls.findIndex(({ cmd }) => cmd === "live_workspace_request"),
+      calls.findIndex(({ cmd }) => cmd === "bar_switch_workspace"),
     );
   });
 
@@ -1103,7 +1103,7 @@ describe("Workspaces overview", () => {
     overview = await screen.findByRole("dialog");
     fireEvent.click(within(overview).getByRole("button", { name: "Empty desk" }));
     await waitFor(() => expect(calls).toContainEqual({
-      cmd: "live_workspace_request", payload: { request: { kind: "manage", action: { switch: "Empty desk" } } },
+      cmd: "bar_switch_workspace", payload: { workspace: "Empty desk" },
     }));
     expect(overview).not.toBeInTheDocument();
   });
@@ -1357,5 +1357,24 @@ describe("Parked bar windows", () => {
     expect(screen.queryByRole("main")).not.toBeInTheDocument();
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: state.revision + 1 }));
     expect(await screen.findByRole("main")).toBeInTheDocument();
+  });
+
+  it("skips system, device, and AI reading commands on a notch tab and skips AI readings when disabled", async () => {
+    mockWindows("bar-local-tab");
+    const tabCalls = mockCommands({
+      bar_state: () => displayState(3, true, "notch-tab"),
+    });
+    const { unmount } = render(<BarWindow />);
+    expect(await screen.findByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+    expect(tabCalls.some(({ cmd }) => cmd === "system_reading" || cmd === "device_reading" || cmd === "ai_usage")).toBe(false);
+    unmount();
+
+    mockWindows("bar-local");
+    const barCalls = mockCommands({
+      bar_state: () => displayState(3, true, "capsules", [{ id: "ai", enabled: false }]),
+    });
+    render(<BarWindow />);
+    expect(await screen.findByRole("main")).toBeInTheDocument();
+    expect(barCalls.some(({ cmd }) => cmd === "ai_usage")).toBe(false);
   });
 });
