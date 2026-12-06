@@ -33,6 +33,7 @@ pub(super) enum ActivationMode {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Activation {
     pub(super) id: u32,
+    profile_id: String,
     profile_name: String,
     mode: ActivationMode,
     state: ActivationState,
@@ -396,6 +397,7 @@ impl Activations {
                     .active
                     .as_ref()
                     .map_or(1, |plan| plan.id.wrapping_add(1)),
+                profile_id: profile_id.to_owned(),
                 profile_name,
                 mode,
                 state: ActivationState::Running,

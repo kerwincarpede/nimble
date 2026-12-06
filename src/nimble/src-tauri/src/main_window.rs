@@ -25,7 +25,7 @@ pub fn publish(areas: Vec<Area>) -> bool {
 static PLACED: AtomicBool = AtomicBool::new(false);
 
 const OPEN_SHARE: (f64, f64) = (0.8, 0.85);
-const OPEN_MIN: (i32, i32) = (960, 640);
+const OPEN_MIN: (i32, i32) = (1200, 640);
 
 pub fn awaits_placement() -> bool {
     !PLACED.load(Ordering::Relaxed)
@@ -398,7 +398,7 @@ mod tests {
         );
         assert_eq!(
             fit(rect(100, 100, 960, 640), true, &[laptop()]),
-            Some(rect(152, 136, 1136, 693))
+            Some(rect(120, 136, 1200, 693))
         );
     }
 

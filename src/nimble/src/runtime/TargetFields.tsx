@@ -160,13 +160,14 @@ interface FieldsProps {
   platform: Platform;
   onChange: (target: Target, pickedName?: string) => void;
   typeChoice?: boolean;
+  platformLabel?: string;
 }
 
-export function TargetFields({ target, platform, onChange, typeChoice = true }: FieldsProps) {
+export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)` }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
   const problem = targetProblem(target, platform);
-  const label = `${PLATFORM_NAMES[platform]} (this computer)`;
+  const label = platformLabel;
   return (
     <div className="target-fields">
       {typeChoice && (

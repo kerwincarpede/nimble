@@ -5,18 +5,14 @@ import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import type { Leader, LeaderConfig } from "../leader/types";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
-import { newShellCommand, type Action, type AppId, type Target } from "../runtime/types";
+import { type Action, type AppId, type Target } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
-import type { ActivityEntry, Displays, Profile, SavedLayout, WorkspaceDisplay } from "./api";
-import { Activity, LeaderCutsSection, WindowsSection } from "./Sections";
+import type { ActivityEntry, Profile, SavedLayout } from "./api";
+import { Activity, LeaderCutsSection } from "./Sections";
 
 const OFF: Target = { type: "unavailable" };
 const FIGMA: AppId = { kind: "bundleId", id: "com.figma.Desktop" };
 const figma: Action = { id: "figma", label: "Figma", targets: { macos: { type: "app", app: FIGMA }, windows: OFF, linux: OFF } };
-
-const builtIn: WorkspaceDisplay = { id: "d1", name: "Built-in", workArea: { x: 0, y: 0, width: 1512, height: 944 }, primary: true };
-const studio: WorkspaceDisplay = { id: "d2", name: "Studio", workArea: { x: 1512, y: 0, width: 2560, height: 1415 }, primary: false };
-const displays: Displays = { platform: "macos", displays: [builtIn], wayland: false, unavailable: null };
 
 function layout(ids: string[]): SavedLayout {
   return {
@@ -101,105 +97,6 @@ describe("Activity", () => {
     });
     render(<Activity profileId="work" version={0} />);
     expect(await screen.findByText("Not launched yet. Launches, switches and rearranges show up here.")).toBeInTheDocument();
-  });
-});
-
-describe("WindowsSection", () => {
-  it("picks the setup for the connected displays and switches between setups", () => {
-    mockCommands({});
-    const onAdjust = vi.fn();
-    render(wrap(<WindowsSection profile={work} displays={displays} onAdjust={onAdjust} />));
-    const tabs = screen.getByRole("tablist", { name: "Display setups" });
-    const [both, laptop] = within(tabs).getAllByRole("tab");
-    expect(laptop).toHaveAttribute("aria-selected", "true");
-    expect(laptop).toHaveTextContent("connected now");
-    expect(both).toHaveTextContent("Built-in + Studio2 displays");
-    expect(screen.getByText("1 window placed on Built-in")).toBeInTheDocument();
-
-    fireEvent.click(both);
-    expect(both).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("1 window placed on Built-in + Studio")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Adjust…" }));
-    expect(onAdjust).toHaveBeenCalled();
-  });
-
-  it("uses the first setup when no displays are known, and can't capture an empty workspace", () => {
-    mockCommands({});
-    const { unmount } = render(wrap(<WindowsSection profile={{ ...work, layouts: [layout(["d1", "d2"])] }} displays={null} onAdjust={() => {}} />));
-    expect(screen.getByRole("tab")).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab")).toHaveTextContent("2 displays");
-    unmount();
-
-    const onAdjust = vi.fn();
-    render(wrap(<WindowsSection profile={{ id: "empty", name: "Empty", items: [] }} displays={{ ...displays, displays: [builtIn, studio] }} onAdjust={onAdjust} />));
-    expect(screen.getByRole("button", { name: "Capture from what's open" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Arrange by hand…" }));
-    expect(onAdjust).toHaveBeenCalled();
-  });
-
-  it("uses a compositor command on Wayland", () => {
-    const wayland: Host = { platform: "linux", wayland: true };
-    const onAdjust = vi.fn();
-    const { unmount } = render(wrap(<WindowsSection profile={{ ...work, waylandCommand: null }} displays={null} onAdjust={onAdjust} />, { host: wayland }));
-    expect(screen.getByText(/Wayland can't move other apps' windows/)).toBeInTheDocument();
-    expect(screen.getByText("No compositor command yet.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add a command…" }));
-    expect(onAdjust).toHaveBeenCalledTimes(1);
-    unmount();
-
-    render(wrap(<WindowsSection profile={{ ...work, waylandCommand: newShellCommand("niri msg action focus") }} displays={null} onAdjust={onAdjust} />, { host: wayland }));
-    expect(screen.getByText("niri msg action focus")).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: "Trust this command" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Change command…" }));
-    expect(onAdjust).toHaveBeenCalledTimes(2);
-  });
-
-  it("marks excluded placements with a kept-spot note and skips pre-ticking excluded windows in capture", async () => {
-    mockCommands({
-      workspace_request: ({ request }) => {
-        if (request.kind === "excludedApps") {
-          return request.apps.map((app) => app.kind === "bundleId" && app.id === "com.figma.Desktop");
-        }
-        if (request.kind === "openWindows") {
-          return {
-            available: true,
-            reason: null,
-            displays: [builtIn],
-            windows: [
-              {
-                id: "w1",
-                app: { kind: "bundleId", id: "com.figma.Desktop" },
-                appName: "Figma",
-                title: "Design",
-                displayId: "d1",
-                rect: { x: 0, y: 0, width: 50, height: 100 },
-                assignment: { state: "skipped", reason: "Excluded · not positioned" },
-                excluded: true,
-              },
-            ],
-          };
-        }
-        throw new Error(`Unexpected ${request.kind}`);
-      },
-    });
-    const onChange = vi.fn();
-    render(wrap(
-      <WindowsSection
-        profile={work}
-        displays={displays}
-        onChange={onChange}
-        onAdjust={() => {}}
-      />,
-    ));
-    expect(await screen.findByText("Excluded · not positioned")).toBeInTheDocument();
-    expect(screen.getByText(/Saved: Left half\. Kept for if you remove the rule\./)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Update from what's open" }));
-    const openList = await screen.findByRole("list", { name: "Open now" });
-    const checkbox = within(openList).getByRole("checkbox");
-    expect(checkbox).toBeDisabled();
-    expect(checkbox).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
   });
 });
 

@@ -174,6 +174,7 @@ export interface ItemProgress {
 
 export interface Activation {
   id: number;
+  profileId: string;
   profileName: string;
   mode?: ActivationMode;
   state: ActivationState;

@@ -4,13 +4,14 @@ import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
+import PanelRow from "../leader/PanelRow";
+import { remember, remembered } from "../leader/storage";
 import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
-import { workspace, type Displays, type OpenWindows, type Profile } from "./api";
+import { workspace, type Displays, type Profile } from "./api";
 import Arrange from "./Arrange";
 import { healthOf, needsAttention, useHealthChecks } from "./health";
 import Inspector from "./Inspector";
-import { sameAppIdentity } from "./layouts";
 import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
 import { duplicateProfile, metaLine, plural } from "./profile";
@@ -29,7 +30,7 @@ interface Props {
 
 export default function WorkspacePage({ onShowLeader, initialStart = null }: Props) {
   const { platform, wayland } = useHost();
-  const { snapshot, profiles, error, save, change, reload } = useWorkspaces();
+  const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
   const [codeError, setCodeError] = useState<string | null>(null);
   const { config } = useLeaders();
   const toast = useToast();
@@ -38,11 +39,21 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const [arrived, setArrived] = useState<string | null>(null);
   const [creating, setCreating] = useState<Start | null>(initialStart);
   const [adjusting, setAdjusting] = useState(false);
+  const [compact, setCompact] = useState(() => window.innerWidth <= 1060);
+  const [detailsFolded, setDetailsFolded] = useState(() => remembered("nimble.benches.detailsFolded") === "true");
+  const foldDetails = (folded: boolean) => {
+    setDetailsFolded(folded);
+    remember("nimble.benches.detailsFolded", String(folded));
+  };
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
   const [displays, setDisplays] = useState<Displays | null>(null);
-  const [open, setOpen] = useState<OpenWindows | null>(null);
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
+  useEffect(() => {
+    const resize = () => setCompact(window.innerWidth <= 1060);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+
   const allItems = useMemo(() => profiles.flatMap((profile) => profile.items), [profiles]);
   const checks = useHealthChecks(allItems, platform);
   const health = useCallback((item: Profile["items"][number]) => healthOf(item, platform, checks.installed), [platform, checks]);
@@ -62,39 +73,14 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     return () => { current = false; };
   }, [snapshot?.revision]);
 
-  const lastRun = activation.activation?.id ?? null;
-  useEffect(() => {
-    if (lastRun === null) return;
-    const read = () => workspace({ kind: "openWindows" }).then(setOpen).catch(() => setOpen(null));
-    void read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, [lastRun]);
-
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
+  const runInProgress = run && (run.state === "running" || run.state === "cancelling");
+  const runCount = runInProgress ? `${settledCount(run)}/${run.items.length}` : null;
   const attention = profiles.filter((profile) => profile.items.some((item) => needsAttention(health(item))));
 
   const profileChange = (next: Profile, options?: { quiet?: boolean }) => change((list) => list.map((profile) => (profile.id === next.id ? next : profile)), options);
-
-  const suggestionFor = (profile: Profile) => {
-    if (!open?.available || !activation.activation || activation.activation.profileName !== profile.name) return null;
-    const missing = open.windows.find((window) => !dismissed.has(`${profile.id}:${window.appName}`)
-      && !profile.items.some((item) => {
-        const target = item.targets[platform];
-        return target.type === "app" && sameAppIdentity(target.app, window.app);
-      }));
-    if (!missing) return null;
-    return {
-      name: missing.appName,
-      add: () => {
-        profileChange({ ...profile, items: [...profile.items, { id: crypto.randomUUID(), label: missing.appName, targets: { windows: { type: "unavailable" }, macos: { type: "unavailable" }, linux: { type: "unavailable" }, [platform]: { type: "app", app: missing.app } } }] });
-        toast(`Added ${missing.appName} to ${profile.name}`);
-      },
-      dismiss: () => setDismissed((before) => new Set(before).add(`${profile.id}:${missing.appName}`)),
-    };
-  };
 
   if (!snapshot || error) {
     return (
@@ -171,13 +157,14 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   }
 
   return (
-    <div className="split">
+    <div className={`benches-page${compact ? " compact" : ""}`}>
+      <PanelRow panel="benches-library" compact={compact} foldedBadge={runCount} minRemaining={520 + (detailsFolded ? 36 : 309)} first={(fold) => (
       <aside className="list-pane" aria-label="Benches">
         <div className="lp-head">
           <h1>Benches</h1>
           <div className="row">
-            {editAsCode}
             <button type="button" className="btn ink sm" onClick={() => setCreating("start")}><Icon name="plus" />New</button>
+            {fold}
           </div>
         </div>
         {codeNotice}
@@ -193,7 +180,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
           {profiles.map((profile) => {
             const keys = workspacePaths(config?.leaders ?? [], profile.id).find((path) => path.mode === "activate");
             const issues = profile.items.filter((item) => needsAttention(health(item))).length;
-            const mine = run && run.profileName === profile.name && (run.state === "running" || run.state === "cancelling") ? run : null;
+            const mine = runInProgress && run.profileId === profile.id ? run : null;
             const damaged = snapshot.profileErrors[profile.id];
             return (
               <li key={profile.id}>
@@ -209,36 +196,36 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
                   </span>
                   {mine && <span className="rowprog" aria-hidden="true"><i style={{ width: `${(settledCount(mine) / Math.max(1, mine.items.length)) * 100}%` }} /></span>}
                 </button>
-                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
+                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || save.state !== "saved" || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
                   <Icon name="play" />
                 </button>
               </li>
             );
           })}
         </ul>
-        <div className="lp-foot">
-          <p className="engrave">Tip</p>
-          <p className="faint">Hover a Bench and press <Icon name="play" /> to launch it without opening it.</p>
-        </div>
+        <div className="lp-foot">{editAsCode}</div>
       </aside>
-      <section className="insp-pane" aria-label="Selected Bench">
-        {current && (
-          <>
-            {snapshot.profileErrors[current.id] && <p className="notice bad" role="alert"><Icon name="warn" />{snapshot.profileErrors[current.id]}</p>}
+      )} second={current && (
             <Inspector
               key={current.id}
               profile={current}
               profiles={profiles}
+              compact={compact}
+              detailsFold={[detailsFolded, foldDetails]}
+              warning={snapshot.profileErrors[current.id] || activation.error}
+              damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}
               save={save}
+              onRetrySave={retry}
+              onDiscardEdits={() => void discard()}
               health={health}
               activation={run}
               running={running}
               busy={activation.busy}
               arrive={arrived === current.id}
-              suggestion={suggestionFor(current)}
-              activityVersion={run && !running ? run.id : 0}
+              activityVersion={activation.activation?.profileId === current.id && !running ? activation.activation.id : 0}
               onChange={profileChange}
+              onEdit={(edit) => change((list) => list.map((profile) => profile.id === current.id ? edit(profile) : profile))}
               onLaunch={() => void activation.activate(current.id, snapshot)}
               onSwitch={() => void activation.switchBench(current.id, snapshot)}
               onRearrange={() => void activation.restore(current.id, snapshot)}
@@ -259,10 +246,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               onAdjust={() => setAdjusting(true)}
               onShowLeader={onShowLeader}
             />
-            {activation.error && <p className="msg bad" role="alert">{activation.error}</p>}
-          </>
-        )}
-      </section>
+      )} />
       {dialog}
       {adjusting && current && (
         <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(false)} footer={

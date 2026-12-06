@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import Dialog from "../app/Dialog";
-import CaptureWindows from "./CaptureWindows";
 import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
@@ -11,17 +9,12 @@ import { replaceAt } from "../leader/tree";
 import { menusOf, suggestKey, workspacePaths } from "../leader/triggers";
 import { useAutosave } from "../leader/useAutosave";
 import { useLeaders } from "../leader/useLeaders";
-import { useWorkspaces } from "./useWorkspaces";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import { RESERVED_ITEM_KEYS } from "../leader/keymap";
 import { keyText } from "../leader/menuKeys";
 import { activityText, when } from "./activity";
-import { workspace, type ActivityEntry, type Displays, type OpenWindows, type Profile } from "./api";
-import { PlacementDestination } from "./Destinations";
-import { Canvas } from "./Arrange";
-import { ambiguousPlacements, layoutTopologyLabel, mergeCapturedWindows, presetOf, sameAppIdentity, sameTopology } from "./layouts";
-import { canRearrange, plural, targetSummary } from "./profile";
-import { EXCLUDED_LABEL, isExcludedItem, useExcludedApps } from "./rules";
+import { workspace, type ActivityEntry, type Profile } from "./api";
+import { canRearrange } from "./profile";
 
 export function Activity({ profileId, version }: { profileId: string; version: number }) {
   const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
@@ -53,156 +46,6 @@ export function Activity({ profileId, version }: { profileId: string; version: n
       ) : (
         <p className="faint small">Not launched yet. Launches, switches and rearranges show up here.</p>
       )}
-    </section>
-  );
-}
-
-interface WindowsProps {
-  profile: Profile;
-  displays: Displays | null;
-  deskNames?: string[] | null;
-  onChange?: (profile: Profile) => void;
-  onAdjust: () => void;
-}
-
-export function WindowsSection({ profile, displays, deskNames = null, onChange, onAdjust }: WindowsProps) {
-  const { platform, wayland } = useHost();
-  const excludedApps = useExcludedApps(platform, profile.items);
-  const { change } = useWorkspaces();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const [capture, setCapture] = useState<OpenWindows | null>(null);
-  const [selectedWindows, setSelectedWindows] = useState<Set<string>>(new Set());
-  const [assignments, setAssignments] = useState(false);
-  const mine = (profile.layouts ?? []).filter((layout) => layout.platform === platform);
-  const connected = displays?.displays.map((display) => display.id) ?? [];
-  const [chosen, setChosen] = useState<number | null>(null);
-  const index = Math.min(chosen ?? Math.max(0, mine.findIndex((layout) => sameTopology(layout.displays, connected))), Math.max(0, mine.length - 1));
-  const setup = mine[index];
-
-  if (platform === "linux" && wayland) {
-    return (
-      <section className="wi-sec" aria-label="Windows">
-        <div className="wi-sec-head">
-          <div>
-            <p className="engrave">Windows</p>
-            <p className="sub">Wayland can't move other apps' windows. Nimble runs your compositor command instead, and can't check where windows end up.</p>
-          </div>
-        </div>
-        {profile.waylandCommand ? (
-          <code className="path">{targetSummary({ type: "command", command: profile.waylandCommand })}</code>
-        ) : (
-          <p className="faint small">No compositor command yet.</p>
-        )}
-        <div className="win-acts">
-          <button type="button" className="btn sm" onClick={onAdjust}><Icon name="edit" />{profile.waylandCommand ? "Change command…" : "Add a command…"}</button>
-        </div>
-      </section>
-    );
-  }
-
-  const update = () => {
-    setBusy(true);
-    workspace({ kind: "openWindows" })
-      .then((open) => {
-        if (!open.available) {
-          toast(open.reason ?? "Nimble can't see the open windows here.", "warn");
-          return;
-        }
-        setSelectedWindows(new Set(open.windows.filter((window) => !window.excluded && profile.items.some((item) => {
-          const target = item.targets[platform];
-          return target.type === "app" && sameAppIdentity(target.app, window.app);
-        })).map((window) => window.id)));
-        setAssignments(false);
-        setCapture(open);
-      })
-      .catch((reason: unknown) => toast(String(reason), "warn"))
-      .finally(() => setBusy(false));
-  };
-
-  const captureDialog = capture && <Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
-      <><button type="button" className="btn ghost" onClick={() => setCapture(null)}>Cancel</button>
-        <button type="button" className="btn" disabled={!selectedWindows.size} onClick={() => {
-          change((list) => list.map((p) => p.id === profile.id ? mergeCapturedWindows(p, capture, selectedWindows, platform, assignments) : p));
-          setCapture(null);
-          setChosen(null);
-          toast(`Saved ${plural(selectedWindows.size, "chosen window")}`);
-        }}>Save chosen windows</button></>
-    }><div className="dlg-body"><CaptureWindows open={capture} chosen={selectedWindows} onChoose={setSelectedWindows} assignments={assignments} onAssignments={setAssignments} /></div></Dialog>;
-
-  if (!setup) {
-    return (
-      <section className="wi-sec" aria-label="Windows">
-        <div className="wi-sec-head">
-          <div>
-            <p className="engrave">Windows</p>
-            <p className="sub">No layout yet, so windows open wherever their apps put them.</p>
-          </div>
-        </div>
-        <div className="win-acts">
-          <button type="button" className="btn sm" disabled={busy || !profile.items.length} onClick={update}><Icon name="capture" />Capture from what's open</button>
-          <button type="button" className="btn sm ghost" onClick={onAdjust}>Arrange by hand…</button>
-        </div>
-        {captureDialog}
-      </section>
-    );
-  }
-  const name = layoutTopologyLabel(setup, displays?.displays ?? []);
-  return (
-    <section className="wi-sec" aria-label="Windows">
-      <div className="wi-sec-head">
-        <div>
-          <p className="engrave">Windows<span className="count">{mine.length}</span></p>
-          <p className="sub">Nimble uses the setup that matches the displays you have connected.</p>
-        </div>
-        <div className="setups" role="tablist" aria-label="Display setups">
-          {mine.map((layout, i) => (
-            <button key={i} type="button" role="tab" className="tab" aria-selected={i === index} onClick={() => setChosen(i)}>
-              {layoutTopologyLabel(layout, displays?.displays ?? [])}
-              <small>{sameTopology(layout.displays, connected) ? "connected now" : plural(layout.displays.length, "display")}</small>
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="sub">With window management on macOS, a Workspace target puts the window in that Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
-      {ambiguousPlacements(profile, setup).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
-      <Canvas profile={profile} layout={setup} live={displays} platform={platform} excluded={excludedApps} mini />
-      {onChange && setup.placements.map((placement) => {
-        const item = profile.items.find(({ id }) => id === placement.itemId);
-        if (!item) return null;
-        const label = placement.title ? `${item.label} · ${placement.title}` : item.label;
-        if (isExcludedItem(excludedApps, platform, item)) {
-          const savedDisplay = layoutTopologyLabel({ ...setup, displays: [placement.displayId] }, displays?.displays ?? []);
-          const savedSpot = [placement.desk, presetOf(placement.rect)?.name ?? savedDisplay].filter(Boolean).join(" · ");
-          return (
-            <div className="field excl-slot" key={placement.id}>
-              <div className="row spread">
-                <span className="label">{label}</span>
-                <span className="excl"><Icon name="exclude" />{EXCLUDED_LABEL}</span>
-              </div>
-              <p className="msg">Saved: {savedSpot}. Kept for if you remove the rule.</p>
-            </div>
-          );
-        }
-        return (
-          <div className="field" key={placement.id}>
-            <span className="label">{label}</span>
-            <PlacementDestination placement={placement} label={label} layout={setup} displays={displays} names={deskNames} onChange={(patch) => {
-              const next = { ...setup, placements: setup.placements.map((row) => row === placement ? { ...row, ...patch } : row) };
-              onChange({ ...profile, layouts: profile.layouts?.map((layout) => layout === setup ? next : layout) });
-            }} />
-          </div>
-        );
-      })}
-      <div className="win-acts">
-        <button type="button" className="btn sm" disabled={busy} onClick={update}>
-          {busy ? <span className="spin" /> : <Icon name="update" />}
-          Update from what's open
-        </button>
-        <button type="button" className="btn sm ghost" onClick={onAdjust}>Adjust…</button>
-        <span className="faint">{plural(setup.placements.length, "window")} placed on {name}</span>
-      </div>
-      {captureDialog}
     </section>
   );
 }

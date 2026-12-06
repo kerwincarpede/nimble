@@ -10,6 +10,8 @@ const PATHS = {
   x: <path d="M4 4l8 8M12 4l-8 8" />,
   check: <path d="M3.5 8.5l3 3 6-7" />,
   chev: <path d="M6 3.5L10.5 8 6 12.5" />,
+  down: <path d="m3.5 6 4.5 4.5L12.5 6" />,
+  up: <path d="m3.5 10 4.5-4.5 4.5 4.5" />,
   back: <path d="M10 3.5L5.5 8 10 12.5" />,
   more: <><circle cx="3.5" cy="8" r=".8" /><circle cx="8" cy="8" r=".8" /><circle cx="12.5" cy="8" r=".8" /></>,
   plus: <path d="M8 3v10M3 8h10" />,
