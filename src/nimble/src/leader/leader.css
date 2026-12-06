@@ -228,12 +228,9 @@ li.dragging > .node { background: var(--surface); box-shadow: var(--pop); }
 .idea small { color: var(--ink-2); font-size: 12.5px; line-height: 1.4; }
 .ikeys { display: flex; gap: 4px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-3); align-items: center; }
 
-.lc-resizer { position: relative; display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none; background: linear-gradient(to right, transparent 4px, var(--line) 4px 5px, transparent 5px); }
-.lc-resizer::after { content: ""; position: relative; width: 10px; height: 48px; border-radius: 999px; background: var(--chrome); border: 1px solid var(--line-2); box-shadow: 0 1px 3px var(--key-shade); transition: height var(--d1) var(--ease), border-color var(--d1) var(--ease); }
-.lc-resizer:is(:hover, :active, :focus-visible)::after { height: 60px; border-color: var(--accent); }
-.lc-split { position: relative; z-index: 2; flex: none; height: 9px; margin: -5px 0 -4px; display: grid; place-items: center; cursor: row-resize; touch-action: none; user-select: none; }
-.lc-split::after { content: ""; width: 48px; height: 10px; border-radius: 999px; background: var(--chrome); border: 1px solid var(--line-2); box-shadow: 0 1px 3px var(--key-shade); transition: width var(--d1) var(--ease), border-color var(--d1) var(--ease); }
-.lc-split:is(:hover, :active, :focus-visible)::after { width: 60px; border-color: var(--accent); }
+.lc-resizer { position: relative; cursor: col-resize; touch-action: none; user-select: none; background: linear-gradient(to right, transparent 4px, var(--line) 4px 5px, transparent 5px); }
+.lc-resizer + .lc-col { border-left: 0; }
+.lc-split { position: relative; z-index: 2; flex: none; height: 9px; margin: -5px 0 -4px; cursor: row-resize; touch-action: none; user-select: none; }
 .lc-split:focus-visible { outline: none; }
 .lc.dragging { user-select: none; cursor: row-resize; }
 @media (min-width: 761px) {
