@@ -191,7 +191,7 @@ impl State {
         new_topology
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn set_displays(&mut self, displays: Value) {
         self.screens = crate::tiling::screens(&displays);
         self.observation.displays = displays;
