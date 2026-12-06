@@ -159,11 +159,60 @@ fn check_namespace(name: &str) -> Result<(), ConfigError> {
     }
 }
 
-fn parse(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
+const PARSE_CACHE_LIMIT: usize = 16;
+
+struct CachedParse {
+    name: String,
+    hash: u64,
+    bytes: Vec<u8>,
+    result: Result<BTreeMap<String, Value>, ConfigError>,
+}
+
+static PARSE_CACHE: Mutex<Vec<CachedParse>> = Mutex::new(Vec::new());
+
+// Counted per thread so tests running in parallel don't move each other's count.
+#[cfg(test)]
+thread_local! {
+    static PARSE_UNCACHED_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn parse_uncached(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
+    #[cfg(test)]
+    PARSE_UNCACHED_CALLS.set(PARSE_UNCACHED_CALLS.get() + 1);
     let text = std::str::from_utf8(bytes).map_err(|e| ConfigError::Invalid(e.to_string()))?;
     let root: toml::Table = toml::from_str(text)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", file_name(name))))?;
     split(name, root)
+}
+
+fn parse(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
+    let hash = fnv1a(bytes);
+    if let Some(hit) = PARSE_CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|entry| entry.hash == hash && entry.name == name && entry.bytes.as_slice() == bytes)
+        .map(|entry| entry.result.clone())
+    {
+        return hit;
+    }
+    let result = parse_uncached(name, bytes);
+    let mut cache = PARSE_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if !cache
+        .iter()
+        .any(|entry| entry.hash == hash && entry.name == name && entry.bytes.as_slice() == bytes)
+    {
+        if cache.len() >= PARSE_CACHE_LIMIT {
+            cache.remove(0);
+        }
+        cache.push(CachedParse {
+            name: name.to_owned(),
+            hash,
+            bytes: bytes.to_vec(),
+            result: result.clone(),
+        });
+    }
+    result
 }
 
 fn parse_workspace_config(
@@ -3666,5 +3715,26 @@ vertical = 12 # rows
             read_location(dir.path(), &default),
             PathBuf::from("/somewhere")
         );
+    }
+
+    #[test]
+    fn parse_cache_reuses_identical_bytes_and_invalidates_on_any_change() {
+        let content = b"version = 1\ninner = 6\nouter = 8\n";
+        let first = parse("tiling", content).unwrap();
+        let before = PARSE_UNCACHED_CALLS.get();
+        let second = parse("tiling", content).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(PARSE_UNCACHED_CALLS.get(), before);
+
+        let updated = b"version = 1\ninner = 9\nouter = 8\n";
+        let third = parse("tiling", updated).unwrap();
+        assert_eq!(third["tiling"]["inner"], 9);
+        assert_ne!(first, third);
+
+        let broken = b"version = [broken";
+        assert!(parse("tiling", broken).is_err());
+        let before_err = PARSE_UNCACHED_CALLS.get();
+        assert!(parse("tiling", broken).is_err());
+        assert_eq!(PARSE_UNCACHED_CALLS.get(), before_err);
     }
 }

@@ -4,9 +4,10 @@ import { systemReading, systemReadingEvent, type SystemReading } from "./api";
 
 export const SystemPanelReading = createContext<SystemReading | null>(null);
 
-export function useSystemReading() {
+export function useSystemReading(enabled = true) {
   const [reading, setReading] = useState<SystemReading | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
     const update = (sample: SystemReading) => {
       if (!disposed) {
@@ -20,6 +21,6 @@ export function useSystemReading() {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, []);
+  }, [enabled]);
   return reading;
 }

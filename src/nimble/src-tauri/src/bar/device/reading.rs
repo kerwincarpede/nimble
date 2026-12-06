@@ -26,6 +26,9 @@ pub(in crate::bar) struct Interests {
 #[cfg(target_os = "macos")]
 impl Interests {
     pub fn from_display(display: &crate::bar::Display) -> Self {
+        if display.layout == crate::bar::layout::Layout::NotchTab.name() {
+            return Self::default();
+        }
         let enabled = |id| {
             display
                 .widgets

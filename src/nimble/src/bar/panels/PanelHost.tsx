@@ -1,65 +1,35 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { barPanelFit, type BarLayout, type BarPanel, type BarPanelId } from "../api";
-import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
-import { BatteryPanel, ClockPanel, VolumePanel } from "../device/DevicePanel";
-import { CpuPanel, MemoryPanel } from "../system/SystemPanel";
-import { Overview } from "./Overview";
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
 import "./panels.css";
 
-interface ContentProps {
+export interface PanelHostProps {
   panel: BarPanel;
   displayId: string;
+  layout: BarLayout;
+  trigger: HTMLButtonElement | null;
   onSwitch: (name: string) => void;
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
 }
 
-const panels: Record<BarPanelId, { title: string; content: (props: ContentProps) => React.ReactNode }> = {
-  overview: {
-    title: "Workspaces overview",
-    content: ({ panel, displayId, onSwitch, onLayout, focusLayout }) => <Overview data={panel.overview} displayId={displayId} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />,
-  },
-  cpu: {
-    title: "CPU",
-    content: () => <CpuPanel />,
-  },
-  memory: {
-    title: "Memory",
-    content: () => <MemoryPanel />,
-  },
-  aiUsage: {
-    title: "AI usage",
-    content: () => <AiUsagePanel />,
-  },
-  battery: {
-    title: "Battery",
-    content: () => <BatteryPanel />,
-  },
-  volume: {
-    title: "Sound",
-    content: () => <VolumePanel />,
-  },
-  clock: {
-    title: "Clock",
-    content: () => <ClockPanel />,
-  },
-};
-
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelHost({ panel, displayId, layout, trigger: openedBy, onSwitch, onLayout, focusLayout }: ContentProps & {
+export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, children }: {
+  panel: BarPanel;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
+  title: string;
+  showHeader?: boolean;
+  children: ReactNode;
 }) {
   const [trigger] = useState(openedBy);
   const titleId = useId();
   const element = useRef<HTMLElement>(null);
   const title_ = useRef<HTMLHeadingElement>(null);
-  const entry = panels[panel.id];
   const { width, height, inset, lastStart, session } = panel;
 
   useLayoutEffect(() => {
@@ -143,10 +113,54 @@ export function PanelHost({ panel, displayId, layout, trigger: openedBy, onSwitc
     <section ref={element} className="bar-panel" role="dialog" aria-labelledby={titleId} data-panel={panel.id} style={{ width, maxHeight: height }}>
       <PanelTitleContext value={title}>
         <div ref={body} className="bar-panel-body">
-          {panel.id === "overview" && <PanelHeader title={entry.title} />}
-          {entry.content({ panel, displayId, onSwitch, onLayout, focusLayout })}
+          {showHeader && <PanelHeader title={heading} />}
+          {children}
         </div>
       </PanelTitleContext>
     </section>
   );
 }
+
+const OverviewPanel = lazy(() => import("./Overview").then(({ Overview }) => ({
+  default: ({ panel, displayId, layout, trigger, onSwitch, onLayout, focusLayout }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader>
+      <Overview data={panel.overview} displayId={displayId} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
+    </PanelFrame>
+  ),
+})));
+
+const SystemDetailPanel = lazy(() => import("../system/SystemPanel").then(({ CpuPanel, MemoryPanel }) => ({
+  default: ({ panel, layout, trigger }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} title={panel.id === "cpu" ? "CPU" : "Memory"}>
+      {panel.id === "cpu" ? <CpuPanel /> : <MemoryPanel />}
+    </PanelFrame>
+  ),
+})));
+
+const AiUsageDetailPanel = lazy(() => import("../ai-usage/AiUsagePanel").then(({ AiUsagePanel }) => ({
+  default: ({ panel, layout, trigger }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="AI usage">
+      <AiUsagePanel />
+    </PanelFrame>
+  ),
+})));
+
+const DeviceDetailPanel = lazy(() => import("../device/DevicePanel").then(({ BatteryPanel, ClockPanel, VolumePanel }) => ({
+  default: ({ panel, layout, trigger }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger}
+      title={panel.id === "battery" ? "Battery" : panel.id === "volume" ? "Sound" : "Clock"}>
+      {panel.id === "battery" ? <BatteryPanel /> : panel.id === "volume" ? <VolumePanel /> : <ClockPanel />}
+    </PanelFrame>
+  ),
+})));
+
+export function PanelHost(props: PanelHostProps) {
+  const { id } = props.panel;
+  const content = id === "overview" ? <OverviewPanel {...props} />
+    : id === "cpu" || id === "memory" ? <SystemDetailPanel {...props} />
+    : id === "aiUsage" ? <AiUsageDetailPanel {...props} />
+    : <DeviceDetailPanel {...props} />;
+  return <Suspense fallback={null}>{content}</Suspense>;
+}
+
+export default PanelHost;

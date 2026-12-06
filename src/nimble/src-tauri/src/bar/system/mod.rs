@@ -181,12 +181,14 @@ fn enabled(display: &super::Display, id: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn shows_cpu(display: &super::Display) -> bool {
-    enabled(display, "cpu")
+    display.layout != super::layout::Layout::NotchTab.name() && enabled(display, "cpu")
 }
 
 #[cfg(target_os = "macos")]
 fn shows_memory(display: &super::Display) -> bool {
-    !display.narrow && enabled(display, "memory")
+    display.layout != super::layout::Layout::NotchTab.name()
+        && !display.narrow
+        && enabled(display, "memory")
 }
 
 #[cfg(target_os = "macos")]

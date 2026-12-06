@@ -99,6 +99,7 @@ pub fn run() {
             bar::bar_focus_pass,
             bar::bar_open_workspaces,
             bar::bar_set_workspace_layout,
+            bar::bar_switch_workspace,
             bar::bar_open_page,
             appearance::text_scale,
             appearance::set_text_scale,

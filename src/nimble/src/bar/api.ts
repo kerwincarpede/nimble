@@ -108,6 +108,10 @@ export function barSetWorkspaceLayout(workspace: string, layout: WorkspaceLayout
   return invoke("bar_set_workspace_layout", { workspace, layout });
 }
 
+export function barSwitchWorkspace(workspace: string): Promise<void> {
+  return invoke("bar_switch_workspace", { workspace });
+}
+
 export function barPanelOpen(id: BarPanelId, hover = false): Promise<void> {
   return invoke("bar_panel_open", hover ? { id, hover } : { id });
 }
