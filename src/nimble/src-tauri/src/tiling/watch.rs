@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     ptr,
     sync::Once,
@@ -46,6 +46,7 @@ const SLICE: f64 = 0.04;
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+    fn CGEventSourceFlagsState(state_id: i32) -> u64;
 }
 
 const ALREADY_REGISTERED: i32 = -25209;
@@ -64,6 +65,7 @@ struct Notifications {
 }
 
 thread_local! {
+    static MOVED: RefCell<Option<CFType>> = const { RefCell::new(None) };
     static HEARD: Cell<Notifications> = const { Cell::new(Notifications { geometry: false, lifecycle: false }) };
 }
 
@@ -83,6 +85,11 @@ unsafe extern "C" fn on_notification(
         let mut pending = heard.get();
         if tag == GEOMETRY {
             pending.geometry = true;
+            if !element.is_null() && button_down() {
+                let _ = MOVED.try_with(|moved| {
+                    moved.replace(Some(unsafe { CFType::wrap_under_get_rule(element) }));
+                });
+            }
         } else {
             pending.lifecycle = true;
             unsafe { CFRunLoopStop(CFRunLoopGetCurrent()) };
@@ -227,15 +234,18 @@ fn run(wanted: &dyn Fn() -> bool) {
     let mut refreshed: Option<Instant> = None;
     let mut settling = Settling::default();
     let mut dragging = false;
+    let mut previewed_zones = false;
     loop {
         if !wanted() {
             watches.clear();
             refreshed = None;
             settling = Settling::default();
+            previewed_zones = false;
             if std::mem::take(&mut dragging) {
-                crate::dropzone::follow(false);
+                crate::dropzone::follow(None);
             }
             HEARD.with(Cell::take);
+            MOVED.with(RefCell::take);
             std::thread::sleep(IDLE);
             continue;
         }
@@ -258,16 +268,22 @@ fn run(wanted: &dyn Fn() -> bool) {
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, SLICE, 0) };
         let down = button_down();
         let heard = HEARD.with(Cell::take);
+        let moved = MOVED.with(RefCell::take);
         settling.hear(heard, Instant::now());
         dragging |= down && heard.geometry;
         if down {
-            dragging |= crate::manager::track_drag();
+            dragging |= crate::manager::track_drag(moved);
             if dragging {
-                crate::dropzone::follow(true);
+                let modifiers = unsafe { CGEventSourceFlagsState(1) };
+                if let Some(held) = crate::manager::zone_key_held(modifiers) {
+                    previewed_zones |= held;
+                    crate::dropzone::follow((held || !previewed_zones).then_some(modifiers));
+                }
             }
         } else if std::mem::take(&mut dragging) {
-            crate::manager::record_drop(super::macos::pointer_position());
-            crate::dropzone::follow(false);
+            let modifiers = unsafe { CGEventSourceFlagsState(1) };
+            crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
+            crate::dropzone::follow(None);
             settling.drop_recorded(Instant::now());
         }
         if settling.ready(Instant::now(), down) {

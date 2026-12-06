@@ -621,7 +621,12 @@ impl Manager {
                     displays.last_mut().unwrap()
                 }
             };
+            let layout = tiler.workspace_mode(&screens, config, &row.name);
             display.workspaces.push(OverviewWorkspace {
+                layout,
+                zone_layout_name: (layout == crate::tiling::tree::Mode::Zones)
+                    .then(|| tiler.workspace_zone_name(&screens, config, &row.name)),
+                layout_override: tiler.has_workspace_mode(&row.name),
                 chord: keys.get(&row.name).map(|chord| (*chord).clone()),
                 tiles: screen.map_or_else(Vec::new, |screen| {
                     tiler.overview_tiles(&row.name, screen, config)
@@ -632,6 +637,39 @@ impl Manager {
             });
         }
         Overview { displays }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_bar_workspace_layout(
+        &self,
+        workspace: &str,
+        mode: Option<crate::tiling::tree::Mode>,
+    ) -> Result<(), String> {
+        let known = self.known_displays();
+        let mut state = self.state.lock().unwrap();
+        if !state.tiling() || state.workspace_edit_pending {
+            return Err("Enable and resume the window manager first.".into());
+        }
+        let screens = crate::tiling::screens(&state.observation.displays);
+        let config = effective(
+            &state.tiling_config,
+            &state.desks.config.overlay,
+            &screens,
+            &known,
+        );
+        let mut tiler = self.tiler.lock().unwrap();
+        tiler.set_desks(state.desks.view(&screens));
+        tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
+        state.tiled = tiler.tiled();
+        if let Err(error) =
+            tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
+        {
+            eprintln!("Could not save the Workspace layout: {error}");
+        }
+        state.revision += 1;
+        self.notify_changed();
+        self.wake();
+        Ok(())
     }
 
     fn wake(&self) {
@@ -1734,6 +1772,17 @@ impl Manager {
                 for (id, desk) in tiler.take_reassigned() {
                     state.desks.assign(id, &desk);
                 }
+                if tiler.take_zone_placement_changed()
+                    && let Err(error) = tiler.save_restart(
+                        &screens,
+                        state.desks.view(&screens),
+                        state.desks.focus().0,
+                    )
+                {
+                    eprintln!(
+                        "Could not save the Workspace layout after dropping a window: {error}"
+                    );
+                }
                 let focused = tiler.focused();
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
@@ -1817,24 +1866,34 @@ impl Manager {
         tiler.set_overlay(&overlay);
         tiler.set_desks(view);
         let known = self.known_displays();
-        let result = tiler.action(
-            action,
-            &displays,
-            &effective(config, &overlay, &displays, &known),
-        );
+        let config = effective(config, &overlay, &displays, &known);
+        let result = if action == Action::CycleLayout {
+            #[cfg(target_os = "macos")]
+            {
+                if state.workspace_edit_pending {
+                    return Err(EDIT_PENDING.into());
+                }
+                tiler.cycle_workspace_mode(&displays, &config, state.desks.focus().0)
+            }
+            #[cfg(not(target_os = "macos"))]
+            Err("Cycling Workspace layouts is available on macOS.".into())
+        } else {
+            tiler.action(action, &displays, &config)
+        };
         if result.is_ok() {
             state.tiled = tiler.tiled();
             for (id, desk) in tiler.take_reassigned() {
                 state.desks.assign(id, &desk);
             }
-            if action == Action::Layout
+            let zone_placement_changed = tiler.take_zone_placement_changed();
+            if (zone_placement_changed || matches!(action, Action::Layout | Action::CycleLayout))
                 && let Err(error) = tiler.save_restart(
                     &displays,
                     state.desks.view(&displays),
                     state.desks.focus().0,
                 )
             {
-                eprintln!("Could not save the tiling layout after switching modes: {error}");
+                eprintln!("Could not save the Workspace layout after a shortcut: {error}");
             }
             state.revision += 1;
             self.notify_changed();
@@ -2449,9 +2508,12 @@ fn run_loop(
         let result = match action {
             Action::ToggleDisplayAwake => crate::bar::device::toggle_display_awake(app),
             Action::ToggleNimble => crate::main_window::toggle(app),
-            Action::BarFocus => {
+            Action::Fullscreen if crate::main_window::focused(app) => {
+                crate::main_window::toggle_fill(app)
+            }
+            Action::BarFocus | Action::ChooseLayout => {
                 if manager.state.lock().unwrap().tiling() {
-                    crate::bar::focus(app)
+                    crate::bar::focus(app, action == Action::ChooseLayout)
                 } else {
                     Err("Enable and resume the window manager first.".into())
                 }
@@ -2503,36 +2565,63 @@ pub(crate) fn knows_window(element: &core_foundation::base::CFType) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn set_bar_workspace_layout(
+    workspace: &str,
+    mode: Option<crate::tiling::tree::Mode>,
+) -> Result<(), String> {
+    MANAGER
+        .get()
+        .ok_or("Window management is unavailable.")?
+        .set_bar_workspace_layout(workspace, mode)
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) struct Busy;
 
 #[cfg(target_os = "macos")]
-pub(crate) fn drop_zone_now() -> Result<
-    Option<(
-        crate::tiling::Rect,
-        crate::tiling::dropzone::Zone,
-        crate::tiling::dropzone::OverlayOrder,
-    )>,
-    Busy,
-> {
+pub(crate) fn drag_preview(modifiers: u64) -> Result<Option<crate::dropzone::DropPreview>, Busy> {
     let Some(manager) = MANAGER.get() else {
         return Ok(None);
     };
+    let state = manager.state.try_lock().map_err(|_| Busy)?;
+    if !state.tiling() {
+        return Ok(None);
+    }
+    let screens = crate::tiling::screens(&state.observation.displays);
     let tiler = manager.tiler.try_lock().map_err(|_| Busy)?;
-    Ok(tiler.drop_zone_now())
+    Ok(tiler.drag_preview(&screens, modifiers))
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn track_drag() -> bool {
+pub(crate) fn zone_key_held(modifiers: u64) -> Option<bool> {
+    Some(
+        MANAGER
+            .get()?
+            .tiler
+            .try_lock()
+            .ok()?
+            .zone_key_held(modifiers),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn track_drag(moved: Option<core_foundation::base::CFType>) -> bool {
     MANAGER
         .get()
         .and_then(|manager| manager.tiler.try_lock().ok())
-        .is_some_and(|mut tiler| tiler.track_drag())
+        .is_some_and(|mut tiler| tiler.track_drag(moved))
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn record_drop(point: Option<(i32, i32)>) {
+pub(crate) fn record_drop(modifiers: u64, previewed_zones: bool) {
     if let Some(manager) = MANAGER.get() {
-        manager.tiler.lock().unwrap().record_drop(point);
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&state.observation.displays);
+        manager
+            .tiler
+            .lock()
+            .unwrap()
+            .finish_drag(&screens, modifiers, previewed_zones);
     }
 }
 

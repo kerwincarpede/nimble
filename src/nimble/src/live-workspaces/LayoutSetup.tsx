@@ -3,7 +3,7 @@ import { HALVES, PRESETS } from "./zones/presets";
 import ZoneThumbnail from "./zones/ZoneThumbnail";
 import LayoutPicker from "./LayoutPicker";
 import { keyLabel } from "../app/keys";
-import { chordsFor, type WindowCommand } from "./keyBindings";
+import { chordsFor, DEFAULT_CYCLE_LAYOUT, defaultCycleActive, type WindowCommand } from "./keyBindings";
 import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
@@ -23,6 +23,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
   const displays = allDisplays(snapshot.status.displays, snapshot.status.knownDisplays);
   const key = (command: WindowCommand) => chordsFor(tiling, { kind: "window", command })[0];
   const toggleKey = key("toggle-layout");
+  const cycleKey = key("cycle-layout") ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : null);
   const floatKey = key("toggle-float");
   const previousKey = key("previous");
   const nextKey = key("next");
@@ -65,10 +66,30 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
           })}</ul>
         </div>}
       </section>}
+      <section className="ws-card" aria-labelledby="ws-zone-drag-title">
+        <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
+        {platform === "macos" ? <>
+          <label className="ws-zone-drag-key">
+            Hold while dragging
+            <select value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
+              onChange={(event) => {
+                const modifier = event.target.value;
+                if (modifier === "off" || modifier === "command" || modifier === "shift" || modifier === "control") {
+                  void save((current) => ({ ...current, zoneDragModifier: modifier }));
+                }
+              }}>
+              <option value="command">Command</option><option value="shift">Shift</option>
+              <option value="control">Control</option><option value="off">Off</option>
+            </select>
+          </label>
+          <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
+        </> : <p className="ws-muted">Placing windows in zones is available on macOS.</p>}
+      </section>
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">
         <h3 id="ws-layout-keys-title">Using layouts</h3>
         <p>On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward.</p>
         <ul className="ws-links">
+          {cycleKey && <li><kbd className="kc xs">{keyLabel(cycleKey, platform)}</kbd> Switch the active Workspace from Tiles to Accordion to Zones.</li>}
           <li>{toggleKey && <><kbd className="kc xs">{keyLabel(toggleKey, platform)}</kbd>{" "}</>}Switch the focused group between Tiles and Accordion without changing the saved default.</li>
           <li>{previousKey && <><kbd className="kc xs">{keyLabel(previousKey, platform)}</kbd>{" "}</>}Previous window · {nextKey && <><kbd className="kc xs">{keyLabel(nextKey, platform)}</kbd>{" "}</>}Next window. These work even when Accordion windows fully overlap.</li>
         </ul>

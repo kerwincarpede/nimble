@@ -529,7 +529,7 @@ describe("Layout", () => {
     });
     page();
     await open(/^Layout/);
-    expect(screen.getByText(/Switch the focused group between Tiles and Accordion/)).toHaveTextContent("⌥T");
+    expect(screen.getByText(/Switch the active Workspace from Tiles to Accordion to Zones/)).toHaveTextContent("⌥T");
     expect(screen.getByText("Floats · 1")).toBeVisible();
     expect(screen.getByText("OpenWhispr follows focus instead")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Switching" })).toBeNull();
@@ -569,8 +569,8 @@ describe("Layout", () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
     expect(Object.values(direct).filter((command) => typeof command === "string" && command.startsWith("workspace-"))).toEqual(["workspace-switch Code"]);
-    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
-    expect(direct).not.toHaveProperty("Alt+Slash");
+    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "cycle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
+    expect(direct).toHaveProperty("Alt+Slash", "toggle-layout");
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 

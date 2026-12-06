@@ -925,6 +925,11 @@ fn status(app: &AppHandle) -> Value {
                     .map_or(0, |name| state.isolation.count_for(name));
                 row["parked"] = json!(parked);
                 state.desks.describe(row, &screens, &apps);
+                #[cfg(target_os = "macos")]
+                if let Some(key) = row["name"].as_str() {
+                    row["activeLayout"] =
+                        json!(tiler.workspace_mode(&screens, &state.tiling_config, key));
+                }
                 if let Some(windows) = row["name"].as_str().and_then(|key| tiler.zone_windows(key))
                 {
                     row["zoneWindows"] = json!(

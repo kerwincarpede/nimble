@@ -1,3 +1,4 @@
+import type { WorkspaceLayout } from "../live-workspaces/api";
 import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
 
@@ -89,6 +90,9 @@ export interface BarOverviewWorkspace {
   windows: number;
   chord: string | null;
   tiles: BarOverviewTile[];
+  layout?: WorkspaceLayout;
+  zoneLayoutName?: string | null;
+  layoutOverride?: boolean;
 }
 
 export interface BarOverviewTile {
@@ -98,6 +102,10 @@ export interface BarOverviewTile {
   y: number;
   width: number;
   height: number;
+}
+
+export function barSetWorkspaceLayout(workspace: string, layout: WorkspaceLayout | null): Promise<void> {
+  return invoke("bar_set_workspace_layout", { workspace, layout });
 }
 
 export function barPanelOpen(id: BarPanelId, hover = false): Promise<void> {
@@ -124,7 +132,7 @@ export function barWingUpdate(presentation: number, width?: number): Promise<voi
 
 export const BAR_FOCUS_EVENT = "bar://focus";
 
-export type BarFocusStart = "first" | "last";
+export type BarFocusStart = "first" | "last" | "layout";
 
 export const BAR_PARKED_EVENT = "bar://parked";
 

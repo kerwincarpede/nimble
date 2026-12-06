@@ -151,6 +151,7 @@ export default function WorkspaceInspector({ row, index, total, status, benches,
         <LayoutPicker label={`Layout for ${row.name}`} disabled={disabled} value={row.layout ?? null} onZones={openZones && (() => openZones("workspace"))}
           inherited={{ title: "Display default", layout: displayLayout }}
           onChange={(layout: WorkspaceLayout | null) => edit({ kind: "layout", name: row.name, layout })} />
+        {state?.activeLayout && <p className="ws-muted">Current layout · {layoutTitle(state.activeLayout)}</p>}
         <p className="ws-muted">{row.layout ? `${row.name} uses ${layoutTitle(row.layout)} on every display.` : `${row.name} follows its display's layout.`}</p>
         {zoneResolution?.layoutSource.display && zoneResolution.layoutSource.workspace && <p className="ws-muted">
           On {label}, {row.name} uses {layoutTitle(zoneResolution.layout)}.

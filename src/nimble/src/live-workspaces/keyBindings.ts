@@ -11,7 +11,7 @@ export const WINDOW_COMMANDS = [
   "move left", "move down", "move up", "move right",
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
-  "toggle-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus",
+  "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus",
   "toggle-display-awake", "toggle-nimble",
 ] as const;
 export type WindowCommand = typeof WINDOW_COMMANDS[number];
@@ -119,7 +119,11 @@ function workspaceActionChords(settings: TilingSettings | null): Set<string> {
 }
 
 function directKeys(settings: TilingSettings | null): Record<string, ShortcutValue> {
-  return settings?.shortcuts?.direct ?? {};
+  const direct = settings?.shortcuts?.direct ?? {};
+  const cycle = chordId(DEFAULT_CYCLE_LAYOUT);
+  const legacy = Object.entries(direct).find(([key, value]) => chordId(key) === cycle
+    && typeof value === "string" && ["toggle-layout", "choose-layout"].includes(value.trim()));
+  return legacy ? { ...direct, [legacy[0]]: "cycle-layout" } : direct;
 }
 
 function fits(cell: Exclude<KeyCell, { kind: "window" }>, binding: DeskBinding): boolean {
@@ -182,6 +186,8 @@ function command(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): s
 const WINDOW_WORDS: Record<string, string> = {
   next: "focuses the next window", previous: "focuses the previous window", "resize grow": "makes the window bigger",
   "resize shrink": "makes the window smaller", balance: "evens out window sizes", flatten: "flattens the layout",
+  "choose-layout": "opens the Workspace layout picker",
+  "cycle-layout": "cycles through Tiles, Accordion and Zones",
   "toggle-layout": "switches between Tiles and Accordion", "toggle-float": "floats or tiles the window",
   "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
   reload: "reloads tiling.toml", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",
@@ -223,6 +229,19 @@ export function defaultToggleActive(settings: TilingSettings | null, platform: P
     && !Object.keys(directKeys(settings)).some((chord) => chordId(chord) === id);
 }
 
+export const DEFAULT_CYCLE_LAYOUT = "Alt+T";
+
+export function defaultCycleActive(settings: TilingSettings | null, platform: Platform): boolean {
+  if (platform !== "macos") return false;
+  const direct = directKeys(settings);
+  const id = chordId(DEFAULT_CYCLE_LAYOUT);
+  const cycles = (value: ShortcutValue) => typeof value === "string" && value.trim() === "cycle-layout";
+  return !Object.values(direct).some(cycles)
+    && !Object.values(settings?.shortcuts?.service ?? {}).some(cycles)
+    && !Object.keys(direct).some((key) => chordId(key) === id)
+    && !(workspaceLayer(settings).enabled && workspaceActionChords(settings).has(id));
+}
+
 export type Assessment =
   | { kind: "ok" }
   | { kind: "same" }
@@ -250,6 +269,10 @@ export function assess(
     const toggle = cell.kind === "window" && cell.command === "toggle-nimble";
     if (!toggle && id === chordId(DEFAULT_TOGGLE_NIMBLE) && defaultToggleActive(settings, platform)) {
       return { kind: "clash", chord: DEFAULT_TOGGLE_NIMBLE, does: describe("toggle-nimble") };
+    }
+    const cycle = cell.kind === "window" && cell.command === "cycle-layout";
+    if (!cycle && id === chordId(DEFAULT_CYCLE_LAYOUT) && defaultCycleActive(settings, platform)) {
+      return { kind: "clash", chord: DEFAULT_CYCLE_LAYOUT, does: describe("cycle-layout") };
     }
     return { kind: "ok" };
   }

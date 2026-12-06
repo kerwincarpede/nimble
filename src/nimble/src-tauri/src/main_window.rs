@@ -38,14 +38,17 @@ fn areas() -> Vec<Area> {
         .clone()
 }
 
-pub fn fit(frame: Rect, first: bool, areas: &[Area]) -> Option<Rect> {
+fn area_for(frame: Rect, areas: &[Area]) -> Option<&Area> {
     let (cx, cy) = (frame.x + frame.width / 2, frame.y + frame.height / 2);
-    let area = areas
+    areas
         .iter()
         .find(|area| area.work_area.contains(cx, cy))
         .or_else(|| areas.iter().find(|area| area.primary))
-        .or_else(|| areas.first())?
-        .tiling;
+        .or_else(|| areas.first())
+}
+
+pub fn fit(frame: Rect, first: bool, areas: &[Area]) -> Option<Rect> {
+    let area = area_for(frame, areas)?.tiling;
     if area.width <= 0 || area.height <= 0 {
         return None;
     }
@@ -90,6 +93,78 @@ fn frame<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<(Rect, (f64, f6
         (outer.height - inner.height).max(0.0),
     );
     Ok((frame, chrome))
+}
+
+static RESTORE: Mutex<Option<Rect>> = Mutex::new(None);
+
+/// Where the window goes when its fill is toggled, and the frame to restore
+/// afterwards. A window filling its tiling area returns to the saved frame,
+/// kept inside that area; any other window fills the area and remembers
+/// where it was.
+fn fill(frame: Rect, saved: Option<Rect>, areas: &[Area]) -> Option<(Rect, Option<Rect>)> {
+    let area = area_for(frame, areas)?.tiling;
+    if area.width <= 0 || area.height <= 0 {
+        return None;
+    }
+    let close = |a: i32, b: i32| (a - b).abs() <= 2;
+    let filled = close(frame.x, area.x)
+        && close(frame.y, area.y)
+        && close(frame.width, area.width)
+        && close(frame.height, area.height);
+    if !filled {
+        return Some((area, Some(frame)));
+    }
+    let saved = saved?;
+    let target = fit(saved, false, areas).unwrap_or(saved);
+    Some((target, None))
+}
+
+pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(crate::background::MAIN)
+        .is_some_and(|window| {
+            window.is_visible().unwrap_or(false)
+                && !window.is_minimized().unwrap_or(false)
+                && window.is_focused().unwrap_or(false)
+        })
+}
+
+/// Toggles Nimble's own window between filling its tiling area and its
+/// previous frame. The tiler never manages Nimble's window, so the
+/// fullscreen key lands here when it has focus.
+pub fn toggle_fill<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let window = app
+        .get_webview_window(crate::background::MAIN)
+        .ok_or("Nimble's window is not available.")?;
+    if full_screen(&window) {
+        return Err("Leave full screen first.".into());
+    }
+    let areas = areas();
+    if areas.is_empty() {
+        let maximized = window.is_maximized().map_err(|error| error.to_string())?;
+        let result = if maximized {
+            window.unmaximize()
+        } else {
+            window.maximize()
+        };
+        return result.map_err(|error| error.to_string());
+    }
+    let (current, (chrome_w, chrome_h)) = frame(&window).map_err(|error| error.to_string())?;
+    let mut saved = RESTORE.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (target, next) = fill(current, *saved, &areas).ok_or("No display to fill.")?;
+    *saved = next;
+    PLACED.store(true, Ordering::Relaxed);
+    window
+        .set_position(LogicalPosition::new(
+            f64::from(target.x),
+            f64::from(target.y),
+        ))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_size(LogicalSize::new(
+            (f64::from(target.width) - chrome_w).max(1.0),
+            (f64::from(target.height) - chrome_h).max(1.0),
+        ))
+        .map_err(|error| error.to_string())
 }
 
 pub fn place<R: Runtime>(app: &AppHandle<R>) {
@@ -184,10 +259,7 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let window = app
         .get_webview_window(crate::background::MAIN)
         .ok_or("Nimble's window is not available.")?;
-    let shown = window.is_visible().unwrap_or(false)
-        && !window.is_minimized().unwrap_or(false)
-        && window.is_focused().unwrap_or(false);
-    if shown {
+    if focused(app) {
         window.hide().map_err(|error| error.to_string())?;
         activate_previous_app();
     } else {
@@ -352,6 +424,50 @@ mod tests {
             ..laptop()
         };
         assert_eq!(fit(rect(0, 0, 960, 640), false, &[empty]), None);
+    }
+
+    #[test]
+    fn filling_remembers_the_frame_and_restoring_brings_it_back() {
+        let small = rect(100, 100, 960, 640);
+        assert_eq!(
+            fill(small, None, &[laptop()]),
+            Some((laptop().tiling, Some(small)))
+        );
+        assert_eq!(
+            fill(laptop().tiling, Some(small), &[laptop()]),
+            Some((small, None))
+        );
+    }
+
+    #[test]
+    fn filling_uses_the_display_holding_the_window() {
+        let small = rect(2000, 300, 960, 640);
+        assert_eq!(
+            fill(small, None, &[laptop(), external()]),
+            Some((external().tiling, Some(small)))
+        );
+    }
+
+    #[test]
+    fn a_filled_window_within_a_few_points_counts_as_filled() {
+        let nearly = rect(11, 76, 1418, 814);
+        let small = rect(100, 100, 960, 640);
+        assert_eq!(fill(nearly, Some(small), &[laptop()]), Some((small, None)));
+    }
+
+    #[test]
+    fn a_restored_frame_stays_inside_the_tiling_area() {
+        let under_bar = rect(240, 25, 960, 640);
+        assert_eq!(
+            fill(laptop().tiling, Some(under_bar), &[laptop()]),
+            Some((rect(240, 75, 960, 640), None))
+        );
+    }
+
+    #[test]
+    fn a_filled_window_with_nothing_saved_stays_put() {
+        assert_eq!(fill(laptop().tiling, None, &[laptop()]), None);
+        assert_eq!(fill(rect(0, 0, 960, 640), None, &[]), None);
     }
 
     #[test]

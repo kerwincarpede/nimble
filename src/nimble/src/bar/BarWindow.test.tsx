@@ -1003,6 +1003,38 @@ describe("Workspaces overview", () => {
     return { calls, push };
   }
 
+  it("opens the layout picker from its shortcut and switches the empty Workspace to Zones", async () => {
+    const state = displayState(12);
+    let revision = state.revision;
+    const workspace = { name: "Code", showing: true, windows: 0, chord: null, tiles: [] };
+    const push = (layout: "tiles" | "zones") => emit(BAR_STATE_EVENT, {
+      ...state, revision: ++revision,
+      panel: { ...openPanel, overview: { displays: [{ id: "local", name: "MacBook Display", workspaces: [
+        { ...workspace, layout, zoneLayoutName: layout === "zones" ? "Halves" : null, layoutOverride: layout === "zones" },
+      ] }] } },
+    });
+    const calls = mockCommands({
+      bar_state: () => state,
+      bar_panel_open: async () => { await push("tiles"); return null; },
+      bar_set_workspace_layout: async ({ layout }) => { await push(layout === "zones" ? "zones" : "tiles"); return null; },
+    });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Workspace Code" });
+    await act(() => emit(BAR_FOCUS_EVENT, "layout"));
+
+    const picker = await screen.findByRole("group", { name: "Layout for Code" });
+    const tiles = within(picker).getByRole("button", { name: "Tiles" });
+    expect(tiles).toHaveFocus();
+    expect(tiles).toHaveAttribute("aria-pressed", "true");
+    const zones = within(picker).getByRole("button", { name: "Zones" });
+    fireEvent.click(zones);
+    expect(await screen.findByText("Halves")).toBeVisible();
+    expect(zones).toHaveAttribute("aria-pressed", "true");
+    expect(calls).toContainEqual({ cmd: "bar_set_workspace_layout", payload: { workspace: "Code", layout: "zones" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use default layout" }));
+    await waitFor(() => expect(tiles).toHaveAttribute("aria-pressed", "true"));
+  });
+
   it("opens from the current Workspace and lays out cards in display rows", async () => {
     const { calls } = mockOverview();
     const current = await screen.findByRole("button", { name: "Workspace Code" });

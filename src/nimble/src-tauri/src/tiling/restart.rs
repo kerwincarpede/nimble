@@ -18,6 +18,10 @@ struct Window {
     identity: Identity,
     workspace: Option<String>,
     float_override: Option<(bool, bool)>,
+    #[serde(default)]
+    zone_float: bool,
+    #[serde(default)]
+    pre_zone_size: Option<(i32, i32)>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -30,6 +34,8 @@ pub(crate) struct Snapshot {
     focus: BTreeMap<String, WindowId>,
     #[serde(default)]
     zone_assignments: BTreeMap<String, super::zones::Assignments>,
+    #[serde(default)]
+    workspace_modes: BTreeMap<String, Mode>,
     pub(crate) selected: BTreeMap<String, String>,
     pub(crate) current: String,
 }
@@ -120,6 +126,21 @@ impl Tiler {
                     identity,
                     workspace: desks.members.get(&id).cloned(),
                     float_override,
+                    zone_float: engine.zone_floats.contains(&id),
+                    pre_zone_size: engine
+                        .windows
+                        .get(&id)
+                        .and_then(|tracked| tracked.tree.as_ref())
+                        .and_then(|tree| engine.zone_assignments.get(tree))
+                        .is_some_and(|assignments| assignments.contains_key(&id))
+                        .then(|| {
+                            engine
+                                .floating_frames
+                                .get(&id)
+                                .or_else(|| engine.originals.get(&id))
+                                .map(|frame| (frame.width, frame.height))
+                        })
+                        .flatten(),
                 },
             );
         }
@@ -142,6 +163,7 @@ impl Tiler {
             fullscreen: engine.fullscreen.clone(),
             focus: engine.tree_focus.clone(),
             zone_assignments: engine.zone_assignments.clone(),
+            workspace_modes: engine.workspace_modes.clone(),
             selected: desks.selected,
             current: current.into(),
         };
@@ -224,12 +246,38 @@ impl Snapshot {
                 && rule == config.floats(window.bundle_id.as_deref(), &window.app_name)
             {
                 engine.float_overrides.insert(window.id, value);
+                if value && saved.zone_float {
+                    engine.zone_floats.insert(window.id);
+                }
             }
             if !engine.is_floating(window, config) {
+                if let Some((width, height)) = saved
+                    .pre_zone_size
+                    .filter(|(width, height)| *width > 0 && *height > 0)
+                {
+                    engine.floating_frames.insert(
+                        window.id,
+                        super::Rect {
+                            width,
+                            height,
+                            ..window.frame
+                        },
+                    );
+                }
                 tiles.insert(*old, *window);
             }
         }
         engine.config = Some(config.clone());
+        engine.workspace_modes = self
+            .workspace_modes
+            .into_iter()
+            .filter(|(key, _)| {
+                engine.desks.is_desk(key)
+                    || screens
+                        .iter()
+                        .any(|screen| screen.id == *key && !engine.desks.selected.contains_key(key))
+            })
+            .collect();
         for (key, mut tree) in self.trees {
             let desk = engine.desks.is_desk(&key);
             if !desk
@@ -451,6 +499,33 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn restores_a_workspace_mode_even_without_any_matching_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let desks = DeskView {
+            displays: [("Docs".into(), "screen".into())].into(),
+            selected: [("screen".into(), "Docs".into())].into(),
+            ..Default::default()
+        };
+        let screens = display();
+        let config = TilingConfig::default();
+        let tick = Command::Tick { active: true };
+        let mut old = Tiler::new(Box::new(Session(vec![])));
+        old.restart = Restart::open(path.clone());
+        old.engine.desks = desks.clone();
+        old.run(tick, &screens, &config).unwrap();
+        old.engine.set_mode("Docs", Mode::Zones);
+        old.save_restart(&screens, desks.clone(), "Docs").unwrap();
+
+        let mut new = Tiler::new(Box::new(Session(vec![(1, 10, 100)])));
+        new.restart = Restart::open(path);
+        new.engine.desks = desks;
+        new.run(tick, &screens, &config).unwrap();
+        assert_eq!(new.engine.trees["Docs"].mode, Mode::Zones);
+        assert_eq!(new.engine.zone_assignments["Docs"][&1], "halves-1");
     }
 
     #[test]

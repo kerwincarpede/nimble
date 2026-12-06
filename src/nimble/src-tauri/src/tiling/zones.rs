@@ -2,10 +2,38 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::actions::Direction;
 use super::tree::{InnerGaps, Orientation, Rect, WindowId};
 
 pub const ZONE_SCALE: i32 = 10_000;
 const MIN_ZONE: i32 = 800;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DragModifier {
+    Off,
+    Shift,
+    Control,
+    #[default]
+    Command,
+}
+
+impl DragModifier {
+    #[cfg(target_os = "macos")]
+    pub(super) fn held(self, flags: u64) -> bool {
+        const SHIFT: u64 = 1 << 17;
+        const CONTROL: u64 = 1 << 18;
+        const OPTION: u64 = 1 << 19;
+        const COMMAND: u64 = 1 << 20;
+        let flag = match self {
+            Self::Off => return false,
+            Self::Shift => SHIFT,
+            Self::Control => CONTROL,
+            Self::Command => COMMAND,
+        };
+        flags & (SHIFT | CONTROL | OPTION | COMMAND) == flag
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -134,7 +162,7 @@ fn axis_frame(start: i32, length: i32, span: i32, gap: i32) -> (i32, i32) {
 }
 
 impl Zone {
-    fn frame(&self, area: Rect, gap: InnerGaps, orientation: Orientation) -> Rect {
+    pub(super) fn frame(&self, area: Rect, gap: InnerGaps, orientation: Orientation) -> Rect {
         let (x, width, y, height) = if orientation == Orientation::Vertical {
             (self.y, self.height, self.x, self.width)
         } else {
@@ -154,6 +182,66 @@ impl Zone {
 pub(super) type Assignments = BTreeMap<WindowId, String>;
 
 impl ZoneLayout {
+    pub(super) fn neighbour(
+        &self,
+        source: &str,
+        direction: Direction,
+        orientation: Orientation,
+    ) -> Option<&str> {
+        let frame = |zone: &Zone| {
+            zone.frame(
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: ZONE_SCALE,
+                    height: ZONE_SCALE,
+                },
+                InnerGaps::all(0),
+                orientation,
+            )
+        };
+        let source = frame(self.zones.iter().find(|zone| zone.id == source)?);
+        self.zones
+            .iter()
+            .enumerate()
+            .filter_map(|(index, zone)| {
+                let target = frame(zone);
+                let (touches, overlap) = match direction {
+                    Direction::Left | Direction::Right => {
+                        let touches = if direction == Direction::Left {
+                            target.x + target.width == source.x
+                        } else {
+                            source.x + source.width == target.x
+                        };
+                        (
+                            touches,
+                            (source.y + source.height).min(target.y + target.height)
+                                - source.y.max(target.y),
+                        )
+                    }
+                    Direction::Up | Direction::Down => {
+                        let touches = if direction == Direction::Up {
+                            target.y + target.height == source.y
+                        } else {
+                            source.y + source.height == target.y
+                        };
+                        (
+                            touches,
+                            (source.x + source.width).min(target.x + target.width)
+                                - source.x.max(target.x),
+                        )
+                    }
+                };
+                (touches && overlap > 0).then_some((
+                    std::cmp::Reverse(overlap),
+                    index,
+                    zone.id.as_str(),
+                ))
+            })
+            .min()
+            .map(|(_, _, id)| id)
+    }
+
     pub(super) fn frames(
         &self,
         assignments: &mut Assignments,
@@ -224,6 +312,46 @@ pub(super) fn fit_minimum(frame: Rect, area: Rect, (min_width, min_height): (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_directional_move_prefers_the_longer_shared_edge_and_follows_display_rotation() {
+        let zone = |id: &str, x, y, width, height| Zone {
+            id: id.into(),
+            x,
+            y,
+            width,
+            height,
+        };
+        let layout = ZoneLayout {
+            id: "split".into(),
+            name: "Split".into(),
+            zones: vec![
+                zone("left", 0, 0, 5000, 10000),
+                zone("small", 5000, 0, 5000, 2500),
+                zone("large", 5000, 2500, 5000, 7500),
+            ],
+        };
+        assert_eq!(
+            layout.neighbour("left", Direction::Right, Orientation::Horizontal),
+            Some("large")
+        );
+        assert_eq!(
+            layout.neighbour("left", Direction::Down, Orientation::Horizontal),
+            None
+        );
+        assert_eq!(
+            layout.neighbour("large", Direction::Up, Orientation::Horizontal),
+            Some("small")
+        );
+        assert_eq!(
+            layout.neighbour("left", Direction::Down, Orientation::Vertical),
+            Some("large")
+        );
+        assert_eq!(
+            layout.neighbour("left", Direction::Right, Orientation::Vertical),
+            None
+        );
+    }
 
     #[test]
     fn presets_cover_the_display_in_fill_order() {

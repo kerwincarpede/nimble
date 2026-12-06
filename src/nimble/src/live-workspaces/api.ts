@@ -50,6 +50,7 @@ export interface WorkspaceState {
   members: number;
   parked: number;
   apps?: string[];
+  activeLayout?: WorkspaceLayout;
   zoneWindows?: { zone: string; app: string }[];
 }
 

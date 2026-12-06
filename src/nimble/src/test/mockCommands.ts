@@ -8,7 +8,7 @@ import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState } from
 import type { AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
 import type { SystemReading } from "../bar/system/api";
-import type { DropZoneState } from "../dropzone/DropZoneWindow";
+import type { DropZoneState } from "../dropzone/api";
 import type { HighlightRequest, HighlightResults } from "../focus/api";
 import type { LeaderRequest, LeaderResults } from "../leader/api";
 import type { ZoneOverlayInput, ZoneOverlayResult, ZoneOverlayState } from "../live-workspaces/zones/api";
@@ -31,6 +31,7 @@ type Commands = {
   bar_close: () => null;
   bar_panel_open: (args: { id: BarPanelId; hover?: boolean }) => null;
   bar_panel_close: () => null;
+  bar_set_workspace_layout: (args: { workspace: string; layout: "tiles" | "accordion" | "zones" | null }) => null;
   bar_panel_fit: (args: { session: number; height: number }) => null;
   bar_release: () => null;
   bar_focus_pass: (args: { forward: boolean }) => boolean;
