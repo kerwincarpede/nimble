@@ -1,13 +1,11 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Grip, Icon, type IconName } from "../app/icons";
-import { useFlip } from "../app/motion";
 import { hereName, useHost } from "../app/platform";
 import { AppPicker, AppTile, TargetFields } from "../runtime/TargetFields";
-import { PLATFORM_NAMES, type Action, type Target } from "../runtime/types";
+import { PLATFORM_NAMES, type Action } from "../runtime/types";
 import type { Health } from "./health";
-import { moveItem, targetSummary } from "./profile";
-
-const TYPE_ICONS: Record<Exclude<Target["type"], "unavailable" | "app">, IconName> = { folder: "folder", url: "url", urls: "url", command: "cmd" };
+import { canRerunOnSwitch, TARGET_ICONS, targetSummary } from "./profile";
+import { useItemOrder } from "./useItemOrder";
 
 interface Props {
   items: Action[];
@@ -20,42 +18,8 @@ interface Props {
 }
 
 export default function Items({ items, health, onChange, onRemove, rerunOnSwitch, onToggleRerun, empty }: Props) {
-  const list = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [drag, setDrag] = useState<{ id: string; order: Action[] } | null>(null);
-  const [announce, setAnnounce] = useState("");
-  const shown = drag?.order ?? items;
-  useFlip(list, shown.map((item) => item.id).join());
-
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= items.length) return;
-    onChange(moveItem(items, from, to));
-    setAnnounce(`${items[from].label} moved to position ${to + 1} of ${items.length}.`);
-  };
-
-  const startDrag = (event: PointerEvent<HTMLButtonElement>, id: string) => {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    setDrag({ id, order: items });
-  };
-  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!drag || !list.current) return;
-    const rows = [...list.current.querySelectorAll<HTMLElement>(":scope > [data-k]")];
-    const from = drag.order.findIndex((item) => item.id === drag.id);
-    let to = rows.findIndex((row) => {
-      const box = row.getBoundingClientRect();
-      return event.clientY < box.top + box.height / 2;
-    });
-    if (to < 0) to = rows.length - 1;
-    else if (to > from) to -= 1;
-    if (to !== from) setDrag({ id: drag.id, order: moveItem(drag.order, from, to) });
-  };
-  const endDrag = () => {
-    if (!drag) return;
-    const changed = drag.order.some((item, index) => item.id !== items[index]?.id);
-    if (changed) onChange(drag.order);
-    setDrag(null);
-  };
+  const { list, shown, announce, dragging, move, startDrag, moveDrag, endDrag, cancelDrag } = useItemOrder<HTMLUListElement>(items, onChange);
 
   const replace = (next: Action, quiet = true) => onChange(items.map((item) => (item.id === next.id ? next : item)), { quiet });
 
@@ -69,7 +33,7 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
             item={item}
             health={health(item)}
             open={open.has(item.id)}
-            dragging={drag?.id === item.id}
+            dragging={dragging === item.id}
             rerun={rerunOnSwitch?.includes(item.id) ?? false}
             onToggle={() => setOpen((current) => {
               const next = new Set(current);
@@ -85,6 +49,7 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
             onPointerDown={(event) => startDrag(event, item.id)}
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
+            onPointerCancel={cancelDrag}
             onChange={replace}
             onToggleRerun={onToggleRerun ? (enabled) => onToggleRerun(item.id, enabled) : undefined}
             onRemove={() => onRemove(item)}
@@ -107,17 +72,18 @@ interface RowProps {
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerUp: () => void;
+  onPointerCancel: () => void;
   onChange: (item: Action, quiet?: boolean) => void;
   onToggleRerun?: (enabled: boolean) => void;
   onRemove: () => void;
 }
 
-function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPointerDown, onPointerMove, onPointerUp, onChange, onToggleRerun, onRemove }: RowProps) {
+function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onChange, onToggleRerun, onRemove }: RowProps) {
   const { platform } = useHost();
   const ids = useId();
   const [choosing, setChoosing] = useState(false);
   const target = item.targets[platform];
-  const canRerun = target.type === "folder" || target.type === "url" || target.type === "urls" || target.type === "command";
+  const canRerun = canRerunOnSwitch(target);
   const summary = target.type === "unavailable" ? `Not set up on ${PLATFORM_NAMES[platform]}` : targetSummary(target);
   const healthIcon: IconName | null = health.kind === "ok" ? "check" : health.kind === "missing" ? "warn" : null;
   return (
@@ -131,11 +97,12 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onPointerCancel}
         >
           <Grip />
         </button>
-        {target.type === "app" ? <AppTile name={item.label} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TYPE_ICONS[target.type]} /></span>}
+        {target.type === "app" ? <AppTile name={item.label} app={target.app} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TARGET_ICONS[target.type]} /></span>}
         <div className="item-txt">
           <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on switch</span>}</b>
           <span>{summary}</span>
@@ -184,6 +151,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
             <TargetFields
               target={target}
               platform={platform}
+              dropdown
               onChange={(next) => onChange({ ...item, targets: { ...item.targets, [platform]: next } })}
             />
           </div>

@@ -132,7 +132,6 @@ pub(crate) struct Named {
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) const PLATE_COLORS: usize = 6;
 
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn desk_color(named: &[Named], position: usize) -> Option<String> {
     let desk = named.get(position)?;
     Some(match &desk.color {

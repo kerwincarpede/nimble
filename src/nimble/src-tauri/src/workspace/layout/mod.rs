@@ -31,7 +31,12 @@ mod unsupported;
 pub(super) use unsupported::Desktop;
 
 pub(super) const WINDOW_WAIT: Duration = Duration::from_secs(4);
-const POLL: Duration = Duration::from_millis(125);
+pub(super) const NO_WINDOW: &str =
+    "No matching window was found. Check the application ID and exact window title.";
+pub(super) const NO_TITLED_WINDOW: &str = "No window is titled";
+pub(super) const NO_FOLDER_WINDOW: &str = "No open window shows the folder";
+pub(super) const WINDOW_CHANGED: &str = "The window changed before it could be moved.";
+pub(super) const POLL: Duration = Duration::from_millis(125);
 
 pub(super) const WAYLAND_GUIDANCE: &str = "Native window placement is unavailable on Wayland. Configure a compositor command to arrange windows.";
 
@@ -142,9 +147,18 @@ pub(super) struct Display {
     pub(super) name: String,
     pub(super) work_area: Rect,
     pub(super) primary: bool,
+    #[serde(flatten)]
+    pub(super) screen: Screen,
     #[cfg(target_os = "macos")]
     #[serde(skip)]
     pub(super) app_kit: Option<AppKitDisplay>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Screen {
+    pub(super) built_in: bool,
+    pub(super) resolution: Option<(i32, i32)>,
 }
 
 #[cfg(target_os = "macos")]
@@ -396,11 +410,48 @@ pub(super) fn relative_rect(area: Rect, frame: Rect) -> RelativeRect {
     }
 }
 
+fn folder_name(folder: &str) -> &str {
+    folder
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+}
+
+pub(super) fn names_folder(title: &str, folder: &str) -> bool {
+    let plain = |text: &str| {
+        text.to_lowercase()
+            .replace(" \u{2014} ", " - ")
+            .replace(" \u{2013} ", " - ")
+    };
+    let name = plain(folder_name(folder));
+    if name.is_empty() {
+        return false;
+    }
+    let title = format!(" - {} - ", plain(title.trim()));
+    [" - ", "/", "\\"]
+        .iter()
+        .any(|before| title.contains(&format!("{before}{name} - ")))
+}
+
+fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool {
+    match (left, right) {
+        (("", None), _) | (_, ("", None)) => true,
+        (("", Some(left)), ("", Some(right))) => {
+            folder_name(left).to_lowercase() == folder_name(right).to_lowercase()
+        }
+        (("", Some(folder)), (title, _)) | ((title, _), ("", Some(folder))) => {
+            names_folder(title, folder)
+        }
+        ((left, _), (right, _)) => left == right,
+    }
+}
+
 pub(super) fn ambiguous_placements(profile: &Profile, layout: &SavedLayout) -> HashSet<String> {
-    let mut seen: Vec<(&Placement, &AppId)> = Vec::new();
+    let mut seen: Vec<(&Placement, &AppId, Option<&str>)> = Vec::new();
     let mut ambiguous = HashSet::new();
     for placement in &layout.placements {
-        let Some(Target::App { app }) = profile
+        let Some(Target::App { app, folder, .. }) = profile
             .items
             .iter()
             .find(|item| item.id == placement.item_id)
@@ -408,18 +459,19 @@ pub(super) fn ambiguous_placements(profile: &Profile, layout: &SavedLayout) -> H
         else {
             continue;
         };
-        let title = placement.title.trim();
-        for (other, other_app) in &seen {
+        let folder = folder.as_deref();
+        for (other, other_app, other_folder) in &seen {
             if apps::same_identity(other_app, app)
-                && (title.is_empty()
-                    || other.title.trim().is_empty()
-                    || title == other.title.trim())
+                && slots_clash(
+                    (placement.title.trim(), folder),
+                    (other.title.trim(), *other_folder),
+                )
             {
                 ambiguous.insert(other.id.clone());
                 ambiguous.insert(placement.id.clone());
             }
         }
-        seen.push((placement, app));
+        seen.push((placement, app, folder));
     }
     ambiguous
 }
@@ -612,6 +664,12 @@ pub(super) trait WindowAccess {
             "Landing workspace '{desk}' is not supported on this platform."
         ))
     }
+    fn set_desk_layout(&self, _desk: &str, _mode: crate::tiling::tree::Mode) -> Result<(), String> {
+        Err("Workspaces are not managed on this platform.".into())
+    }
+    fn manages_desks(&self) -> bool {
+        false
+    }
     fn place_slot(
         &self,
         window: &Self::Handle,
@@ -638,7 +696,7 @@ pub(super) trait WindowAccess {
 
 pub(super) struct BenchDesktop<D> {
     pub desktop: D,
-    pub routing: bool,
+    pub routing: std::cell::Cell<bool>,
 }
 
 impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
@@ -655,6 +713,12 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)
     }
+    fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
+        self.desktop.set_desk_layout(desk, mode)
+    }
+    fn manages_desks(&self) -> bool {
+        self.desktop.manages_desks()
+    }
     fn app_identity(&self, app: &AppId) -> WindowIdentity {
         self.desktop.app_identity(app)
     }
@@ -662,7 +726,7 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
         self.desktop.window_identity(window, app)
     }
     fn desk_note(&self, desk: Option<&str>) -> Option<String> {
-        if self.routing && self.desktop.routes_desks() {
+        if self.routing.get() && self.desktop.routes_desks() {
             None
         } else {
             self.desktop.desk_note(desk)
@@ -675,18 +739,21 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
         rect: Rect,
         desk: Option<&str>,
     ) -> Result<Option<String>, String> {
-        if self.routing
+        if self.routing.get()
             && let Some(desk) = desk.map(str::trim).filter(|d| !d.is_empty())
         {
             match self.desktop.send_to_desk(window, desk) {
                 Ok(()) => return Ok(None),
                 Err(reason) => {
-                    self.desktop.place_bench_frame(window, app, rect)?;
-                    return Ok(Some(format!("Workspace '{desk}' unchanged: {reason}")));
+                    let note = format!("Workspace '{desk}' unchanged: {reason}");
+                    return match self.desktop.place_bench_frame(window, app, rect) {
+                        Ok(()) => Ok(Some(note)),
+                        Err(_) => Err(note),
+                    };
                 }
             }
         }
-        if self.routing && self.desktop.routes_desks() {
+        if self.routing.get() && self.desktop.routes_desks() {
             self.desktop.place_bench_frame(window, app, rect)?;
             return Ok(None);
         }
@@ -733,17 +800,39 @@ fn target_display<'a>(
     fallback.map(|display| (display, true))
 }
 
-fn match_window_index<T>(windows: &[Window<T>], title: &str) -> Result<Option<usize>, String> {
+fn match_window_index<T>(
+    windows: &[Window<T>],
+    title: &str,
+    folder: Option<&str>,
+) -> Result<Option<usize>, String> {
     let mut matches = windows
         .iter()
         .enumerate()
-        .filter(|(_, window)| title.is_empty() || window.title == title)
+        .filter(|(_, window)| match folder {
+            _ if !title.is_empty() => window.title == title,
+            Some(folder) => names_folder(&window.title, folder),
+            None => true,
+        })
         .map(|(index, _)| index);
     let first = matches.next();
     if matches.next().is_some() {
-        return Err("Several windows match. Set a unique, exact window title in the bench.".into());
+        return Err(match folder {
+            Some(folder) if title.is_empty() => format!(
+                "Several windows show the folder '{}'. Set a unique, exact window title in the bench.",
+                folder_name(folder)
+            ),
+            _ => "Several windows match. Set a unique, exact window title in the bench.".into(),
+        });
     }
     Ok(first)
+}
+
+fn no_window(title: &str, folder: Option<&str>) -> String {
+    match folder {
+        _ if !title.is_empty() => format!("{NO_TITLED_WINDOW} '{title}'."),
+        Some(folder) => format!("{NO_FOLDER_WINDOW} '{}' in its title.", folder_name(folder)),
+        None => NO_WINDOW.into(),
+    }
 }
 
 pub(super) fn unsupported_desk_note(desk: Option<&str>) -> Option<String> {
@@ -759,6 +848,7 @@ pub(super) enum PlacementResult {
     Restored { message: String },
     Preserved { message: String },
     Fallback { message: String },
+    Unjoined { message: String, note: String },
     Skipped { message: String },
 }
 
@@ -781,6 +871,7 @@ pub(super) fn restore_on_with_focus<D: WindowAccess>(
     desktop: &D,
     displays: &[Display],
     app: &AppId,
+    folder: Option<&str>,
     placements: &[&Placement],
     waiting: bool,
     platform: Platform,
@@ -790,6 +881,7 @@ pub(super) fn restore_on_with_focus<D: WindowAccess>(
     restore_with_focus(
         desktop,
         app,
+        folder,
         placements,
         Ok(displays.to_vec()),
         if waiting { WINDOW_WAIT } else { Duration::ZERO },
@@ -813,6 +905,7 @@ pub(super) fn restore_with(
     restore_with_focus(
         desktop,
         app,
+        None,
         placements,
         displays,
         wait,
@@ -828,6 +921,7 @@ pub(super) fn restore_with(
 pub(super) fn restore_with_focus<D: WindowAccess>(
     desktop: &D,
     app: &AppId,
+    folder: Option<&str>,
     placements: &[&Placement],
     displays: Result<Vec<Display>, String>,
     wait: Duration,
@@ -864,7 +958,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             let listing = desktop.windows(app);
             let ready = listing.as_ref().is_ok_and(|windows| {
                 !placements.iter().any(|placement| {
-                    match_window_index(windows, placement.title.trim())
+                    match_window_index(windows, placement.title.trim(), folder)
                         .is_ok_and(|window| window.is_none())
                 })
             });
@@ -880,9 +974,8 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             .iter()
             .map(|placement| {
                 let mut place = || {
-                    let idx = match_window_index(&windows, placement.title.trim())?.ok_or(
-                        "No matching window was found. Check the application ID and exact window title.",
-                    )?;
+                    let idx = match_window_index(&windows, placement.title.trim(), folder)?
+                        .ok_or_else(|| no_window(placement.title.trim(), folder))?;
                     let window = &windows[idx];
                     if is_app_excluded(
                         tiling,
@@ -907,7 +1000,10 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     }
                     let routed = placement.desk.is_some() && desk_note.is_none();
                     let mut message = if routed {
-                        format!("Window joined workspace '{}'.", placement.desk.as_deref().unwrap().trim())
+                        format!(
+                            "Window joined workspace '{}'.",
+                            placement.desk.as_deref().unwrap().trim()
+                        )
                     } else if fallback {
                         format!(
                             "Saved display disconnected. Window restored on {}.",
@@ -916,13 +1012,14 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     } else {
                         format!("Window restored on {}.", display.name)
                     };
-                    let desk_fallback = desk_note.is_some();
-                    if let Some(note) = desk_note {
+                    if let Some(note) = &desk_note {
                         message.push(' ');
-                        message.push_str(&note);
+                        message.push_str(note);
                     }
-                    Ok::<_, String>(if (!routed && fallback) || desk_fallback {
+                    Ok::<_, String>(if !routed && fallback {
                         PlacementResult::Fallback { message }
+                    } else if let Some(note) = desk_note {
+                        PlacementResult::Unjoined { message, note }
                     } else {
                         PlacementResult::Restored { message }
                     })
@@ -949,9 +1046,11 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn inspect_existing_on<D: WindowAccess>(
     desktop: &D,
     app: &AppId,
+    folder: Option<&str>,
     placements: &[&Placement],
     platform: Platform,
     tiling: &crate::tiling::TilingConfig,
@@ -990,7 +1089,7 @@ pub(super) fn inspect_existing_on<D: WindowAccess>(
     let mut focus_index = None;
     let results = placements
         .iter()
-        .map(|placement| match match_window_index(&windows, placement.title.trim()) {
+        .map(|placement| match match_window_index(&windows, placement.title.trim(), folder) {
             Ok(Some(idx)) => {
                 if is_app_excluded(
                     tiling,
@@ -1027,69 +1126,62 @@ pub(super) fn summarize_placements(
     if results.is_empty() {
         return None;
     }
+    let windows =
+        |count: usize| format!("{count} {}", if count == 1 { "window" } else { "windows" });
     let mut restored = 0usize;
     let mut preserved = 0usize;
     let mut fallback = 0usize;
     let mut skipped = 0usize;
+    let mut notes: Vec<&str> = Vec::new();
     for result in results {
         match result {
             PlacementResult::Restored { .. } => restored += 1,
             PlacementResult::Preserved { .. } => preserved += 1,
             PlacementResult::Fallback { .. } => fallback += 1,
+            PlacementResult::Unjoined { note, .. } => {
+                restored += 1;
+                if !notes.contains(&note.as_str()) {
+                    notes.push(note);
+                }
+            }
             PlacementResult::Skipped { .. } => skipped += 1,
         }
     }
-    if fallback == 0 && skipped == 0 && preserved == 0 && exact_topology {
-        let noun = if restored == 1 { "window" } else { "windows" };
-        return Some(LayoutOutcome::Restored {
-            message: format!("Restored {restored} {noun}."),
-        });
-    }
-    if restored == 0 && fallback == 0 && skipped == 0 && exact_topology {
-        let noun = if preserved == 1 { "window" } else { "windows" };
-        return Some(LayoutOutcome::Restored {
-            message: format!("Kept {preserved} existing {noun}."),
-        });
-    }
-    if fallback == 0 && skipped == 0 && exact_topology {
-        let new_noun = if restored == 1 { "window" } else { "windows" };
-        let kept_noun = if preserved == 1 { "window" } else { "windows" };
-        return Some(LayoutOutcome::Restored {
-            message: format!(
-                "Placed {restored} new {new_noun} and kept {preserved} existing {kept_noun}."
-            ),
-        });
-    }
-    if restored == 0 && preserved == 0 && fallback == 0 {
-        let noun = if skipped == 1 {
-            "placement"
-        } else {
-            "placements"
-        };
+    let placed = restored + preserved + fallback;
+    if placed == 0 {
         return Some(LayoutOutcome::Unavailable {
-            message: format!("No windows were moved ({skipped} {noun} skipped)."),
+            message: "No windows were placed.".into(),
         });
     }
-    let mut parts = Vec::new();
-    if restored > 0 {
-        parts.push(format!("{restored} restored"));
-    }
-    if preserved > 0 {
-        parts.push(format!("{preserved} preserved"));
-    }
-    if fallback > 0 {
-        parts.push(format!("{fallback} on a fallback display"));
-    }
-    if skipped > 0 {
-        parts.push(format!("{skipped} skipped"));
-    }
-    let prefix = if exact_topology {
-        "Layout restored partially"
+    let complete = skipped == 0 && fallback == 0 && notes.is_empty();
+    let mut message = if skipped > 0 {
+        format!("{placed} of {} placed.", windows(results.len()))
+    } else if preserved == 0 {
+        format!("Placed {}.", windows(placed))
+    } else if preserved == placed {
+        format!("Kept {} in place.", windows(preserved))
     } else {
-        "Closest saved layout restored partially"
+        format!(
+            "Placed {} and kept {preserved} in place.",
+            windows(restored + fallback)
+        )
     };
-    Some(LayoutOutcome::Partial {
-        message: format!("{prefix}: {}.", parts.join(", ")),
+    if fallback > 0 {
+        message.push_str(&format!(
+            " {fallback} went to another display because the saved one isn't connected."
+        ));
+    }
+    if !exact_topology {
+        message.push_str(" Used the closest saved display setup.");
+    }
+    for note in notes {
+        message.push(' ');
+        message.push_str(note);
+    }
+    Some(if complete {
+        LayoutOutcome::Restored { message }
+    } else {
+        LayoutOutcome::Partial { message }
     })
 }
 
@@ -1165,6 +1257,7 @@ mod tests {
                 height,
             },
             primary,
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }
@@ -1200,6 +1293,7 @@ mod tests {
         Profile {
             id: "work".into(),
             name: "Work".into(),
+            workspace_layout: None,
             items: vec![
                 Action {
                     id: "editor".into(),
@@ -1209,11 +1303,15 @@ mod tests {
                             app: AppId::DesktopId {
                                 id: "org.example.Editor".into(),
                             },
+                            folder: None,
+                            args: Vec::new(),
                         },
                         macos: Target::App {
                             app: AppId::BundleId {
                                 id: "com.example.Editor".into(),
                             },
+                            folder: None,
+                            args: Vec::new(),
                         },
                         windows: Target::Unavailable,
                     },
@@ -1243,6 +1341,7 @@ mod tests {
             glyph: None,
             landing_desk: None,
             rerun_on_switch: Vec::new(),
+            disabled_items: Vec::new(),
         }
     }
 
@@ -1627,7 +1726,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(matches!(
             results.as_slice(),
-            [PlacementResult::Skipped { message }] if message.contains("No matching window")
+            [PlacementResult::Skipped { message }] if message.contains("No window is titled")
         ));
         assert!(missing.placed.borrow().is_empty());
     }
@@ -2041,6 +2140,47 @@ mod tests {
     }
 
     #[test]
+    fn titles_name_a_folder_the_way_editors_write_them() {
+        let folder = "/Volumes/data/dev/nimble";
+        for title in [
+            "mod.rs — nimble",
+            "nimble",
+            "● mod.rs — nimble",
+            "Nimble – Visual Studio Code",
+            "~/dev/nimble",
+        ] {
+            assert!(names_folder(title, folder), "{title}");
+            assert!(names_folder(title, "/Volumes/data/dev/nimble/"), "{title}");
+        }
+        for title in ["nimble-docs", "mod.rs — nimble-docs", "my nimble", ""] {
+            assert!(!names_folder(title, folder), "{title}");
+        }
+        assert!(!names_folder("anything", "/"));
+        assert!(slots_clash(("", None), ("", Some("/a/one"))));
+        assert!(slots_clash(("", Some("/a/one")), ("", Some("/b/One"))));
+        assert!(slots_clash(("x — one", None), ("", Some("/a/one"))));
+        assert!(slots_clash(("Main", None), ("Main", None)));
+        assert!(!slots_clash(("", Some("/a/one")), ("", Some("/a/two"))));
+        assert!(!slots_clash(
+            ("Main", Some("/a/one")),
+            ("Other", Some("/a/one"))
+        ));
+    }
+
+    #[test]
+    fn every_window_placed_is_no_problem_even_with_the_closest_setup() {
+        let placed = PlacementResult::Restored {
+            message: "ok".into(),
+        };
+        assert_eq!(
+            summarize_placements(&[placed.clone(), placed], false),
+            Some(LayoutOutcome::Restored {
+                message: "Placed 2 windows. Used the closest saved display setup.".into()
+            })
+        );
+    }
+
+    #[test]
     fn summarizes_restored_partial_and_unavailable_outcomes() {
         assert_eq!(summarize_placements(&[], true), None);
         assert_eq!(
@@ -2051,7 +2191,7 @@ mod tests {
                 true
             ),
             Some(LayoutOutcome::Restored {
-                message: "Restored 1 window.".into()
+                message: "Placed 1 window.".into()
             })
         );
         assert_eq!(
@@ -2071,7 +2211,7 @@ mod tests {
             ),
             Some(LayoutOutcome::Partial {
                 message:
-                    "Closest saved layout restored partially: 1 restored, 1 on a fallback display, 1 skipped."
+                    "2 of 3 windows placed. 1 went to another display because the saved one isn't connected. Used the closest saved display setup."
                         .into()
             })
         );
@@ -2083,7 +2223,7 @@ mod tests {
                 true
             ),
             Some(LayoutOutcome::Unavailable {
-                message: "No windows were moved (1 placement skipped).".into()
+                message: "No windows were placed.".into()
             })
         );
     }
@@ -2134,6 +2274,7 @@ mod tests {
         let (inspected, focus_handle) = inspect_existing_on(
             &desktop,
             &app,
+            None,
             &[&p_matched, &p_missing, &p_ambiguous],
             Platform::Linux,
             &crate::tiling::TilingConfig::default(),
@@ -2149,6 +2290,7 @@ mod tests {
         let (placed_res, placed_focus) = restore_with_focus(
             &desktop,
             &app,
+            None,
             &[&p_matched],
             Ok(displays),
             Duration::ZERO,
@@ -2172,7 +2314,7 @@ mod tests {
                 true
             ),
             Some(LayoutOutcome::Restored {
-                message: "Placed 1 new window and kept 1 existing window.".into()
+                message: "Placed 1 window and kept 1 in place.".into()
             })
         );
         assert_eq!(
@@ -2197,13 +2339,13 @@ mod tests {
                 true
             ),
             Some(LayoutOutcome::Restored {
-                message: "Placed 2 new windows and kept 3 existing windows.".into()
+                message: "Placed 2 windows and kept 3 in place.".into()
             })
         );
         assert!(matches!(
             summarize_placements(&inspected, true),
             Some(LayoutOutcome::Partial { message })
-                if message == "Layout restored partially: 1 preserved, 2 skipped."
+                if message == "1 of 3 windows placed."
         ));
         assert!(
             unsupported_desk_note(Some("dev"))

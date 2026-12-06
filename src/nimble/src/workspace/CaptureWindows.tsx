@@ -40,7 +40,7 @@ export default function CaptureWindows({ open, chosen, onChoose, assignments, on
                 }}
               >
                 <span className="cbx"><Icon name="check" /></span>
-                <AppTile name={window.appName} size={26} />
+                <AppTile name={window.appName} app={window.app} size={26} />
                 <span style={{ minWidth: 0 }}>
                   <b>{window.appName}</b>
                   <small>{[window.title, display].filter(Boolean).join(" · ")}</small>

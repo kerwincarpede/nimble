@@ -65,6 +65,19 @@ pub(crate) fn desk_names(value: Option<&serde_json::Value>) -> Result<Vec<String
         .collect())
 }
 
+pub(crate) fn desk_colors(
+    value: Option<&serde_json::Value>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let named = desk_config::Config::parse(value)?.named;
+    Ok(named
+        .iter()
+        .enumerate()
+        .filter_map(|(index, desk)| {
+            Some((desk.name.clone(), desk_config::desk_color(&named, index)?))
+        })
+        .collect())
+}
+
 #[cfg(unix)]
 mod actions;
 #[cfg(unix)]
@@ -694,6 +707,38 @@ impl Manager {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
+    fn set_bench_layout(
+        &self,
+        workspace: &str,
+        mode: crate::tiling::tree::Mode,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        if state.ownership() != "manager" {
+            return Err(state.ownership().into());
+        }
+        if !state.tiling() || state.workspace_edit_pending {
+            return Err(if state.paused {
+                "Window management is paused.".into()
+            } else {
+                "Window management isn't ready.".into()
+            });
+        }
+        let screens = crate::tiling::screens(&state.observation.displays);
+        let mut tiler = self.tiler.lock().unwrap();
+        tiler.set_desks(state.desks.view(&screens));
+        tiler.set_workspace_mode(workspace, mode)?;
+        if let Err(error) =
+            tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
+        {
+            eprintln!("Could not save the Workspace layout: {error}");
+        }
+        state.revision += 1;
+        self.notify_changed();
+        self.wake();
+        Ok(())
+    }
+
     fn wake(&self) {
         if let Some(tx) = self.events.get() {
             let _ = tx.send(Event::Wake);
@@ -1265,7 +1310,24 @@ impl Manager {
         }
         let sent = identify(&mut tiler)?;
         if sent.is_some_and(|id| state.isolation.parked_frame(id).is_some()) {
-            return Err("Bring back the parked bench window before sending it.".into());
+            let id = sent.expect("a parked window was identified");
+            match state
+                .desks
+                .parked_send(id, target.unwrap_or_default(), &screens)
+            {
+                desks::ParkedSend::Already => return Ok(DeskOutcome::Done),
+                desks::ParkedSend::SameDisplay if topology.is_some() => {}
+                desks::ParkedSend::SameDisplay => {
+                    return Err(state.isolation_reason.clone().unwrap_or_else(|| {
+                        "The window is in a hidden Workspace that can't be changed yet.".into()
+                    }));
+                }
+                desks::ParkedSend::Elsewhere(desk) => {
+                    return Err(format!(
+                        "The window is in the hidden Workspace '{desk}' on another display. Switch to '{desk}', then run the Bench again."
+                    ));
+                }
+            }
         }
         let mut desks = state.desks.clone();
         if let Err(error) = tiler.sample() {
@@ -1588,6 +1650,96 @@ impl Manager {
         state.revision += 1;
         self.notify_changed();
         result
+    }
+
+    #[cfg(target_os = "macos")]
+    fn hidden_window(
+        &self,
+        identify: impl FnOnce(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
+    ) -> Option<HiddenWindow> {
+        let mut state = self.state.lock().unwrap();
+        if state.ownership() != "manager" || state.paused || !self.reread_tiling(&mut state) {
+            return None;
+        }
+        let screens = crate::tiling::screens(&state.observation.displays);
+        let mut tiler = self.tiler.lock().unwrap();
+        Self::check_isolation(&mut state, &mut tiler, &screens);
+        if state.recovery_pending() {
+            return None;
+        }
+        let id = identify(&mut tiler).ok()?;
+        state.isolation.parked_frame(id)?;
+        let view = state.desks.view(&screens);
+        let home = view.members.get(&id)?.clone();
+        let display = view.displays.get(&home)?.clone();
+        let shown = view.selected.get(&display)?.clone();
+        let floating = tiler.floats_window(id, &state.tiling_config);
+        Some(HiddenWindow {
+            id,
+            home,
+            display,
+            shown,
+            floating,
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn move_bench_window(&self, id: crate::tiling::WindowId, desk: &str) -> Result<(), String> {
+        self.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id)))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn send_bench(
+        &self,
+        desk: &str,
+        identify: impl Fn(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
+    ) -> Result<(), String> {
+        let elsewhere = self.hidden_window(&identify).filter(|hidden| {
+            let state = self.state.lock().unwrap();
+            let sent = state.desks.parked_send(hidden.id, desk, state.screens());
+            matches!(sent, desks::ParkedSend::Elsewhere(_))
+        });
+        if let Some(hidden) = &elsewhere {
+            self.move_bench_window(hidden.id, &hidden.shown)?;
+        }
+        let sent = self.desk_action("desk-send", Some(desk), true, |tiler| {
+            identify(tiler).map(Some)
+        });
+        if sent.is_err()
+            && let Some(hidden) = &elsewhere
+        {
+            let _ = self.move_bench_window(hidden.id, &hidden.home);
+        }
+        sent
+    }
+
+    #[cfg(target_os = "macos")]
+    fn place_bench(
+        &self,
+        frame: crate::tiling::Rect,
+        identify: impl Fn(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
+        place: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Some(hidden) = self.hidden_window(&identify) else {
+            return self.bench_frame(identify, place);
+        };
+        let same_display = {
+            let state = self.state.lock().unwrap();
+            let (x, y) = frame.centre();
+            state
+                .screens()
+                .iter()
+                .any(|screen| screen.id == hidden.display && screen.work_area.contains(x, y))
+        };
+        if same_display && !hidden.floating {
+            return Ok(());
+        }
+        self.move_bench_window(hidden.id, &hidden.shown)?;
+        let placed = self.bench_frame(identify, place);
+        if same_display || placed.is_err() {
+            self.move_bench_window(hidden.id, &hidden.home)?;
+        }
+        placed
     }
 
     fn recover(&self, sweep: bool) -> Result<(), String> {
@@ -2800,6 +2952,15 @@ pub(crate) fn set_bar_workspace_layout(
 }
 
 #[cfg(target_os = "macos")]
+struct HiddenWindow {
+    id: crate::tiling::WindowId,
+    home: String,
+    display: String,
+    shown: String,
+    floating: bool,
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) struct Busy;
 
 #[cfg(target_os = "macos")]
@@ -2906,9 +3067,7 @@ pub(crate) fn send_bench_window(
 ) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
-    manager.desk_action("desk-send", Some(desk), true, |tiler| {
-        tiler.identify(pid, element).map(Some)
-    })
+    manager.send_bench(desk, |tiler| tiler.identify(pid, element.clone()))
 }
 
 #[cfg(target_os = "macos")]
@@ -3035,13 +3194,46 @@ fn match_captured_element(
 pub(crate) fn place_bench_frame(
     pid: i32,
     element: core_foundation::base::CFType,
+    frame: crate::tiling::Rect,
     place: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     if let Some(manager) = MANAGER.get() {
-        manager.bench_frame(|tiler| tiler.identify(pid, element), place)
+        manager.place_bench(frame, |tiler| tiler.identify(pid, element.clone()), place)
     } else {
         place()
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn ownership_reason(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "disabled" => "window management is off",
+        "conflict" => "another window manager is running",
+        "permissionRequired" => "window management needs Accessibility permission",
+        "unsupported" => "window management is not supported here",
+        "workspaceRecipe" => "another Bench is running",
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn desks_unavailable() -> Option<&'static str> {
+    let Some(manager) = MANAGER.get() else {
+        return Some("window management is off");
+    };
+    let state = manager.state.lock().unwrap();
+    match state.ownership() {
+        "manager" | "workspaceRecipe" if state.paused => Some("window management is paused"),
+        "manager" | "workspaceRecipe" => None,
+        code => ownership_reason(code),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    manager.set_bench_layout(desk, mode)
 }
 
 #[cfg(target_os = "macos")]
@@ -4541,7 +4733,7 @@ mod tests {
         unavailable: std::collections::BTreeSet<crate::tiling::WindowId>,
         permission_lost: bool,
         fresh_snapshot: bool,
-        refuse_parking: Option<crate::tiling::WindowId>,
+        refuse_parking: Option<(crate::tiling::WindowId, &'static [u32])>,
         written: Vec<crate::tiling::Move>,
     }
 
@@ -4714,12 +4906,13 @@ mod tests {
             let mut state = self.0.lock().unwrap();
             for &movement in moves {
                 state.written.push(movement);
-                if state.refuse_parking == Some(movement.id)
-                    && state
-                        .topology
-                        .iter()
-                        .any(|(_, bounds)| movement.frame.y == bounds.y + bounds.height - 1)
-                {
+                if state.refuse_parking.is_some_and(|(id, displays)| {
+                    id == movement.id
+                        && state.topology.iter().any(|(display, bounds)| {
+                            displays.contains(display)
+                                && movement.frame.y == bounds.y + bounds.height - 1
+                        })
+                }) {
                     continue;
                 }
                 if let Some(window) = state.windows.iter_mut().find(|w| w.id == movement.id) {
@@ -5459,6 +5652,260 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
+    fn a_bench_can_run_twice_from_either_workspace_with_windows_in_hidden_workspaces() {
+        use crate::tiling::tree::Mode;
+
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("desk-recovery.json");
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(1, "com.t3", "T3", 10, 40, 300, 300),
+                observed_win(2, "com.mitchellh.ghostty", "Ghostty", 20, 60, 300, 300),
+                observed_win(3, "com.microsoft.VSCode", "Code", 30, 60, 300, 300),
+                observed_win(4, "com.apple.mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, journal.clone());
+        let mut config = rider_config(false);
+        let mut tick = || manager.tile(&mut config, || Ok(rider_config(false)));
+        tick();
+        let send =
+            |id, desk: &str| manager.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id)));
+        let show = |desk: &str| manager.desk_action("desk-switch", Some(desk), true, |_| Ok(None));
+        let parked = |id| {
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(id)
+                .is_some()
+        };
+        for start in ["1", "2", "1", "2", "3"] {
+            show(start).unwrap();
+            tick();
+            for (id, desk) in [(1, "1"), (2, "1"), (3, "2")] {
+                send(id, desk).unwrap();
+                tick();
+            }
+            manager.set_bench_layout("1", Mode::Accordion).unwrap();
+            manager.set_bench_layout("2", Mode::Zones).unwrap();
+            show("1").unwrap();
+            tick();
+            assert_eq!(
+                [parked(1), parked(2), parked(3)],
+                [false, false, true],
+                "{start}"
+            );
+        }
+        let counts = || {
+            let reopened = Isolation::open(Ok(journal.clone()));
+            let state = manager.state.lock().unwrap();
+            ["1", "2", "3"].map(|desk| (state.isolation.count_for(desk), reopened.count_for(desk)))
+        };
+        assert_eq!(counts(), [(0, 0), (1, 1), (0, 0)]);
+        send(3, "3").unwrap();
+        assert_eq!(counts(), [(0, 0), (0, 0), (1, 1)]);
+        tick();
+        assert!(parked(3), "moved between hidden Workspaces");
+        show("2").unwrap();
+        assert!(parked(3));
+        show("3").unwrap();
+        assert!(!parked(3));
+        show("1").unwrap();
+        assert!(parked(3));
+        send(3, "1").unwrap();
+        tick();
+        assert!(!parked(3), "brought into the Workspace in view");
+        send(3, "2").unwrap();
+        assert!(send(3, "6").unwrap_err().contains("hidden Workspace '2'"));
+        manager.send_bench("7", |_| Ok(3)).unwrap();
+        tick();
+        assert!(parked(3), "moved to a hidden Workspace on another display");
+        show("7").unwrap();
+        assert!(frame_in(&desktop, 3).x >= 1000 && !parked(3));
+        show("1").unwrap();
+
+        let tiler = manager.tiler.lock().unwrap();
+        let screens = manager.state.lock().unwrap().screens().to_vec();
+        assert_eq!(
+            tiler.workspace_mode(&screens, &rider_config(false), "2"),
+            Mode::Zones
+        );
+        drop(tiler);
+        assert!(manager.set_bench_layout("Gone", Mode::Tiles).is_err());
+        manager.pause(true);
+        assert_eq!(
+            manager.set_bench_layout("1", Mode::Tiles),
+            Err("Window management is paused.".into())
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_hidden_window_goes_home_when_another_display_refuses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("desk-recovery.json");
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(1, "com.t3", "T3", 10, 40, 300, 300),
+                observed_win(2, "com.mitchellh.ghostty", "Ghostty", 20, 60, 300, 300),
+                observed_win(3, "com.microsoft.VSCode", "Code", 30, 60, 300, 300),
+                observed_win(4, "com.apple.mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, journal.clone());
+        let mut config = rider_config(false);
+        let mut tick = || manager.tile(&mut config, || Ok(rider_config(false)));
+        tick();
+        for id in [2, 3] {
+            manager.send_bench("2", |_| Ok(id)).unwrap();
+            tick();
+        }
+        let placed = || {
+            let state = manager.state.lock().unwrap();
+            let home = state.desks.view(&[]).members[&3].clone();
+            (home, state.isolation.parked_ids())
+        };
+        assert_eq!(placed(), ("2".into(), [2, 3].into()));
+
+        let refused = Err("A window did not reach its requested frame.".into());
+        desktop.lock().unwrap().refuse_parking = Some((3, &[2]));
+        assert_eq!(manager.send_bench("7", |_| Ok(3)), refused);
+        assert_eq!(placed(), ("2".into(), [2, 3].into()));
+        assert_eq!(Isolation::open(Ok(journal)).count_for("2"), 2);
+        assert!(!manager.state.lock().unwrap().recovery_pending());
+        tick();
+        assert_eq!(placed(), ("2".into(), [2, 3].into()));
+
+        desktop.lock().unwrap().refuse_parking = Some((3, &[1, 2]));
+        assert_eq!(manager.send_bench("7", |_| Ok(3)), refused);
+        assert!(frame_in(&desktop, 3).x < 999, "left in view");
+
+        desktop.lock().unwrap().refuse_parking = None;
+        manager.send_bench("7", |_| Ok(3)).unwrap();
+        assert_eq!(placed().0, "7");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_second_launch_places_hidden_windows_with_and_without_a_workspace() {
+        use crate::tiling::Rect;
+
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("desk-recovery.json");
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(1, "com.t3", "T3", 10, 40, 300, 300),
+                observed_win(2, "com.jetbrains.rider", "Rider", 20, 60, 300, 300),
+                observed_win(3, "com.microsoft.VSCode", "Code", 30, 60, 300, 300),
+                observed_win(4, "com.apple.mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, journal);
+        let settings = || rider_config(true);
+        let mut config = settings();
+        let mut tick = || manager.tile(&mut config, || Ok(settings()));
+        tick();
+        let show = |desk: &str| manager.desk_action("desk-switch", Some(desk), true, |_| Ok(None));
+        let parked = |id| {
+            let state = manager.state.lock().unwrap();
+            state.isolation.parked_frame(id).is_some()
+        };
+        let home = |id| manager.state.lock().unwrap().desks.view(&[]).members[&id].clone();
+        let place = |id, frame: Rect| {
+            manager.place_bench(
+                frame,
+                |_| Ok(id),
+                || {
+                    let mut desktop = desktop.lock().unwrap();
+                    let window = desktop.windows.iter_mut().find(|w| w.id == id).unwrap();
+                    window.frame = frame;
+                    Ok(())
+                },
+            )
+        };
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let saved = rect(100, 120, 420, 310);
+        for start in ["1", "2", "3", "2"] {
+            show(start).unwrap();
+            tick();
+            manager.send_bench("2", |_| Ok(1)).unwrap();
+            tick();
+            place(2, saved).unwrap();
+            tick();
+            place(3, rect(0, 20, 500, 760)).unwrap();
+            tick();
+            assert_eq!([parked(2), parked(3)], [start != "1"; 2], "{start}");
+            assert_eq!([home(1), home(2), home(3)], ["2", "1", "1"], "{start}");
+            show("1").unwrap();
+            tick();
+            assert_eq!([parked(1), parked(2), parked(3)], [true, false, false]);
+            assert_eq!(frame_in(&desktop, 2), saved, "{start}");
+        }
+        show("2").unwrap();
+        tick();
+        let refused = manager.place_bench(saved, |_| Ok(2), || Err("Too small.".into()));
+        assert_eq!(refused, Err("Too small.".into()));
+        assert!(parked(2), "a refused window goes back to its Workspace");
+        place(2, rect(1100, 60, 300, 300)).unwrap();
+        tick();
+        assert!(!parked(2), "a place on another display brings it into view");
+        assert_eq!(frame_in(&desktop, 2), rect(1100, 60, 300, 300));
+    }
+
+    #[test]
     fn sending_floats_across_displays_alone_in_move_all_and_via_bench_preserves_size_and_focus() {
         let dir = tempfile::tempdir().unwrap();
         let journal = dir.path().join("desk-recovery.json");
@@ -5680,7 +6127,7 @@ mod tests {
         let mut config = rider_config(true);
         manager.tile(&mut config, || Ok(rider_config(true)));
         let original = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
-        desktop.lock().unwrap().refuse_parking = Some(2);
+        desktop.lock().unwrap().refuse_parking = Some((2, &[1, 2]));
 
         let switch = |target| manager.desk_command("desk-switch", Some(target), false);
         let error = switch("2").unwrap_err();

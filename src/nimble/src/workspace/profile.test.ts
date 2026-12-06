@@ -9,6 +9,7 @@ import {
   colourOf,
   duplicateName,
   duplicateProfile,
+  enabledProfile,
   glyphOf,
   itemType,
   metaLine,
@@ -16,6 +17,7 @@ import {
   plural,
   profileProblem,
   removeProfileItem,
+  restoreProfileItem,
   targetSummary,
   toggleProfileRerun,
   uniqueName,
@@ -217,5 +219,19 @@ describe("duplicateProfile", () => {
     expect(removed.items.map(({ id }) => id)).toEqual(["figma"]);
     expect(removed.rerunOnSwitch).toEqual(["gone"]);
     expect(duplicateProfile(profile(), []).layouts).toEqual([]);
+  });
+});
+
+describe("disabled items", () => {
+  it("follow an item through duplicate, remove and undo", () => {
+    const item = (id: string) => ({ id, label: id, targets: { macos: { type: "folder" as const, path: "~" }, windows: { type: "unavailable" as const }, linux: { type: "unavailable" as const } } });
+    const bench = { id: "b", name: "B", items: [item("a"), item("b")], disabledItems: ["b"] };
+    const copy = duplicateProfile(bench, [bench]);
+    expect(copy.disabledItems).toEqual([copy.items[1].id]);
+    const removed = removeProfileItem(bench, "b");
+    expect(removed.disabledItems).toEqual([]);
+    expect(restoreProfileItem(removed, bench, bench.items[1]).disabledItems).toEqual(["b"]);
+    expect(profileProblem({ ...bench, disabledItems: ["gone"] })).toBe("Each disabled item must belong to this Bench.");
+    expect(enabledProfile(bench).items.map(({ id }) => id)).toEqual(["a"]);
   });
 });

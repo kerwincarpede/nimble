@@ -11,9 +11,13 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
   { name: "Full", rect: { x: 0, y: 0, width: 100, height: 100 } },
   { name: "Left half", rect: { x: 0, y: 0, width: 50, height: 100 } },
   { name: "Right half", rect: { x: 50, y: 0, width: 50, height: 100 } },
-  { name: "Left third", rect: { x: 0, y: 0, width: 33, height: 100 } },
-  { name: "Centre third", rect: { x: 33, y: 0, width: 34, height: 100 } },
+  { name: "Left two-thirds", rect: { x: 0, y: 0, width: 67, height: 100 } },
   { name: "Right third", rect: { x: 67, y: 0, width: 33, height: 100 } },
+  { name: "Top half", rect: { x: 0, y: 0, width: 100, height: 50 } },
+  { name: "Left third", rect: { x: 0, y: 0, width: 33, height: 100 } },
+  { name: "Right two-thirds", rect: { x: 33, y: 0, width: 67, height: 100 } },
+  { name: "Bottom half", rect: { x: 0, y: 50, width: 100, height: 50 } },
+  { name: "Centre third", rect: { x: 33, y: 0, width: 34, height: 100 } },
   { name: "Top-left quarter", rect: { x: 0, y: 0, width: 50, height: 50 } },
   { name: "Top-right quarter", rect: { x: 50, y: 0, width: 50, height: 50 } },
   { name: "Bottom-left quarter", rect: { x: 0, y: 50, width: 50, height: 50 } },
@@ -99,6 +103,30 @@ export function sameAppIdentity(left: AppId, right: AppId): boolean {
   }
 }
 
+export function folderName(folder: string): string {
+  return folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+}
+
+export function namesFolder(title: string, folder: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/ [—–] /g, " - ");
+  const name = plain(folderName(folder));
+  const padded = ` - ${plain(title.trim())} - `;
+  return !!name && [" - ", "/", "\\"].some((before) => padded.includes(`${before}${name} - `));
+}
+
+function slotsClash(left: { title: string; folder?: string | null }, right: { title: string; folder?: string | null }): boolean {
+  const [a, b] = [left.title.trim(), right.title.trim()];
+  if ((!a && !left.folder) || (!b && !right.folder)) return true;
+  if (a && b) return a === b;
+  if (a) return namesFolder(a, right.folder!);
+  if (b) return namesFolder(b, left.folder!);
+  return folderName(left.folder!).toLowerCase() === folderName(right.folder!).toLowerCase();
+}
+
+function showsItem(window: OpenWindow, target: Extract<Action["targets"]["macos"], { type: "app" }>): boolean {
+  return sameAppIdentity(window.app, target.app) && (!target.folder || namesFolder(window.title, target.folder));
+}
+
 export function ambiguousPlacements(profile: Profile, layout: SavedLayout): Set<string> {
   const ambiguous = new Set<string>();
   for (const placement of layout.placements) {
@@ -108,7 +136,7 @@ export function ambiguousPlacements(profile: Profile, layout: SavedLayout): Set<
       if (other === placement) continue;
       const otherTarget = profile.items.find((item) => item.id === other.itemId)?.targets[layout.platform];
       if (otherTarget?.type === "app" && sameAppIdentity(target.app, otherTarget.app)
-        && (!placement.title.trim() || !other.title.trim() || placement.title.trim() === other.title.trim())) ambiguous.add(placement.id);
+        && slotsClash({ title: placement.title, folder: target.folder }, { title: other.title, folder: otherTarget.folder })) ambiguous.add(placement.id);
     }
   }
   return ambiguous;
@@ -321,7 +349,7 @@ export function placeFromWindows(
     if (!target || target.type !== "app") return placement;
     const window = windows.find((candidate) => !candidate.excluded
       && !used.has(candidate.id)
-      && sameAppIdentity(candidate.app, target.app)
+      && (placement.title.trim() ? sameAppIdentity(candidate.app, target.app) : showsItem(candidate, target))
       && (!placement.title.trim() || candidate.title === placement.title.trim()));
     if (!window) return placement;
     used.add(window.id);
@@ -332,7 +360,7 @@ export function placeFromWindows(
     for (const item of profile.items) {
       const target = item.targets[platform];
       if (target.type !== "app" || placements.some((placement) => placement.itemId === item.id)) continue;
-      const window = windows.find((candidate) => !candidate.excluded && !used.has(candidate.id) && sameAppIdentity(candidate.app, target.app));
+      const window = windows.find((candidate) => !candidate.excluded && !used.has(candidate.id) && showsItem(candidate, target));
       if (!window) continue;
       used.add(window.id);
       placed += 1;
@@ -371,22 +399,32 @@ function orderedCapture(open: OpenWindows, chosen: Set<string>, assignments: boo
 export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen: Set<string>, platform: SavedLayout["platform"], assignments: boolean): Profile {
   const captured = captureItems(open, chosen, platform, assignments);
   const items = [...profile.items];
-  const itemIds = new Map<string, string>();
-  for (const item of captured.items) {
-    const target = item.targets[platform];
-    const existing = items.find((candidate) => {
-      const other = candidate.targets[platform];
-      return target.type === "app" && other.type === "app" && sameAppIdentity(target.app, other.app);
+  const picked = orderedCapture(open, chosen, assignments);
+  const itemFor = (window: OpenWindow) => {
+    const matches = (byFolder: boolean) => items.find((item) => {
+      const target = item.targets[platform];
+      return target.type === "app" && !!target.folder === byFolder && showsItem(window, target);
     });
-    itemIds.set(item.id, existing?.id ?? item.id);
-    if (!existing) items.push(item);
-  }
+    const existing = matches(true) ?? matches(false);
+    if (existing) return existing;
+    const added = captured.items.find((item) => {
+      const target = item.targets[platform];
+      return target.type === "app" && sameAppIdentity(target.app, window.app);
+    })!;
+    items.push(added);
+    return added;
+  };
+  const owners = picked.map(itemFor);
+  const byFolder = (row: number) => {
+    const target = owners[row].targets[platform];
+    return target.type === "app" && !!target.folder;
+  };
   const layout = captured.layouts[0];
   if (!layout) return { ...profile, items };
   const layouts = [...(profile.layouts ?? [])];
   const index = layouts.findIndex((other) => other.platform === platform && sameTopology(other.displays, layout.displays));
   if (index < 0) {
-    layouts.push({ ...layout, placements: layout.placements.map((placement) => ({ ...placement, itemId: itemIds.get(placement.itemId)! })) });
+    layouts.push({ ...layout, placements: layout.placements.map((placement, row) => ({ ...placement, itemId: owners[row].id, ...(byFolder(row) ? { title: "" } : {}) })) });
     return { ...profile, items, layouts };
   }
   const before = layouts[index];
@@ -394,17 +432,17 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
   const used = new Set<string>();
   const changed: Placement[] = [];
   const reorder = new Set<string>();
-  const picked = orderedCapture(open, chosen, assignments);
   layout.placements.forEach((placement, row) => {
-    const itemId = itemIds.get(placement.itemId)!;
+    const itemId = owners[row].id;
     const window = picked[row];
     const candidates = placements.filter((other) => !used.has(other.id) && other.itemId === itemId && other.title.trim() === window.title.trim());
     const wildcard = placements.filter((other) => !used.has(other.id) && other.itemId === itemId && !other.title.trim());
     const peers = open.windows.filter((other) => sameAppIdentity(other.app, window.app));
-    const match = candidates.length === 1 ? candidates[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
+    const folder = byFolder(row);
+    const match = candidates.length === 1 ? candidates[0] : folder ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
     const next = match ? { ...match, displayId: placement.displayId, rect: placement.rect,
-      ...(placement.desk ? { desk: placement.desk, title: window.title } : {}) }
-      : { ...placement, itemId, title: peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
+      ...(placement.desk ? { desk: placement.desk, title: folder ? match.title : window.title } : {}) }
+      : { ...placement, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
     used.add(next.id);
     if (match) placements[placements.indexOf(match)] = next;
     else placements.push(next);

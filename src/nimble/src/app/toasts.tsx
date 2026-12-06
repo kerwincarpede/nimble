@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ToastContext, type ToastAction, type ToastKind } from "./toast";
 
 interface Toast {
@@ -11,11 +11,20 @@ interface Toast {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
   const show = useCallback((text: string, kind: ToastKind = "ok", action?: ToastAction) => {
     next.current += 1;
     const id = next.current;
     setToasts((current) => [...current, { id, text, kind, action }].slice(-3));
-    setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), action ? 8000 : 3200);
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, action ? 8000 : 3200);
+    timers.current.add(timer);
   }, []);
   const value = useMemo(() => show, [show]);
   return (

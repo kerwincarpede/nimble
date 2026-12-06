@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 
-use super::*;
+use super::{activation::restore_item_placements, *};
 use crate::runtime::action::{Action, PlatformTargets, Target};
 use layout::{Display, Placement, PlacementResult, Rect, RelativeRect, Window};
 
@@ -60,6 +60,8 @@ fn editor() -> Action {
                 app: AppId::DesktopId {
                     id: "editor.desktop".into(),
                 },
+                folder: None,
+                args: Vec::new(),
             },
             ..Default::default()
         },
@@ -97,7 +99,7 @@ fn plan(
                 failure,
                 ..Default::default()
             },
-            routing,
+            routing: routing.into(),
         },
         displays: vec![Display {
             id: "screen".into(),
@@ -109,6 +111,7 @@ fn plan(
                 width: 1000,
                 height: 800,
             },
+            screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
         }],
@@ -202,7 +205,7 @@ fn unavailable_desks_fall_back_per_monitor_and_report_the_reason() {
         let plan = plan(&slots[..1], true, Some(reason.into()));
         let (_, results) = restore_existing_item(&plan, &editor(), Platform::Linux, || Ok(()));
         assert!(
-            matches!(&results[0], PlacementResult::Fallback { message } if message.contains(reason) && message.contains("unchanged"))
+            matches!(&results[0], PlacementResult::Unjoined { message, .. } if message.contains(reason) && message.contains("unchanged"))
         );
         assert_eq!(*desktop(&plan).placed.borrow(), [1]);
         assert!(desktop(&plan).sent.borrow().is_empty());
@@ -218,6 +221,22 @@ fn unavailable_desks_fall_back_per_monitor_and_report_the_reason() {
             Some(layout::LayoutOutcome::Partial { .. })
         ));
     }
+}
+
+#[test]
+fn a_failed_fallback_keeps_the_reason_the_workspace_refused() {
+    let slots = slots();
+    let reason = "The window is in the hidden Workspace 'chat' on another display. Switch to 'chat', then run the Bench again.";
+    let plan = plan(&slots[..1], true, Some(reason.into()));
+    desktop(&plan).recovery_pending.set(true);
+    let (_, results) = restore_existing_item(&plan, &editor(), Platform::Linux, || Ok(()));
+    assert_eq!(
+        results,
+        [PlacementResult::skipped(format!(
+            "Workspace 'dev' unchanged: {reason}"
+        ))]
+    );
+    assert!(desktop(&plan).placed.borrow().is_empty());
 }
 
 #[test]
@@ -246,9 +265,11 @@ fn stale_late_windows_route_but_do_not_finish_the_old_switch() {
         items: vec![editor()],
         color: None,
         glyph: None,
+        workspace_layout: None,
         layouts: Vec::new(),
         landing_desk: Some("dev".into()),
         rerun_on_switch: Vec::new(),
+        disabled_items: Vec::new(),
         wayland_command: None,
     };
     let activations = Activations::default();
@@ -381,6 +402,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             width: 1000,
             height: 800,
         },
+        screen: Default::default(),
         #[cfg(target_os = "macos")]
         app_kit: None,
     };
@@ -493,6 +515,8 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         targets: PlatformTargets {
             macos: Target::App {
                 app: mac_managed.clone(),
+                folder: None,
+                args: Vec::new(),
             },
             ..PlatformTargets::default()
         },
@@ -503,6 +527,8 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         targets: PlatformTargets {
             macos: Target::App {
                 app: mac_excluded.clone(),
+                folder: None,
+                args: Vec::new(),
             },
             ..PlatformTargets::default()
         },
@@ -511,7 +537,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
     let mac_plan = LayoutPlan::Selected {
         desktop: BenchDesktop {
             desktop: cap_desktop,
-            routing: true,
+            routing: true.into(),
         },
         displays: vec![display.clone()],
         placements: &placements,
@@ -561,7 +587,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
                 focused: RefCell::new(Vec::new()),
                 capture_calls: Cell::new(0),
             },
-            routing: true,
+            routing: true.into(),
         },
         displays: vec![display.clone()],
         placements: &[],
@@ -589,9 +615,11 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         items: vec![notes_item.clone(), grabit_item.clone()],
         color: None,
         glyph: None,
+        workspace_layout: None,
         layouts: Vec::new(),
         landing_desk: None,
         rerun_on_switch: Vec::new(),
+        disabled_items: Vec::new(),
         wayland_command: None,
     };
     let activations = Activations::default();
@@ -653,7 +681,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
                 focused: RefCell::new(Vec::new()),
                 capture_calls: Cell::new(0),
             },
-            routing: false,
+            routing: false.into(),
         },
         displays: vec![display.clone()],
         placements: &placements,
@@ -666,7 +694,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
     assert_eq!(rejoined_status, ItemResult::Reused);
     assert!(matches!(
         rejoined_res.as_slice(),
-        [PlacementResult::Restored { .. } | PlacementResult::Fallback { .. }]
+        [PlacementResult::Restored { .. } | PlacementResult::Unjoined { .. }]
     ));
 
     let win_exe = AppId::Exe {
@@ -783,9 +811,27 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
     let item_for = |id: &str, platform: Platform, app: AppId| {
         let mut targets = PlatformTargets::default();
         match platform {
-            Platform::Windows => targets.windows = Target::App { app },
-            Platform::Linux => targets.linux = Target::App { app },
-            Platform::Macos => targets.macos = Target::App { app },
+            Platform::Windows => {
+                targets.windows = Target::App {
+                    app,
+                    folder: None,
+                    args: Vec::new(),
+                }
+            }
+            Platform::Linux => {
+                targets.linux = Target::App {
+                    app,
+                    folder: None,
+                    args: Vec::new(),
+                }
+            }
+            Platform::Macos => {
+                targets.macos = Target::App {
+                    app,
+                    folder: None,
+                    args: Vec::new(),
+                }
+            }
         }
         Action {
             id: id.into(),

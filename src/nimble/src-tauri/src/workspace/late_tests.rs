@@ -1,0 +1,516 @@
+use std::cell::{Cell, RefCell};
+
+use super::*;
+use crate::{
+    runtime::action::PlatformTargets,
+    tiling::tree::Mode,
+    workspace::layout::{Display, Placement, PlacementResult, Rect, RelativeRect, Window},
+};
+
+#[derive(Default)]
+struct Scripted {
+    windows: RefCell<Vec<(u32, String)>>,
+    arrives: RefCell<Option<(usize, u32, String)>>,
+    reads: Cell<usize>,
+    log: RefCell<Vec<String>>,
+    managed: bool,
+}
+
+impl WindowAccess for Scripted {
+    type Handle = u32;
+    fn windows(&self, _: &AppId) -> Result<Vec<Window<u32>>, String> {
+        self.reads.set(self.reads.get() + 1);
+        let due = self
+            .arrives
+            .borrow()
+            .as_ref()
+            .is_some_and(|(reads, ..)| self.reads.get() > *reads);
+        if due && let Some((_, handle, title)) = self.arrives.take() {
+            self.windows.borrow_mut().push((handle, title));
+        }
+        Ok(self
+            .windows
+            .borrow()
+            .iter()
+            .map(|(handle, title)| Window {
+                handle: *handle,
+                title: title.clone(),
+                frame: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 100,
+                },
+            })
+            .collect())
+    }
+    fn place(&self, window: &u32, _: &AppId, _: Rect) -> Result<(), String> {
+        self.log.borrow_mut().push(format!("place {window}"));
+        Ok(())
+    }
+    fn send_to_desk(&self, window: &u32, desk: &str) -> Result<(), String> {
+        if desk == "Gone" {
+            return Err("Unknown Workspace.".into());
+        }
+        self.log.borrow_mut().push(format!("send {window} {desk}"));
+        Ok(())
+    }
+    fn select_desk(&self, desk: &str) -> Result<(), String> {
+        self.log.borrow_mut().push(format!("show {desk}"));
+        Ok(())
+    }
+    fn set_desk_layout(&self, desk: &str, mode: Mode) -> Result<(), String> {
+        if desk == "Gone" {
+            return Err("There is no Workspace with this name.".into());
+        }
+        self.log.borrow_mut().push(format!("{mode:?} {desk}"));
+        Ok(())
+    }
+    fn manages_desks(&self) -> bool {
+        self.managed
+    }
+    fn routes_desks(&self) -> bool {
+        true
+    }
+}
+
+fn item(id: &str, folder: Option<&str>) -> Action {
+    Action {
+        id: id.into(),
+        label: id.into(),
+        targets: PlatformTargets {
+            macos: Target::App {
+                app: AppId::BundleId {
+                    id: "com.microsoft.VSCode".into(),
+                },
+                folder: folder.map(str::to_owned),
+                args: Vec::new(),
+            },
+            ..Default::default()
+        },
+    }
+}
+
+fn slot(item: &str, desk: Option<&str>) -> Placement {
+    Placement {
+        id: format!("{item}-slot"),
+        item_id: item.into(),
+        title: String::new(),
+        display_id: "screen".into(),
+        rect: RelativeRect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+        },
+        desk: desk.map(str::to_owned),
+    }
+}
+
+fn plan(desktop: Scripted, slots: &[Placement]) -> LayoutPlan<'_, BenchDesktop<Scripted>> {
+    let routing = desktop.managed.into();
+    LayoutPlan::Selected {
+        desktop: BenchDesktop { desktop, routing },
+        displays: vec![Display {
+            id: "screen".into(),
+            name: "Main".into(),
+            primary: true,
+            work_area: Rect {
+                x: 0,
+                y: 0,
+                width: 1000,
+                height: 800,
+            },
+            screen: Default::default(),
+            #[cfg(target_os = "macos")]
+            app_kit: None,
+        }],
+        placements: slots,
+        ambiguous: Default::default(),
+        exact_topology: true,
+        tiling: Default::default(),
+    }
+}
+
+fn log(plan: &LayoutPlan<'_, BenchDesktop<Scripted>>) -> Vec<String> {
+    let LayoutPlan::Selected { desktop, .. } = plan else {
+        unreachable!()
+    };
+    desktop.desktop.log.borrow().clone()
+}
+
+fn bench(layout: Option<&str>, landing: Option<&str>) -> Profile {
+    serde_json::from_value(json!({
+        "id": "dev",
+        "name": "Dev",
+        "items": [item("code", None)],
+        "workspaceLayout": layout,
+        "landingDesk": landing
+    }))
+    .unwrap()
+}
+
+const POLL: Duration = Duration::from_millis(1);
+const PATIENT: Duration = Duration::from_secs(5);
+
+#[test]
+fn a_slow_app_does_not_hold_up_the_run_and_joins_its_workspace_once_its_window_opens() {
+    let slots = [slot("code", Some("Dev"))];
+    let plan = plan(
+        Scripted {
+            arrives: RefCell::new(Some((4, 7, "nimble".into()))),
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    let reported = RefCell::new(Vec::new());
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert_eq!(first, [PlacementResult::skipped(layout::NO_WINDOW)]);
+    late.after_item(
+        true,
+        || Ok(()),
+        |id, _| reported.borrow_mut().push(id.to_owned()),
+    );
+    assert!(reported.borrow().is_empty());
+    late.finish(|| Ok(()), |id, _| reported.borrow_mut().push(id.to_owned()));
+    assert_eq!(log(&plan), ["send 7 Dev"]);
+    assert_eq!(*reported.borrow(), ["code"]);
+    assert_eq!(late.focus.as_ref().map(|(_, handle)| *handle), Some(7));
+}
+
+#[test]
+fn a_window_opened_by_a_later_item_is_placed_after_that_item() {
+    let slots = [slot("code", None)];
+    let plan = plan(Scripted::default(), &slots);
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::Reused,
+        Duration::ZERO,
+        Duration::ZERO,
+        || Ok(()),
+    );
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    desktop.desktop.windows.borrow_mut().push((3, "x".into()));
+    late.after_item(true, || Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["place 3"]);
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["place 3"], "a placed window is left alone");
+}
+
+#[test]
+fn cancelling_ends_the_final_wait_and_places_nothing_more() {
+    let slots = [slot("code", Some("Dev"))];
+    let plan = plan(
+        Scripted {
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    let checks = Cell::new(0);
+    let started = std::time::Instant::now();
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    late.finish(
+        || {
+            checks.set(checks.get() + 1);
+            if checks.get() > 20 {
+                Err(CANCELLED.into())
+            } else {
+                Ok(())
+            }
+        },
+        |_, _| {},
+    );
+    assert!(started.elapsed() < PATIENT);
+    assert!(log(&plan).is_empty());
+}
+
+#[test]
+fn several_matching_windows_are_skipped_without_waiting() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "a".into()), (2, "b".into())]),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let started = std::time::Instant::now();
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    assert!(started.elapsed() < PATIENT);
+    assert!(
+        matches!(&late.results()[0], PlacementResult::Skipped { message } if message.starts_with("Several windows match."))
+    );
+}
+
+#[test]
+fn a_folder_item_waits_for_its_own_window_and_never_takes_the_only_open_one() {
+    let slots = [slot("code", Some("Dev"))];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "lib.rs — other".into())]),
+            arrives: RefCell::new(Some((3, 2, "● mod.rs — nimble".into()))),
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    let code = item("code", Some("/Volumes/data/dev/nimble"));
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    let app = AppId::BundleId {
+        id: "com.microsoft.VSCode".into(),
+    };
+    assert!(!folder_is_open(&plan, &app, "/Volumes/data/dev/nimble"));
+    assert!(folder_is_open(&plan, &app, "/Volumes/data/dev/other"));
+    desktop.desktop.reads.set(0);
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &code,
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert_eq!(
+        first,
+        [PlacementResult::skipped(
+            "No open window shows the folder 'nimble' in its title."
+        )]
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["send 2 Dev"]);
+}
+
+#[test]
+fn launch_joins_only_where_workspaces_are_managed_and_named() {
+    let named = [slot("code", Some(" Dev "))];
+    let loose = [slot("code", None)];
+    let managed = || Scripted {
+        managed: true,
+        ..Default::default()
+    };
+    let none = bench(None, None);
+    assert!(joins_desks(&none, &plan(managed(), &named)));
+    assert!(joins_desks(
+        &bench(None, Some("Main")),
+        &plan(managed(), &loose)
+    ));
+    assert!(!joins_desks(&none, &plan(managed(), &loose)));
+    assert!(!joins_desks(&none, &plan(Scripted::default(), &named)));
+}
+
+#[test]
+fn a_missing_workspace_uses_the_saved_frame_and_says_so_without_blaming_the_display() {
+    let slots = [slot("code", Some("Gone"))];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "a".into())]),
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::Reused,
+        Duration::ZERO,
+        Duration::ZERO,
+        || Ok(()),
+    );
+    assert_eq!(log(&plan), ["place 1"]);
+    let Some(layout::LayoutOutcome::Partial { message }) = finalize_layout(
+        &plan,
+        &late.results(),
+        false,
+        ActivationMode::Activate,
+        None,
+        || Ok(()),
+    ) else {
+        panic!("a missing Workspace is reported");
+    };
+    assert_eq!(
+        message,
+        "Placed 1 window. Workspace 'Gone' unchanged: Unknown Workspace."
+    );
+}
+
+#[test]
+fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
+    let mut slots = [
+        slot("code", Some("Dev")),
+        slot("code", Some(" Dev ")),
+        slot("code", Some("Gone")),
+    ];
+    slots[1].id = "second".into();
+    let managed = || Scripted {
+        managed: true,
+        ..Default::default()
+    };
+    let selected = plan(managed(), &slots);
+    let profile = bench(Some("zones"), Some("Main"));
+    let activations = Activations::default();
+    let (run, generation) = activations.start_switch_run(&profile).unwrap();
+    let apply =
+        |profile: &Profile, platform, plan: &LayoutPlan<'_, BenchDesktop<Scripted>>, cancelled| {
+            apply_desk_layout(
+                &activations,
+                profile,
+                platform,
+                plan,
+                run.id,
+                generation,
+                cancelled,
+            )
+        };
+    assert_eq!(
+        apply(
+            &bench(None, Some("Main")),
+            Platform::Macos,
+            &selected,
+            false
+        ),
+        None
+    );
+    assert_eq!(apply(&profile, Platform::Macos, &selected, true), None);
+    assert!(log(&selected).is_empty());
+    assert_eq!(
+        apply(&profile, Platform::Macos, &selected, false).as_deref(),
+        Some("Workspace 'Gone' layout unchanged: There is no Workspace with this name.")
+    );
+    focus_switch_target(
+        &activations,
+        &selected,
+        run.id,
+        generation,
+        false,
+        None,
+        Some("Main"),
+    );
+    assert_eq!(log(&selected), ["Zones Dev", "Zones Main", "show Main"]);
+
+    let loose = [slot("code", None)];
+    let unnamed = bench(Some("tiles"), None);
+    assert_eq!(
+        apply(&unnamed, Platform::Macos, &plan(managed(), &loose), false).as_deref(),
+        Some(NO_LAYOUT_DESK)
+    );
+    assert_eq!(
+        apply(
+            &profile,
+            Platform::Macos,
+            &LayoutPlan::Unavailable("No access.".into()),
+            false
+        )
+        .as_deref(),
+        Some("Workspace layout unchanged: No access.")
+    );
+    assert_eq!(
+        apply(&profile, Platform::Linux, &selected, false).as_deref(),
+        Some("Workspace layout is not supported on this platform.")
+    );
+    activations.start_switch_run(&profile).unwrap();
+    assert_eq!(apply(&profile, Platform::Macos, &selected, false), None);
+    assert_eq!(log(&selected).len(), 3);
+}
+
+#[test]
+fn disabled_items_leave_every_run_and_keep_their_settings() {
+    let mut profile: Profile = serde_json::from_value(json!({
+        "id": "dev",
+        "name": "Dev",
+        "items": [item("code", None), item("off", None)],
+        "disabledItems": ["off"],
+        "layouts": [{
+            "platform": "macos",
+            "displays": ["screen"],
+            "placements": [slot("code", None), slot("off", Some("Dev"))]
+        }]
+    }))
+    .unwrap();
+    let running = profile.clone().enabled().unwrap();
+    assert_eq!(running.items.len(), 1);
+    assert_eq!(running.layouts[0].placements.len(), 1);
+    assert_eq!(profile.items.len(), 2);
+    profile.disabled_items.push("code".into());
+    assert!(profile.enabled().unwrap_err().contains("is off"));
+}
+
+#[test]
+fn a_running_app_without_a_window_is_reopened_and_its_window_awaited() {
+    let slots = [slot("code", Some("Dev"))];
+    let code = item("code", None);
+    let empty = plan(
+        Scripted {
+            arrives: RefCell::new(Some((3, 5, "nimble".into()))),
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    assert!(has_no_window(&empty, &code, Platform::Macos));
+    assert!(!has_no_window(&empty, &code, Platform::Linux));
+    let mut late = LatePlacements::new(&empty, Platform::Macos, POLL);
+    late.place(&code, &ItemResult::Reused, Duration::ZERO, PATIENT, || {
+        Ok(())
+    });
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&empty), ["send 5 Dev"]);
+    assert!(!has_no_window(&empty, &code, Platform::Macos));
+}
+
+#[test]
+fn a_missing_title_is_named_and_still_awaited() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "VS Code".into();
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "nimble".into())]),
+            arrives: RefCell::new(Some((3, 2, "VS Code".into()))),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert_eq!(
+        first,
+        [PlacementResult::skipped("No window is titled 'VS Code'.")]
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["place 2"]);
+}

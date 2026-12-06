@@ -1,22 +1,20 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
 import { useHost } from "../app/platform";
 import { AppTile, CommandFields } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
-import type { Displays, Placement, Profile, RelativeRect, SavedLayout } from "./api";
+import type { Displays, Placement, Profile, SavedLayout } from "./api";
 import {
-  LAYOUT_PRESETS,
   ambiguousPlacements,
   appItemsForPlatform,
   canvasDisplays,
   connectedSetup,
   layoutTopologyLabel,
-  presetOf,
   sameTopology,
-  updateRectField,
 } from "./layouts";
 import { PlacementDestination, WorkspacePicker } from "./Destinations";
+import { ExactPosition, PlacementPresets } from "./PlacementFields";
 import { plural } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, useExcludedApps, type ExcludedApps } from "./rules";
 
@@ -24,15 +22,6 @@ function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-function PresetIcon({ rect }: { rect: RelativeRect }) {
-  return (
-    <svg viewBox="0 0 28 18" aria-hidden="true">
-      <rect x=".75" y=".75" width="26.5" height="16.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" opacity=".5" />
-      <rect x={2 + rect.x * 0.24} y={2 + rect.y * 0.14} width={Math.max(rect.width * 0.24 - 0.6, 1)} height={Math.max(rect.height * 0.14 - 0.6, 1)} rx="1" fill="currentColor" />
-    </svg>
-  );
 }
 
 interface CanvasProps {
@@ -67,13 +56,15 @@ export function Canvas({ profile, layout, live, platform, excluded: excludedApps
               {layout.placements.filter((placement) => placement.displayId === display.id).map((placement) => {
                 const item = profile.items.find(({ id }) => id === placement.itemId);
                 if (!item) return null;
+                const target = item.targets[platform];
+                const appId = target.type === "app" ? target.app : undefined;
                 const excluded = isExcludedItem(excludedApps, platform, item);
                 const style = { left: `${placement.rect.x}%`, top: `${placement.rect.y}%`, width: `${placement.rect.width}%`, height: `${placement.rect.height}%` };
                 const suffix = excluded ? EXCLUDED_LABEL : placement.desk ?? "No Workspace";
                 const body = (
                   <>
                     <span className="wr-bar">{excluded ? <Icon name="exclude" /> : <><i /><i /><i /></>}{item.label}{!mini && ` · ${suffix}`}</span>
-                    <span className="wr-body"><AppTile name={item.label} size={mini ? 14 : 20} /></span>
+                    <span className="wr-body"><AppTile name={item.label} app={appId} size={mini ? 14 : 20} /></span>
                   </>
                 );
                 return onSelect ? (
@@ -97,17 +88,17 @@ interface ArrangeProps {
   profile: Profile;
   displays: Displays | null;
   deskNames?: string[] | null;
+  initialSetup?: number;
   onChange: (profile: Profile, options?: { quiet?: boolean }) => void;
 }
 
-export default function Arrange({ profile, displays, deskNames = null, onChange }: ArrangeProps) {
+export default function Arrange({ profile, displays, deskNames = null, initialSetup, onChange }: ArrangeProps) {
   const { platform, wayland } = useHost();
   const openAppRules = useOpenAppRules();
-  const ids = useId();
   const layouts = profile.layouts ?? [];
   const mine = layouts.map((layout, index) => ({ layout, index })).filter(({ layout }) => layout.platform === platform);
   const connectedIds = displays?.displays.map((display) => display.id) ?? [];
-  const [setup, setSetup] = useState(() => Math.max(0, mine.findIndex(({ layout }) => sameTopology(layout.displays, connectedIds))));
+  const [setup, setSetup] = useState(() => initialSetup ?? Math.max(0, mine.findIndex(({ layout }) => sameTopology(layout.displays, connectedIds))));
   const [selected, setSelected] = useState<string | null>(null);
   const current = mine[Math.min(setup, mine.length - 1)] ?? null;
   const placement = current?.layout.placements.find(({ id }) => id === selected) ?? null;
@@ -174,7 +165,7 @@ export default function Arrange({ profile, displays, deskNames = null, onChange 
         <p className="sub">Optional. Save where each app's window goes for a set of displays. When you launch, Nimble uses the setup that matches the displays you have connected.</p>
       </div>
       <p className="sub">With window management on macOS, windows join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
-      <WorkspacePicker label="Landing Workspace" empty="No landing Workspace" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
+      <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
       {current && ambiguousPlacements(profile, current.layout).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
       <div className="setups" role="tablist" aria-label="Display setups">
         {mine.map(({ layout }, index) => (
@@ -224,6 +215,7 @@ export default function Arrange({ profile, displays, deskNames = null, onChange 
                 {apps.length ? apps.map((app) => {
                   const placed = current.layout.placements.find((p) => p.itemId === app.id);
                   const excluded = isExcludedItem(excludedApps, platform, app);
+                  const target = app.targets[platform];
                   const on = !!placed && placed.id === selected;
                   return (
                     <button
@@ -235,7 +227,7 @@ export default function Arrange({ profile, displays, deskNames = null, onChange 
                       title={excluded ? EXCLUDED_LABEL : undefined}
                       onClick={() => pickApp(app.id)}
                     >
-                      <AppTile name={app.label} size={22} />
+                      <AppTile name={app.label} app={target.type === "app" ? target.app : undefined} size={22} />
                       {app.label}
                       <small>{excluded ? EXCLUDED_LABEL : placed ? layoutTopologyLabel({ ...current.layout, displays: [placed.displayId] }, displays?.displays ?? []) : "not placed"}</small>
                     </button>
@@ -245,61 +237,18 @@ export default function Arrange({ profile, displays, deskNames = null, onChange 
             </div>
             <div className="field">
               <span className="label">2 · Choose where it goes</span>
-              <div className="presets" role="group" aria-label="Where the window goes">
-                {LAYOUT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    className="preset"
-                    aria-label={preset.name}
-                    title={preset.name}
-                    disabled={!placement || selectedExcluded}
-                    aria-pressed={!!placement && presetOf(placement.rect)?.name === preset.name}
-                    onClick={() => updatePlacement({ rect: preset.rect })}
-                  >
-                    <PresetIcon rect={preset.rect} />
-                  </button>
-                ))}
-              </div>
+              <PlacementPresets placement={placement} disabled={selectedExcluded} onChange={updatePlacement} />
               <p className="msg">{selectedExcluded ? `${EXCLUDED_LABEL}. Its saved spot is kept.` : placement ? "Click a display to move the window there." : "Pick an app first."}</p>
             </div>
           </div>
           {placement && !selectedExcluded && (
             <PlacementDestination placement={placement} layout={current.layout} displays={displays} names={deskNames} onChange={updatePlacement} />
           )}
-          {placement && (
-            <details className="exact-box">
-              <summary>Exact position for {selectedItem?.label}</summary>
-              <div className="exact">
-                {(["x", "y", "width", "height"] as const).map((field) => (
-                  <div className="field" key={field}>
-                    <label htmlFor={`${ids}-${field}`}>{{ x: "Left %", y: "Top %", width: "Width %", height: "Height %" }[field]}</label>
-                    <input
-                      id={`${ids}-${field}`}
-                      type="number"
-                      min={field === "x" || field === "y" ? 0 : 1}
-                      max={100}
-                      disabled={selectedExcluded}
-                      value={placement.rect[field]}
-                      onChange={(e) => updatePlacement({ rect: updateRectField(placement.rect, field, Number(e.target.value)) }, true)}
-                    />
-                  </div>
-                ))}
-                <div className="field wide">
-                  <label htmlFor={`${ids}-title`}>Window title (optional)</label>
-                  <input id={`${ids}-title`} type="text" disabled={selectedExcluded} value={placement.title} placeholder="Leave empty when the app has one window" autoComplete="off" onChange={(e) => updatePlacement({ title: e.target.value }, true)} />
-                </div>
-                <div className="wide row">
-                  <button type="button" className="btn sm" onClick={() => {
-                    setLayout({ ...current.layout, placements: current.layout.placements.filter((p) => p.id !== placement.id) });
-                    setSelected(null);
-                  }}>
-                    Remove from this layout
-                  </button>
-                </div>
-              </div>
-            </details>
-          )}
+          {placement && <ExactPosition placement={placement} name={selectedItem?.label ?? "window"} disabled={selectedExcluded} onChange={updatePlacement}
+            onRemove={() => {
+              setLayout({ ...current.layout, placements: current.layout.placements.filter((p) => p.id !== placement.id) });
+              setSelected(null);
+            }} />}
           <div className="row">
             <button type="button" className="link-btn" onClick={() => {
               onChange({ ...profile, layouts: layouts.filter((_, index) => index !== current.index) });

@@ -54,6 +54,14 @@ enum SwitchFocus {
     Prefer(WindowId),
 }
 
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ParkedSend {
+    Already,
+    SameDisplay,
+    Elsewhere(String),
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Desks {
     pub config: Config,
@@ -329,6 +337,23 @@ impl Desks {
                     history.retain(|w| *w != id);
                 }
             }
+        }
+    }
+
+    pub fn parked_send(&self, id: WindowId, target: &str, screens: &[Screen]) -> ParkedSend {
+        let display = |desk: &str| {
+            let index = self.config.index(desk)?;
+            Some(&self.config.named[index].screen(screens)?.id)
+        };
+        let Some(home) = self.members.get(&id) else {
+            return ParkedSend::SameDisplay;
+        };
+        if home == target && !self.is_selected(target, screens) {
+            ParkedSend::Already
+        } else if display(target).is_none() || display(home) == display(target) {
+            ParkedSend::SameDisplay
+        } else {
+            ParkedSend::Elsewhere(home.clone())
         }
     }
 

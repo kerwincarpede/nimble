@@ -1,7 +1,7 @@
 import { PLATFORMS, PLATFORM_NAMES, targetProblem, type Action, type AppId, type Platform, type Target } from "../runtime/types";
 import type { IconName } from "../app/icons";
 import type { GlyphShape, Profile } from "./api";
-import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem } from "./layouts";
+import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem, sameTopology } from "./layouts";
 
 export const GLYPHS: { shape: GlyphShape; name: string }[] = [
   { shape: "ring", name: "Ring" },
@@ -70,22 +70,40 @@ export function canRearrange(profile: Profile, platform: Platform, wayland: bool
   return profileHasLayoutForPlatform(profile, platform, wayland);
 }
 
+export const TARGET_ICONS: Record<Exclude<Target["type"], "unavailable" | "app">, IconName> = { folder: "folder", url: "url", urls: "url", command: "cmd" };
+
+export const KIND_NAMES: Record<Target["type"], string> = {
+  app: "App",
+  folder: "Folder",
+  url: "Website",
+  urls: "Websites",
+  command: "Command",
+  unavailable: "Not set up here",
+};
+
+export function nth(count: number): string {
+  const teen = count % 100 >= 11 && count % 100 <= 13;
+  return `${count}${(!teen && ["th", "st", "nd", "rd"][count % 10]) || "th"}`;
+}
+
+export function canRerunOnSwitch(target: Target): boolean {
+  return target.type === "folder" || target.type === "url" || target.type === "urls" || target.type === "command";
+}
+
 export function profileProblem(profile: Profile): string | null {
   if (!profile.name.trim()) return "Give the Bench a name.";
   if (profile.landingDesk !== undefined && profile.landingDesk !== null && !profile.landingDesk.trim()) {
     return "Choose a landing Workspace, or leave it unset.";
   }
+  if (new Set(profile.disabledItems).size !== (profile.disabledItems?.length ?? 0)) return "List each disabled item at most once.";
+  if (profile.disabledItems?.some((id) => !profile.items.some((item) => item.id === id))) return "Each disabled item must belong to this Bench.";
   const rerun = new Set<string>();
   for (const id of profile.rerunOnSwitch ?? []) {
     if (rerun.has(id)) return "List each rerun item at most once.";
     rerun.add(id);
     const item = profile.items.find((entry) => entry.id === id);
     if (!item) return "Each rerun item must belong to this Bench.";
-    const nonApp = PLATFORMS.some((platform) => {
-      const type = item.targets[platform].type;
-      return type === "folder" || type === "url" || type === "urls" || type === "command";
-    });
-    if (!nonApp) return "Only folders, websites and commands can rerun on switch.";
+    if (!PLATFORMS.some((platform) => canRerunOnSwitch(item.targets[platform]))) return "Only folders, websites and commands can rerun on switch.";
   }
   for (const item of profile.items) {
     if (!item.label.trim()) return "Give each thing a name.";
@@ -117,7 +135,46 @@ export function removeProfileItem(profile: Profile, itemId: string): Profile {
     items: profile.items.filter(({ id }) => id !== itemId),
     layouts: pruneLayoutsForRemovedItem(profile.layouts ?? [], itemId),
     ...(profile.rerunOnSwitch !== undefined ? { rerunOnSwitch: rerun } : {}),
+    ...(profile.disabledItems !== undefined ? { disabledItems: profile.disabledItems.filter((id) => id !== itemId) } : {}),
   };
+}
+
+export function restoreProfileItem(current: Profile, previous: Profile, item: Action): Profile {
+  if (current.items.some(({ id }) => id === item.id)) return current;
+  const index = previous.items.findIndex(({ id }) => id === item.id);
+  const items = [...current.items];
+  items.splice(index, 0, item);
+  const layouts = current.layouts?.map((layout) => {
+    const old = previous.layouts?.find((other) => layout.platform === other.platform && sameTopology(layout.displays, other.displays));
+    const restored = old?.placements.filter((placement) => placement.itemId === item.id);
+    return restored?.length ? { ...layout, placements: [...layout.placements, ...restored] } : layout;
+  });
+  const placed = { ...current, items, layouts };
+  const restored = previous.disabledItems?.includes(item.id) ? setItemEnabled(placed, item.id, false) : placed;
+  return previous.rerunOnSwitch?.includes(item.id) ? toggleProfileRerun(restored, item.id, true) : restored;
+}
+
+export function setItemEnabled(profile: Profile, itemId: string, enabled: boolean): Profile {
+  const others = (profile.disabledItems ?? []).filter((id) => id !== itemId);
+  return { ...profile, disabledItems: enabled ? others : [...others, itemId] };
+}
+
+export function isOff(profile: Profile, itemId: string): boolean {
+  return profile.disabledItems?.includes(itemId) ?? false;
+}
+
+export function enabledProfile(profile: Profile): Profile {
+  if (!profile.disabledItems?.length) return profile;
+  return {
+    ...profile,
+    items: profile.items.filter(({ id }) => !isOff(profile, id)),
+    layouts: profile.layouts?.map((layout) => ({ ...layout, placements: layout.placements.filter(({ itemId }) => !isOff(profile, itemId)) })),
+  };
+}
+
+export function thingsText(profile: Profile): string {
+  const off = profile.items.filter(({ id }) => isOff(profile, id)).length;
+  return `${plural(profile.items.length, "thing")}${off ? ` · ${off} off` : ""}`;
 }
 
 export function toggleProfileRerun(profile: Profile, itemId: string, enabled: boolean): Profile {
@@ -144,6 +201,7 @@ export function duplicateProfile(profile: Profile, profiles: Profile[]): Profile
       })),
     })),
     ...(profile.rerunOnSwitch !== undefined ? { rerunOnSwitch: profile.rerunOnSwitch.map((id) => ids.get(id) ?? id) } : {}),
+    ...(profile.disabledItems !== undefined ? { disabledItems: profile.disabledItems.map((id) => ids.get(id) ?? id) } : {}),
   };
 }
 
@@ -158,7 +216,7 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
 export function appsOf(items: Action[], platform: Platform): AppId[] {
   return items.flatMap((item) => {
     const target = item.targets[platform];
-    return target.type === "app" ? [target.app] : [];
+    return target.type === "app" && !target.folder ? [target.app] : [];
   });
 }
 

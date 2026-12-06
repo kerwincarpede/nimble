@@ -40,12 +40,12 @@ describe("AddMenu", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      "AppChoose from your apps",
-      "FolderOpens in Finder",
-      "WebsiteAny address, including raycast:// links",
-      "CommandRuns a script or program",
+      "An appOpens it, then puts its window in place.",
+      "A folderOpens it in Finder or the app you choose for folders.",
+      "A websiteOpens an address in your browser, or the app that owns it.",
+      "A commandRuns it in your login shell.",
     ]);
-    fireEvent.click(screen.getByRole("menuitem", { name: /Website/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /website/ }));
     expect(onChoose).toHaveBeenCalledWith("url");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe("AddMenu", () => {
   it("names this platform's file manager and takes a label", () => {
     render(<AddMenu onChoose={() => {}} label="Add item" />, { wrapper: host("linux") });
     fireEvent.click(screen.getByRole("button", { name: "Add item" }));
-    expect(screen.getByRole("menuitem", { name: /Folder/ })).toHaveTextContent("Opens in Files");
+    expect(screen.getByRole("menuitem", { name: /A folder/ })).toHaveTextContent("Opens it in Files");
   });
 
   it("closes with Escape, a click outside or a second click", () => {
@@ -71,7 +71,7 @@ describe("AddMenu", () => {
     fireEvent.keyDown(button, { key: "Escape" });
 
     fireEvent.click(button);
-    fireEvent.mouseDown(screen.getByRole("menuitem", { name: /App/ }));
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: /An app/ }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByText("Outside"));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();

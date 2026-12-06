@@ -80,11 +80,25 @@ pub struct CommandSpec {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Target {
     Unavailable,
-    App { app: AppId },
-    Folder { path: String },
-    Url { url: String },
-    Urls { urls: Vec<String> },
-    Command { command: CommandSpec },
+    App {
+        app: AppId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        args: Vec<String>,
+    },
+    Folder {
+        path: String,
+    },
+    Url {
+        url: String,
+    },
+    Urls {
+        urls: Vec<String>,
+    },
+    Command {
+        command: CommandSpec,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -162,15 +176,42 @@ pub fn valid_url(url: &str) -> bool {
 }
 
 impl Target {
+    pub fn app_folder(&self) -> Option<&str> {
+        match self {
+            Self::App { folder, .. } => folder.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn validate(&self, platform: Platform) -> Result<(), ActionError> {
         match self {
             Self::Unavailable => Ok(()),
-            Self::App { app } if !app.fits(platform) => {
+            Self::App { app, .. } if !app.fits(platform) => {
                 Err(invalid(platform, "That kind of app ID does not work here."))
             }
-            Self::App { app } if app.value().trim().is_empty() => {
+            Self::App { app, .. } if app.value().trim().is_empty() => {
                 Err(invalid(platform, "Enter the app's ID."))
             }
+            Self::App {
+                folder: Some(folder),
+                ..
+            } if folder.trim().is_empty() => Err(invalid(platform, "Choose a folder.")),
+            Self::App {
+                app: AppId::Aumid { .. },
+                folder: Some(_),
+                ..
+            } => Err(invalid(
+                platform,
+                "Choose the app's .exe to open a folder with it.",
+            )),
+            Self::App {
+                app: AppId::Aumid { .. } | AppId::DesktopId { .. },
+                args,
+                ..
+            } if !args.is_empty() => Err(invalid(
+                platform,
+                "This kind of app can't be given arguments.",
+            )),
             Self::App { .. } => Ok(()),
             Self::Folder { path } if path.trim().is_empty() => {
                 Err(invalid(platform, "Choose a folder."))
@@ -306,6 +347,8 @@ mod tests {
             app: AppId::BundleId {
                 id: "com.apple.Safari".into(),
             },
+            folder: None,
+            args: Vec::new(),
         };
         assert!(app.validate(Platform::Macos).is_ok());
         assert!(app.validate(Platform::Windows).is_err());

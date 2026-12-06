@@ -3,9 +3,6 @@
 #[cfg(target_os = "macos")]
 mod macos;
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
@@ -30,41 +27,6 @@ pub(super) fn shown_after(
         Some(app) if app.pid == own_pid => previous.clone().filter(|app| running(app.pid)),
         other => other,
     }
-}
-
-static ICONS: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
-
-pub(super) fn cached_icon(
-    bundle_id: &str,
-    read: impl FnOnce() -> Option<Vec<u8>>,
-) -> Option<String> {
-    if let Some(known) = ICONS.lock().unwrap().get(bundle_id) {
-        return known.clone();
-    }
-    let icon = read().map(|png| data_url(&png));
-    ICONS
-        .lock()
-        .unwrap()
-        .insert(bundle_id.to_owned(), icon.clone());
-    icon
-}
-
-pub(super) fn data_url(png: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut url = String::from("data:image/png;base64,");
-    for chunk in png.chunks(3) {
-        let bits = chunk.iter().enumerate().fold(0u32, |bits, (index, byte)| {
-            bits | (u32::from(*byte) << (16 - 8 * index))
-        });
-        for place in 0..4 {
-            if place <= chunk.len() {
-                url.push(DIGITS[((bits >> (18 - 6 * place)) & 0x3f) as usize] as char);
-            } else {
-                url.push('=');
-            }
-        }
-    }
-    url
 }
 
 #[cfg(test)]
@@ -106,42 +68,5 @@ mod tests {
             shown_after(&notes, Some(app(9, "Safari")), 1, |_| false),
             Some(app(9, "Safari"))
         );
-    }
-
-    #[test]
-    fn encodes_base64_with_and_without_padding() {
-        assert_eq!(data_url(b""), "data:image/png;base64,");
-        assert_eq!(data_url(b"f"), "data:image/png;base64,Zg==");
-        assert_eq!(data_url(b"fo"), "data:image/png;base64,Zm8=");
-        assert_eq!(data_url(b"foo"), "data:image/png;base64,Zm9v");
-        assert_eq!(data_url(b"foobar"), "data:image/png;base64,Zm9vYmFy");
-        assert_eq!(data_url(&[0xfb, 0xff]), "data:image/png;base64,+/8=");
-    }
-
-    #[test]
-    fn reads_an_icon_once_even_when_there_is_none() {
-        let mut reads = 0;
-        let mut read = |png: Option<&[u8]>| {
-            cached_icon("com.example.cached-once", || {
-                reads += 1;
-                png.map(<[u8]>::to_vec)
-            })
-        };
-        assert_eq!(
-            read(Some(b"foo")).as_deref(),
-            Some("data:image/png;base64,Zm9v")
-        );
-        assert_eq!(read(None).as_deref(), Some("data:image/png;base64,Zm9v"));
-        let mut none_reads = 0;
-        for _ in 0..2 {
-            assert_eq!(
-                cached_icon("com.example.no-icon", || {
-                    none_reads += 1;
-                    None
-                }),
-                None
-            );
-        }
-        assert_eq!((reads, none_reads), (1, 1));
     }
 }

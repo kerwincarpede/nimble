@@ -23,7 +23,7 @@ use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
 
-use super::{AppKitDisplay, Display, Rect, RunningApp, Window, WindowAccess};
+use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -165,6 +165,10 @@ pub(crate) fn display_uuid(raw_id: u32) -> Option<String> {
     }
 }
 
+fn explain(reason: String) -> String {
+    crate::manager::ownership_reason(&reason).map_or(reason.clone(), |text| format!("{text}."))
+}
+
 fn displays_on_main() -> Result<Vec<Display>, String> {
     let marker = MainThreadMarker::new().ok_or("Display work areas need the macOS main thread.")?;
     let screens = NSScreen::screens(marker);
@@ -192,6 +196,13 @@ fn displays_on_main() -> Result<Vec<Display>, String> {
                 name: screen.localizedName().to_string(),
                 work_area,
                 primary: index == 0,
+                screen: Screen {
+                    built_in: core_graphics::display::CGDisplay::new(raw_id).is_builtin(),
+                    resolution: Some((
+                        screen.frame().size.width as i32,
+                        screen.frame().size.height as i32,
+                    )),
+                },
                 app_kit: Some(AppKitDisplay {
                     index,
                     built_in: core_graphics::display::CGDisplay::new(raw_id).is_builtin(),
@@ -349,16 +360,26 @@ impl WindowAccess for Desktop {
 
     fn desk_note(&self, desk: Option<&str>) -> Option<String> {
         desk.map(|desk| {
-            format!("Workspace target '{desk}' is only used by Switch and Reapply bench.")
+            let reason = crate::manager::desks_unavailable().unwrap_or("another Bench is running");
+            format!("Workspace '{desk}' unchanged: {reason}.")
         })
     }
 
     fn send_to_desk(&self, (element, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
-        crate::manager::send_bench_window(*pid, element.clone(), desk)
+        crate::manager::send_bench_window(*pid, element.clone(), desk).map_err(explain)
     }
 
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         crate::manager::select_bench_desk(desk)
+            .map_err(|reason| format!("Landing Workspace '{desk}' unchanged: {}", explain(reason)))
+    }
+
+    fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
+        crate::manager::set_bench_layout(desk, mode).map_err(explain)
+    }
+
+    fn manages_desks(&self) -> bool {
+        crate::manager::desks_unavailable().is_none()
     }
 
     fn place_bench_frame(
@@ -367,9 +388,16 @@ impl WindowAccess for Desktop {
         app: &AppId,
         rect: Rect,
     ) -> Result<(), String> {
-        crate::manager::place_bench_frame(window.1, window.0.clone(), || {
+        let frame = crate::tiling::Rect {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
+        crate::manager::place_bench_frame(window.1, window.0.clone(), frame, || {
             self.place(window, app, rect)
         })
+        .map_err(explain)
     }
 
     type Handle = (CFType, i32, String);
@@ -458,7 +486,7 @@ impl WindowAccess for Desktop {
         rect: Rect,
     ) -> Result<(), String> {
         if string(window, "AXTitle")?.unwrap_or_default() != *title {
-            return Err("The window changed before it could be moved.".into());
+            return Err(super::WINDOW_CHANGED.into());
         }
         let minimized =
             attribute(window, "AXMinimized")?.and_then(|value| value.downcast::<CFBoolean>());

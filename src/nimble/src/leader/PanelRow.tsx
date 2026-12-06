@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { doublePress } from "./doublePress";
 import { forget, remember, remembered } from "./storage";
@@ -11,12 +11,18 @@ const panels = {
   workspaces: { initial: 300, min: 240, max: 560, direction: 1, row: "ws-panel-row", fold: "Workspaces" },
   leaders: { initial: 300 as number | null, min: 190, max: 560 as number | null, direction: 1, row: "lc-top", fold: null },
   inspector: { initial: null as number | null, min: 280, max: null as number | null, direction: -1, row: "lc-bottom", fold: "Details" },
+  "benches-library": { initial: 272, min: 260, max: 400, direction: 1, row: "bench-library-row", fold: null },
+  "benches-details": { initial: 384, min: 360, max: 560, direction: -1, row: "bench-details-row", fold: null },
   pane: { initial: 420 as number | null, min: 380, max: 560 as number | null, direction: -1, row: "ws-pane-row", fold: null },
 };
 
 type PanelName = keyof typeof panels;
 
 function panelKeys(panel: PanelName) {
+  if (panel === "benches-library" || panel === "benches-details") {
+    const prefix = panel === "benches-library" ? "nimble.benches.library" : "nimble.benches.details";
+    return { storageKey: `${prefix}Width`, customKey: `${prefix}WidthCustom`, foldKey: `${prefix}Folded` };
+  }
   const prefix = panel === "workspaces" ? "nimble.workspaces.list" : panel === "pane" ? "nimble.workspaces.pane" : `nimble.leaderCuts.${panel}`;
   return { storageKey: `${prefix}Width`, customKey: `${prefix}WidthCustom`, foldKey: `${prefix}Folded` };
 }
@@ -45,12 +51,13 @@ function readStoredWidth(panel: PanelName, storageKey: string, customKey: string
   return stored;
 }
 
-export default function PanelRow({ panel, first, second, compact = false, folded: railContent }: {
+export default function PanelRow({ panel, first, second, compact = false, folded: railContent, minRemaining }: {
   panel: PanelName;
   first: ReactNode | ((fold: ReactNode) => ReactNode);
   second: ReactNode;
   compact?: boolean;
   folded?: ReactNode;
+  minRemaining?: number;
 }) {
   const { initial, min, max, direction, row, fold } = panels[panel];
   const { storageKey, customKey, foldKey } = panelKeys(panel);
@@ -86,7 +93,7 @@ export default function PanelRow({ panel, first, second, compact = false, folded
   }, []);
 
   const limit = max !== null
-    ? Math.max(min, Math.min(max, Math.floor(room / 2)))
+    ? Math.max(min, Math.min(max, minRemaining === undefined ? Math.floor(room / 2) : Math.floor(room - minRemaining - RESIZER_WIDTH)))
     : Math.max(min, room - min - RESIZER_WIDTH);
   const centered = Math.max(min, Math.min(limit, Math.floor((room - RESIZER_WIDTH) / 2)));
   const width = preferred === null
@@ -111,13 +118,14 @@ export default function PanelRow({ panel, first, second, compact = false, folded
   };
 
   const firstFolds = panel === "workspaces";
-  const foldLabel = firstFolds ? fold : fold?.toLowerCase();
+  const foldLabel = panel === "workspaces" ? fold : fold?.toLowerCase();
   const foldControl = fold && !compact && (
     <button ref={foldButton} type="button" className="icon-btn lc-fold" aria-expanded={true} aria-label={`Hide ${foldLabel}`} title={`Hide ${foldLabel}`} onClick={() => toggle(true)}>
       <Icon name={firstFolds ? "back" : "chev"} />
     </button>
   );
-  const firstPanel = typeof first === "function" ? first(foldControl) : first;
+  const firstPanel = <Fragment key="first">{typeof first === "function" ? first(foldControl) : first}</Fragment>;
+  const secondPanel = <Fragment key="second">{second}</Fragment>;
   if (fold && folded && !compact) {
     const foldedRail = railContent ? <div ref={railBox} className="lc-rail-box">
       <button type="button" className="icon-btn lc-rail-expand" aria-expanded={false} aria-label={`Show ${foldLabel}`} title={`Show ${foldLabel}`} onClick={() => toggle(false)}>
@@ -133,18 +141,19 @@ export default function PanelRow({ panel, first, second, compact = false, folded
     return (
       <div className={`${row} folded`} ref={container}>
         {firstFolds ? foldedRail : firstPanel}
-        {firstFolds ? second : foldedRail}
+        {firstFolds ? secondPanel : foldedRail}
       </div>
     );
   }
 
+  const resizeLabel = panel === "benches-details" ? "details" : panel === "benches-library" ? "library" : firstFolds ? foldLabel : panel;
   const halves = preferred === null && Math.floor((room - RESIZER_WIDTH) / 2) > min;
   const panelWidth = halves ? "minmax(0, 1fr)" : `${width}px`;
 
   return (
     <div className={row} ref={container} style={{ "--panel-width": panelWidth } as CSSProperties}>
       {firstPanel}
-      {!compact && <div role="separator" aria-label={`Resize ${firstFolds ? fold : panel}`} aria-orientation="vertical"
+      {!compact && <div role="separator" aria-label={`Resize ${resizeLabel}`} aria-orientation="vertical"
         aria-valuemin={min} aria-valuemax={limit} aria-valuenow={width} aria-valuetext={`${width} pixels`}
         tabIndex={0} className="lc-resizer" title="Drag to resize · double-click to reset"
         onPointerDown={(event) => {
@@ -164,7 +173,7 @@ export default function PanelRow({ panel, first, second, compact = false, folded
         onLostPointerCapture={() => { drag.current = null; }}
         onDoubleClick={reset}
         onKeyDown={(event) => {
-          const step = (event.shiftKey ? 64 : 16) * direction;
+          const step = (event.shiftKey ? minRemaining === undefined ? 64 : 48 : 16) * direction;
           switch (event.key) {
             case "ArrowLeft": resize(width - step); break;
             case "ArrowRight": resize(width + step); break;
@@ -182,9 +191,9 @@ export default function PanelRow({ panel, first, second, compact = false, folded
             <span>{fold}</span>
             {foldControl}
           </div>
-          {second}
+          {secondPanel}
         </div>
-      ) : second}
+      ) : secondPanel}
     </div>
   );
 }

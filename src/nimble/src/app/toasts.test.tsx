@@ -57,6 +57,18 @@ describe("toasts", () => {
     expect(status.querySelector(".toast")).toHaveTextContent("Check the folder");
   });
 
+  it("leaves no timer behind when it unmounts", () => {
+    const { unmount } = render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("does nothing outside a provider", () => {
     const { result } = renderHook(() => useToast());
     expect(() => result.current("Nowhere")).not.toThrow();

@@ -36,6 +36,8 @@ export interface WorkspaceDisplay {
   name: string;
   workArea: DisplayRect;
   primary: boolean;
+  builtIn?: boolean;
+  resolution?: [number, number] | null;
 }
 
 export interface Displays {
@@ -43,6 +45,7 @@ export interface Displays {
   displays: WorkspaceDisplay[];
   wayland: boolean;
   unavailable: string | null;
+  managesWorkspaces?: boolean;
 }
 
 export type GlyphShape = "ring" | "square" | "tri" | "diamond" | "bars" | "cross";
@@ -57,6 +60,8 @@ export interface Profile {
   glyph?: GlyphShape | null;
   landingDesk?: string | null;
   rerunOnSwitch?: string[];
+  disabledItems?: string[];
+  workspaceLayout?: "tiles" | "accordion" | "zones" | null;
 }
 
 export interface InstalledApp {
@@ -153,6 +158,7 @@ export type PlacementResult =
   | { state: "restored"; message: string }
   | { state: "preserved"; message: string }
   | { state: "fallback"; message: string }
+  | { state: "unjoined"; message: string; note: string }
   | { state: "skipped"; message: string };
 
 export type LayoutOutcome =
@@ -174,6 +180,7 @@ export interface ItemProgress {
 
 export interface Activation {
   id: number;
+  profileId: string;
   profileName: string;
   mode?: ActivationMode;
   state: ActivationState;
@@ -186,6 +193,7 @@ export type WorkspaceRequest =
   | { kind: "load" }
   | { kind: "displays" }
   | { kind: "deskNames" }
+  | { kind: "deskColors" }
   | { kind: "appRules" }
   | { kind: "excludedApps"; apps: AppId[] }
   | { kind: "saveAppRule"; folder: string; basedOn: string; change: RuleChange }
@@ -198,6 +206,7 @@ export type WorkspaceRequest =
   | { kind: "save"; config: WorkspaceConfig; folder: string; basedOn: string }
   | { kind: "apps" }
   | { kind: "checkApps"; apps: AppId[] }
+  | { kind: "appIcons"; apps: AppId[] }
   | { kind: "bundleNames"; bundleIds: string[] }
   | { kind: "openWindows" }
   | { kind: "activity"; profileId: string };
@@ -207,6 +216,7 @@ export interface WorkspaceResults {
   load: WorkspaceSnapshot;
   displays: Displays;
   deskNames: string[];
+  deskColors: Record<string, string>;
   appRules: AppRulesSnapshot;
   excludedApps: boolean[];
   saveAppRule: AppRulesSnapshot;
@@ -219,6 +229,7 @@ export interface WorkspaceResults {
   save: WorkspaceSnapshot;
   apps: InstalledApp[];
   checkApps: boolean[];
+  appIcons: (string | null)[];
   bundleNames: (string | null)[];
   openWindows: OpenWindows;
   activity: ActivityEntry[];
