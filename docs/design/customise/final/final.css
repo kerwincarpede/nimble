@@ -7,7 +7,7 @@ body { margin: 0; background: #e9ebee; }
 body.dark { background: #050607; }
 
 /* ---------- study chrome, outside the app ---------- */
-.study { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
+.study { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
 .study b { color: var(--ink); font-weight: 600; }
 .study .grp { display: inline-flex; align-items: center; gap: 8px; }
 .study .seg { padding: 2px; }
@@ -293,3 +293,317 @@ button.chord-btn.rec { box-shadow: 0 0 0 2px var(--accent); }
 .rchip b { color: var(--ink); font-weight: 600; }
 .rchip:hover { background: var(--fill); }
 .rchip.sel { border-color: var(--accent); border-style: solid; background: var(--accent-soft); }
+
+/* ---------- zones ---------- */
+.ic-splitv { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><path d='M12 4v16'/></svg>"); }
+.ic-splith { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><path d='M3 12h18'/></svg>"); }
+.ic-merge { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><path d='M7 12h3.5M8.5 10l2 2-2 2M17 12h-3.5M15.5 10l-2 2 2 2'/></svg>"); }
+.ic-zones { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2' stroke-dasharray='3 2.4'/><path d='M10 4v16M10 12h11'/></svg>"); }
+.ic-redo { --m: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M15 14l5-5-5-5'/><path d='M20 9H10a6 6 0 0 0 0 12h3'/></svg>"); }
+
+/* A zone layout as a small picture. */
+.zth { position: relative; display: block; width: 100%; height: 40px; border-radius: 5px; background: radial-gradient(140% 120% at 10% 0%, var(--wall-a), var(--wall-b)); box-shadow: inset 0 0 0 2px var(--disp-bezel); overflow: hidden; }
+.zth i { position: absolute; border-radius: 2px; background: rgb(255 255 255 / 30%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 62%); font: 600 8.5px/1 var(--mono); color: #fff; display: grid; place-items: center; }
+.zth.big { height: 88px; border-radius: 8px; }
+.zth.big i { border-radius: 3px; font-size: 11px; }
+.zth.mode { display: grid; place-items: center; color: rgb(255 255 255 / 80%); }
+
+/* On the map: which Workspace's layout a display is showing. */
+.fprev { position: absolute; left: 6px; bottom: 6px; z-index: 6; height: 18px; padding: 0 8px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font: 600 10px/18px var(--ui); pointer-events: none; white-space: nowrap; }
+.fzone.kept { background: transparent; border-style: dashed; }
+
+/* The dialog: where on the left, the display in the centre, the selection on the right. */
+.scrim:has(> .zdlg) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.dlg.zdlg { height: 860px; max-height: 100%; }
+.zdlg .dlg-head { align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.zdlg .dlg-head h2 { font-size: 17px; letter-spacing: -0.02em; }
+.zdlg .dlg-head .icon-btn { margin-top: 0; }
+.zhead-acts { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.zhead-acts + .icon-btn { margin-left: 4px; }
+.zdlg .dlg-body { padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 0; flex: 1; min-height: 0; overflow: hidden; }
+.zinsp, .zmain { min-height: 0; overflow: auto; display: grid; align-content: start; }
+.zinsp { padding: 14px 20px 18px 16px; gap: 12px; border-left: 1px solid var(--line); }
+.zmain { padding: 14px 18px 16px; gap: 12px; }
+.zsec { display: grid; gap: 8px; }
+.zlabel { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.zlabel .ln { font-family: var(--ui); text-transform: none; letter-spacing: 0; font-size: 12px; }
+
+
+
+/* Start from. */
+.ztpls { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; }
+.ztpl { flex: none; display: grid; gap: 5px; width: 104px; padding: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.ztpl small { display: block; font-size: 11px; font-weight: 450; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ztpl[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--ink); }
+
+/* The display you edit. */
+.zstage { display: grid; justify-items: center; gap: 10px; padding: 16px 16px 10px; border-radius: 14px; background-color: var(--stage); background-image: radial-gradient(color-mix(in srgb, var(--ink-3) 28%, transparent) 1px, transparent 1.2px); background-size: 16px 16px; }
+.zcv { position: relative; padding: 8px; border-radius: 13px; background: var(--disp-bezel); box-shadow: 0 16px 34px -18px rgb(0 0 0 / 65%); }
+.zcv.portrait { border-radius: 11px; }
+.zcv-in { position: relative; border-radius: 5px; overflow: hidden; background: radial-gradient(120% 90% at 20% 0%, var(--wall-a), var(--wall-b)); user-select: none; }
+.zbarstrip { position: absolute; left: 0; right: 0; top: 0; z-index: 1; display: grid; place-items: center; background: rgb(0 0 0 / 24%); color: rgb(255 255 255 / 70%); font: 600 9.5px/1 var(--ui); letter-spacing: 0.02em; }
+.zz { position: absolute; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 4px; border-radius: 7px; background: rgb(255 255 255 / 13%); border: 1.5px solid rgb(255 255 255 / 52%); color: #fff; cursor: pointer; container-type: size; outline: none; transition: background var(--d1, 120ms) ease, border-color var(--d1, 120ms) ease, box-shadow var(--d1, 120ms) ease; }
+.zz:hover { background: rgb(255 255 255 / 21%); }
+.zz:focus-visible { box-shadow: 0 0 0 3px rgb(255 255 255 / 70%); }
+.zz.sel { border-color: #fff; background: color-mix(in srgb, var(--accent) 48%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+.zz .zn { font: 600 30px/1 var(--mono); text-shadow: 0 1px 6px rgb(0 0 0 / 30%); }
+.zz .zsz { font: 500 11px/1.2 var(--mono); opacity: 0.82; text-align: center; }
+.zz .zsz.warn { color: #ffd59a; opacity: 1; }
+@container (max-width: 120px) { .zz .zsz { display: none; } .zz .zn { font-size: 22px; } }
+@container (max-height: 90px) { .zz .zsz { display: none; } }
+
+.zdiv { position: absolute; z-index: 4; display: grid; place-items: center; outline: none; touch-action: none; }
+.zdiv.v { width: 16px; margin-left: -8px; cursor: col-resize; }
+.zdiv.h { height: 16px; margin-top: -8px; cursor: row-resize; }
+.zdiv::before { content: ""; position: absolute; border-radius: 2px; background: transparent; transition: background var(--d1, 120ms) ease; }
+.zdiv.v::before { top: 2px; bottom: 2px; left: 6px; width: 4px; }
+.zdiv.h::before { left: 2px; right: 2px; top: 6px; height: 4px; }
+.zdiv .grab { position: relative; width: 6px; height: 30px; border-radius: 3px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); opacity: 0.85; }
+.zdiv.h .grab { width: 30px; height: 6px; }
+.zdiv:hover::before, .zdiv:focus-visible::before, .zdiv.active::before { background: var(--accent); }
+.zdiv:hover .grab, .zdiv:focus-visible .grab, .zdiv.active .grab { opacity: 1; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+.zdiv .frac { position: absolute; display: none; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--ink); color: var(--bg); font: 600 11px/20px var(--mono); white-space: nowrap; pointer-events: none; }
+.zdiv.v .frac { top: 50%; left: 14px; transform: translateY(26px); }
+.zdiv.h .frac { left: 50%; top: 14px; transform: translateX(22px); }
+.zdiv:hover .frac, .zdiv:focus-visible .frac, .zdiv.active .frac { display: block; }
+
+/* Sample windows in the zones. */
+.zcv .fwin { z-index: 3; cursor: pointer; }
+.zcv .fwin .tb { height: 18px; font-size: 10.5px; gap: 4px; padding: 0 7px; color: var(--ink-2); }
+.zcv .fwin .tb i { width: 7px; height: 7px; }
+.zcv .fwin .ln { top: 28px; left: 10px; gap: 7px; }
+.zcv .fwin .ln i { height: 4px; }
+.zcv .fwin.focus { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent), 0 4px 12px rgb(0 0 0 / 35%); }
+.zcv .fwin.float { box-shadow: 0 14px 30px rgb(0 0 0 / 45%); z-index: 5; }
+.zcv .fwin.float.focus { box-shadow: 0 0 0 2px var(--accent), 0 14px 30px rgb(0 0 0 / 45%); }
+.zstk { position: absolute; z-index: 2; border-radius: 5px; background: var(--win-bar); box-shadow: 0 1px 3px rgb(0 0 0 / 30%); opacity: 0.9; pointer-events: none; }
+.zcount { position: absolute; z-index: 4; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--ink); color: var(--bg); font: 600 11px/20px var(--ui); white-space: nowrap; pointer-events: none; }
+.zz.slot { cursor: default; background: transparent; border-style: dashed; border-color: rgb(255 255 255 / 45%); }
+.zz.slot .zn { font-size: 18px; opacity: 0.75; }
+.zz.slot .zsz { opacity: 0.7; }
+
+/* Placing previews: drag with a key held, and the numbered picker. */
+.zov { position: absolute; inset: 0; z-index: 6; }
+.zov.dim { background: rgb(6 8 12 / 46%); }
+.zz.target { z-index: 7; background: rgb(10 12 18 / 30%); border-color: rgb(255 255 255 / 70%); }
+.zz.target:hover, .zz.target:focus-visible { background: color-mix(in srgb, var(--accent) 58%, transparent); border-color: #fff; }
+.zz.target .zdrop { display: none; font: 600 12px/1.25 var(--ui); text-align: center; padding: 0 8px; }
+.zz.target:hover .zdrop, .zz.target:focus-visible .zdrop { display: block; }
+.zz.target:hover .zocc, .zz.target:focus-visible .zocc { display: none; }
+.zz.target.here { border-color: var(--accent); border-width: 2.5px; }
+/* The zone the dragged window hangs over, until you point at another. */
+.zz.target.hov { background: color-mix(in srgb, var(--accent) 58%, transparent); border-color: #fff; justify-content: center; align-content: start; padding-top: 14%; }
+.zz.target.hov .zdrop { display: block; }
+.zz.target.hov .zocc { display: none; }
+.zcv-in:has(.zz.target:hover) .zz.target.hov:not(:hover) { background: rgb(10 12 18 / 30%); border-color: rgb(255 255 255 / 70%); }
+.zcv-in:has(.zz.target:hover) .zz.target.hov:not(:hover) .zdrop { display: none; }
+.zcv-in:has(.zz.target:hover) .zz.target.hov:not(:hover) .zocc { display: block; }
+.zcv-in:has(.zz.target:hover) .zghost { display: none; }
+.zocc { max-width: 92%; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 42%); font: 600 11.5px/1.35 var(--ui); text-align: center; text-wrap: balance; }
+.zocc.empty { background: transparent; font-weight: 500; opacity: 0.8; }
+.zz .kc.zk { min-width: 40px; height: 40px; font-size: 20px; border-radius: 9px; color: var(--ink); }
+.zz.here .kc.zk { box-shadow: 0 0 0 3px var(--accent), 0 2px 0 var(--key-edge); }
+.zghost { position: absolute; z-index: 8; pointer-events: none; transform: rotate(-6deg); box-shadow: 0 18px 36px rgb(0 0 0 / 50%); opacity: 0.95; }
+.zstatus { min-height: 28px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.zcap { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+.zmsg { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--ink); color: var(--bg); font: 600 12px/28px var(--ui); white-space: nowrap; box-shadow: var(--lift); }
+
+.zprev { display: grid; gap: 8px; }
+.zprev-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.zprev-row .seg button { height: 26px; padding: 0 11px; font-size: 12.5px; }
+.zprev p { font-size: 12.5px; color: var(--ink-2); text-wrap: pretty; max-width: 80ch; }
+.zprev .sw + span, .zinline { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
+
+
+
+/* A narrow window stacks the dialog: the display, then the selection. */
+.fframe.narrow .zdlg .dlg-body { display: flex; flex-direction: column; overflow: auto; }
+.fframe.narrow :is(.zmain, .zinsp) { flex: none; overflow: visible; border: 0; }
+.fframe.narrow .zinsp { padding-left: 20px; border-top: 1px solid var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .zz, .zdiv::before, .zcv .fwin { transition: none; }
+}
+
+/* ---------- zones: editing on the display ---------- */
+.zstage-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.zstage-head > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.zstage-head b { font-weight: 600; }
+.zsize { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.zsize label { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/1 var(--mono); color: var(--ink-3); }
+.zsize input { width: 66px; height: 28px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 500 12.5px/1 var(--mono); text-align: right; }
+.zsize input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The display itself: black around it, your windows, see-through zones. */
+.zos { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #000; }
+.zos-screen { position: relative; overflow: hidden; border-radius: 6px; background: radial-gradient(120% 90% at 20% 0%, var(--wall-a), var(--wall-b)); user-select: none; --see: 0.3; }
+.zos .zbarstrip { font-size: 12px; z-index: 3; }
+.zos .realwin { z-index: 1; cursor: default; box-shadow: 0 18px 40px rgb(0 0 0 / 38%), 0 0 0 0.5px rgb(0 0 0 / 20%); border-radius: 9px; transition: none; }
+.zos .realwin .tb { height: 28px; font-size: 12.5px; gap: 6px; padding: 0 12px; color: var(--ink-2); }
+.zos .realwin .tb i { width: 11px; height: 11px; }
+.zos .realwin .tb i:nth-child(3) { margin-right: 8px; }
+.zos .realwin .ln { top: 46px; left: 18px; right: 30%; gap: 12px; }
+.zos .realwin .ln i { height: 6px; border-radius: 3px; }
+.zos .zz { z-index: 2; background: transparent; border: 2px solid rgb(255 255 255 / 90%); border-radius: 10px; box-shadow: 0 0 0 1px rgb(0 0 0 / 25%); }
+.zos .zz::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--accent) 70%, #0b1030); opacity: var(--see); transition: opacity var(--d1, 120ms) ease; }
+.zos .zz:hover::before { opacity: calc(var(--see) + 0.08); }
+.zos .zz.sel { border-color: #fff; box-shadow: 0 0 0 3px var(--accent), 0 0 0 1px rgb(0 0 0 / 25%); background: transparent; }
+.zos .zz.sel::before { opacity: calc(var(--see) + 0.18); }
+/* Labels sit on a dark chip so they read over light windows. */
+.zos .zz .zn { min-width: 76px; padding: 8px 14px 6px; border-radius: 16px 16px 0 0; background: rgb(10 12 18 / 70%); font-size: 52px; text-align: center; text-shadow: none; }
+.zos .zz .zsz { margin-top: -4px; min-width: 76px; padding: 3px 12px 8px; border-radius: 0 0 12px 12px; background: rgb(10 12 18 / 70%); font-size: 14px; text-shadow: none; opacity: 1; }
+.zos .zdiv { z-index: 5; }
+.zos .zdiv.h { z-index: 4; }
+.zos .zdiv .grab { height: 44px; width: 8px; border-radius: 4px; }
+.zos .zdiv.h .grab { width: 44px; height: 8px; }
+.zos .zdiv .frac { height: 24px; font-size: 12px; line-height: 24px; padding: 0 9px; border-radius: 12px; }
+
+/* The toolbar and the zone HUD sit on the display, in the dark theme. */
+.zos .nb { background: rgb(18 20 26 / 90%); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); color: var(--ink); font-size: 13px; }
+.zos-bar { position: absolute; left: 50%; z-index: 20; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 40px); padding: 8px 10px; border-radius: 14px; border: 1px solid rgb(255 255 255 / 12%); box-shadow: 0 18px 50px rgb(0 0 0 / 50%); }
+.zos-bar.top { top: 46px; }
+.zos-bar.bottom { bottom: 18px; }
+.zos-bar .sep, .zhud .sep { width: 1px; align-self: stretch; margin: 2px 2px; background: rgb(255 255 255 / 14%); }
+.zos-title { display: inline-flex; align-items: center; gap: 9px; padding: 0 4px; }
+.zos-title > .ic { color: var(--accent); }
+.zos-title span { display: grid; line-height: 1.25; }
+.zos-title b { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.zos-title small { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.zos-bar .seg button { height: 26px; padding: 0 10px; font-size: 12.5px; }
+.zos-bar .icon-btn { color: var(--ink-2); }
+.zos-bar .icon-btn:hover:not(:disabled) { background: var(--fill-hover); color: var(--ink); }
+.zos-bar .icon-btn:disabled { opacity: 0.4; }
+.zos-bar select.zos-sel { height: 30px; width: auto; max-width: 180px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 12.5px; }
+.zos-see { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.zos-see input { width: 96px; accent-color: var(--accent); }
+.zos-bar.bottom [data-act="z-os-move"] .ic { transform: rotate(180deg); }
+.zhud { position: absolute; z-index: 15; display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 12px; border: 1px solid rgb(255 255 255 / 12%); box-shadow: 0 14px 40px rgb(0 0 0 / 50%); white-space: nowrap; }
+.zhud b { font-weight: 600; padding: 0 4px; }
+.zhud .icon-btn { width: 30px; height: 30px; color: var(--ink-2); }
+.zhud .icon-btn:hover:not(:disabled) { background: var(--fill-hover); color: var(--ink); }
+.zhud .icon-btn:disabled { opacity: 0.35; }
+.zos-status { position: absolute; left: 50%; z-index: 19; transform: translateX(-50%); pointer-events: none; }
+.zos-status.bottom { bottom: 18px; }
+.zos-status.top { top: 46px; }
+.zos-tip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 15px; background: rgb(10 12 16 / 72%); color: #fff; font-size: 12.5px; white-space: nowrap; }
+.zos-tip .kc { color: var(--ink); }
+.zos .zmsg { height: 30px; line-height: 30px; padding: 0 14px; border-radius: 15px; font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) { .zos .zz::before { transition: none; } }
+.zos-bar.compact { max-width: calc(100% - 24px); gap: 6px; padding: 7px 8px; }
+.zos-bar.compact .lbl, .zos-bar.compact .zos-title small, .zos-bar.compact .sep { display: none; }
+.zos-bar.compact .zos-see input { width: 64px; }
+.zos-bar.compact .zos-sel { max-width: 120px; }
+
+
+/* ---------- zones: the simpler dialog ---------- */
+.zdlg .dlg-head { align-items: flex-start; padding: 14px 20px 12px; }
+.ztitle { display: grid; gap: 4px; min-width: 0; }
+.ztitle h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.dlg .ztitle-sel { height: 32px; width: auto; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--accent); font: 600 17px/1 var(--ui); letter-spacing: -0.02em; cursor: pointer; }
+.dlg .ztitle-sel:hover { border-color: var(--accent-edge); background: var(--accent-soft); }
+.zstate { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-2); }
+.zstate .ic { color: var(--warn); }
+.zmain { padding: 14px 18px 16px; gap: 12px; }
+.zinsp { padding: 14px 20px 18px 16px; gap: 12px; border-left: 1px solid var(--line); }
+.zstart { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.zstart .ztpls { padding: 0; overflow: visible; gap: 6px; }
+.ztpl { width: auto; grid-template-columns: 44px auto; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; font-size: 12.5px; }
+.ztpl .zth { height: 26px; }
+.dlg .zmine { height: 36px; width: auto; max-width: 220px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12.5px; }
+.dlg .zmini-sel { height: 26px; width: auto; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; }
+.zstage { gap: 12px; padding: 12px 16px 10px; }
+.zstage-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; }
+.zuse { display: inline-flex; align-items: center; gap: 8px; }
+.zuse > span { display: grid; line-height: 1.25; }
+.zuse small { font-size: 11.5px; color: var(--ink-3); max-width: 240px; }
+.zpanel { display: grid; gap: 14px; }
+.zpanel-head { display: grid; gap: 2px; }
+.zpanel-head b { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.zpanel-head small { font-size: 12px; color: var(--ink-3); }
+.zpanel .field { gap: 6px; }
+.zbtns.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.zbtns.two .btn { justify-content: flex-start; }
+.zwarn { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--warn); }
+.zwarn .ic { margin-top: 2px; }
+.zpanel-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.zorder { display: inline-flex; align-items: center; gap: 4px; }
+.zorder .icon-btn { width: 26px; height: 26px; font-size: 15px; color: var(--ink-2); }
+.zhow { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
+.zhow li { padding-left: 14px; position: relative; text-wrap: pretty; }
+.zhow li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.zhow b { color: var(--ink); font-weight: 600; }
+.zkeysline { font-size: 11.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.zdlg .dlg-foot { gap: 10px; }
+.zfoot-left { margin-right: auto; }
+.zask { margin-right: auto; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--ink-2); max-width: 620px; }
+.zask .ic { color: var(--accent); margin-top: 3px; }
+.zask b { color: var(--ink); font-weight: 600; }
+.ztry.dlg { height: auto; }
+.ztry .dlg-body { grid-template-columns: minmax(0, 1fr); }
+.zos-title b { font-size: 13px; white-space: nowrap; }
+.fframe.narrow .zstage-head { display: flex; flex-wrap: wrap; justify-content: space-between; }
+
+/* ---------- zones: who the zones are for ---------- */
+.zdlg .dlg-head { position: relative; overflow: visible; }
+.ztitle h2 { gap: 6px 8px; }
+.ztok { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px 0 8px; border-radius: 11px; border: 1px solid var(--accent-edge); background: var(--accent-soft); color: var(--ink); font: 600 17px/1 var(--ui); letter-spacing: -0.02em; cursor: pointer; transition: background var(--d1, 120ms) ease, border-color var(--d1, 120ms) ease, box-shadow var(--d1, 120ms) ease; }
+.ztok:hover { border-color: var(--accent); }
+.ztok.open { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--bg); }
+.ztok > .ic { color: var(--accent); transition: transform var(--d2, 180ms) ease; }
+.ztok.open > .ic { transform: rotate(180deg); }
+.ztok .plate { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }
+.zstack { display: inline-flex; align-items: center; }
+.zstack i { width: 15px; height: 22px; border-radius: 5px; background: var(--c1); box-shadow: -2px 0 0 0 color-mix(in srgb, var(--accent) 11%, var(--bg)); }
+.ztok.open .zstack i { box-shadow: -2px 0 0 0 var(--bg); }
+.zstack i:first-child { box-shadow: none !important; }
+.zstack i + i { margin-left: -6px; }
+.zstack i.c1 { background: var(--c1); } .zstack i.c2 { background: var(--c2); } .zstack i.c3 { background: var(--c3); }
+.zstack i.c4 { background: var(--c4); } .zstack i.c5 { background: var(--c5); } .zstack i.c6 { background: var(--c6); }
+
+/* A display drawn small: bezel, wallpaper, its zones. */
+.zscr { position: relative; flex: none; display: inline-block; padding: 2px; border-radius: 4px; background: var(--disp-bezel); box-shadow: 0 2px 5px -2px rgb(0 0 0 / 50%); }
+.zscr.laptop { border-radius: 4px 4px 2px 2px; }
+.zscr-in { position: absolute; inset: 2px; border-radius: 2px; overflow: hidden; background: radial-gradient(120% 90% at 20% 0%, var(--wall-a), var(--wall-b)); }
+.zscr-in i { position: absolute; box-shadow: inset 0 0 0 0.75px rgb(255 255 255 / 85%); background: rgb(255 255 255 / 18%); border-radius: 1px; }
+.zscr-in b { position: absolute; inset: 0; display: grid; place-items: center; color: rgb(255 255 255 / 80%); }
+.zscr-in b .ic { width: 10px; height: 10px; }
+.zscr.away { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.zscr.away .zscr-in { background: transparent; }
+.zscr.away .zscr-in i { box-shadow: inset 0 0 0 0.75px var(--line-2); background: transparent; }
+.zscrs { display: inline-flex; align-items: flex-end; }
+.zscrs { gap: 3px; }
+.zscrs .zscr { box-shadow: 0 0 0 1.5px var(--accent-soft), 0 2px 5px -2px rgb(0 0 0 / 50%); }
+
+/* The pickers' menus. */
+.zpop { position: absolute; left: 20px; top: calc(100% - 8px); z-index: 30; display: grid; gap: 8px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); box-shadow: var(--pop); animation: zpop-in var(--d2, 180ms) var(--ease, ease-out); }
+.zpop-ws { width: 420px; }
+.zpop-disp { left: 260px; min-width: 360px; max-width: 640px; }
+@keyframes zpop-in { from { opacity: 0; transform: translateY(-4px); } }
+.zpop-h { padding: 6px 6px 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.zopt { position: relative; display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 10px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; }
+.zopt:hover, .zopt:focus-visible { background: var(--fill); outline: none; }
+.zopt.on { border-color: var(--accent-edge); background: var(--accent-soft); }
+.zopt.wide { padding: 9px 10px; background: var(--surface); }
+.zopt.wide.on { background: var(--accent-soft); }
+.zopt .plate { width: 28px; height: 28px; border-radius: 8px; font-size: 13px; flex: none; }
+.zopt .zstack i { box-shadow: -2px 0 0 0 var(--surface); }
+.zopt.on .zstack i { box-shadow: -2px 0 0 0 color-mix(in srgb, var(--accent) 11%, var(--bg)); }
+.zopt-txt { display: grid; min-width: 0; line-height: 1.25; }
+.zopt-txt b { font-size: 13.5px; font-weight: 600; }
+.zopt-txt small { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zopt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.zdot { position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.zdopts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.zdopt { display: grid; justify-items: center; gap: 3px; min-width: 96px; padding: 10px 10px 8px; border-radius: 12px; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.zdopt:hover, .zdopt:focus-visible { background: var(--fill); outline: none; }
+.zdopt.on { border-color: var(--accent-edge); background: var(--accent-soft); }
+.zdopt .zscr { margin-bottom: 5px; padding: 3px; border-radius: 6px; }
+.zdopt .zscr-in { inset: 3px; }
+.zdopt .zscr-in b .ic { width: 16px; height: 16px; }
+.zdopt b { font-size: 13px; font-weight: 600; }
+.zdopt small { font-size: 11px; color: var(--ink-3); }
+.zdopt.away b { color: var(--ink-2); }
+.zwsln { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px 0 3px; margin-right: 2px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); font: 550 12px/1 var(--ui); color: var(--ink); cursor: pointer; vertical-align: middle; }
+.zwsln:hover { border-color: var(--accent-edge); background: var(--accent-soft); }
+.zwsln .plate { width: 16px; height: 16px; border-radius: 4px; font-size: 9.5px; }
+@media (prefers-reduced-motion: reduce) { .zpop { animation: none; } .ztok, .ztok > .ic { transition: none; } }

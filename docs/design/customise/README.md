@@ -4,7 +4,7 @@ Three design studies for one Customise experience that brings together Workspace
 
 Three models worked on the same [brief](brief.md) in parallel. Claude Fable 5.2 scored them, and each designer revised their study once from that [review](fable-review/round-1.md). The second review was stopped before it finished, so the revised studies have no scores yet.
 
-**The design to build is [final](final/README.md):** the Opus study with Gemini's left navigation and Astra's display map, revised from the owner's review, with the implementation plan.
+**The design to build is [final](final/README.md):** the Opus study with Gemini's left navigation and Astra's display map, revised from the owner's review, with the implementation plan. It includes the [zone editor](final/README.md#zones) for #200.
 
 Open a study's `index.html` in a browser. Each study has light and dark pages and its own README with its information architecture and coverage table. All values are fixtures; nothing reads the machine.
 
