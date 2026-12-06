@@ -150,7 +150,9 @@ pub fn toggle_fill<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
     let (current, (chrome_w, chrome_h)) = frame(&window).map_err(|error| error.to_string())?;
     let mut saved = RESTORE.lock().unwrap_or_else(|poison| poison.into_inner());
-    let (target, next) = fill(current, *saved, &areas).ok_or("No display to fill.")?;
+    let Some((target, next)) = fill(current, *saved, &areas) else {
+        return Ok(());
+    };
     *saved = next;
     PLACED.store(true, Ordering::Relaxed);
     window

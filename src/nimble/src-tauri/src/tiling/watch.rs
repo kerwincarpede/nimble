@@ -235,12 +235,14 @@ fn run(wanted: &dyn Fn() -> bool) {
     let mut settling = Settling::default();
     let mut dragging = false;
     let mut previewed_zones = false;
+    let mut drag_modifiers = None;
     loop {
         if !wanted() {
             watches.clear();
             refreshed = None;
             settling = Settling::default();
             previewed_zones = false;
+            drag_modifiers = None;
             if std::mem::take(&mut dragging) {
                 crate::dropzone::follow(None);
             }
@@ -275,13 +277,18 @@ fn run(wanted: &dyn Fn() -> bool) {
             dragging |= crate::manager::track_drag(moved);
             if dragging {
                 let modifiers = unsafe { CGEventSourceFlagsState(1) };
+                drag_modifiers = Some(modifiers);
                 if let Some(held) = crate::manager::zone_key_held(modifiers) {
                     previewed_zones |= held;
                     crate::dropzone::follow((held || !previewed_zones).then_some(modifiers));
                 }
             }
         } else if std::mem::take(&mut dragging) {
-            let modifiers = unsafe { CGEventSourceFlagsState(1) };
+            // Use the keys held while the button was down: sampling after the
+            // release misses a modifier let go at the same moment.
+            let modifiers = drag_modifiers
+                .take()
+                .unwrap_or_else(|| unsafe { CGEventSourceFlagsState(1) });
             crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
             crate::dropzone::follow(None);
             settling.drop_recorded(Instant::now());
