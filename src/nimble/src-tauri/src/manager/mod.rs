@@ -2289,6 +2289,19 @@ pub(crate) fn window_settled() {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn knows_window(element: &core_foundation::base::CFType) -> bool {
+    MANAGER
+        .get()
+        .and_then(|manager| manager.tiler.try_lock().ok())
+        .is_some_and(|tiler| {
+            tiler
+                .capture_elements()
+                .iter()
+                .any(|(_, known)| known == element)
+        })
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) struct Busy;
 
 #[cfg(target_os = "macos")]
