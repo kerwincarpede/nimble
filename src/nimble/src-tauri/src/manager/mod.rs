@@ -4,6 +4,7 @@ pub(crate) mod desk_config;
 #[cfg(unix)]
 mod desks;
 pub(crate) mod editor;
+mod zone_edit;
 
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
 

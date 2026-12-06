@@ -86,6 +86,19 @@ describe("DesktopMap", () => {
 });
 
 describe("DesktopMap with live windows", () => {
+  it("draws empty zones in place beside the focused stack", () => {
+    const live: ManagementStatus = { ...status, enabled: true, workspaces: [
+      { name: "Mail", displayId: "1", fallback: false, active: true, focused: true, members: 2, parked: 0,
+        apps: ["Safari", "Notes"], zoneWindows: [{ zone: "halves-2", app: "Safari" }, { zone: "halves-2", app: "Notes" }] },
+    ] };
+    render(<DesktopMap status={live} rows={[{ ...rows[0], layout: "zones" }, rows[1]]} tiling={null} platform="macos"
+      selection={{ kind: "workspace", workspace: "Mail", index: 0 }} barOn paused={false} onSelect={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Zone 1, empty" })).toHaveClass("empty");
+    expect(screen.getByRole("img", { name: "Zone 2" })).not.toHaveClass("empty");
+    expect(screen.getByRole("button", { name: "Focus highlight" })).toHaveTextContent("Safari +1");
+    expect(screen.getByText("Mail’s layout")).toBeVisible();
+  });
+
   it("draws the showing Workspace's windows with their apps, and says when a display has none", () => {
     const live: ManagementStatus = { ...status, enabled: true, workspaces: [
       { name: "Mail", displayId: "1", fallback: false, active: true, focused: true, members: 2, parked: 0, apps: ["Safari", ""] },

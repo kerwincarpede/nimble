@@ -1,6 +1,9 @@
 import { useId, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
 import { accordionPreview, SAMPLE_WINDOWS, type SampleWindow } from "./accordionPreview";
+import { isPortrait, transpose, zoneFrame, zoneGeometry } from "./zones/geometry";
+import type { ZoneLayout } from "./zones/presets";
+import { layoutTitle, resolveZones } from "./zones/settings";
 import type { WorkspaceLayout } from "./api";
 import { displayLayout } from "./map/layout";
 import { NumberField, type SetupProps } from "./SetupControls";
@@ -16,12 +19,13 @@ const COLUMNS: [keyof Gaps, string][] = [
   ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"],
 ];
 
-function SpacingPreview({ display, gaps, layout, offset, front }: {
+function SpacingPreview({ display, gaps, layout, offset, front, zones }: {
   display: DisplayInfo | undefined;
   gaps: Gaps;
   layout: WorkspaceLayout;
   offset: number;
   front: SampleWindow;
+  zones: ZoneLayout;
 }) {
   const work = display?.workArea;
   const width = work?.width || 1600;
@@ -45,6 +49,7 @@ function SpacingPreview({ display, gaps, layout, offset, front }: {
   const edges = { top, bottom, left, right };
   const described = layout === "accordion"
     ? `${display?.name ?? "Display"} with gaps: Accordion, ${offset} offset, ${top} top, ${bottom} bottom, ${left} left, ${right} right. Window ${front} in front.`
+    : layout === "zones" ? `${display?.name ?? "Display"} with ${zones.name} zones and ${gaps.horizontal} side by side, ${gaps.vertical} stacked`
     : `${display?.name ?? "Display"} with gaps: ${gaps.horizontal} side by side, ${gaps.vertical} stacked, ${top} top, ${bottom} bottom, ${left} left, ${right} right`;
   const barDescription = available ? ". Workspace bar space reserved." : "";
   const systemDescription = systemBottomInset > 0 ? `${available ? " " : ". "}macOS reserves ${systemBottomInset} pt at the bottom.` : "";
@@ -56,7 +61,11 @@ function SpacingPreview({ display, gaps, layout, offset, front }: {
         {showReservations && <rect className="ws-preview-screen" {...free} rx={width / 80} />}
         {layout === "accordion" ? accordionPreview(area, offset, front).map(({ window, frame }) => (
           <rect key={window} className={`ws-preview-tile ${window === front ? "front" : "back"}`} {...frame} rx={radius} />
-        )) : <>
+        )) : layout === "zones" ? zones.zones.map((zone) => {
+          const frame = zoneFrame(isPortrait(display) ? transpose(zone) : zone, zoneGeometry(display, gaps));
+          return <rect key={zone.id} className="ws-preview-tile" x={frame.x - (work?.x ?? 0)} y={frame.y - (work?.y ?? 0)}
+            width={frame.width} height={frame.height} rx={radius} />;
+        }) : <>
           <rect className="ws-preview-tile" x={area.x} y={area.y} width={column} height={area.height} rx={radius} />
           <rect className="ws-preview-tile" x={area.x + column + gaps.horizontal} y={area.y} width={column} height={row} rx={radius} />
           <rect className="ws-preview-tile" x={area.x + column + gaps.horizontal} y={area.y + row + gaps.vertical} width={column} height={row} rx={radius} />
@@ -123,14 +132,16 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
           <span>Preview layout</span>
           <select value={previewMode} onChange={(event) => {
             const value = event.currentTarget.value;
-            setPreviewMode(value === "tiles" || value === "accordion" ? value : "default");
+            setPreviewMode(value === "tiles" || value === "accordion" || value === "zones" ? value : "default");
           }}>
-            <option value="default">Display default · {defaultLayout === "accordion" ? "Accordion" : "Tiles"}</option>
+            <option value="default">Display default · {layoutTitle(defaultLayout)}</option>
             <option value="tiles">Tiles</option>
             <option value="accordion">Accordion</option>
+            <option value="zones">Zones</option>
           </select>
         </label>
-        <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front} />
+        <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front}
+          zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, displays).zones} />
         {layout === "accordion" && <div className="ws-field">
           <span>Bring a sample window to the front</span>
           <Segmented<SampleWindow> id={previewId} label="Front sample window" value={front} onChange={setFront}
@@ -153,7 +164,7 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
       </section>
       <section className="ws-card" aria-labelledby="ws-between-title">
         <h3 id="ws-between-title">Between windows</h3>
-        <p className="ws-muted">Used by Tiles, including tiled groups inside an Accordion.</p>
+        <p className="ws-muted">Used by Tiles and Zones, including tiled groups inside an Accordion.</p>
         <div className="ws-toggle"><Switch label="Same both ways" checked={innerLinked} disabled={disabled} onChange={(on) => void save((current) => linkInner(current, on))} /> <span aria-hidden="true">Same both ways</span></div>
         <div className="ws-gap-row">
           {innerLinked

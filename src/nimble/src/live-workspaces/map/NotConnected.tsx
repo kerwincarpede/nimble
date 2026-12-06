@@ -18,6 +18,7 @@ export function DisconnectedDisplays({ displays, onSelect }: {
           count > 0 && (count === 1 ? "1 Workspace waiting" : `${count} Workspaces waiting`),
           display.layout && "Layout",
           display.gaps && "Spacing",
+          display.zones && "Zones",
           display.bar && "Workspace bar",
         ].filter(Boolean).join(" · ");
         return (
@@ -37,6 +38,7 @@ function keptParts(display: NotConnected): string[] {
   return [
     display.layout && "its own layout",
     display.gaps && "its own gaps",
+    display.zones && "its zones and Workspace display overrides",
     display.bar && "its bar layout and readings",
   ].filter((part): part is string => !!part);
 }

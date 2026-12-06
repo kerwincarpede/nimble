@@ -4,6 +4,7 @@ import { DIGITS, describe } from "./keyBindings";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
 import type { ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, WorkspaceState } from "./api";
+import { layoutTitle, type resolveZones } from "./zones/settings";
 import LayoutPicker from "./LayoutPicker";
 import WorkspaceActions from "./WorkspaceActions";
 
@@ -89,7 +90,7 @@ export interface DigitChoice {
   onChange: (digit: string | null) => void;
 }
 
-export default function WorkspaceInspector({ row, index, total, status, benches, saveStatus, editBlockedReason, edit, rename, remove, switchTo, keyDigit, displayLayout = "tiles" }: {
+export default function WorkspaceInspector({ row, index, total, status, benches, saveStatus, editBlockedReason, edit, rename, remove, switchTo, keyDigit, openZones, zoneResolution, displayLayout = "tiles" }: {
   row: NamedWorkspace;
   index: number;
   total: number;
@@ -103,6 +104,8 @@ export default function WorkspaceInspector({ row, index, total, status, benches,
   switchTo: () => void;
   keyDigit?: DigitChoice;
   displayLayout?: WorkspaceLayout;
+  openZones?: () => void;
+  zoneResolution?: ReturnType<typeof resolveZones>;
 }) {
   const { state, fallback, label, wanted } = displayState(row, status);
   const switchReasonId = useId();
@@ -145,10 +148,19 @@ export default function WorkspaceInspector({ row, index, total, status, benches,
       </section>
       <section className="ws-card" aria-labelledby={`${switchReasonId}-layout`}>
         <h3 id={`${switchReasonId}-layout`}>Default Layout</h3>
-        <LayoutPicker label={`Layout for ${row.name}`} disabled={disabled} value={row.layout ?? null}
+        <LayoutPicker label={`Layout for ${row.name}`} disabled={disabled} value={row.layout ?? null} onZones={openZones}
           inherited={{ title: "Display default", layout: displayLayout }}
           onChange={(layout: WorkspaceLayout | null) => edit({ kind: "layout", name: row.name, layout })} />
-        <p className="ws-muted">{row.layout ? `${row.name} uses ${row.layout === "accordion" ? "Accordion" : "Tiles"} on every display.` : `${row.name} follows its display's layout.`}</p>
+        <p className="ws-muted">{row.layout ? `${row.name} uses ${layoutTitle(row.layout)} on every display.` : `${row.name} follows its display's layout.`}</p>
+        {zoneResolution?.layoutSource.display && zoneResolution.layoutSource.workspace && <p className="ws-muted">
+          On {label}, {row.name} uses {layoutTitle(zoneResolution.layout)}.
+        </p>}
+        {zoneResolution && (zoneResolution.layout === "zones" || zoneResolution.zoneSource?.workspace) && <p className="ws-muted">
+          {zoneResolution.zones.name} · {zoneResolution.zoneSource?.workspace
+            ? zoneResolution.zoneSource.display ? `Own zones on ${label}` : "Workspace zones"
+            : zoneResolution.zoneSource?.display ? `Zones from ${label}` : "Default zones"}
+        </p>}
+        {openZones && <button type="button" className="btn" disabled={disabled} onClick={openZones}>Zones…</button>}
       </section>
       <section className="ws-card">
         <ColourPicker color={row.color} index={index} disabled={disabled} onChange={(color) => edit({ kind: "color", name: row.name, color })} />

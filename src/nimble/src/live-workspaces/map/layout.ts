@@ -1,11 +1,15 @@
 import type { Displays } from "../presentation";
-import { innerAxes, ruleFor, type DisplayInfo, type TilingSettings } from "../tiling";
+import { effectiveGaps, innerAxes, ruleFor, type DisplayInfo, type TilingSettings } from "../tiling";
+
+import type { ZoneLayout } from "../zones/presets";
+import { isPortrait, transpose, zoneFrame, zoneGeometry } from "../zones/geometry";
 
 export const MIN_SCALE = 0.2;
 export const COMPACT_BAR = 230;
 export const NUMBERS_BAR = 110;
 
-export type MapLayout = "tiles" | "accordion";
+export type { WorkspaceLayout as MapLayout } from "../api";
+import type { WorkspaceLayout as MapLayout } from "../api";
 
 export interface Rect { x: number; y: number; width: number; height: number }
 
@@ -43,7 +47,7 @@ export function placeDisplays(displays: Displays, room: number, gap = 24) {
 /** Sample windows for a drawn display: three on a monitor, two on a laptop or a portrait display. Percentages of the area. */
 export const MAX_DRAWN = 6;
 
-export function sampleWindows(area: Rect, layout: MapLayout, gap: number, small: boolean, windows?: number): Rect[] {
+export function sampleWindows(area: Rect, layout: Exclude<MapLayout, "zones">, gap: number, small: boolean, windows?: number): Rect[] {
   const count = windows === undefined ? (small ? 2 : 3) : Math.max(0, Math.min(windows, MAX_DRAWN));
   if (count === 0) return [];
   const g = Math.max(0, gap);
@@ -75,7 +79,22 @@ export function displayLayout(tiling: TilingSettings | null, display: DisplayInf
   const rules = tiling?.displays ?? [];
   const index = display ? ruleFor(rules, display, displays) : -1;
   const rule = index >= 0 ? rules[index] : undefined;
-  const layout = rule?.layout === "accordion" || rule?.layout === "tiles" ? rule.layout : tiling?.layout === "accordion" ? "accordion" : "tiles";
+  const layout = rule?.layout ?? tiling?.layout ?? "tiles";
   const gap = innerAxes(rule?.inner ?? tiling?.inner).horizontal;
   return { layout, gap, own: rule?.layout !== undefined };
+}
+
+
+export function mapZones(layout: ZoneLayout, display: DisplayInfo, settings: TilingSettings | null, displays: DisplayInfo[], canvas: Rect): { id: string; frame: Rect }[] {
+  const geometry = zoneGeometry(display, effectiveGaps(settings ?? {}, display, displays));
+  const { available } = geometry;
+  const sx = Math.max(0, canvas.width) / Math.max(1, available.width);
+  const sy = Math.max(0, canvas.height) / Math.max(1, available.height);
+  return layout.zones.map((zone) => {
+    const frame = zoneFrame(isPortrait(display) ? transpose(zone) : zone, geometry);
+    return {
+      id: zone.id,
+      frame: { x: (frame.x - available.x) * sx, y: (frame.y - available.y) * sy, width: frame.width * sx, height: frame.height * sy },
+    };
+  });
 }

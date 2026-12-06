@@ -1365,6 +1365,7 @@ mod tests {
             .into(),
             selected: [("A".into(), "2".into()), ("B".into(), "6".into())].into(),
             layouts: BTreeMap::new(),
+            ..Default::default()
         }
     }
 
@@ -1923,6 +1924,7 @@ mod tests {
             displays: [("1".into(), "A".into()), ("2".into(), "A".into())].into(),
             selected: [("A".into(), "2".into())].into(),
             layouts: BTreeMap::new(),
+            ..Default::default()
         };
         let go = |isolation: &mut Isolation, fake: &mut Fake, view: &DeskView| {
             isolation.switch(
@@ -2023,6 +2025,7 @@ mod tests {
             displays: [("1".into(), "A".into()), ("2".into(), "A".into())].into(),
             selected: [("A".into(), selected.into())].into(),
             layouts: BTreeMap::new(),
+            ..Default::default()
         };
         let topology = fake.topology.clone();
         isolation.switch(

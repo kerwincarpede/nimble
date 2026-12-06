@@ -29,6 +29,8 @@ const PATHS = {
   palette: <><path d="M8 2a6 6 0 1 0 0 12c1 0 1.4-.7 1.1-1.5-.4-1 .2-2 1.3-2h1.4A2.2 2.2 0 0 0 14 8.3 6.2 6.2 0 0 0 8 2z" /><circle cx="5" cy="7.5" r=".95" fill="currentColor" stroke="none" /><circle cx="7.3" cy="4.9" r=".95" fill="currentColor" stroke="none" /><circle cx="10.5" cy="5.4" r=".95" fill="currentColor" stroke="none" /></>,
   lock: <><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>,
   config: <><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /><path d="M6 9.5h4" /></>,
+  undo: <path d="M6.5 3L2.5 7l4 4M3 7h6a4 4 0 0 1 4 4v2" />,
+  redo: <path d="M9.5 3l4 4-4 4M13 7H7a4 4 0 0 0-4 4v2" />,
   update: <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5" />,
   capture: <><path d="M2 5V3.5A1.5 1.5 0 0 1 3.5 2H5M11 2h1.5A1.5 1.5 0 0 1 14 3.5V5M14 11v1.5a1.5 1.5 0 0 1-1.5 1.5H11M5 14H3.5A1.5 1.5 0 0 1 2 12.5V11" /><rect x="5" y="5" width="6" height="6" rx="1" /></>,
   blank: <><rect x="3" y="2" width="10" height="12" rx="1.5" /><path d="M8 6v4M6 8h4" /></>,

@@ -151,6 +151,9 @@ pub(crate) enum Edit {
         name: String,
         color: Option<String>,
     },
+    Zones {
+        update: super::zone_edit::ZoneCommit,
+    },
     Layout {
         name: String,
         layout: Option<Mode>,
@@ -192,7 +195,7 @@ impl Edit {
 
     fn name(&self) -> Option<&str> {
         match self {
-            Self::Create { .. } | Self::Overlay { .. } => None,
+            Self::Create { .. } | Self::Overlay { .. } | Self::Zones { .. } => None,
             Self::Rename { name, .. }
             | Self::Remove { name, .. }
             | Self::Reorder { name, .. }
@@ -248,6 +251,10 @@ fn checked_color(color: &Option<String>) -> Result<Value, ConfigError> {
 }
 
 fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Config, ConfigError> {
+    if let Edit::Zones { update } = edit {
+        update.apply(namespaces)?;
+        return Config::parse(namespaces.get("desks")).map_err(ConfigError::Invalid);
+    }
     let desks = namespaces
         .entry("desks".into())
         .or_insert_with(|| json!({}));
@@ -375,7 +382,10 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                     row.remove(field);
                 }
             }
-            Edit::Display { .. } | Edit::Create { .. } | Edit::Overlay { .. } => {}
+            Edit::Display { .. }
+            | Edit::Create { .. }
+            | Edit::Overlay { .. }
+            | Edit::Zones { .. } => {}
         }
     }
     if let Edit::Overlay { app } = edit {
@@ -906,7 +916,8 @@ fn status(app: &AppHandle) -> Value {
         let state = manager.state.lock().unwrap();
         let mut status = state.snapshot();
         let screens = crate::tiling::screens(&state.observation.displays);
-        let apps = manager.tiler.lock().unwrap().window_apps();
+        let tiler = manager.tiler.lock().unwrap();
+        let apps = tiler.window_apps();
         if let Some(rows) = status["workspaces"].as_array_mut() {
             for row in rows {
                 let parked = row["name"]
@@ -914,6 +925,18 @@ fn status(app: &AppHandle) -> Value {
                     .map_or(0, |name| state.isolation.count_for(name));
                 row["parked"] = json!(parked);
                 state.desks.describe(row, &screens, &apps);
+                if let Some(windows) = row["name"].as_str().and_then(|key| tiler.zone_windows(key))
+                {
+                    row["zoneWindows"] = json!(
+                        windows
+                            .into_iter()
+                            .filter_map(|(window, zone)| {
+                                let (_, app) = apps.iter().find(|(id, _)| *id == window)?;
+                                Some(json!({"zone": zone, "app":app}))
+                            })
+                            .collect::<Vec<_>>()
+                    );
+                }
             }
         }
         status["actionResults"] = manager
@@ -1047,6 +1070,7 @@ fn describe(
     }
     json!({
         "name": desk.name, "color": desk.color, "layout": desk.layout,
+        "zoneLayout": desk.zone_layout, "displayLayouts": desk.display_layouts,
         "display": overrides.and_then(|value| value.get(&desk.name)).and_then(Value::as_str).unwrap_or_default(),
         "enter": desk.enter, "leave": desk.leave,
         "keys": keys, "benches": benches, "commands": commands,

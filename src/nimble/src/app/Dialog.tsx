@@ -11,11 +11,13 @@ interface Props {
   below?: ReactNode;
   top?: boolean;
   scrimCloses?: boolean;
+  headerActions?: ReactNode;
+  onKeyDown?: (event: KeyboardEvent) => void;
 }
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true }: Props) {
+export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
@@ -31,6 +33,8 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
   }, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
+    handleKey?.(event);
+    if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.stopPropagation();
       close.current();
@@ -61,6 +65,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2 id={titleId}>{title}</h2>
           </div>
+          {headerActions}
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => close.current()}>
             <Icon name="x" />
           </button>

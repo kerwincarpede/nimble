@@ -307,6 +307,19 @@ impl Desks {
                 .iter()
                 .filter_map(|d| Some((d.name.clone(), d.layout?)))
                 .collect(),
+            zone_layouts: self
+                .config
+                .named
+                .iter()
+                .filter_map(|d| Some((d.name.clone(), d.zone_layout.clone()?)))
+                .collect(),
+            display_layouts: self
+                .config
+                .named
+                .iter()
+                .filter(|d| !d.display_layouts.is_empty())
+                .map(|d| (d.name.clone(), d.display_layouts.clone()))
+                .collect(),
         }
     }
 
@@ -1069,6 +1082,8 @@ mod tests {
                 display: name.into(),
                 color: None,
                 layout: None,
+                zone_layout: None,
+                display_layouts: Default::default(),
                 enter: Vec::new(),
                 leave: Vec::new(),
             }

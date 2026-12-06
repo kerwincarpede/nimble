@@ -11,6 +11,7 @@ import type { SystemReading } from "../bar/system/api";
 import type { DropZoneState } from "../dropzone/DropZoneWindow";
 import type { HighlightRequest, HighlightResults } from "../focus/api";
 import type { LeaderRequest, LeaderResults } from "../leader/api";
+import type { ZoneOverlayInput, ZoneOverlayResult, ZoneOverlayState } from "../live-workspaces/zones/api";
 import type { LiveWorkspaceRequest, LiveWorkspaceResults } from "../live-workspaces/api";
 import type { RuntimeRequest, RuntimeResults } from "../runtime/api";
 import type { WorkspaceRequest, WorkspaceResults } from "../workspace/api";
@@ -61,6 +62,10 @@ type Commands = {
   leader_request: RequestCommand<LeaderRequest, LeaderResults>;
   workspace_request: RequestCommand<WorkspaceRequest, WorkspaceResults>;
   highlight_request: RequestCommand<HighlightRequest, HighlightResults>;
+  zone_overlay_open: (args: { input: ZoneOverlayInput; onFinish: Channel<ZoneOverlayResult> }) => null;
+  zone_overlay_state: () => ZoneOverlayState;
+  zone_overlay_finish: (args: { result: ZoneOverlayResult }) => null;
+  zone_overlay_cancel: () => null;
   dropzone_state: (args: { label: string }) => DropZoneState;
   "plugin:event|listen": () => number;
   "plugin:event|unlisten": () => null;

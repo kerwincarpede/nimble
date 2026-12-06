@@ -8,6 +8,8 @@ pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
 pub mod tree;
+pub(crate) mod zone_overlay;
+pub mod zones;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -57,6 +59,8 @@ pub struct DeskView {
     pub displays: BTreeMap<String, String>,
     pub selected: BTreeMap<String, String>,
     pub layouts: BTreeMap<String, tree::Mode>,
+    pub zone_layouts: BTreeMap<String, String>,
+    pub display_layouts: BTreeMap<String, BTreeMap<String, zones::ZoneSettings>>,
 }
 
 impl DeskView {
@@ -131,6 +135,8 @@ pub struct Engine {
     trees: BTreeMap<String, Container>,
     /// The layout each tree's display had when it was last checked, so a move to a display with another layout re-modes the tree.
     tree_layouts: BTreeMap<String, tree::Mode>,
+    active_zones: BTreeMap<String, zones::ZoneLayout>,
+    zone_assignments: BTreeMap<String, zones::Assignments>,
     windows: BTreeMap<WindowId, Tracked>,
     areas: BTreeMap<String, (String, Rect, InnerGaps)>,
     config: Option<TilingConfig>,
@@ -255,14 +261,44 @@ impl Engine {
     }
 
     fn layout_for(&self, screens: &[Screen], config: &TilingConfig, key: &str) -> tree::Mode {
-        if let Some(layout) = self.desks.layouts.get(key) {
-            return *layout;
-        }
         let display = self.desks.display(key);
-        screens
-            .iter()
-            .find(|s| s.id == display)
-            .map_or(config.layout, |s| config.layout_for(&s.id, &s.name))
+        self.desks
+            .display_layouts
+            .get(key)
+            .and_then(|levels| levels.get(display))
+            .and_then(|level| level.layout)
+            .or_else(|| self.desks.layouts.get(key).copied())
+            .unwrap_or_else(|| {
+                screens
+                    .iter()
+                    .find(|s| s.id == display)
+                    .map_or(config.layout, |s| config.layout_for(&s.id, &s.name))
+            })
+    }
+
+    fn zone_layout_for(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+    ) -> zones::ZoneLayout {
+        let display = self.desks.display(key);
+        let id = self
+            .desks
+            .display_layouts
+            .get(key)
+            .and_then(|levels| levels.get(display))
+            .and_then(|level| level.zone_layout.as_deref())
+            .or_else(|| self.desks.zone_layouts.get(key).map(String::as_str))
+            .or_else(|| {
+                screens
+                    .iter()
+                    .find(|s| s.id == display)
+                    .and_then(|s| config.zone_layout_id(&s.id, &s.name))
+            })
+            .or(config.zone_layout.as_deref());
+        id.and_then(|id| config.zones_by_id(id))
+            .unwrap_or_else(|| zones::preset("halves").expect("Halves is a built-in layout"))
     }
 
     /// Gives each tree its display's layout when the display it resolves to now has another layout than before,
@@ -288,6 +324,9 @@ impl Engine {
     }
 
     fn leave(&mut self, screens: &[Screen], id: WindowId, key: &str) {
+        if let Some(assigned) = self.zone_assignments.get_mut(key) {
+            assigned.remove(&id);
+        }
         let orientation = self.orientation(screens, key);
         if let Some(tree) = self.trees.get_mut(key) {
             tree.remove(id, orientation);
@@ -393,6 +432,8 @@ impl Engine {
             .collect();
         for key in gone {
             self.tree_layouts.remove(&key);
+            self.zone_assignments.remove(&key);
+            self.active_zones.remove(&key);
             if let Some(tree) = self.trees.remove(&key) {
                 for window in tree.windows() {
                     if let Some(tracked) = self.windows.get_mut(&window) {
@@ -574,6 +615,10 @@ impl Engine {
                 dirty.insert(key);
                 continue;
             }
+            let zoned = self
+                .trees
+                .get(&key)
+                .is_some_and(|tree| tree.mode == tree::Mode::Zones);
             let Some(target) = tracked.target else {
                 dirty.insert(key);
                 continue;
@@ -596,6 +641,10 @@ impl Engine {
                 tracked.target = None;
                 let drop = self.take_drop(id);
                 let resized = drop.is_none() && resized(window.frame, target);
+                if resized && zoned && self.desks.display(&key) == here {
+                    dirty.insert(key);
+                    continue;
+                }
                 if resized
                     && self.desks.display(&key) == here
                     && self.fullscreen.get(&key) != Some(&id)
@@ -615,7 +664,8 @@ impl Engine {
                     dirty.insert(key);
                     continue;
                 }
-                if self.fullscreen.get(&key) != Some(&id)
+                if !zoned
+                    && self.fullscreen.get(&key) != Some(&id)
                     && let Some(hit) = drop.as_ref().and_then(|drop| drop.hit)
                 {
                     let moved = self.drop_on(screens, config, id, &key, hit);
@@ -655,6 +705,10 @@ impl Engine {
                 }
                 if least != before {
                     self.minimums.insert(id, least);
+                    if zoned {
+                        dirty.insert(key);
+                        continue;
+                    }
                     let minimums = &self.minimums;
                     if let (Some(tree), Some((_, area, inner))) =
                         (self.trees.get_mut(&key), self.areas.get(&key))
@@ -706,13 +760,17 @@ impl Engine {
             let mode = self.layout_for(screens, config, &next);
             join(&mut self.trees, &next, id, mode);
         }
-        if let Some(focus) = self.focus
+        let previous_focus = if let Some(focus) = self.focus
             && let Some(key) = self.windows.get(&focus).and_then(|t| t.tree.clone())
-            && self.tree_focus.insert(key.clone(), focus) != Some(focus)
-            && self.trees.get(&key).is_some_and(Container::has_accordion)
         {
-            dirty.insert(key);
-        }
+            let before = self.tree_focus.insert(key.clone(), focus);
+            if before != Some(focus) && self.trees.get(&key).is_some_and(Container::has_accordion) {
+                dirty.insert(key.clone());
+            }
+            Some((key, before))
+        } else {
+            None
+        };
 
         let keys: Vec<String> = self.trees.keys().cloned().collect();
         for key in keys {
@@ -723,6 +781,19 @@ impl Engine {
                 .filter(|_| self.desks.shown(&key))
             {
                 Some(screen) => {
+                    if self
+                        .trees
+                        .get(&key)
+                        .is_some_and(|tree| tree.mode == tree::Mode::Zones)
+                    {
+                        let layout = self.zone_layout_for(screens, config, &key);
+                        if self.active_zones.get(&key) != Some(&layout) {
+                            self.active_zones.insert(key.clone(), layout);
+                            dirty.insert(key.clone());
+                        }
+                    } else {
+                        self.active_zones.remove(&key);
+                    }
                     let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
                     let inner = config.inner_for(&screen.id, &screen.name);
                     let placed = (display, area, inner);
@@ -756,7 +827,29 @@ impl Engine {
                 .get(&key)
                 .copied()
                 .filter(|id| tree.holds(*id));
-            for (id, frame) in tree.frames(*area, *inner, config.accordion_padding, focus) {
+            let zone_layout = self
+                .active_zones
+                .get(&key)
+                .filter(|_| tree.mode == tree::Mode::Zones);
+            let frames = if let Some(layout) = zone_layout {
+                let orientation = self.orientation(screens, &key);
+                let assigned = self.zone_assignments.entry(key.clone()).or_default();
+                let prior = previous_focus
+                    .as_ref()
+                    .filter(|(tree, _)| tree == &key)
+                    .and_then(|(_, focus)| *focus);
+                layout.frames(
+                    assigned,
+                    &tree.windows(),
+                    [focus, prior],
+                    *area,
+                    *inner,
+                    orientation,
+                )
+            } else {
+                tree.frames(*area, *inner, config.accordion_padding, focus)
+            };
+            for (id, frame) in frames {
                 if self.parked.contains(&id) {
                     continue;
                 }
@@ -765,6 +858,10 @@ impl Engine {
                 };
                 let frame = if self.fullscreen.get(&key) == Some(&id) {
                     *area
+                } else if zone_layout.is_some() {
+                    self.minimums
+                        .get(&id)
+                        .map_or(frame, |&minimum| zones::fit_minimum(frame, *area, minimum))
                 } else {
                     frame
                 };
@@ -794,6 +891,10 @@ impl Engine {
         }
         self.trees.retain(|_, tree| !tree.children.is_empty());
         self.areas.retain(|key, _| self.trees.contains_key(key));
+        self.active_zones
+            .retain(|key, _| self.trees.contains_key(key));
+        self.zone_assignments
+            .retain(|key, assignments| !assignments.is_empty() && self.trees.contains_key(key));
         self.tree_focus
             .retain(|key, _| self.trees.contains_key(key));
         moves.sort_by_key(|m| m.id);
@@ -804,7 +905,7 @@ impl Engine {
     fn tiles(&self) -> Vec<(WindowId, Rect)> {
         self.trees
             .iter()
-            .filter(|(key, _)| self.areas.contains_key(*key))
+            .filter(|(key, tree)| tree.mode != tree::Mode::Zones && self.areas.contains_key(*key))
             .flat_map(|(key, tree)| {
                 tree.windows().into_iter().filter_map(move |id| {
                     let tracked = self.windows.get(&id)?;
@@ -845,7 +946,14 @@ impl Engine {
         self.is_drag(id, frame).then(|| Drop {
             id,
             point: (x, y),
-            hit: dropzone::hit(&self.tiles(), id, x, y, frontmost),
+            hit: (!self
+                .windows
+                .get(&id)
+                .and_then(|window| window.tree.as_ref())
+                .and_then(|key| self.trees.get(key))
+                .is_some_and(|tree| tree.mode == tree::Mode::Zones))
+            .then(|| dropzone::hit(&self.tiles(), id, x, y, frontmost))
+            .flatten(),
             at: std::time::Instant::now(),
         })
     }
@@ -1379,6 +1487,18 @@ impl Tiler {
         if let Some(area) = engine.areas.remove(old) {
             engine.areas.insert(new.into(), area);
         }
+        if let Some(assigned) = engine.zone_assignments.remove(old) {
+            engine.zone_assignments.insert(new.into(), assigned);
+        }
+        if let Some(focus) = engine.tree_focus.remove(old) {
+            engine.tree_focus.insert(new.into(), focus);
+        }
+        if let Some(layout) = engine.tree_layouts.remove(old) {
+            engine.tree_layouts.insert(new.into(), layout);
+        }
+        if let Some(active) = engine.active_zones.remove(old) {
+            engine.active_zones.insert(new.into(), active);
+        }
         if let Some(window) = engine.fullscreen.remove(old) {
             engine.fullscreen.insert(new.into(), window);
         }
@@ -1426,6 +1546,24 @@ impl Tiler {
             }
         }
         apps
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn zone_windows(&self, key: &str) -> Option<Vec<(WindowId, &str)>> {
+        let tree = self.engine.trees.get(key)?;
+        if tree.mode != tree::Mode::Zones {
+            return None;
+        }
+        let assigned = self.engine.zone_assignments.get(key)?;
+        let mut windows = tree.windows();
+        let focused = self.engine.tree_focus.get(key).copied();
+        windows.sort_by_key(|id| Some(*id) != focused);
+        Some(
+            windows
+                .into_iter()
+                .filter_map(|id| Some((id, assigned.get(&id)?.as_str())))
+                .collect(),
+        )
     }
 
     #[cfg(unix)]
@@ -1798,6 +1936,9 @@ impl Tiler {
                             .any(|id| !self.engine.parked.contains(&id) && !stale.contains(&id))
                 })
                 .ok_or("No tiled windows in this Workspace.")?;
+            if tree.mode == tree::Mode::Zones {
+                return Err("Change the layout in the zone editor.".into());
+            }
             tree.toggle_mode();
             key
         } else {
@@ -1957,6 +2098,29 @@ impl Tiler {
                         self.engine.fullscreen.insert(key.clone(), id);
                     }
                 }
+                actions::Action::Focus(direction) if tree.mode == tree::Mode::Zones => {
+                    let frames = tree
+                        .windows()
+                        .into_iter()
+                        .filter_map(|window| {
+                            (!self.engine.parked.contains(&window))
+                                .then(|| {
+                                    self.engine
+                                        .windows
+                                        .get(&window)?
+                                        .target
+                                        .map(|frame| (window, frame))
+                                })
+                                .flatten()
+                        })
+                        .collect::<Vec<_>>();
+                    let target = actions::neighbour(&frames, id, direction)
+                        .ok_or("No tiled window in that direction.")?;
+                    self.desktop.focus(target)?;
+                    self.engine.focus = Some(target);
+                    self.engine.tree_focus.insert(key, target);
+                    return Ok(());
+                }
                 _ => {
                     if let Some(target) =
                         tree.edit(action, id, area, gap, config.accordion_padding)?
@@ -1969,6 +2133,9 @@ impl Tiler {
                         self.desktop.focus(target)?;
                         self.engine.focus = Some(target);
                         if !accordion {
+                            if tree.mode == tree::Mode::Zones {
+                                self.engine.tree_focus.insert(key, target);
+                            }
                             return Ok(());
                         }
                     } else {
@@ -2822,7 +2989,121 @@ mod tests {
             displays: owned(displays),
             selected: owned(selected),
             layouts: BTreeMap::new(),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn zones_fill_empty_slots_then_stack_in_the_focused_zone() {
+        let config = TilingConfig {
+            layout: tree::Mode::Zones,
+            ..TilingConfig::default()
+        };
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let mut engine = Engine::default();
+        let mut windows = vec![
+            window(1, "Notes", rect(0, 20, 50, 50)),
+            window(2, "Editor", rect(50, 20, 50, 50)),
+        ];
+        let initial = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            initial,
+            vec![
+                Move {
+                    id: 1,
+                    frame: rect(10, 10, 586, 780)
+                },
+                Move {
+                    id: 2,
+                    frame: rect(604, 10, 586, 780)
+                },
+            ]
+        );
+        for m in &initial {
+            windows
+                .iter_mut()
+                .find(|window| window.id == m.id)
+                .unwrap()
+                .frame = m.frame;
+        }
+        engine.focus = Some(2);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        windows.push(window(3, "Mail", rect(100, 20, 50, 50)));
+        engine.focus = Some(3);
+        let third = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            third,
+            vec![Move {
+                id: 3,
+                frame: initial[1].frame
+            }]
+        );
+        windows[2].frame = third[0].frame;
+        windows.remove(0);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(
+            engine.zone_assignments["A"]
+                .values()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            1
+        );
+        windows.push(window(4, "Terminal", rect(100, 20, 50, 50)));
+        assert_eq!(
+            engine.step(&screens, &windows, &config),
+            vec![Move {
+                id: 4,
+                frame: initial[0].frame
+            }]
+        );
+    }
+
+    #[test]
+    fn workspace_zones_refit_and_resume_display_overrides_after_reconnecting() {
+        let config = TilingConfig {
+            layout: tree::Mode::Accordion,
+            zone_layout: Some("halves".into()),
+            ..TilingConfig::default()
+        };
+        let laptop = screen("A", "Built-in", rect(0, 0, 1200, 800), true);
+        let desk = screen("B", "Desk", rect(1200, 0, 1500, 900), false);
+        let mut engine = Engine::default();
+        engine.desks = desks(&[(1, "Docs")], &[("Docs", "B")], &[("B", "Docs")]);
+        engine
+            .desks
+            .layouts
+            .insert("Docs".into(), tree::Mode::Zones);
+        engine
+            .desks
+            .zone_layouts
+            .insert("Docs".into(), "thirds".into());
+        engine.desks.display_layouts.insert(
+            "Docs".into(),
+            BTreeMap::from([(
+                "B".into(),
+                zones::ZoneSettings {
+                    layout: None,
+                    zone_layout: Some("main-and-sides".into()),
+                },
+            )]),
+        );
+        let mut observed = [window(1, "Notes", rect(1300, 0, 100, 100))];
+        let first = engine.step(&[laptop.clone(), desk.clone()], &observed, &config);
+        assert_eq!(engine.active_zones["Docs"].id, "main-and-sides");
+        observed[0].frame = first[0].frame;
+        engine.desks.displays.insert("Docs".into(), "A".into());
+        engine.desks.selected = BTreeMap::from([("A".into(), "Docs".into())]);
+        let fallback = engine.step(std::slice::from_ref(&laptop), &observed, &config);
+        assert_eq!(engine.active_zones["Docs"].id, "thirds");
+        assert!(
+            laptop
+                .work_area
+                .contains(fallback[0].frame.x, fallback[0].frame.y)
+        );
+        observed[0].frame = fallback[0].frame;
+        engine.desks.displays.insert("Docs".into(), "B".into());
+        engine.desks.selected = BTreeMap::from([("B".into(), "Docs".into())]);
+        assert_eq!(engine.step(&[laptop, desk], &observed, &config), first);
     }
 
     #[cfg(unix)]

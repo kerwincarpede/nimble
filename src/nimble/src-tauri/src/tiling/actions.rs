@@ -152,7 +152,11 @@ impl DeskCommand {
     }
 }
 
-fn neighbour(frames: &[(WindowId, Rect)], id: WindowId, dir: Direction) -> Option<WindowId> {
+pub(super) fn neighbour(
+    frames: &[(WindowId, Rect)],
+    id: WindowId,
+    dir: Direction,
+) -> Option<WindowId> {
     let (_, frame) = frames.iter().find(|(w, _)| *w == id)?;
     let (x, y) = frame.centre();
     frames
@@ -245,6 +249,7 @@ impl Container {
         self.mode = match self.mode {
             Mode::Tiles => Mode::Accordion,
             Mode::Accordion => Mode::Tiles,
+            Mode::Zones => Mode::Zones,
         };
     }
 
@@ -257,6 +262,9 @@ impl Container {
         padding: i32,
     ) -> Result<Option<WindowId>, String> {
         use Action::*;
+        if self.mode == Mode::Zones && !matches!(action, Next | Previous) {
+            return Err("Change this layout in the zone editor.".into());
+        }
         let orientation = Orientation::automatic(area);
         let frames = self.frames(area, gap, padding, Some(id));
         let ids = self.windows();

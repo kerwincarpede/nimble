@@ -1,0 +1,177 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { HostContext } from "../../app/platform";
+import { mockCommands } from "../../test/mockCommands";
+import type { NamedWorkspace, WorkspaceSnapshot } from "../api";
+import { savedLayoutUsages } from "./commit";
+import { changeDraft, resolveDraft } from "./draft";
+import { HALVES } from "./presets";
+import { DEFAULT_LEVEL, resolveZones } from "./settings";
+import ZoneEditor from "./ZoneEditor";
+import ZoneOverlayWindow from "./ZoneOverlayWindow";
+import type { ZoneOverlayState } from "./api";
+
+const home = { id: "built-in", name: "Built-in", primary: true, workArea: { x: 0, y: 0, width: 1600, height: 1000 }, availableArea: { x: 0, y: 32, width: 1600, height: 968 } };
+const external = { id: "external", name: "Studio", workArea: { x: -1600, y: 0, width: 1600, height: 900 } };
+const docs: NamedWorkspace = { name: "Docs", display: external.id, color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
+const saved = { id: "desk", name: "Desk", zones: HALVES.zones };
+const base: WorkspaceSnapshot = {
+  folder: "/nimble", revision: "r1", problem: null, notice: null, upgraded: false, upgradeError: null,
+  benches: [], overlay: "", leaderKeys: [], workspaces: [docs],
+  status: { ownership: "disabled", displays: [home, external], knownDisplays: [{ id: "away", name: "Away" }] },
+  tiling: { layout: "tiles" },
+};
+
+describe("zone settings", () => {
+  it("inherits the layout and the named zones from separate levels, including when a display disconnects", () => {
+    const rows = [{ ...docs, layout: "zones" as const, zoneLayout: "thirds", displayLayouts: { [external.id]: { zoneLayout: saved.id } } }];
+    const settings = { layout: "accordion" as const, zoneLayouts: [saved], displays: [{ id: external.id, layout: "tiles" as const, zoneLayout: "halves" }] };
+    const context = { workspace: docs.name, display: external.id };
+    const snapshot = { ...base, workspaces: rows, tiling: settings };
+    expect(resolveZones(context, settings, rows, base.status.displays)).toMatchObject({ layout: "zones", layoutSource: { workspace: docs.name, display: null }, zones: saved, zoneSource: context });
+    expect(resolveZones({ ...context, display: home.id }, settings, rows, [home]).zones.id).toBe("thirds");
+    const draft = changeDraft([], context, { zoneLayout: null });
+    expect(resolveDraft(draft, context, snapshot, base.status.displays).zones.id).toBe("thirds");
+    expect(resolveDraft(changeDraft(draft, context, { layout: "tiles" }), context, snapshot, base.status.displays).layout).toBe("tiles");
+  });
+
+  it("inherits when matching by display name is ambiguous", () => {
+    const other = { ...external, id: "same-name" };
+    const settings = { zoneLayout: "thirds", displays: [{ name: external.name, zoneLayout: "halves" }] };
+    expect(resolveZones({ workspace: null, display: external.id }, settings, [], [external, other]).zones.id).toBe("thirds");
+    expect(resolveZones({ workspace: null, display: external.id }, settings, [], [external]).zones.id).toBe("halves");
+  });
+});
+
+describe("zone editor", () => {
+  it("uses the two pickers, stores the preset independently and applies once", async () => {
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    render(<ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Workspace bar")).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Workspace, every Workspace" }));
+    const workspaceMenu = within(dialog).getByRole("listbox", { name: "Workspace" });
+    const every = within(workspaceMenu).getByRole("option", { name: "Every Workspace" });
+    expect(every).toHaveFocus();
+    fireEvent.keyDown(every, { key: "ArrowDown" });
+    const docsOption = within(workspaceMenu).getByRole("option", { name: "Docs" });
+    expect(docsOption).toHaveFocus();
+    fireEvent.click(docsOption);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Display, every display" }));
+    const displayMenu = within(dialog).getByRole("listbox", { name: "Display" });
+    expect(within(displayMenu).getByRole("option", { name: /Away/ })).toHaveTextContent("Not connected");
+    fireEvent.keyDown(within(displayMenu).getByRole("option", { name: "Every display" }), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Display, every display" }));
+    fireEvent.click(within(dialog).getByRole("option", { name: "Studio" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Thirds" }));
+    expect(within(dialog).getByRole("switch", { name: "Use zones" })).not.toBeChecked();
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls[0][1]).toEqual({
+      layouts: [],
+      levels: [{ workspace: docs.name, display: external.id, settings: { zoneLayout: "thirds" } }],
+    });
+  });
+
+  it("edits point sizes, supports keyboard, undo and redo, and discards on Escape", () => {
+    const close = vi.fn();
+    const apply = vi.fn();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={apply} onClose={close} />);
+    const dialog = screen.getByRole("dialog");
+    const area = within(dialog);
+    fireEvent.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    expect(area.getByRole("heading", { name: "Zone 1" })).toBeVisible();
+    const width = area.getByRole("spinbutton", { name: "Width" });
+    fireEvent.change(width, { target: { value: "900" } });
+    fireEvent.blur(width);
+    expect(area.getByRole("button", { name: /^Zone 1, 900 by/ })).toBeVisible();
+    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1, 900 by/ }), { key: "h" });
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    fireEvent.click(area.getByRole("button", { name: "Undo" }));
+    expect(area.queryByRole("button", { name: /^Zone 3,/ })).toBeNull();
+    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1,/ }), { key: "Z", ctrlKey: true, shiftKey: true });
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1,/ }), { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it.each(["Only Built-in", "Change all 3"])("asks before changing a shared layout and honours %s", async (choice) => {
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { ...base, workspaces: [{ ...docs, zoneLayout: saved.id }], tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
+    expect(savedLayoutUsages(saved.id, snapshot, snapshot.status.displays)).toEqual(["Default", "Docs"]);
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Top and bottom" }));
+    fireEvent.click(dialog.getByRole("switch", { name: "Use zones" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+    expect(dialog.getByText("Desk is also used by Default and Docs.")).toBeVisible();
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: choice }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    const [, batch, undo] = onApply.mock.calls[0];
+    expect(batch.layouts[0].value.zones).toHaveLength(3);
+    expect(batch.levels[0].settings.layout).toBe("zones");
+    if (choice.startsWith("Only")) {
+      expect(batch.layouts[0].id).not.toBe(saved.id);
+      expect(batch.layouts[0].value.name).toBe("Desk for Built-in");
+      expect(undo.layouts[0].value).toBeNull();
+    } else {
+      expect(batch.layouts[0].id).toBe(saved.id);
+      expect(undo.layouts[0].value).toBe(saved);
+    }
+  });
+
+  it("keeps the draft open after an Apply error and blocks the Wayland overlay", async () => {
+    const close = vi.fn();
+    render(<HostContext.Provider value={{ platform: "linux", wayland: true }}>
+      <ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn().mockRejectedValue("Changed on disk")} onClose={close} />
+    </HostContext.Provider>);
+    expect(screen.getByRole("button", { name: "Edit on Built-in" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("switch", { name: "Use zones" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Changed on disk");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("edit on a display", () => {
+  const state: ZoneOverlayState = {
+    input: { display: home.id, title: "Zones for Built-in", layout: HALVES, saved: [], edited: false,
+      gaps: { top: 10, right: 10, bottom: 10, left: 10, vertical: 8, horizontal: 8 } },
+    workArea: home.workArea, availableArea: home.availableArea,
+    windows: [
+      { app: "Mail", frame: { x: 10, y: 42, width: 1000, height: 930 } },
+      { app: "Zed", frame: { x: 1020, y: 42, width: 560, height: 930 } },
+    ],
+  };
+
+  it("uses live reference proportions, moves the toolbar and sends the draft with Done", async () => {
+    const finish = vi.fn(() => null);
+    mockCommands({ zone_overlay_state: () => state, zone_overlay_finish: finish });
+    render(<ZoneOverlayWindow />);
+    fireEvent.click(await screen.findByRole("button", { name: "From my windows" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Tint" }), { target: { value: 55 } });
+    fireEvent.click(screen.getByRole("button", { name: "Move toolbar to bottom" }));
+    expect(screen.getByRole("button", { name: "Move toolbar to top" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Zone 1,/ }));
+    expect(screen.getByRole("spinbutton", { name: "Width" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "done", layoutId: "halves", zones: expect.any(Array) } }));
+  });
+
+  it("has no reference-window button on other platforms and Escape cancels", async () => {
+    const finish = vi.fn(() => null);
+    mockCommands({ zone_overlay_state: () => ({ ...state, windows: null }), zone_overlay_finish: finish });
+    render(<ZoneOverlayWindow />);
+    const done = await screen.findByRole("button", { name: "Done" });
+    expect(screen.queryByRole("button", { name: "From my windows" })).toBeNull();
+    fireEvent.keyDown(done, { key: "Escape" });
+    await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "cancelled" } }));
+  });
+});

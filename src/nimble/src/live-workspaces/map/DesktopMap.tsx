@@ -9,7 +9,9 @@ import type { TilingSettings } from "../tiling";
 import WorkspaceKeys from "./WorkspaceKeys";
 import MapActions from "./MapActions";
 import type { NotConnected } from "./remembered";
-import { displayLayout, placeDisplays, sampleWindows } from "./layout";
+import { displayLayout, mapZones, MAX_DRAWN, placeDisplays, sampleWindows } from "./layout";
+
+import { resolveZones } from "../zones/settings";
 
 export interface DesktopMapProps {
   status: ManagementStatus;
@@ -99,14 +101,30 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
         <div className="map-canvas">
           {placed.map(({ display, rect, portrait, bar }) => {
             const shelf = owners.filter(({ id }) => id.display?.id === display.id);
-            const showing = shelf.find(({ id }) => id.state?.focused) ?? shelf.find(({ id }) => id.state?.active);
+            const active = shelf.find(({ id }) => id.state?.focused) ?? shelf.find(({ id }) => id.state?.active);
+            const chosen = selection.kind === "workspace" ? shelf.find(({ row }) => row.name === selection.workspace) : undefined;
+            const showing = chosen ?? active;
             const apps = live ? showing?.id.state?.apps ?? (showing ? [] : undefined) : undefined;
-            const { layout: displayDefault, gap } = displayLayout(tiling, display, status.displays);
-            const layout = showing?.row.layout ?? displayDefault;
+            const { gap } = displayLayout(tiling, display, status.displays);
+            const { layout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, status.displays);
             const barHeight = macos ? Math.max(14, Math.round(rect.height * 0.07)) : 0;
             const area = { x: 0, y: 0, width: rect.width - 8, height: rect.height - 8 - barHeight };
-            const windows = sampleWindows(area, layout, Math.max(5, gap * 0.5 * scale), portrait || !!display.builtIn, apps?.length);
-            const more = apps ? apps.length - windows.length : 0;
+            const zones = layout === "zones" ? mapZones(layoutZones, display, tiling, status.displays, area) : [];
+            const count = Math.min(MAX_DRAWN, apps?.length ?? (portrait || display.builtIn ? 2 : 3));
+            const occupants = live ? showing?.id.state?.zoneWindows : undefined;
+            const groups = zones.map((zone, index) => (occupants
+              ? occupants.filter(({ zone: id }) => id === zone.id).map(({ app }) => app)
+              : Array.from({ length: index === 0 ? Number(count > 0) + Math.max(0, count - zones.length) : Number(count > index) },
+                (_, slot) => apps?.[slot === 0 ? index : zones.length + slot - 1] ?? "")));
+            const windows = layout === "zones"
+              ? zones.flatMap(({ frame }, index) => groups[index].length ? [{
+                frame: { x: frame.x + 2, y: frame.y + 2, width: Math.max(0, frame.width - 4), height: Math.max(0, frame.height - 4) },
+                app: groups[index][0], extra: groups[index].length - 1,
+                focus: occupants ? occupants[0]?.zone === zones[index].id : index === 0,
+              }] : [])
+              : sampleWindows(area, layout, Math.max(5, gap * 0.5 * scale), portrait || !!display.builtIn, apps?.length).map((frame, index, list) => ({
+                frame, app: apps?.[index] || (apps ? "Window" : ""), extra: index === list.length - 1 ? (apps?.length ?? list.length) - list.length : 0, focus: index === 0,
+              }));
             const focused = display === focusDisplay?.display;
             return (
               <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ width: Math.max(rect.width, 140), marginTop: rect.y }}>
@@ -131,12 +149,14 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
                     { height: barHeight }, bar === "full" ? "Workspace bar is off" : null))}
                   <div className="map-windows" style={{ height: area.height }}>
                     {part(`Layout on ${display.name}`, { kind: "layout", display: display.id }, "map-space")}
-                    {apps && !apps.length && <span className="map-empty">{showing ? `No windows on ${showing.row.name}` : "No windows"}</span>}
-                    {windows.map((window, index) => {
-                      const highlight = focused && index === 0;
-                      const style = { left: window.x, top: window.y, width: window.width, height: window.height };
-                      const app = apps?.[index] || (apps ? "Window" : "");
-                      const title = app ? <span className="map-window-app">{app}{index === windows.length - 1 && more > 0 ? ` +${more}` : ""}</span> : undefined;
+                    {zones.map(({ id, frame }, index) => <span key={id} className={`map-zone${groups[index].length ? "" : " empty"}`}
+                      role="img" aria-label={`Zone ${index + 1}${groups[index].length ? "" : ", empty"}`}
+                      style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}>{groups[index].length ? "" : index + 1}</span>)}
+                    {layout !== "zones" && apps && !apps.length && <span className="map-empty">{showing ? `No windows on ${showing.row.name}` : "No windows"}</span>}
+                    {windows.map(({ frame, app, extra, focus }, index) => {
+                      const highlight = focused && focus;
+                      const style = { left: frame.x, top: frame.y, width: frame.width, height: frame.height };
+                      const title = app ? <span className="map-window-app">{app}{extra > 0 ? ` +${extra}` : ""}</span> : undefined;
                       return highlight
                         ? part("Focus highlight", { kind: "focus" }, `map-window focus${paused ? " paused" : ""}`, style, title)
                         : <span key={index} className="map-window-wrap">{part(app ? `${app} window on ${display.name}` : `Sample window on ${display.name}`, { kind: "layout", display: display.id }, "map-window", style, title)}</span>;
@@ -147,7 +167,8 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
                 {display.builtIn ? <span className="map-base" style={{ width: rect.width + 24 }} aria-hidden="true" />
                   : <span className="map-stand" aria-hidden="true"><i /><b /></span>}
                 <div className="map-name"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}{display.builtIn && <span className="map-tag">Built-in</span>}
-                  <small>{display.workArea.width} × {display.workArea.height}</small></div>
+                  <small>{display.workArea.width} × {display.workArea.height}</small>
+                  {chosen && layout === "zones" && <span className="map-tag">{chosen.row.name}’s layout</span>}</div>
                 <ul className={`map-shelf${over === display.id ? " drop" : ""}`} aria-label={`Workspaces on ${display.name}`}
                   onDragOver={(event) => { if (dragging.current && onMove) { event.preventDefault(); setOver(display.id); } }}
                   onDragLeave={() => setOver(null)}

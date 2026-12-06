@@ -657,6 +657,8 @@ mod tests {
             display: String::new(),
             color: None,
             layout: None,
+            zone_layout: None,
+            display_layouts: Default::default(),
             enter,
             leave,
         }
