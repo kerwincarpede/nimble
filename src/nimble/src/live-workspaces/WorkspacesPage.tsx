@@ -314,13 +314,15 @@ export default function WorkspacesPage({ start = null }: {
       setFailure({ message: String(error), kind: "management" });
     }
   }, false);
-  const saveSettings: SetupProps["save"] = (update) => queue(async () => {
+  const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
     const base = latest.current;
     if (!base) return false;
-    const next = update(base.tiling ?? {});
+    const current = base.tiling ?? {};
+    const next = update(current, base);
+    if (next === current) return true;
     setFailure(null);
     try {
-      const { revision } = await saveTiling(next, base.revision);
+      const { revision } = await saveTiling(next, base.revision, options?.checkLeaderRevision);
       accept({ ...base, tiling: next, revision });
       setAnnouncement("Saved to tiling.toml.");
       void reload();
@@ -406,7 +408,9 @@ export default function WorkspacesPage({ start = null }: {
       case "layout":
       case "spacing": return <>
         <LayoutSetup {...setupProps}
-          openSpacing={() => document.getElementById("ws-accordion-title")?.focus()} openAppRules={() => showSetup("rules", "ws-rules-title")} />
+          openSpacing={() => document.getElementById("ws-accordion-title")?.focus()}
+          openAppRules={() => showSetup("rules", "ws-rules-title")}
+          openWindowKeys={() => showSetup("keys", "ws-window-keys-title")} />
         <SpacingSetup {...setupProps} saveStatus={null} />
       </>;
       case "keys": return <KeysSetup {...setupProps} />;

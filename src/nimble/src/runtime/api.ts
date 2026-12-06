@@ -4,7 +4,7 @@ import type { BackgroundStatus, ConfigFile, ConfigSnapshot, PermissionName, Perm
 export type RuntimeRequest =
   | { kind: "platform" }
   | { kind: "load" }
-  | { kind: "saveNamespace"; namespace: string; value: unknown; basedOn: string }
+  | { kind: "saveNamespace"; namespace: string; value: unknown; basedOn: string; checkLeaderRevision?: boolean }
   | { kind: "revision" }
   | { kind: "chooseFolder" }
   | { kind: "import"; basedOn: string }

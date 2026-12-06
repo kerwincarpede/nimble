@@ -339,8 +339,11 @@ export function suggestions(
     });
 }
 
-export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop: boolean): TilingSettings {
-  return plan.filter((step) => !step.skipped).reduce<TilingSettings | null>((next, step) => bind(next, step.cell, step.chord, stop), settings) ?? {};
+export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop: boolean, leaderKeys: { name: string; key: string }[], platform: Platform): TilingSettings {
+  return plan.reduce((next, { cell, chord, skipped }) => {
+    if (skipped || chordsFor(next, cell).length || assess(next, cell, chord, leaderKeys, platform).kind !== "ok") return next;
+    return bind(next, cell, chord, stop);
+  }, settings ?? {});
 }
 
 export function renumber(settings: TilingSettings | null, workspaces: string[]): { settings: TilingSettings; skipped: Planned[] } {

@@ -2296,7 +2296,7 @@ pub(crate) fn drop_zone_now() -> Result<
     Option<(
         crate::tiling::Rect,
         crate::tiling::dropzone::Zone,
-        Option<u32>,
+        crate::tiling::dropzone::OverlayOrder,
     )>,
     Busy,
 > {

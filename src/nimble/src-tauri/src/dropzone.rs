@@ -69,9 +69,9 @@ mod macos {
 
     use super::{LABEL_PREFIX, STATE_EVENT, states_for};
     use crate::tiling::Rect;
-    use crate::tiling::dropzone::Zone;
+    use crate::tiling::dropzone::{OverlayOrder, Zone};
 
-    static SHOWN: Mutex<Option<(Rect, Zone, Option<u64>)>> = Mutex::new(None);
+    static SHOWN: Mutex<Option<(Rect, Zone, OverlayOrder)>> = Mutex::new(None);
 
     static APP: OnceLock<AppHandle<tauri::Wry>> = OnceLock::new();
 
@@ -91,21 +91,20 @@ mod macos {
         } else {
             None
         };
-        let next = zone.map(|(rect, zone, below)| (rect, zone, below.map(u64::from)));
         {
             let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-            if *shown == next {
+            if *shown == zone {
                 return;
             }
-            *shown = next;
+            *shown = zone;
         }
         let handle = app.clone();
-        let zone = zone.map(|(rect, zone, _)| (rect, zone));
-        let below = next.and_then(|(_, _, below)| below);
-        let _ = app.run_on_main_thread(move || show(&handle, zone, below));
+        let _ = app.run_on_main_thread(move || show(&handle, zone));
     }
 
-    fn show<R: Runtime>(app: &AppHandle<R>, zone: Option<(Rect, Zone)>, below: Option<u64>) {
+    fn show<R: Runtime>(app: &AppHandle<R>, preview: Option<(Rect, Zone, OverlayOrder)>) {
+        let zone = preview.map(|(rect, zone, _)| (rect, zone));
+        let placement = preview.map_or(OverlayOrder::Front, |(_, _, order)| order);
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -152,7 +151,7 @@ mod macos {
                 swap: false,
             });
             let _ = window.emit_to(label.as_str(), STATE_EVENT, &payload);
-            order(mtm, &window, visible, below);
+            order(mtm, &window, visible, placement);
         }
     }
 
@@ -160,7 +159,7 @@ mod macos {
         _: MainThreadMarker,
         window: &WebviewWindow<R>,
         visible: bool,
-        below: Option<u64>,
+        placement: OverlayOrder,
     ) {
         let Ok(pointer) = window.ns_window() else {
             return;
@@ -174,9 +173,14 @@ mod macos {
             return;
         }
         ns.setLevel(0);
-        match below.and_then(|n| isize::try_from(n).ok()) {
-            Some(number) => ns.orderWindow_relativeTo(NSWindowOrderingMode::Below, number),
-            None => ns.orderFrontRegardless(),
+        match placement {
+            OverlayOrder::Above(number) => {
+                ns.orderWindow_relativeTo(NSWindowOrderingMode::Above, number as isize)
+            }
+            OverlayOrder::Below(number) => {
+                ns.orderWindow_relativeTo(NSWindowOrderingMode::Below, number as isize)
+            }
+            OverlayOrder::Front => ns.orderFrontRegardless(),
         }
     }
 }

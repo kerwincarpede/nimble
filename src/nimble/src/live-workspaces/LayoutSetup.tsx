@@ -1,25 +1,25 @@
 import LayoutPicker from "./LayoutPicker";
 import { keyLabel } from "../app/keys";
+import { chordsFor, type WindowCommand } from "./keyBindings";
 import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
 import { DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
 
-function commandKey(direct: Record<string, unknown>, command: string) {
-  return Object.entries(direct).find(([, value]) => value === command)?.[0];
-}
-
-export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules }: SetupProps & {
+export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys }: SetupProps & {
   openSpacing: () => void;
   openAppRules: () => void;
+  openWindowKeys: () => void;
 }) {
   const { platform } = useHost();
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
-  const direct = tiling.shortcuts?.direct ?? {};
-  const toggleKey = commandKey(direct, "toggle-layout");
-  const floatKey = commandKey(direct, "toggle-float");
+  const key = (command: WindowCommand) => chordsFor(tiling, { kind: "window", command })[0];
+  const toggleKey = key("toggle-layout");
+  const floatKey = key("toggle-float");
+  const previousKey = key("previous");
+  const nextKey = key("next");
   const floats = tiling.float?.length ?? 0;
   const animation = tiling.animation ?? {};
   const animate = animation.retile ?? false;
@@ -33,18 +33,22 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
       </header>
       <section className="ws-card" aria-labelledby="ws-layout-title">
         <h3 id="ws-layout-title">Default Layout</h3>
-        <p className="ws-muted">The default for every Workspace</p>
+        <p className="ws-muted">Used unless a display or Workspace has its own layout.</p>
         <LayoutPicker label="Default Layout" value={layout} disabled={disabled}
           onChange={(next) => void save((current) => ({ ...current, layout: next }))} />
         {layout === "accordion" && <p className="ws-muted">
           Accordion offset · {tiling.accordionPadding ?? DEFAULT_ACCORDION} pt{" "}
           <button type="button" className="ws-link" onClick={openSpacing}>Edit in Spacing</button>
         </p>}
-        <p className="ws-muted">
-          {toggleKey
-            ? <><kbd className="kc xs">{keyLabel(toggleKey, platform)}</kbd> switches the focused group between the two until management restarts. It doesn’t change this setting.</>
-            : "A toggle-layout key in tiling.toml switches the focused group between the two until management restarts, without changing this setting."}
-        </p>
+      </section>
+      <section className="ws-card" aria-labelledby="ws-layout-keys-title">
+        <h3 id="ws-layout-keys-title">Using layouts</h3>
+        <p>On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward.</p>
+        <ul className="ws-links">
+          <li>{toggleKey && <><kbd className="kc xs">{keyLabel(toggleKey, platform)}</kbd>{" "}</>}Switch the focused group between Tiles and Accordion without changing the saved default.</li>
+          <li>{previousKey && <><kbd className="kc xs">{keyLabel(previousKey, platform)}</kbd>{" "}</>}Previous window · {nextKey && <><kbd className="kc xs">{keyLabel(nextKey, platform)}</kbd>{" "}</>}Next window. These work even when Accordion windows fully overlap.</li>
+        </ul>
+        <button type="button" className="btn" onClick={openWindowKeys}>Set window keys</button>
       </section>
       <section className="ws-card" aria-labelledby="ws-animation-title">
         <h3 id="ws-animation-title">Animation</h3>

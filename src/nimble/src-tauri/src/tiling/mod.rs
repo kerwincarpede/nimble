@@ -800,6 +800,7 @@ impl Engine {
         moves
     }
 
+    #[cfg(any(unix, test))]
     fn tiles(&self) -> Vec<(WindowId, Rect)> {
         self.trees
             .iter()
@@ -833,18 +834,26 @@ impl Engine {
         self.held_move == Some(id)
     }
 
-    pub fn record_drop(&mut self, id: WindowId, frame: Rect, x: i32, y: i32) {
-        self.dropped = self.is_drag(id, frame).then(|| Drop {
+    #[cfg(any(unix, test))]
+    fn drag_at(
+        &self,
+        id: WindowId,
+        frame: Rect,
+        (x, y): (i32, i32),
+        frontmost: impl FnOnce(&[WindowId]) -> Option<WindowId>,
+    ) -> Option<Drop> {
+        self.is_drag(id, frame).then(|| Drop {
             id,
             point: (x, y),
-            hit: self.drop_hit(id, x, y),
+            hit: dropzone::hit(&self.tiles(), id, x, y, frontmost),
             at: std::time::Instant::now(),
-        });
-        self.held_move = None;
+        })
     }
 
-    fn drop_hit(&self, dragged: WindowId, x: i32, y: i32) -> Option<dropzone::Hit> {
-        dropzone::hit(&self.tiles(), dragged, x, y)
+    #[cfg(test)]
+    fn record_drop(&mut self, id: WindowId, frame: Rect, x: i32, y: i32) {
+        self.dropped = self.drag_at(id, frame, (x, y), |_| None);
+        self.held_move = None;
     }
 
     fn drop_on(
@@ -910,18 +919,12 @@ impl Engine {
         }
     }
 
-    pub fn drop_zone(
-        &self,
-        dragged: WindowId,
-        frame: Rect,
-        x: i32,
-        y: i32,
-    ) -> Option<dropzone::Hit> {
-        self.is_drag(dragged, frame)
-            .then(|| self.drop_hit(dragged, x, y))
-            .flatten()
+    #[cfg(test)]
+    fn drop_zone(&self, dragged: WindowId, frame: Rect, x: i32, y: i32) -> Option<dropzone::Hit> {
+        self.drag_at(dragged, frame, (x, y), |_| None)?.hit
     }
 
+    #[cfg(any(unix, test))]
     fn drag_target(&self, id: WindowId) -> Option<Rect> {
         let tracked = self.windows.get(&id)?;
         if tracked.tree.is_none() || self.parked.contains(&id) || self.gliding.contains(&id) {
@@ -930,6 +933,7 @@ impl Engine {
         tracked.target
     }
 
+    #[cfg(any(unix, test))]
     fn is_drag(&self, id: WindowId, frame: Rect) -> bool {
         self.drag_target(id).is_some_and(|target| {
             !frame.near(target, TOLERANCE)
@@ -1091,8 +1095,16 @@ pub trait Desktop: Send {
     fn window_number(&self, _: WindowId) -> Option<u32> {
         None
     }
+    #[cfg(unix)]
+    fn frontmost(&self, _: &[WindowId]) -> Option<WindowId> {
+        None
+    }
     fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
         Err("Window frame is unavailable.".into())
+    }
+    #[cfg(unix)]
+    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
+        self.live_frame(id).ok()
     }
     fn focus(&self, _: WindowId) -> Result<(), String> {
         Err("Focus is unavailable.".into())
@@ -1528,12 +1540,24 @@ impl Tiler {
 
     #[cfg(unix)]
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, Option<u32>)> {
-        let (x, y) = self.desktop.pointer()?;
-        let dragged = self.desktop.focused().ok()?;
-        let frame = self.drag_frame(dragged)?;
-        let hit = self.engine.drop_zone(dragged, frame, x, y)?;
-        Some((hit.rect, hit.zone, self.desktop.window_number(dragged)))
+    pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
+        use dropzone::OverlayOrder;
+        let drop = self.drag_at(self.desktop.pointer()?)?;
+        let hit = drop.hit?;
+        let order = match (
+            self.desktop.window_number(drop.id),
+            self.desktop.window_number(hit.target),
+        ) {
+            (Some(_), Some(target))
+                if self.desktop.frontmost(&[drop.id, hit.target]) == Some(hit.target) =>
+            {
+                OverlayOrder::Above(target)
+            }
+            (Some(dragged), _) => OverlayOrder::Below(dragged),
+            (None, Some(target)) => OverlayOrder::Above(target),
+            (None, None) => OverlayOrder::Front,
+        };
+        Some((hit.rect, hit.zone, order))
     }
 
     #[cfg(target_os = "macos")]
@@ -1549,32 +1573,27 @@ impl Tiler {
         };
         self.engine.drag_target(id).is_some()
             && self
+                .desktop
                 .drag_frame(id)
                 .is_some_and(|frame| self.engine.track_drag(id, frame))
     }
 
     #[cfg(unix)]
-    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
-        #[cfg(target_os = "macos")]
-        if let Some(frame) = self.desktop.window_number(id).and_then(macos::server_frame) {
-            return Some(frame);
-        }
-        self.desktop.live_frame(id).ok()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn record_drop(&mut self, point: Option<(i32, i32)>) {
+    fn drag_at(&self, point: (i32, i32)) -> Option<Drop> {
         let id = self
             .engine
             .held_move
-            .or_else(|| self.desktop.focused().ok());
-        if let (Some(id), Some((x, y))) = (id, point)
-            && let Some(frame) = self.drag_frame(id)
-        {
-            self.engine.record_drop(id, frame, x, y);
-        } else {
-            self.engine.held_move = None;
-        }
+            .or_else(|| self.desktop.focused().ok())?;
+        self.engine
+            .drag_at(id, self.desktop.drag_frame(id)?, point, |windows| {
+                self.desktop.frontmost(windows)
+            })
+    }
+
+    #[cfg(all(unix, any(test, target_os = "macos")))]
+    pub(crate) fn record_drop(&mut self, point: Option<(i32, i32)>) {
+        self.engine.dropped = point.and_then(|point| self.drag_at(point));
+        self.engine.held_move = None;
     }
 
     #[cfg(unix)]
@@ -4502,6 +4521,70 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_accordion_drag_uses_the_visible_tile_even_if_focus_changes() {
+        struct Dragging(Rect);
+        impl Desktop for Dragging {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(Vec::new())
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(2)
+            }
+            fn pointer(&self) -> Option<(i32, i32)> {
+                Some((500, 250))
+            }
+            fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+                assert!(matches!(candidates, [1, 2] | [3, 2]));
+                Some(2)
+            }
+            fn window_number(&self, id: WindowId) -> Option<u32> {
+                u32::try_from(id + 100).ok()
+            }
+            fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
+                assert_eq!(id, 3);
+                Ok(self.0)
+            }
+            fn apply(&mut self, _: &[Move]) {}
+        }
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let mut config = no_gaps();
+        config.layout = tree::Mode::Accordion;
+        let mut windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Mail", rect(0, 0, 100, 100)),
+            window(3, "Browser", rect(0, 0, 100, 100)),
+        ];
+        let mut engine = Engine::default();
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        windows[2].frame.x += 100;
+        assert!(engine.track_drag(3, windows[2].frame));
+        let expected = engine.windows[&2].target.unwrap();
+        let mut tiler = Tiler::new(Box::new(Dragging(windows[2].frame)));
+        tiler.engine = engine;
+        assert_eq!(
+            tiler.drop_zone_now(),
+            Some((
+                expected,
+                dropzone::Zone::Swap,
+                dropzone::OverlayOrder::Above(102)
+            ))
+        );
+        tiler.record_drop(Some((500, 250)));
+        assert!(tiler.engine.held_move.is_none());
+        assert_eq!(
+            tiler.engine.dropped.as_ref().unwrap().hit.unwrap().target,
+            2
+        );
+        tiler.engine.step(&screens, &windows, &config);
+        tiler.engine.step(&screens, &windows, &config);
+        assert_eq!(tiler.engine.trees["A"].windows(), [1, 3, 2]);
+        assert_eq!(tiler.engine.tree_focus.get("A"), Some(&3));
     }
 
     #[test]
