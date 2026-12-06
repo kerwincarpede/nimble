@@ -1446,12 +1446,17 @@ impl Manager {
             if let Some(runner) = self.action_runner.get() {
                 runner.clear_queued();
             }
-            if !self.tiler.lock().unwrap().has_placements() && !state.isolation.has_entries() {
+            if !state.isolation.has_entries() {
                 return Ok(());
             }
         }
         self.refresh();
-        self.recover(false)
+        self.state
+            .lock()
+            .unwrap()
+            .isolation_recovery_error
+            .clone()
+            .map_or(Ok(()), Err)
     }
 
     fn tick(
@@ -1659,6 +1664,15 @@ impl Manager {
             state.tiled = tiler.tiled();
             for (id, desk) in tiler.take_reassigned() {
                 state.desks.assign(id, &desk);
+            }
+            if action == Action::Layout
+                && let Err(error) = tiler.save_restart(
+                    &displays,
+                    state.desks.view(&displays),
+                    state.desks.focus().0,
+                )
+            {
+                eprintln!("Could not save the tiling layout after switching modes: {error}");
             }
             state.revision += 1;
             self.notify_changed();
@@ -3221,7 +3235,7 @@ mod tests {
             state.requested = true;
             true
         });
-        assert_eq!(manager.recover(false), Ok(()));
+        assert_eq!(manager.exit(), Ok(()));
         assert_eq!(snapshot(&manager)["ownership"], "disabled");
         assert!(manager.recover(true).is_err());
     }
@@ -3395,7 +3409,7 @@ mod tests {
     }
 
     #[test]
-    fn quitting_restores_onto_the_displays_connected_now() {
+    fn explicit_recovery_restores_onto_the_displays_connected_now() {
         let displays = Arc::new(Mutex::new(two_displays()));
         let observed = displays.clone();
         let manager = Manager::new(move || Observation {
@@ -3418,7 +3432,8 @@ mod tests {
             true
         });
         *displays.lock().unwrap() = json!([two_displays()[0]]);
-        manager.exit().unwrap();
+        manager.refresh();
+        manager.recover(false).unwrap();
         let last = *applied.lock().unwrap().last().unwrap();
         assert_eq!((last.frame.x, last.frame.y), (0, 0));
     }
@@ -4222,7 +4237,58 @@ mod tests {
     }
 
     #[test]
-    fn quitting_saves_workspace_membership_and_selection_before_restoring_frames() {
+    fn switching_layout_saves_window_positions_without_needing_to_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = dir.path().join("tiling-layout.json");
+        let journal = dir.path().join("desk-recovery.json");
+        let original = vec![
+            observed_win(1, "com.example.Editor", "Editor", 20, 50, 300, 300),
+            observed_win(2, "com.example.Editor", "Editor", 320, 50, 300, 300),
+        ];
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: original.clone(),
+            hidden_or_protected: Default::default(),
+            focused: None,
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: vec![isolated_topology()[0]],
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: json!([isolated_displays()[0]]),
+            ..observation()
+        }));
+        let start = || {
+            let manager = isolated_manager(desktop.clone(), obs.clone(), journal.clone());
+            manager.tiler.lock().unwrap().restart =
+                crate::tiling::restart::Restart::open(layout.clone());
+            manager
+        };
+
+        let old = start();
+        let mut config = rider_config(false);
+        old.tile(&mut config, || Ok(rider_config(false)));
+        let tiled = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
+        old.window_action(Action::Layout, &config).unwrap();
+        let accordion = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
+        assert_ne!(tiled, accordion);
+        assert!(layout.exists());
+        assert!(desktop.lock().unwrap().focused.is_none());
+        drop(old);
+
+        desktop.lock().unwrap().windows = original;
+        let new = start();
+        new.tile(&mut config, || Ok(rider_config(false)));
+        assert_eq!([frame_in(&desktop, 1), frame_in(&desktop, 2)], accordion);
+    }
+
+    #[test]
+    fn quitting_keeps_visible_tiles_and_recovers_hidden_windows_before_restart() {
         let dir = tempfile::tempdir().unwrap();
         let layout = dir.path().join("tiling-layout.json");
         let journal = dir.path().join("desk-recovery.json");
@@ -4260,14 +4326,36 @@ mod tests {
             state.desks.assign(2, "2");
             state
                 .desks
-                .restore_selection(&screens, &[("int".into(), "7".into())].into(), "2");
+                .restore_selection(&screens, &[("int".into(), "7".into())].into(), "1");
             true
         });
         old.tile(&mut config, || Ok(rider_config(false)));
-        assert_ne!(frame_in(&desktop, 2), second.frame);
+        let first_tile = frame_in(&desktop, 1);
+        old.desk_command("desk-switch", Some("2"), false).unwrap();
+        assert!(
+            old.state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(1)
+                .is_some()
+        );
+        let second_tile = frame_in(&desktop, 2);
+        assert_ne!(second_tile, second.frame);
+        desktop.lock().unwrap().written.clear();
+
         old.exit().unwrap();
-        assert_eq!(frame_in(&desktop, 1), first.frame);
-        assert_eq!(frame_in(&desktop, 2), second.frame);
+        assert_eq!(frame_in(&desktop, 1), first_tile);
+        assert_eq!(frame_in(&desktop, 2), second_tile);
+        assert!(
+            desktop
+                .lock()
+                .unwrap()
+                .written
+                .iter()
+                .all(|movement| movement.id == 1)
+        );
+        assert!(!old.state.lock().unwrap().isolation.has_entries());
         assert!(layout.exists());
 
         let new = start();

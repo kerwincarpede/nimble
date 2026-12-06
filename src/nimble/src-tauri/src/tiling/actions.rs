@@ -241,6 +241,13 @@ impl Container {
             }
         }
     }
+    pub(super) fn toggle_mode(&mut self) {
+        self.mode = match self.mode {
+            Mode::Tiles => Mode::Accordion,
+            Mode::Accordion => Mode::Tiles,
+        };
+    }
+
     pub(super) fn edit(
         &mut self,
         action: Action,
@@ -309,10 +316,7 @@ impl Container {
             }
             Layout => {
                 let (p, _, _) = self.parent_of(id, orientation).unwrap();
-                p.mode = match p.mode {
-                    Mode::Tiles => Mode::Accordion,
-                    Mode::Accordion => Mode::Tiles,
-                };
+                p.toggle_mode();
             }
             Grow | Shrink => {
                 let (parent, pos, axis) = self.parent_of(id, orientation).unwrap();
