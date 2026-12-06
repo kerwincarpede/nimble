@@ -32,6 +32,7 @@ type Commands = {
   bar_panel_open: (args: { id: BarPanelId; hover?: boolean }) => null;
   bar_panel_close: () => null;
   bar_set_workspace_layout: (args: { workspace: string; layout: "tiles" | "accordion" | "zones" | null }) => null;
+  bar_switch_workspace: (args: { workspace: string }) => null;
   bar_panel_fit: (args: { session: number; height: number }) => null;
   bar_release: () => null;
   bar_focus_pass: (args: { forward: boolean }) => boolean;

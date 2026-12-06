@@ -118,7 +118,7 @@ mod native {
 
     struct Placed {
         rects: Vec<GlassRect>,
-        height: f64,
+        bounds: NSRect,
         views: Vec<Retained<AnyObject>>,
         container: Option<(Retained<AnyObject>, Retained<AnyObject>)>,
     }
@@ -226,21 +226,25 @@ mod native {
         PLACED.with_borrow_mut(|placed| {
             let entry = placed.entry(label).or_insert_with(|| Placed {
                 rects: Vec::new(),
-                height: 0.0,
+                bounds: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
                 views: Vec::new(),
                 container: None,
             });
             let (bounds, flipped): (NSRect, bool) = unsafe {
                 (msg_send![content, bounds], msg_send![content, isFlipped])
             };
-            if entry.rects == rects && entry.height == bounds.size.height {
+            if entry.rects == rects && entry.bounds == bounds {
                 return;
             }
+            let bounds_changed = entry.bounds != bounds;
+            let height_changed = entry.bounds.size.height != bounds.size.height;
+            let previous_views = entry.views.len();
             while entry.views.len() > rects.len() {
                 if let Some(view) = entry.views.pop() {
                     remove(std::slice::from_ref(&view));
                 }
             }
+            let mut container_created = false;
             if rects.is_empty() {
                 if let Some((container, _)) = entry.container.take() {
                     let _: () = unsafe { msg_send![&*container, removeFromSuperview] };
@@ -253,8 +257,11 @@ mod native {
                     msg_send![content, addSubview: &*container, positioned: BELOW, relativeTo: std::ptr::null::<AnyObject>()]
                 };
                 entry.container = Some((container, host));
+                container_created = true;
             }
-            if let Some((container, host)) = &entry.container {
+            if (bounds_changed || container_created)
+                && let Some((container, host)) = &entry.container
+            {
                 unsafe {
                     let _: () = msg_send![&**container, setFrame: bounds];
                     let _: () = msg_send![&**host, setFrame: bounds];
@@ -273,11 +280,17 @@ mod native {
                 }
                 entry.views.push(view);
             }
-            for (view, rect) in entry.views.iter().zip(&rects) {
-                place(view, rect, bounds.size.height, flipped);
+            for (index, (view, rect)) in entry.views.iter().zip(&rects).enumerate() {
+                if height_changed
+                    || container_created
+                    || index >= previous_views
+                    || entry.rects.get(index) != Some(rect)
+                {
+                    place(view, rect, bounds.size.height, flipped);
+                }
             }
             entry.rects = rects;
-            entry.height = bounds.size.height;
+            entry.bounds = bounds;
         });
     }
 

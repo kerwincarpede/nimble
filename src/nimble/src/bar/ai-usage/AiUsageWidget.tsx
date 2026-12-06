@@ -8,8 +8,8 @@ import "./ai-usage.css";
 const RADIUS = 6;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export function AiUsageReadings({ children }: { children: ReactNode }) {
-  const usage = useAiUsage();
+export function AiUsageReadings({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
+  const usage = useAiUsage(enabled);
   return (
     <AiDisplayContext value={usage?.display ?? "byProvider"}>
       <AiSummaryContext value={usage?.summary ?? null}>

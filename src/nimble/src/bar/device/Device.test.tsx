@@ -55,7 +55,7 @@ it.each([
   fireEvent.click(trigger);
   expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id } });
   await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel: panelFor(id) }));
-  const dialog = screen.getByRole("dialog", { name: title });
+  const dialog = await screen.findByRole("dialog", { name: title });
   expect(within(dialog).getByRole("heading", { name: title })).toBeVisible();
   if (id === "clock") {
     const calendar = within(dialog).getByRole("region", { name: "Calendar" });

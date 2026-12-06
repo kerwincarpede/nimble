@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockCommands } from "../test/mockCommands";
 import { MOTION_EVENT } from "./barMotion";
-import { clipInsets, glassRects, glassSelector, useGlass } from "./glass";
+import { animating, clipInsets, glassRects, glassSelector, sameGlassRects, useGlass } from "./glass";
 
 let frames: FrameRequestCallback[] = [];
 const flush = () => act(() => {
@@ -102,4 +102,57 @@ it("reports at most once a frame, only on change, follows a scripted move and cl
   rerender(<Bar theme="black" />);
   const all = reports();
   expect(all[all.length - 1]).toEqual([]);
+});
+
+it("ignores interior slot animations, skips target requery on style-only mutations, and compares all rect fields", async () => {
+  const root = document.createElement("main");
+  root.innerHTML = '<div class="bar-cap"><button class="bar-slot"></button></div>';
+  document.body.append(root);
+  const cap = root.querySelector<HTMLElement>(".bar-cap")!;
+  const slot = root.querySelector<HTMLElement>(".bar-slot")!;
+  const selector = glassSelector("glass", "black");
+  root.getAnimations = () => [{
+    pending: false,
+    playState: "running",
+    effect: { target: slot, getComputedTiming: () => ({ iterations: 1 }) },
+  } as unknown as Animation];
+  expect(animating(root, selector)).toBe(false);
+
+  root.getAnimations = () => [{
+    pending: false,
+    playState: "running",
+    effect: { target: cap, getComputedTiming: () => ({ iterations: 1 }) },
+  } as unknown as Animation];
+  expect(animating(root, selector)).toBe(true);
+  root.remove();
+
+  const base = { x: 1, y: 2, width: 3, height: 4, radius: 5, topRadius: 6, alpha: 0.7 };
+  expect(sameGlassRects([base], [{ ...base }])).toBe(true);
+  expect(sameGlassRects([base], [{ ...base, topRadius: 7 }])).toBe(false);
+  expect(sameGlassRects([base], [{ ...base, alpha: 0.8 }])).toBe(false);
+  expect(sameGlassRects([base], [])).toBe(false);
+
+  mockCommands({ bar_glass_update: () => null });
+  const { container } = render(<Bar theme="glass" />);
+  const main = container.querySelector("main")!;
+  const querySpy = vi.spyOn(main, "querySelectorAll");
+  await flush();
+  expect(querySpy).toHaveBeenCalledTimes(1);
+  querySpy.mockClear();
+
+  const inner = document.createElement("span");
+  inner.className = "bar-slot";
+  main.querySelector(".bar-cap")!.append(inner);
+  await act(async () => {});
+  await flush();
+  expect(querySpy).toHaveBeenCalledTimes(1);
+  querySpy.mockClear();
+
+  inner.dispatchEvent(new Event("animationstart", { bubbles: true }));
+  expect(frames).toHaveLength(0);
+
+  main.querySelector<HTMLElement>(".bar-cap")!.style.opacity = "0.5";
+  await act(async () => {});
+  await flush();
+  expect(querySpy).not.toHaveBeenCalled();
 });

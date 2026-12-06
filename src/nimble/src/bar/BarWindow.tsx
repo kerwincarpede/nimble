@@ -1,18 +1,15 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
-import { liveWorkspaces } from "../live-workspaces/api";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, type BarFocusStart, type BarPanelId, type BarState } from "./api";
-import { CentreWing } from "./centre-wing/CentreWing";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
 import { DeviceReadings } from "./device/deviceReadings";
 import { DisplayAwakeCup } from "./device/DisplayAwake";
 import { DeviceReadingsContext, useDeviceSubscription } from "./device/useDeviceReading";
 import { FrontAppWidget } from "./front-app/FrontAppWidget";
-import { PanelHost } from "./panels/PanelHost";
 import { moveFocus, stepsOut } from "./keyboard";
 import { AiUsageReadings, AiUsageWidget } from "./ai-usage/AiUsageWidget";
 import { SystemReadings, SystemWidget } from "./system/SystemWidget";
@@ -28,24 +25,28 @@ import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./ho
 import "./bar.css";
 import "./motion.css";
 
+const loadPanelHost = () => import("./panels/PanelHost");
+const PanelHost = lazy(loadPanelHost);
+const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
+
+function preloadPanel(id: BarPanelId) {
+  void loadPanelHost();
+  if (id === "overview") void import("./panels/Overview");
+  else if (id === "cpu" || id === "memory") void import("./system/SystemPanel");
+  else if (id === "aiUsage") void import("./ai-usage/AiUsagePanel");
+  else void import("./device/DevicePanel");
+}
+
 const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup";
 const FOCUS_STOPS = `nav .bar-slot, ${WIDGET_STOPS}`;
 
 export default function BarWindow() {
-  return (
-    <DeviceProvider>
-      <SystemReadings>
-        <AiUsageReadings>
-          <Bar />
-        </AiUsageReadings>
-      </SystemReadings>
-    </DeviceProvider>
-  );
+  return <Bar />;
 }
 
-function DeviceProvider({ children }: { children: React.ReactNode }) {
+function DeviceProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
   const [readings] = useState(() => new DeviceReadings());
-  useDeviceSubscription(readings);
+  useDeviceSubscription(readings, enabled);
   return <DeviceReadingsContext.Provider value={readings}>{children}</DeviceReadingsContext.Provider>;
 }
 
@@ -88,6 +89,7 @@ function Bar() {
       return;
     }
     openedByHover.current = true;
+    preloadPanel(id);
     setPanelTrigger(trigger);
     changePanel(() => barPanelOpen(id, true));
   };
@@ -163,6 +165,7 @@ function Bar() {
     openedByHover.current = false;
     changePanel(() => {
       if (panel?.id === id) return closeFromBar();
+      preloadPanel(id);
       setPanelTrigger(trigger);
       return barPanelOpen(id);
     });
@@ -171,11 +174,11 @@ function Bar() {
     setFocusLayout(false);
     togglePanel("overview", trigger);
   };
-  const switchTo = (name: string) => run(liveWorkspaces({ kind: "manage", action: { switch: name } }));
+  const switchTo = (name: string) => run(barSwitchWorkspace(name));
 
   const switchFromOverview = (name: string) => changePanel(async () => {
     await barPanelClose();
-    await liveWorkspaces({ kind: "manage", action: { switch: name } });
+    await barSwitchWorkspace(name);
   });
 
   const stops = (includeWidgets: boolean) => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>(
@@ -316,199 +319,231 @@ function Bar() {
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep);
 
-  if (!state || parked) return null;
-  const { display, workspaces } = state;
-  const rail = display.layout === "rail-left" || display.layout === "rail-right";
-  const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
-  const preset = presetValues(display.preset);
-  const { wsPlace } = preset;
-  const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
-  const notchTab = display.layout === "notch-tab";
-  const capsuleLayout = display.layout === "capsules" || notchTab;
-  const workspacesLeft = display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
-  const split = (notched || (capsuleLayout && preset.extCam)) && !workspacesLeft;
-  const slots = workspaceSlots(workspaces.rows, display.id);
-  const workspaceContent = !workspaces.managing || slots.length > 0;
-  const visible = limitSlots(slots);
-  const overflow = slots.length - visible.length;
-  const buttons = visible.map((slot) => (
-    <WorkspaceButton
-      key={`workspace:${slot.workspace.name}`}
-      slot={slot}
-      onSwitch={switchTo}
-      onOverview={toggleOverview}
-      overviewOpen={panel?.id === "overview"}
-    />
+  const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
+  const activeState = state && !parked ? state : null;
+  const groups = activeState ? widgetGroups(activeState.display.widgets) : null;
+  const activeWidgets = groups ? [...groups.left, ...groups.centre, ...groups.right] : [];
+  const activeNotchTab = activeState?.display.layout === "notch-tab";
+  const needsDevice = !parked && (activeState ? !activeNotchTab : !isTabWindow);
+  const needsSystem = !parked && (activeState
+    ? (!activeNotchTab && (
+      activeWidgets.includes("cpu")
+      || activeWidgets.includes("memory")
+      || panel?.id === "cpu"
+      || panel?.id === "memory"
+    ))
+    : !isTabWindow);
+  const needsAi = Boolean(activeState && !activeNotchTab && (
+    activeWidgets.includes("ai")
+    || panel?.id === "aiUsage"
   ));
-  if (overflow) {
-    buttons.push(
-      <button key="overflow" type="button" className="bar-slot bar-overflow"
-        aria-label={`${overflow} more Workspaces`} aria-haspopup="dialog" aria-expanded={panel?.id === "overview"}
-        data-panel-trigger onClick={(event) => toggleOverview(event.currentTarget)}>
-        +{overflow}
-      </button>,
-    );
-  }
-  const centreWing = display.layout === "centre-wing";
-  const [left, right] = splitSlots(buttons, split || centreWing);
-  const look = presetStyle(display.preset);
-  const geometry = {
-    "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
-    "--notch-height": `${display.notchHeight}px`,
-    "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
-    "--bar-camera-width": `${display.notchWidth}px`,
-    "--bar-camera-offset": `${display.notchOffset}px`,
-    ...(display.windowSides ? {
-      "--cap-side-start": `${display.windowSides.left}px`,
-      "--cap-side-end": `${display.windowSides.right}px`,
-    } : {}),
-    ...look.style,
-  } as CSSProperties;
-  const groups = widgetGroups(display.widgets);
-  const widget = (id: string) => {
-    if (id === "cpu" || id === "memory") {
-      return (
-        <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} expanded={panel?.id === id}
-          onClick={(event) => togglePanel(id, event.currentTarget)} />
+
+  let content: ReactNode = null;
+  if (activeState && groups) {
+    const { display, workspaces } = activeState;
+    const rail = display.layout === "rail-left" || display.layout === "rail-right";
+    const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
+    const preset = presetValues(display.preset);
+    const { wsPlace } = preset;
+    const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
+    const notchTab = display.layout === "notch-tab";
+    const capsuleLayout = display.layout === "capsules" || notchTab;
+    const workspacesLeft = display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
+    const split = (notched || (capsuleLayout && preset.extCam)) && !workspacesLeft;
+    const slots = workspaceSlots(workspaces.rows, display.id);
+    const workspaceContent = !workspaces.managing || slots.length > 0;
+    const visible = limitSlots(slots);
+    const overflow = slots.length - visible.length;
+    const buttons = visible.map((slot) => (
+      <WorkspaceButton
+        key={`workspace:${slot.workspace.name}`}
+        slot={slot}
+        onSwitch={switchTo}
+        onOverview={toggleOverview}
+        overviewOpen={panel?.id === "overview"}
+      />
+    ));
+    if (overflow) {
+      buttons.push(
+        <button key="overflow" type="button" className="bar-slot bar-overflow"
+          aria-label={`${overflow} more Workspaces`} aria-haspopup="dialog" aria-expanded={panel?.id === "overview"}
+          data-panel-trigger onClick={(event) => toggleOverview(event.currentTarget)}>
+          +{overflow}
+        </button>,
       );
     }
-    if (id === "ai") {
+    const centreWing = display.layout === "centre-wing";
+    const [left, right] = splitSlots(buttons, split || centreWing);
+    const look = presetStyle(display.preset);
+    const geometry = {
+      "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
+      "--notch-height": `${display.notchHeight}px`,
+      "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
+      "--bar-camera-width": `${display.notchWidth}px`,
+      "--bar-camera-offset": `${display.notchOffset}px`,
+      ...(display.windowSides ? {
+        "--cap-side-start": `${display.windowSides.left}px`,
+        "--cap-side-end": `${display.windowSides.right}px`,
+      } : {}),
+      ...look.style,
+    } as CSSProperties;
+    const widget = (id: string) => {
+      if (id === "cpu" || id === "memory") {
+        return (
+          <SystemWidget key={id} kind={id}
+            iconOnly={id === "memory" && display.narrow} expanded={panel?.id === id}
+            onClick={(event) => togglePanel(id, event.currentTarget)} />
+        );
+      }
+      if (id === "ai") {
+        return (
+          <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
+            onClick={(event) => togglePanel("aiUsage", event.currentTarget)} />
+        );
+      }
+      if (id === "battery" || id === "volume" || id === "clock") {
+        return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail}
+          expanded={panel?.id === id} onOpen={(trigger) => togglePanel(id, trigger)} />;
+      }
+      if (id === "frontApp") {
+        return activeState.frontApp && <FrontAppWidget key={id} app={activeState.frontApp} iconOnly={display.narrow || rail} />;
+      }
+      if (id !== "workspaces" || !workspaceContent) return null;
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
-          onClick={(event) => togglePanel("aiUsage", event.currentTarget)} />
+        <nav key={id} data-panel-owner aria-label="Workspaces"
+          className={workspacesLeft ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
+          <div className="bar-workspace-row">
+            {workspaces.managing ? left : <span className="bar-status">{rail ? "Off" : "Window management is off"}</span>}
+          </div>
+          {split && <div className="bar-workspace-row">{workspaces.managing && right}</div>}
+          {capsuleLayout && !workspacesLeft && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
+        </nav>
       );
-    }
-    if (id === "battery" || id === "volume" || id === "clock") {
-      return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail}
-        expanded={panel?.id === id} onOpen={(trigger) => togglePanel(id, trigger)} />;
-    }
-    if (id === "frontApp") {
-      return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail} />;
-    }
-    if (id !== "workspaces" || !workspaceContent) return null;
-    return (
-      <nav key={id} data-panel-owner aria-label="Workspaces"
-        className={workspacesLeft ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
-        <div className="bar-workspace-row">
-          {workspaces.managing ? left : <span className="bar-status">{rail ? "Off" : "Window management is off"}</span>}
-        </div>
-        {split && <div className="bar-workspace-row">{workspaces.managing && right}</div>}
-        {capsuleLayout && !workspacesLeft && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
-      </nav>
+    };
+    const cup = <DisplayAwakeCup key="display-awake" onStop={() => run(stopDisplayAwake())} />;
+    const cupBefore = groups.right.includes("battery") ? "battery"
+      : groups.right.find((id) => id === "volume" || id === "clock");
+    const rightWidgets = cupBefore
+      ? groups.right.flatMap((id) => id === cupBefore ? [cup, widget(id)] : [widget(id)])
+      : [...groups.right.map(widget), cup];
+    const rightIds = cupBefore
+      ? groups.right.flatMap((id) => id === cupBefore ? ["cup", id] : [id])
+      : [...groups.right, "cup"];
+    const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => (
+      <div key={`${side}:${members.join(",")}`} className={`bar-cap${group === "tabs" ? " bar-tab" : ""}`}
+        style={{ "--cap-index": index } as CSSProperties}>
+        {members.map((id) => id === "cup" ? cup : widget(id))}
+      </div>
+    ));
+    const problem = failure && (
+      <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? "" : failure}</span>
     );
-  };
-  const cup = <DisplayAwakeCup key="display-awake" onStop={() => run(stopDisplayAwake())} />;
-  const cupBefore = groups.right.includes("battery") ? "battery"
-    : groups.right.find((id) => id === "volume" || id === "clock");
-  const rightWidgets = cupBefore
-    ? groups.right.flatMap((id) => id === cupBefore ? [cup, widget(id)] : [widget(id)])
-    : [...groups.right.map(widget), cup];
-  const rightIds = cupBefore
-    ? groups.right.flatMap((id) => id === cupBefore ? ["cup", id] : [id])
-    : [...groups.right, "cup"];
-  const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => (
-    <div key={`${side}:${members.join(",")}`} className={`bar-cap${group === "tabs" ? " bar-tab" : ""}`}
-      style={{ "--cap-index": index } as CSSProperties}>
-      {members.map((id) => id === "cup" ? cup : widget(id))}
-    </div>
-  ));
-  const problem = failure && (
-    <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? "" : failure}</span>
-  );
-  const className = `workspace-bar bar-${display.layout}${notchTab ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
+    const className = `workspace-bar bar-${display.layout}${notchTab ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
-  const detail = panel && (panel.id !== "overview" || workspaces.managing) && (
-    <PanelHost
-      key={panel.session}
-      panel={panel}
-      displayId={display.id}
-      layout={display.layout}
-      trigger={panelTrigger}
-      onSwitch={switchFromOverview}
-      onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
-      focusLayout={focusLayout}
-    />
-  );
-
-  if (centreWing) {
-    return (
-      <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-        <CentreWing
-          leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
-          trailing={<div className="bar-trailing">{rightWidgets}</div>}
-          workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
-            workspaces.managing ? left : <span className="bar-status">Window management is off</span>,
-            workspaces.managing && right,
-          ] : null}
-          notched={notched}
-          limit={display.wingLimit ?? 1}
-          presentation={state.wing}
-          fold={fold}
+    const detail = panel && (panel.id !== "overview" || workspaces.managing) && (
+      <Suspense fallback={null}>
+        <PanelHost
+          key={panel.session}
+          panel={panel}
+          displayId={display.id}
+          layout={display.layout}
+          trigger={panelTrigger}
+          onSwitch={switchFromOverview}
+          onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
+          focusLayout={focusLayout}
         />
-        {detail}
-      </main>
+      </Suspense>
     );
-  }
-  if (rail) {
-    return (
-      <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-        <div className="bar-rail-top" data-panel-owner>
-          {capsules(groups.left, "left")}
-        </div>
-        <hr className="bar-divider" />
-        <div className="bar-rail-middle">{groups.centre.filter((id) => id !== "workspaces").map(widget)}</div>
-        <div className="bar-rail-bottom" data-panel-owner>
+
+    if (centreWing) {
+      content = (
+        <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          <Suspense fallback={null}>
+            <CentreWing
+              leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
+              trailing={<div className="bar-trailing">{rightWidgets}</div>}
+              workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
+                workspaces.managing ? left : <span className="bar-status">Window management is off</span>,
+                workspaces.managing && right,
+              ] : null}
+              notched={notched}
+              limit={display.wingLimit ?? 1}
+              presentation={activeState.wing}
+              fold={fold}
+            />
+          </Suspense>
+          {detail}
+        </main>
+      );
+    } else if (rail) {
+      content = (
+        <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          <div className="bar-rail-top" data-panel-owner>
+            {capsules(groups.left, "left")}
+          </div>
+          <hr className="bar-divider" />
+          <div className="bar-rail-middle">{groups.centre.filter((id) => id !== "workspaces").map(widget)}</div>
+          <div className="bar-rail-bottom" data-panel-owner>
+            {problem}
+            {capsules(rightIds, "right")}
+          </div>
+          {detail}
+        </main>
+      );
+    } else if (notchTab) {
+      content = (
+        <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {groups.centre.filter((id) => id === "workspaces").map(widget)}
           {problem}
-          {capsules(rightIds, "right")}
-        </div>
-        {detail}
-      </main>
-    );
+          {detail}
+        </main>
+      );
+    } else if (display.layout === "capsules") {
+      content = (
+        <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          <div className="bar-leading" data-panel-owner>
+            {workspacesLeft && groups.centre.map(widget)}
+            {capsules(groups.left, "left")}
+            {problem}
+          </div>
+          {!workspacesLeft && groups.centre.map(widget)}
+          <div className="bar-trailing-track">
+            <div className="bar-trailing" data-panel-owner>{capsules(rightIds, "right")}</div>
+          </div>
+          {detail}
+        </main>
+      );
+    } else {
+      content = (
+        <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          <div className="bar-leading" data-panel-owner>
+            {groups.left.map(widget)}
+            {problem}
+          </div>
+          {groups.centre.map(widget)}
+          <div className="bar-trailing-track">
+            <div className="bar-trailing" data-panel-owner>
+              {rightWidgets}
+            </div>
+          </div>
+          {detail}
+        </main>
+      );
+    }
   }
-  if (notchTab) {
-    return (
-      <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-        {groups.centre.filter((id) => id === "workspaces").map(widget)}
-        {problem}
-        {detail}
-      </main>
-    );
-  }
-  if (display.layout === "capsules") {
-    return (
-      <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-        <div className="bar-leading" data-panel-owner>
-          {workspacesLeft && groups.centre.map(widget)}
-          {capsules(groups.left, "left")}
-          {problem}
-        </div>
-        {!workspacesLeft && groups.centre.map(widget)}
-        <div className="bar-trailing-track">
-          <div className="bar-trailing" data-panel-owner>{capsules(rightIds, "right")}</div>
-        </div>
-        {detail}
-      </main>
-    );
-  }
+
   return (
-    <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
-      <div className="bar-leading" data-panel-owner>
-        {groups.left.map(widget)}
-        {problem}
-      </div>
-      {groups.centre.map(widget)}
-      <div className="bar-trailing-track">
-        <div className="bar-trailing" data-panel-owner>
-          {rightWidgets}
-        </div>
-      </div>
-      {detail}
-    </main>
+    <DeviceProvider enabled={needsDevice}>
+      <SystemReadings enabled={needsSystem}>
+        <AiUsageReadings enabled={needsAi}>
+          {content}
+        </AiUsageReadings>
+      </SystemReadings>
+    </DeviceProvider>
   );
 }

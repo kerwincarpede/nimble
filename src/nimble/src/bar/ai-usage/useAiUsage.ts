@@ -8,9 +8,10 @@ export const AiDisplayContext = createContext<AiDisplay>("byProvider");
 
 export const AiUsagePanelContext = createContext<AiUsage | null>(null);
 
-export function useAiUsage() {
+export function useAiUsage(enabled = true) {
   const [usage, setUsage] = useState<AiUsage | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
     const update = (next: AiUsage) => {
       if (disposed) return;
@@ -26,6 +27,6 @@ export function useAiUsage() {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, []);
+  }, [enabled]);
   return usage;
 }

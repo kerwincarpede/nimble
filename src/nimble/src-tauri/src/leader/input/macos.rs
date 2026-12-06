@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
@@ -52,7 +52,66 @@ fn apply_hyper_flags(
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopDefaultMode: *const c_void;
+    fn CFRunLoopGetCurrent() -> *mut c_void;
+    fn CFRunLoopWakeUp(rl: *mut c_void);
+    fn CFRetain(cf: *const c_void) -> *const c_void;
+    fn CFRelease(cf: *const c_void);
     fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
+}
+
+const IDLE_WAIT: Duration = Duration::from_secs(60);
+const SECURE_INPUT_POLL: Duration = Duration::from_millis(48);
+
+pub(super) struct RunLoopWaker(*mut c_void);
+
+unsafe impl Send for RunLoopWaker {}
+
+impl RunLoopWaker {
+    fn current() -> Self {
+        let rl = unsafe { CFRunLoopGetCurrent() };
+        unsafe { CFRetain(rl) };
+        Self(rl)
+    }
+
+    pub(super) fn wake(&self) {
+        unsafe { CFRunLoopWakeUp(self.0) };
+    }
+}
+
+impl Drop for RunLoopWaker {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.0) };
+    }
+}
+
+struct RunLoopGuard<'a> {
+    input: &'a super::NativeInput,
+}
+
+impl<'a> RunLoopGuard<'a> {
+    fn attach(input: &'a super::NativeInput) -> Self {
+        *super::lock(&input.macos_waker) = Some(RunLoopWaker::current());
+        Self { input }
+    }
+}
+
+impl Drop for RunLoopGuard<'_> {
+    fn drop(&mut self) {
+        *super::lock(&self.input.macos_waker) = None;
+    }
+}
+
+fn next_wait(
+    now: Instant,
+    hold_deadline: Option<Instant>,
+    secure_deadline: Option<Instant>,
+) -> Duration {
+    match (hold_deadline, secure_deadline) {
+        (Some(hold), Some(secure)) => hold.min(secure).saturating_duration_since(now),
+        (Some(hold), None) => hold.saturating_duration_since(now),
+        (None, Some(secure)) => secure.saturating_duration_since(now),
+        (None, None) => IDLE_WAIT,
+    }
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -312,23 +371,36 @@ fn run(driver: &Driver) {
             }
         },
         || {
+            let _waker = RunLoopGuard::attach(&driver.input);
             driver.capability(true, None);
             let mut last_secure = false;
-            let mut ticks: u8 = 0;
+            let mut next_secure: Option<Instant> = None;
             while !disabled.get() {
-                unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.008, 1) };
-                driver.tick(&mut gate.borrow_mut());
-                ticks = ticks.wrapping_add(1);
-                if ticks.is_multiple_of(6) {
-                    let want_secure = driver
-                        .hyper_config()
-                        .is_some_and(|config| config.secure_input)
-                        && unsafe { IsSecureEventInputEnabled() };
-                    if want_secure != last_secure {
-                        last_secure = want_secure;
-                        (driver.secure_input)(want_secure);
+                let now = Instant::now();
+                let watch_secure = driver
+                    .hyper_config()
+                    .is_some_and(|config| config.secure_input);
+                if watch_secure || last_secure {
+                    if !watch_secure || next_secure.is_none_or(|at| now >= at) {
+                        let want_secure = watch_secure && unsafe { IsSecureEventInputEnabled() };
+                        if want_secure != last_secure {
+                            last_secure = want_secure;
+                            (driver.secure_input)(want_secure);
+                        }
+                        next_secure = (watch_secure || last_secure)
+                            .then(|| Instant::now() + SECURE_INPUT_POLL);
+                    }
+                } else {
+                    next_secure = None;
+                }
+                let hold_deadline = gate.borrow().next_deadline();
+                let wait = next_wait(Instant::now(), hold_deadline, next_secure);
+                if !wait.is_zero() {
+                    unsafe {
+                        CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
                     }
                 }
+                driver.tick(&mut gate.borrow_mut());
             }
             if last_secure {
                 (driver.secure_input)(false);
@@ -385,5 +457,45 @@ mod tests {
         assert_ne!(chord.bits() & LEFT_CONTROL_FLAG, 0);
         assert!(chord.contains(CGEventFlags::CGEventFlagCommand));
         assert_eq!(code(HYPER_KEY), None);
+    }
+
+    #[test]
+    fn deadline_wait_uses_idle_hold_and_secure_deadlines_and_wakes_run_loop() {
+        let now = Instant::now();
+        assert_eq!(next_wait(now, None, None), IDLE_WAIT);
+        let hold = now + Duration::from_millis(120);
+        let secure = now + Duration::from_millis(48);
+        assert_eq!(next_wait(now, Some(hold), None), Duration::from_millis(120));
+        assert_eq!(
+            next_wait(now, None, Some(secure)),
+            Duration::from_millis(48)
+        );
+        assert_eq!(
+            next_wait(now, Some(hold), Some(secure)),
+            Duration::from_millis(48)
+        );
+        assert_eq!(
+            next_wait(now + Duration::from_millis(200), Some(hold), None),
+            Duration::ZERO
+        );
+
+        let input = super::super::NativeInput::default();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let thread_input = input.clone();
+        std::thread::spawn(move || {
+            let _guard = RunLoopGuard::attach(&thread_input);
+            let _ = ready_tx.send(());
+            let started = Instant::now();
+            unsafe {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, IDLE_WAIT.as_secs_f64(), 1);
+            }
+            let _ = done_tx.send(started.elapsed());
+        });
+        ready_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        input.pause(true);
+        let elapsed = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(elapsed < Duration::from_secs(2), "elapsed: {elapsed:?}");
     }
 }

@@ -6,7 +6,7 @@ use std::{
 };
 
 use core_foundation::{
-    array::CFArray,
+    array::{CFArray, CFArrayRef},
     base::{CFType, CFTypeID, CFTypeRef, TCFType},
     boolean::CFBoolean,
     string::{CFString, CFStringRef},
@@ -44,6 +44,12 @@ unsafe extern "C" {
         attribute: CFStringRef,
         value: *mut CFTypeRef,
     ) -> i32;
+    fn AXUIElementCopyMultipleAttributeValues(
+        element: CFTypeRef,
+        attributes: CFArrayRef,
+        options: u32,
+        values: *mut CFArrayRef,
+    ) -> i32;
     fn AXUIElementSetAttributeValue(
         element: CFTypeRef,
         attribute: CFStringRef,
@@ -56,7 +62,13 @@ unsafe extern "C" {
     ) -> i32;
     fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
     fn AXValueGetTypeID() -> CFTypeID;
+    fn AXValueGetType(value: CFTypeRef) -> u32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFNullGetTypeID() -> CFTypeID;
 }
 
 #[repr(C)]
@@ -238,9 +250,13 @@ fn front_window(pid: i32, element: &CFType) -> bool {
 
 const POSITION: u32 = 1;
 const SIZE: u32 = 2;
+const AX_ERROR_VALUE: u32 = 5;
 const API_DISABLED: i32 = -25211;
 const INVALID_ELEMENT: i32 = -25202;
 const CANNOT_COMPLETE: i32 = -25204;
+const NOT_IMPLEMENTED: i32 = -25208;
+const ATTRIBUTE_UNSUPPORTED: i32 = -25205;
+const NO_VALUE: i32 = -25212;
 const APP_TIMEOUT: f32 = 0.1;
 const READ_TIME: Duration = Duration::from_millis(500);
 const ACCESSIBILITY: &str = "Allow Nimble in System Settings → Privacy & Security → Accessibility.";
@@ -486,16 +502,18 @@ fn flag(element: &CFType, name: &str) -> Result<bool, i32> {
         .is_some_and(bool::from))
 }
 
-fn geometry<T: Default>(element: &CFType, name: &str, kind: u32) -> Result<Option<T>, i32> {
-    let Some(value) = attribute(element, name)? else {
-        return Ok(None);
-    };
+fn decode_geometry<T: Default>(value: Option<CFType>, kind: u32) -> Option<T> {
+    let value = value?;
     let mut data = T::default();
     let read = unsafe {
         value.type_of() == AXValueGetTypeID()
             && AXValueGetValue(value.as_CFTypeRef(), kind, (&raw mut data).cast())
     };
-    Ok(read.then_some(data))
+    read.then_some(data)
+}
+
+fn geometry<T: Default>(element: &CFType, name: &str, kind: u32) -> Result<Option<T>, i32> {
+    Ok(decode_geometry(attribute(element, name)?, kind))
 }
 
 fn settable(element: &CFType, name: &str) -> bool {
@@ -527,7 +545,76 @@ fn set_geometry<T>(element: &CFType, name: &str, kind: u32, data: &T) -> i32 {
     }
 }
 
-fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
+fn decode_batch_item(raw: CFTypeRef) -> Result<Option<CFType>, i32> {
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let value = unsafe { CFType::wrap_under_get_rule(raw) };
+    let kind = value.type_of();
+    if kind == unsafe { CFNullGetTypeID() } {
+        return Ok(None);
+    }
+    if kind == unsafe { AXValueGetTypeID() }
+        && unsafe { AXValueGetType(value.as_CFTypeRef()) } == AX_ERROR_VALUE
+    {
+        let mut code = 0i32;
+        if unsafe { AXValueGetValue(value.as_CFTypeRef(), AX_ERROR_VALUE, (&raw mut code).cast()) }
+        {
+            return match code {
+                0 | ATTRIBUTE_UNSUPPORTED | NO_VALUE => Ok(None),
+                other => Err(other),
+            };
+        }
+    }
+    Ok(Some(value))
+}
+
+fn batch_string(item: Result<Option<CFType>, i32>) -> Result<Option<String>, i32> {
+    Ok(item?
+        .and_then(|value| value.downcast::<CFString>())
+        .map(|value| value.to_string()))
+}
+
+fn batch_flag(item: Result<Option<CFType>, i32>) -> Result<bool, i32> {
+    Ok(item?
+        .and_then(|value| value.downcast::<CFBoolean>())
+        .is_some_and(bool::from))
+}
+
+fn eligible_from_batch(
+    values: &[CFTypeRef],
+    overlay: bool,
+    mut is_settable: impl FnMut(&str) -> bool,
+) -> Result<Option<Rect>, i32> {
+    let role = batch_string(decode_batch_item(values[0]))?;
+    if role.as_deref() != Some("AXWindow") {
+        return Ok(None);
+    }
+    if !overlay {
+        let subrole = batch_string(decode_batch_item(values[1]))?;
+        if subrole.as_deref() != Some("AXStandardWindow") {
+            return Ok(None);
+        }
+    }
+    let base = if overlay { 1 } else { 2 };
+    if batch_flag(decode_batch_item(values[base]))?
+        || batch_flag(decode_batch_item(values[base + 1]))?
+        || !is_settable("AXPosition")
+        || (!overlay && !is_settable("AXSize"))
+    {
+        return Ok(None);
+    }
+    let position = decode_geometry::<CGPoint>(decode_batch_item(values[base + 2])?, POSITION);
+    let size = decode_geometry::<CGSize>(decode_batch_item(values[base + 3])?, SIZE);
+    Ok(position.zip(size).map(|(position, size)| Rect {
+        x: position.x.round() as i32,
+        y: position.y.round() as i32,
+        width: size.width.round() as i32,
+        height: size.height.round() as i32,
+    }))
+}
+
+fn eligible_sequential(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
     if string(window, "AXRole")?.as_deref() != Some("AXWindow")
         || (!overlay && string(window, "AXSubrole")?.as_deref() != Some("AXStandardWindow"))
         || flag(window, "AXMinimized")?
@@ -545,6 +632,60 @@ fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
         width: size.width.round() as i32,
         height: size.height.round() as i32,
     }))
+}
+
+fn eligible_attributes(overlay: bool) -> CFArray<CFString> {
+    if overlay {
+        CFArray::from_CFTypes(&[
+            CFString::from_static_string("AXRole"),
+            CFString::from_static_string("AXMinimized"),
+            CFString::from_static_string("AXFullScreen"),
+            CFString::from_static_string("AXPosition"),
+            CFString::from_static_string("AXSize"),
+        ])
+    } else {
+        CFArray::from_CFTypes(&[
+            CFString::from_static_string("AXRole"),
+            CFString::from_static_string("AXSubrole"),
+            CFString::from_static_string("AXMinimized"),
+            CFString::from_static_string("AXFullScreen"),
+            CFString::from_static_string("AXPosition"),
+            CFString::from_static_string("AXSize"),
+        ])
+    }
+}
+
+fn eligible_with_attributes(
+    window: &CFType,
+    overlay: bool,
+    attributes: &CFArray<CFString>,
+) -> Result<Option<Rect>, i32> {
+    let mut values: CFArrayRef = ptr::null();
+    let result = unsafe {
+        AXUIElementCopyMultipleAttributeValues(
+            window.as_CFTypeRef(),
+            attributes.as_concrete_TypeRef(),
+            0,
+            &raw mut values,
+        )
+    };
+    if result == 0 && !values.is_null() {
+        let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+        let items = array.get_all_values();
+        if items.len() == attributes.len() as usize {
+            return eligible_from_batch(&items, overlay, |name| settable(window, name));
+        }
+        return eligible_sequential(window, overlay);
+    }
+    match result {
+        NOT_IMPLEMENTED | -25200 => eligible_sequential(window, overlay),
+        code => Err(code),
+    }
+}
+
+fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
+    let attributes = eligible_attributes(overlay);
+    eligible_with_attributes(window, overlay, &attributes)
 }
 
 struct App {
@@ -644,6 +785,7 @@ impl AxDesktop {
         let mut found = Vec::new();
         let mut identified = Vec::new();
         let mut listed = Vec::new();
+        let attributes = eligible_attributes(app.overlay);
         for window in windows.get_all_values() {
             if Instant::now() >= deadline {
                 return Err(CANNOT_COMPLETE);
@@ -660,7 +802,7 @@ impl AxDesktop {
                 value
             };
             listed.push(window.clone());
-            match eligible(&window, app.overlay) {
+            match eligible_with_attributes(&window, app.overlay, &attributes) {
                 Ok(Some(frame)) => identified.push((window, frame)),
                 Ok(None) => {}
                 Err(INVALID_ELEMENT) => {}
@@ -1521,6 +1663,112 @@ mod tests {
         assert_eq!(
             in_original_process(&key, |_| Ok(starts.next().unwrap()), || Ok(Some(42))).unwrap(),
             None
+        );
+    }
+
+    #[test]
+    fn batched_eligibility_matches_sequential_rules_and_error_short_circuiting() {
+        let make_ax_val = |kind: u32, data: *const c_void| unsafe {
+            CFType::wrap_under_create_rule(AXValueCreate(kind, data))
+        };
+        let point = CGPoint::new(10.4, 20.6);
+        let size = CGSize::new(800.2, 600.8);
+        let pos_val = make_ax_val(POSITION, (&raw const point).cast());
+        let size_val = make_ax_val(SIZE, (&raw const size).cast());
+        let unsupported_code = ATTRIBUTE_UNSUPPORTED;
+        let unsupported = make_ax_val(AX_ERROR_VALUE, (&raw const unsupported_code).cast());
+        let api_disabled_code = API_DISABLED;
+        let api_disabled = make_ax_val(AX_ERROR_VALUE, (&raw const api_disabled_code).cast());
+        let role_window = CFString::new("AXWindow").as_CFType();
+        let role_button = CFString::new("AXButton").as_CFType();
+        let subrole_std = CFString::new("AXStandardWindow").as_CFType();
+        let subrole_dialog = CFString::new("AXDialog").as_CFType();
+        let f = CFBoolean::false_value().as_CFType();
+        let t = CFBoolean::true_value().as_CFType();
+
+        let standard = [
+            role_window.as_CFTypeRef(),
+            subrole_std.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            unsupported.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(
+            eligible_from_batch(&standard, false, |_| true),
+            Ok(Some(Rect {
+                x: 10,
+                y: 21,
+                width: 800,
+                height: 601,
+            }))
+        );
+        assert_eq!(
+            eligible_from_batch(&standard, false, |attr| attr != "AXSize"),
+            Ok(None)
+        );
+
+        let overlay = [
+            role_window.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(
+            eligible_from_batch(&overlay, true, |attr| attr == "AXPosition"),
+            Ok(Some(Rect {
+                x: 10,
+                y: 21,
+                width: 800,
+                height: 601,
+            }))
+        );
+
+        let dialog = [
+            role_window.as_CFTypeRef(),
+            subrole_dialog.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(eligible_from_batch(&dialog, false, |_| true), Ok(None));
+
+        let minimized = [
+            role_window.as_CFTypeRef(),
+            subrole_std.as_CFTypeRef(),
+            t.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(eligible_from_batch(&minimized, false, |_| true), Ok(None));
+
+        let short_circuited = [
+            role_button.as_CFTypeRef(),
+            api_disabled.as_CFTypeRef(),
+            api_disabled.as_CFTypeRef(),
+            api_disabled.as_CFTypeRef(),
+            ptr::null(),
+            ptr::null(),
+        ];
+        assert_eq!(
+            eligible_from_batch(&short_circuited, false, |_| unreachable!()),
+            Ok(None)
+        );
+
+        let errored = [
+            role_window.as_CFTypeRef(),
+            subrole_std.as_CFTypeRef(),
+            api_disabled.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(
+            eligible_from_batch(&errored, false, |_| true),
+            Err(API_DISABLED)
         );
     }
 }

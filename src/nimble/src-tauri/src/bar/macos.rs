@@ -2,9 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::NonNull;
 use std::sync::{
-    Mutex, RwLock,
+    Arc, Condvar, Mutex, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -75,12 +76,13 @@ impl PanelState {
     }
 
     fn catch_up_device(&self, previous: Option<&Self>, reused: bool, send: impl FnOnce()) {
-        if !self.shown {
+        if !self.shown || self.display.layout == Layout::NotchTab.name() {
             return;
         }
         if reused
             || previous.is_some_and(|panel| {
                 !panel.shown
+                    || panel.display.layout == Layout::NotchTab.name()
                     || device::Interests::from_display(&self.display)
                         .newly_visible(device::Interests::from_display(&panel.display))
             })
@@ -126,6 +128,20 @@ impl Workspaces {
     }
 }
 
+fn shows_front_app(display: &Display) -> bool {
+    display.layout != Layout::NotchTab.name()
+        && display
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "frontApp")
+            .is_none_or(|widget| widget.enabled)
+}
+
+fn shows_workspaces_panel(display: &Display) -> bool {
+    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+        && super::shows_workspaces(&display.widgets)
+}
+
 impl Registry {
     fn workspace_tabs_changed(&self, workspaces: &Workspaces) -> bool {
         self.panels.values().any(|panel| {
@@ -141,12 +157,72 @@ impl Registry {
             display: display.clone(),
             workspaces: super::DisplayWorkspaces {
                 managing: self.workspaces.managing,
-                rows: super::rows_for_display(&self.workspaces.rows, &display.id, display.primary),
+                rows: if shows_workspaces_panel(display) {
+                    super::rows_for_display(&self.workspaces.rows, &display.id, display.primary)
+                } else {
+                    Vec::new()
+                },
             },
-            front_app: self.front_app.clone(),
+            front_app: shows_front_app(display)
+                .then(|| self.front_app.clone())
+                .flatten(),
             panel: self.details.get(label).cloned(),
             wing: self.panels.get(label).and_then(|panel| panel.wing),
         }
+    }
+
+    fn set_front_app(&mut self, next: Option<front_app::FrontApp>) -> Vec<(String, Snapshot)> {
+        if self.front_app == next {
+            return Vec::new();
+        }
+        self.front_app = next;
+        self.revision += 1;
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && shows_front_app(&panel.display))
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect()
+    }
+
+    fn set_workspaces(
+        &mut self,
+        workspaces: Workspaces,
+    ) -> Option<(bool, Vec<(String, Snapshot)>)> {
+        if self.workspaces == workspaces {
+            return None;
+        }
+        let tabs_changed = self.workspace_tabs_changed(&workspaces);
+        let previous = std::mem::replace(&mut self.workspaces, workspaces);
+        self.revision += 1;
+        let managing_changed = previous.managing != self.workspaces.managing;
+        let snapshots = self
+            .panels
+            .iter()
+            .filter(|(label, panel)| {
+                if !panel.shown {
+                    return false;
+                }
+                let shows_ws = shows_workspaces_panel(&panel.display);
+                if !shows_ws && !self.shows_detail(label, PanelId::Overview) {
+                    return false;
+                }
+                if managing_changed {
+                    return true;
+                }
+                shows_ws
+                    && super::rows_for_display(
+                        &previous.rows,
+                        &panel.display.id,
+                        panel.display.primary,
+                    ) != super::rows_for_display(
+                        &self.workspaces.rows,
+                        &panel.display.id,
+                        panel.display.primary,
+                    )
+            })
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect();
+        Some((tabs_changed, snapshots))
     }
 
     fn shows_detail(&self, label: &str, id: PanelId) -> bool {
@@ -183,6 +259,7 @@ impl Registry {
             .iter()
             .filter(|(label, panel)| {
                 panel.shown
+                    && panel.display.layout != Layout::NotchTab.name()
                     && changes.affects(
                         device::Interests::from_display(&panel.display),
                         self.details
@@ -209,6 +286,184 @@ impl Registry {
     }
 }
 
+const PARK_TTL: Duration = Duration::from_secs(30);
+const MAX_PARKED: usize = 2;
+
+struct ParkedEntry<T> {
+    item: T,
+    parked_at: Instant,
+}
+
+struct ParkedPool<T> {
+    entries: BTreeMap<String, ParkedEntry<T>>,
+}
+
+impl<T> Default for ParkedPool<T> {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T> ParkedPool<T> {
+    fn insert(&mut self, label: String, item: T, now: Instant) {
+        self.entries.insert(
+            label,
+            ParkedEntry {
+                item,
+                parked_at: now,
+            },
+        );
+    }
+
+    fn remove(&mut self, label: &str) -> Option<T> {
+        self.entries.remove(label).map(|entry| entry.item)
+    }
+
+    fn get_mut(&mut self, label: &str) -> Option<&mut T> {
+        self.entries.get_mut(label).map(|entry| &mut entry.item)
+    }
+
+    fn contains_key(&self, label: &str) -> bool {
+        self.entries.contains_key(label)
+    }
+
+    fn evict(
+        &mut self,
+        now: Instant,
+        ttl: Duration,
+        max: usize,
+        can_evict: impl Fn(&T) -> bool,
+    ) -> Vec<(String, T)> {
+        let mut evicted = Vec::new();
+        let expired: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| {
+                can_evict(&entry.item) && now.saturating_duration_since(entry.parked_at) >= ttl
+            })
+            .map(|(label, _)| label.clone())
+            .collect();
+        for label in expired {
+            if let Some(entry) = self.entries.remove(&label) {
+                evicted.push((label, entry.item));
+            }
+        }
+        while self.entries.len() > max {
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| can_evict(&entry.item))
+                .min_by_key(|(_, entry)| entry.parked_at)
+                .map(|(label, _)| label.clone());
+            let Some(label) = oldest else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&label) {
+                evicted.push((label, entry.item));
+            }
+        }
+        evicted
+    }
+
+    fn next_deadline(&self, ttl: Duration, can_evict: impl Fn(&T) -> bool) -> Option<Instant> {
+        self.entries
+            .values()
+            .filter(|entry| can_evict(&entry.item))
+            .map(|entry| entry.parked_at + ttl)
+            .min()
+    }
+}
+
+struct ParkReaper {
+    deadline: Mutex<Option<Instant>>,
+    changed: Condvar,
+}
+
+static PARK_REAPER: std::sync::OnceLock<Arc<ParkReaper>> = std::sync::OnceLock::new();
+
+fn set_park_reap_deadline(app: &AppHandle, deadline: Option<Instant>) {
+    let reaper = if deadline.is_some() {
+        PARK_REAPER.get_or_init(|| {
+            let reaper = Arc::new(ParkReaper {
+                deadline: Mutex::new(None),
+                changed: Condvar::new(),
+            });
+            let worker = Arc::clone(&reaper);
+            let handle = app.clone();
+            let _ = std::thread::Builder::new()
+                .name("nimble-bar-reaper".into())
+                .spawn(move || {
+                    let mut guard = worker
+                        .deadline
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner());
+                    loop {
+                        let Some(target) = *guard else {
+                            guard = worker
+                                .changed
+                                .wait(guard)
+                                .unwrap_or_else(|poison| poison.into_inner());
+                            continue;
+                        };
+                        let now = Instant::now();
+                        if now >= target {
+                            *guard = None;
+                            drop(guard);
+                            let app = handle.clone();
+                            let _ = handle.run_on_main_thread(move || reap_parked(&app));
+                            guard = worker
+                                .deadline
+                                .lock()
+                                .unwrap_or_else(|poison| poison.into_inner());
+                            continue;
+                        }
+                        let wait = target.saturating_duration_since(now);
+                        let (next, _) = worker
+                            .changed
+                            .wait_timeout(guard, wait)
+                            .unwrap_or_else(|poison| poison.into_inner());
+                        guard = next;
+                    }
+                });
+            reaper
+        })
+    } else if let Some(reaper) = PARK_REAPER.get() {
+        reaper
+    } else {
+        return;
+    };
+    let mut guard = reaper
+        .deadline
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if *guard != deadline {
+        *guard = deadline;
+        reaper.changed.notify_one();
+    }
+}
+
+fn reap_parked(app: &AppHandle) {
+    let now = Instant::now();
+    let (evicted, next_deadline) = DESKTOP.with_borrow_mut(|desktop| {
+        let evicted = desktop
+            .parked
+            .evict(now, PARK_TTL, MAX_PARKED, |panel| !panel.fold.pending());
+        let next = desktop
+            .parked
+            .next_deadline(PARK_TTL, |panel| !panel.fold.pending());
+        (evicted, next)
+    });
+    for (label, panel) in evicted {
+        if destroy_panel(&panel) {
+            super::glass::forget(&label);
+            LABELS.with_borrow_mut(|labels| labels.forget(&label));
+        }
+    }
+    set_park_reap_deadline(app, next_deadline);
+}
+
 #[derive(Default)]
 struct Desktop {
     enabled: bool,
@@ -217,7 +472,7 @@ struct Desktop {
     asleep: bool,
     closed: BTreeSet<String>,
     panels: BTreeMap<String, Panel>,
-    parked: BTreeMap<String, Panel>,
+    parked: ParkedPool<Panel>,
 }
 
 struct Panel {
@@ -566,17 +821,7 @@ fn update_front_app(app: &AppHandle) {
             std::process::id() as i32,
             front_app::is_running,
         );
-        if registry.front_app == next {
-            return;
-        }
-        registry.front_app = next;
-        registry.revision += 1;
-        registry
-            .panels
-            .iter()
-            .filter(|(_, panel)| panel.shown)
-            .map(|(label, panel)| (label.clone(), registry.snapshot(label, &panel.display)))
-            .collect::<Vec<_>>()
+        registry.set_front_app(next)
     };
     for (label, snapshot) in snapshots {
         let _ = app.emit_to(label, STATE_CHANGED, snapshot);
@@ -925,6 +1170,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             next.insert(label, panel);
         }
     }
+    let now = Instant::now();
     for (label, mut panel) in previous {
         if forget_detail(app, &label) {
             emit_snapshot(app, &label);
@@ -933,15 +1179,17 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
         hide(app, &mut panel, !enabled);
         let _ = app.emit_to(&label, PARKED, ());
         if label.ends_with("-tab") && !empty_tabs.contains(&label) && destroy_panel(&panel) {
+            super::glass::forget(&label);
             LABELS.with_borrow_mut(|labels| labels.forget(&label));
             continue;
         }
-        parked.insert(label, panel);
+        parked.insert(label, panel, now);
     }
     DESKTOP.with_borrow_mut(|desktop| {
         desktop.panels = next;
         desktop.parked = parked;
     });
+    reap_parked(app);
     MENU_BAR_HIDES.set(settings::menu_bar_auto_hide());
     let shadow_rooms = DESKTOP.with_borrow(|desktop| {
         desktop
@@ -1287,7 +1535,8 @@ fn hide(app: &AppHandle, panel: &mut Panel, animate: bool) {
 }
 
 fn finish_fold(label: &str, id: u64) {
-    DESKTOP.with_borrow_mut(|desktop| {
+    let parked_folded = DESKTOP.with_borrow_mut(|desktop| {
+        let in_parked = desktop.parked.contains_key(label);
         if let Some(panel) = desktop
             .panels
             .get_mut(label)
@@ -1295,8 +1544,13 @@ fn finish_fold(label: &str, id: u64) {
             && panel.fold.finish(id)
         {
             order_out(panel);
+            return in_parked;
         }
+        false
     });
+    if parked_folded && let Some(app) = APP.get() {
+        reap_parked(app);
+    }
 }
 
 fn order_out(panel: &mut Panel) {
@@ -1963,7 +2217,9 @@ pub(super) fn close(app: &AppHandle, label: &str) {
     remove_panel_state(app, label);
     if let Some(mut panel) = panel {
         hide(app, &mut panel, true);
-        DESKTOP.with_borrow_mut(|desktop| desktop.parked.insert(label.to_owned(), panel));
+        let now = Instant::now();
+        DESKTOP.with_borrow_mut(|desktop| desktop.parked.insert(label.to_owned(), panel, now));
+        reap_parked(app);
     }
     update_reservations(app);
 }
@@ -2070,21 +2326,10 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
             }
         }
         let state = handle.state::<State>();
-        let (tabs_changed, snapshots) = {
-            let mut registry = state.registry.lock().unwrap();
-            if registry.workspaces == workspaces {
-                return;
-            }
-            let tabs_changed = registry.workspace_tabs_changed(&workspaces);
-            registry.workspaces = workspaces;
-            registry.revision += 1;
-            let snapshots = registry
-                .panels
-                .iter()
-                .filter(|(_, panel)| panel.shown)
-                .map(|(label, panel)| (label.clone(), registry.snapshot(label, &panel.display)))
-                .collect::<Vec<_>>();
-            (tabs_changed, snapshots)
+        let Some((tabs_changed, snapshots)) =
+            state.registry.lock().unwrap().set_workspaces(workspaces)
+        else {
+            return;
         };
         for (label, snapshot) in snapshots {
             let _ = handle.emit_to(label, STATE_CHANGED, snapshot);
@@ -2880,5 +3125,285 @@ mod tests {
         assert_eq!(monitoring.stop_for("bar-b"), None);
         assert_eq!(monitoring.stop_for("bar-a"), Some(("bar-a".into(), 1)));
         assert_eq!(monitoring.stop_for("bar-a"), None);
+    }
+
+    #[test]
+    fn parked_pool_respects_ttl_cap_fold_protection_and_reuse() {
+        let t0 = Instant::now();
+        let mut pool = ParkedPool::<bool>::default();
+        pool.insert("bar-a".into(), false, t0);
+        pool.insert("bar-b".into(), false, t0 + Duration::from_secs(5));
+        pool.insert("bar-c".into(), true, t0 + Duration::from_secs(10));
+
+        let evicted = pool.evict(
+            t0 + Duration::from_secs(12),
+            PARK_TTL,
+            MAX_PARKED,
+            |folding| !*folding,
+        );
+        assert_eq!(evicted, vec![("bar-a".into(), false)]);
+        assert!(!pool.contains_key("bar-a"));
+        assert!(pool.contains_key("bar-b"));
+        assert!(pool.contains_key("bar-c"));
+        assert_eq!(
+            pool.next_deadline(PARK_TTL, |folding| !*folding),
+            Some(t0 + Duration::from_secs(5) + PARK_TTL)
+        );
+
+        let expired = pool.evict(
+            t0 + Duration::from_secs(45),
+            PARK_TTL,
+            MAX_PARKED,
+            |folding| !*folding,
+        );
+        assert_eq!(expired, vec![("bar-b".into(), false)]);
+        assert!(pool.contains_key("bar-c"));
+        assert_eq!(pool.next_deadline(PARK_TTL, |folding| !*folding), None);
+
+        *pool.get_mut("bar-c").unwrap() = false;
+        let finished = pool.evict(
+            t0 + Duration::from_secs(45),
+            PARK_TTL,
+            MAX_PARKED,
+            |folding| !*folding,
+        );
+        assert_eq!(finished, vec![("bar-c".into(), false)]);
+        assert!(pool.remove("bar-c").is_none());
+    }
+
+    #[test]
+    fn notch_tab_receives_no_system_device_or_ai_reading_targets() {
+        use crate::bar::preset::Preset;
+        use crate::bar::settings::WidgetSetting;
+
+        let mut registry = Registry::default();
+        let rail = Display {
+            id: "d1".into(),
+            primary: true,
+            notch_width: 160.0,
+            notch_height: 32.0,
+            notch_offset: 0.0,
+            layout: Layout::RailLeft.name(),
+            wing_limit: None,
+            narrow: false,
+            widgets: vec![
+                WidgetSetting {
+                    id: "cpu".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "memory".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "ai".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "clock".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "battery".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "volume".into(),
+                    enabled: true,
+                },
+            ],
+            preset: Preset::default(),
+            window_sides: None,
+        };
+        let mut tab = rail.clone();
+        tab.layout = Layout::NotchTab.name();
+        registry.panels.insert(
+            "bar-d1".into(),
+            PanelState {
+                display: rail.clone(),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-d1-tab".into(),
+            PanelState {
+                display: tab.clone(),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+
+        let sys_targets = registry.system_reading_targets(system::Changes {
+            cpu: true,
+            memory: true,
+            detail: false,
+        });
+        assert_eq!(sys_targets, vec![("bar-d1".into(), false)]);
+
+        let ai_targets = registry.ai_usage_targets(ai_usage::Changes {
+            summary: true,
+            detail: false,
+        });
+        assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
+
+        assert_eq!(
+            registry.device_reading_targets(&device::Changes::battery_only()),
+            vec!["bar-d1".to_owned()]
+        );
+        assert_eq!(
+            registry.device_reading_targets(&device::Changes::display_awake()),
+            vec!["bar-d1".to_owned()]
+        );
+
+        let tab_only = Registry {
+            panels: BTreeMap::from([(
+                "bar-d1-tab".into(),
+                PanelState {
+                    display: tab.clone(),
+                    reservation: Reservation::default(),
+                    shown: true,
+                    wing: None,
+                },
+            )]),
+            ..Registry::default()
+        };
+        assert!(!tab_only.has_visible_ai_widget());
+        let mut caught_up = false;
+        tab_only.panels["bar-d1-tab"].catch_up_device(None, true, || caught_up = true);
+        assert!(!caught_up);
+    }
+
+    #[test]
+    fn workspace_and_front_app_updates_skip_unchanged_displays_rails_and_tabs_while_preserving_revisions()
+     {
+        use crate::bar::Workspace;
+        use crate::bar::preset::Preset;
+        use crate::bar::settings::WidgetSetting;
+
+        let make_display =
+            |id: &str, primary: bool, layout: Layout, widgets: Vec<WidgetSetting>| Display {
+                id: id.into(),
+                primary,
+                notch_width: 0.0,
+                notch_height: 0.0,
+                notch_offset: 0.0,
+                layout: layout.name(),
+                wing_limit: None,
+                narrow: false,
+                widgets,
+                preset: Preset::default(),
+                window_sides: None,
+            };
+        let mut registry = Registry::default();
+        registry.panels.insert(
+            "bar-a".into(),
+            PanelState {
+                display: make_display("a", true, Layout::RailLeft, Vec::new()),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-a-tab".into(),
+            PanelState {
+                display: make_display("a", true, Layout::NotchTab, Vec::new()),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-b".into(),
+            PanelState {
+                display: make_display(
+                    "b",
+                    false,
+                    Layout::Full,
+                    vec![WidgetSetting {
+                        id: "frontApp".into(),
+                        enabled: false,
+                    }],
+                ),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-hidden".into(),
+            PanelState {
+                display: make_display("c", false, Layout::Full, Vec::new()),
+                reservation: Reservation::default(),
+                shown: false,
+                wing: None,
+            },
+        );
+
+        let app = front_app::FrontApp {
+            pid: 42,
+            name: "Zed".into(),
+            bundle_id: Some("dev.zed.Zed".into()),
+            icon: Some("data:image/png;base64,AAA".into()),
+        };
+        let app_events = registry.set_front_app(Some(app.clone()));
+        assert_eq!(app_events.len(), 1);
+        assert_eq!(app_events[0].0, "bar-a");
+        assert_eq!(app_events[0].1.revision, 1);
+        assert_eq!(app_events[0].1.front_app, Some(app.clone()));
+        assert_eq!(
+            registry
+                .snapshot("bar-a-tab", &registry.panels["bar-a-tab"].display)
+                .front_app,
+            None
+        );
+        assert_eq!(
+            registry
+                .snapshot("bar-b", &registry.panels["bar-b"].display)
+                .front_app,
+            None
+        );
+        assert!(registry.set_front_app(Some(app)).is_empty());
+
+        let initial_ws = Workspaces {
+            managing: true,
+            rows: vec![
+                Workspace {
+                    name: "1".into(),
+                    display_id: Some("a".into()),
+                    focused: true,
+                    showing: true,
+                    windows: 1,
+                },
+                Workspace {
+                    name: "2".into(),
+                    display_id: Some("b".into()),
+                    focused: false,
+                    showing: true,
+                    windows: 1,
+                },
+            ],
+        };
+        let (_, first_events) = registry.set_workspaces(initial_ws.clone()).unwrap();
+        let labels: Vec<&str> = first_events.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["bar-a-tab", "bar-b"]);
+        assert_eq!(first_events[0].1.revision, 2);
+        assert!(
+            registry
+                .snapshot("bar-a", &registry.panels["bar-a"].display)
+                .workspaces
+                .rows
+                .is_empty()
+        );
+
+        let mut switched_a = initial_ws;
+        switched_a.rows[0].windows = 2;
+        let (_, second_events) = registry.set_workspaces(switched_a).unwrap();
+        let labels: Vec<&str> = second_events.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["bar-a-tab"]);
+        assert_eq!(second_events[0].1.revision, 3);
     }
 }

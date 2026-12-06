@@ -143,6 +143,7 @@ pub(crate) struct Observation {
 #[cfg(unix)]
 struct State {
     observation: Observation,
+    screens: Vec<Screen>,
     focused_window_app: Option<FocusedWindowApp>,
     requested: bool,
     quitting: bool,
@@ -177,6 +178,25 @@ struct State {
 
 #[cfg(unix)]
 impl State {
+    fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
+    fn set_observation(&mut self, next: Observation) -> bool {
+        let new_topology = next.displays != self.observation.displays;
+        if new_topology {
+            self.screens = crate::tiling::screens(&next.displays);
+        }
+        self.observation = next;
+        new_topology
+    }
+
+    #[cfg(test)]
+    fn set_displays(&mut self, displays: Value) {
+        self.screens = crate::tiling::screens(&displays);
+        self.observation.displays = displays;
+    }
+
     fn ownership(&self) -> &'static str {
         if !self.observation.supported {
             "unsupported"
@@ -230,7 +250,7 @@ impl State {
             "focus"
         };
         let workspaces = if env.supported {
-            self.desks.snapshot(&crate::tiling::screens(&env.displays))
+            self.desks.snapshot(self.screens())
         } else {
             json!([])
         };
@@ -316,6 +336,7 @@ impl Manager {
         desktop: Box<dyn crate::tiling::Desktop>,
     ) -> Self {
         let observation = observe();
+        let screens = crate::tiling::screens(&observation.displays);
         let mut desks = desks::Desks::default();
         let desk_error = match read_desks() {
             Ok(config) => {
@@ -327,6 +348,7 @@ impl Manager {
         Self {
             state: Mutex::new(State {
                 observation,
+                screens,
                 focused_window_app: None,
                 requested: false,
                 quitting: false,
@@ -519,7 +541,7 @@ impl Manager {
         let mut state = self.state.lock().unwrap();
         self.reread_tiling(&mut state);
         state.blocked_release = None;
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
         Self::check_isolation(&mut state, &mut tiler, &screens);
         drop(tiler);
@@ -555,8 +577,9 @@ impl Manager {
         config: &crate::tiling::TilingConfig,
     ) -> Vec<crate::main_window::Area> {
         let state = self.state.lock().unwrap();
-        crate::tiling::screens(&state.observation.displays)
-            .into_iter()
+        state
+            .screens()
+            .iter()
             .map(|screen| crate::main_window::Area {
                 id: screen.id.clone(),
                 work_area: screen.work_area,
@@ -572,10 +595,9 @@ impl Manager {
         if state.ownership() != "manager" {
             return crate::bar::Workspaces::default();
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
         crate::bar::Workspaces {
             managing: true,
-            rows: state.desks.bar_rows(&screens),
+            rows: state.desks.bar_rows(state.screens()),
         }
     }
 
@@ -588,9 +610,9 @@ impl Manager {
         if state.ownership() != "manager" {
             return Overview::default();
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens();
         let tiler = self.tiler.lock().unwrap();
-        let config = &effective(&state.tiling_config, "", &screens, &known);
+        let config = &effective(&state.tiling_config, "", screens, &known);
         let mut keys = std::collections::BTreeMap::new();
         for (chord, binding) in &config.shortcuts.direct {
             if let ShortcutValue::Command(text) = binding
@@ -602,7 +624,7 @@ impl Manager {
             }
         }
         let mut displays = Vec::<OverviewDisplay>::new();
-        for row in state.desks.bar_rows(&screens) {
+        for row in state.desks.bar_rows(screens) {
             let screen = screens
                 .iter()
                 .find(|screen| Some(&screen.id) == row.display_id.as_ref());
@@ -621,11 +643,11 @@ impl Manager {
                     displays.last_mut().unwrap()
                 }
             };
-            let layout = tiler.workspace_mode(&screens, config, &row.name);
+            let layout = tiler.workspace_mode(screens, config, &row.name);
             display.workspaces.push(OverviewWorkspace {
                 layout,
                 zone_layout_name: (layout == crate::tiling::tree::Mode::Zones)
-                    .then(|| tiler.workspace_zone_name(&screens, config, &row.name)),
+                    .then(|| tiler.workspace_zone_name(screens, config, &row.name)),
                 layout_override: tiler.has_workspace_mode(&row.name),
                 chord: keys.get(&row.name).map(|chord| (*chord).clone()),
                 tiles: screen.map_or_else(Vec::new, |screen| {
@@ -960,7 +982,7 @@ impl Manager {
     }
 
     fn refresh(&self) {
-        self.refresh_with(|state, tiler| {
+        self.refresh_with(None, true, |state, tiler| {
             if state.ownership() != "manager" {
                 return Self::sample_window_app(state, tiler);
             }
@@ -979,10 +1001,18 @@ impl Manager {
         changed
     }
 
-    fn refresh_with(&self, after_refresh: impl FnOnce(&mut State, &mut Tiler) -> bool) {
+    fn refresh_with(
+        &self,
+        prefetched_tiling: Option<Option<crate::tiling::TilingConfig>>,
+        run_isolation: bool,
+        after_refresh: impl FnOnce(&mut State, &mut Tiler) -> bool,
+    ) {
         let observe = self.observe.lock().unwrap();
         let config = (self.read_desks)();
-        let tiling_update = self.read_tiling().and_then(Result::ok);
+        let tiling_update = match prefetched_tiling {
+            Some(prefetched) => prefetched,
+            None => self.read_tiling().and_then(Result::ok),
+        };
         let native_topology = || {
             self.tiler
                 .lock()
@@ -998,16 +1028,17 @@ impl Manager {
         self.update(|state| {
             let before_desk = state.desks.focus().0.to_owned();
             let mut changed = next != state.observation;
-            let new_topology = next.displays != state.observation.displays;
-            state.observation = next;
+            let new_topology = state.set_observation(next);
             state.observed_topology = observed_topology;
-            if let Some(tiling) = tiling_update
+            if (run_isolation || state.ownership() != "manager")
+                && let Some(tiling) = tiling_update
                 && (tiling != state.tiling_config || state.tiling_unread)
             {
                 state.tiling_config = tiling;
                 state.tiling_unread = false;
                 changed = true;
             }
+            let screens = state.screens().to_vec();
             match config {
                 Ok(config) => {
                     let changed_config = config != state.desks.config
@@ -1018,10 +1049,7 @@ impl Manager {
                     if changed_config {
                         state.isolation.reset_gate();
                     }
-                    state.desks.replace_config(
-                        config,
-                        &crate::tiling::screens(&state.observation.displays),
-                    );
+                    state.desks.replace_config(config, &screens);
                     state.desk_error = None;
                 }
                 Err(error) => {
@@ -1029,7 +1057,6 @@ impl Manager {
                     state.desk_error = Some(error);
                 }
             }
-            let screens = crate::tiling::screens(&state.observation.displays);
             if new_topology {
                 state.isolation.reset_gate();
                 state.desks.reconcile_selection(&screens);
@@ -1049,7 +1076,9 @@ impl Manager {
                 state.pending_exclusion_releases.clone(),
             );
             let mut tiler = self.tiler.lock().unwrap();
-            Self::check_isolation(state, &mut tiler, &screens);
+            if run_isolation {
+                Self::check_isolation(state, &mut tiler, &screens);
+            }
             changed |= after_refresh(state, &mut tiler);
             changed
                 || before
@@ -1661,18 +1690,44 @@ impl Manager {
         let mut sample = hooks::Sample::Off;
         let debounce = self.action_debounce;
         let known = self.known_displays();
-        let settings = || settings().inspect(|_| self.mark_tiling_read());
         let fallback = || self.last_good_tiling();
-        let tile = |state: &mut State, tiler: &mut Tiler| {
-            let (next, changed) =
-                Self::tile_state(state, tiler, config, settings, fallback, &known, debounce);
-            sample = next;
-            (refresh && Self::sample_window_app(state, tiler)) || changed
-        };
         if refresh {
-            self.refresh_with(tile);
+            let prefetched = settings().inspect(|_| self.mark_tiling_read());
+            let refresh_tiling = prefetched
+                .as_ref()
+                .ok()
+                .cloned()
+                .or_else(|| self.last_good_tiling());
+            let mut prefetched = Some(prefetched);
+            let tile = |state: &mut State, tiler: &mut Tiler| {
+                let (next, changed) = Self::tile_state(
+                    state,
+                    tiler,
+                    config,
+                    || prefetched.take().unwrap(),
+                    fallback,
+                    &known,
+                    debounce,
+                );
+                sample = next;
+                Self::sample_window_app(state, tiler) || changed
+            };
+            self.refresh_with(Some(refresh_tiling), false, tile);
         } else {
-            self.update(|state| tile(state, &mut self.tiler.lock().unwrap()));
+            let settings = || settings().inspect(|_| self.mark_tiling_read());
+            self.update(|state| {
+                let (next, changed) = Self::tile_state(
+                    state,
+                    &mut self.tiler.lock().unwrap(),
+                    config,
+                    settings,
+                    fallback,
+                    &known,
+                    debounce,
+                );
+                sample = next;
+                changed
+            });
         }
         sample
     }
@@ -1695,7 +1750,7 @@ impl Manager {
         known: &[crate::runtime::known_displays::KnownDisplay],
         action_debounce: std::time::Duration,
     ) -> (hooks::Sample, bool) {
-        use crate::tiling::{Command, screens};
+        use crate::tiling::Command;
         let mut error = None;
         if state.ownership() == "manager" {
             let mut apply = |state: &mut State, next: crate::tiling::TilingConfig| {
@@ -1730,7 +1785,7 @@ impl Manager {
                 },
             }
         }
-        let screens = screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let before = (
             state.tiled,
             state.tiling_error.clone(),
@@ -2345,6 +2400,140 @@ impl Manager {
 }
 
 #[cfg(unix)]
+const MAX_INPUTS_BEFORE_DUE_TICK: usize = 8;
+
+#[cfg(unix)]
+const MAX_TICK_DEFER: std::time::Duration = std::time::Duration::from_millis(150);
+
+#[cfg(unix)]
+enum LoopStep {
+    Input(Event),
+    Repeat,
+    Tick,
+    Wait(std::time::Instant),
+}
+
+#[cfg(unix)]
+struct LoopQueue {
+    inputs: std::collections::VecDeque<Event>,
+    wake_pending: bool,
+    #[cfg(target_os = "macos")]
+    bar_dirty: bool,
+    inputs_since_due_tick: usize,
+    tick_due_since: Option<std::time::Instant>,
+    tick_at: std::time::Instant,
+}
+
+#[cfg(unix)]
+impl LoopQueue {
+    fn new(now: std::time::Instant) -> Self {
+        Self {
+            inputs: std::collections::VecDeque::new(),
+            wake_pending: true,
+            #[cfg(target_os = "macos")]
+            bar_dirty: true,
+            inputs_since_due_tick: 0,
+            tick_due_since: None,
+            tick_at: now,
+        }
+    }
+
+    fn push(&mut self, event: Event, now: std::time::Instant) {
+        match event {
+            Event::Wake => {
+                self.wake_pending = true;
+                self.tick_at = self.tick_at.min(now);
+            }
+            #[cfg(target_os = "macos")]
+            Event::BarChanged => {
+                self.bar_dirty = true;
+            }
+            event @ (Event::Key(_, _) | Event::Command(_, _)) => {
+                self.inputs.push_back(event);
+            }
+        }
+    }
+
+    fn drain_ready(
+        &mut self,
+        rx: &std::sync::mpsc::Receiver<Event>,
+        now: std::time::Instant,
+    ) -> bool {
+        loop {
+            match rx.try_recv() {
+                Ok(event) => self.push(event, now),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return true,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
+            }
+        }
+    }
+
+    fn next_step(
+        &mut self,
+        now: std::time::Instant,
+        repeat_at: Option<std::time::Instant>,
+        action_settle_at: Option<std::time::Instant>,
+    ) -> LoopStep {
+        let tick_due = self.wake_pending || now >= self.tick_at;
+        if tick_due {
+            let due_since = *self.tick_due_since.get_or_insert(now);
+            let starved = self.inputs_since_due_tick >= MAX_INPUTS_BEFORE_DUE_TICK
+                || now.saturating_duration_since(due_since) >= MAX_TICK_DEFER;
+            if !starved {
+                if let Some(event) = self.inputs.pop_front() {
+                    self.inputs_since_due_tick += 1;
+                    return LoopStep::Input(event);
+                }
+                if repeat_at.is_some_and(|at| now >= at) {
+                    self.inputs_since_due_tick += 1;
+                    return LoopStep::Repeat;
+                }
+            }
+            self.wake_pending = false;
+            self.tick_due_since = None;
+            self.inputs_since_due_tick = 0;
+            return LoopStep::Tick;
+        }
+        self.tick_due_since = None;
+        self.inputs_since_due_tick = 0;
+        if let Some(event) = self.inputs.pop_front() {
+            return LoopStep::Input(event);
+        }
+        if repeat_at.is_some_and(|at| now >= at) {
+            return LoopStep::Repeat;
+        }
+        let until = [Some(self.tick_at), repeat_at, action_settle_at]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(self.tick_at);
+        LoopStep::Wait(until)
+    }
+
+    fn finish_tick(&mut self, next_tick: std::time::Instant) {
+        self.tick_at = next_tick;
+        self.tick_due_since = None;
+        self.inputs_since_due_tick = 0;
+        #[cfg(target_os = "macos")]
+        {
+            self.bar_dirty = true;
+        }
+    }
+
+    fn request_tick(&mut self, now: std::time::Instant) {
+        self.wake_pending = true;
+        self.tick_at = now;
+    }
+
+    fn mark_bar_dirty(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.bar_dirty = true;
+        }
+    }
+}
+
+#[cfg(unix)]
 fn run_loop(
     app: &tauri::AppHandle,
     manager: &Manager,
@@ -2362,84 +2551,21 @@ fn run_loop(
         service_error: None,
     };
     let mut hooks = hooks::Hooks::default();
-    let mut tick = Instant::now();
+    let mut queue = LoopQueue::new(Instant::now());
     #[cfg(target_os = "macos")]
     let mut bar_workspaces = None;
     #[cfg(target_os = "macos")]
     let mut bar_overview = None;
     #[cfg(target_os = "macos")]
     let mut awake_chord = None;
+    let mut connected = true;
     loop {
         let now = Instant::now();
-        if now >= tick {
-            let refresh = manager
-                .subscribers
-                .load(std::sync::atomic::Ordering::Relaxed)
-                > 0
-                || {
-                    let state = manager.state.lock().unwrap();
-                    state.requested || state.isolation.has_entries()
-                };
-            let sample = manager.tick(refresh, &mut config, &settings);
-            if cfg!(target_os = "macos")
-                && manager.state.lock().unwrap().ownership() != "manager"
-                && let Ok(next) = settings()
-            {
-                config.shortcuts = next.shortcuts;
-            }
-            hooks.sample(sample, &config.hooks);
-            #[cfg(target_os = "macos")]
-            {
-                let areas = manager.main_window_areas(&config);
-                crate::bar::publish_window_edges(
-                    app,
-                    areas
-                        .iter()
-                        .map(|area| {
-                            (
-                                area.id.clone(),
-                                (area.tiling.x, area.tiling.x + area.tiling.width),
-                            )
-                        })
-                        .collect(),
-                );
-                if crate::main_window::publish(areas) || crate::main_window::awaits_placement() {
-                    crate::main_window::place(app);
-                }
-            }
-            tick = Instant::now() + Duration::from_secs(1);
+        if connected && !queue.drain_ready(&rx, now) {
+            connected = false;
         }
-        #[cfg(target_os = "macos")]
-        if crate::bar::has_visible_panels() {
-            let next = manager.bar_workspaces();
-            if bar_workspaces.as_ref() != Some(&next) {
-                crate::bar::publish(app, next.clone());
-                bar_workspaces = Some(next);
-            }
-        } else {
-            bar_workspaces = None;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let id = crate::bar::panels::PanelId::Overview;
-            let sessions =
-                if crate::bar::has_visible_panels() && crate::bar::panels::is_open(app, id) {
-                    crate::bar::open_sessions(app, id)
-                } else {
-                    Vec::new()
-                };
-            if sessions.is_empty() {
-                bar_overview = None;
-            } else {
-                let next = (sessions, manager.bar_overview());
-                if bar_overview.as_ref() != Some(&next) {
-                    crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
-                    bar_overview = Some(next);
-                }
-            }
-        }
-        manager.poll_actions(Instant::now());
-        let scope = manager.state.lock().unwrap().key_scope(Instant::now());
+        manager.poll_actions(now);
+        let scope = manager.state.lock().unwrap().key_scope(now);
         if key_loop.sync(manager, &config, scope).is_err() {
             key_loop.keys.cancel();
             let _ = key_loop.keys.sync(
@@ -2457,33 +2583,115 @@ fn run_loop(
                 awake_chord = next;
                 crate::bar::device::set_awake_stop_chord(app, next.map(|key| key.to_string()));
             }
+            if queue.bar_dirty {
+                queue.bar_dirty = false;
+                if crate::bar::has_visible_panels() {
+                    let next = manager.bar_workspaces();
+                    if bar_workspaces.as_ref() != Some(&next) {
+                        crate::bar::publish(app, next.clone());
+                        bar_workspaces = Some(next);
+                    }
+                } else {
+                    bar_workspaces = None;
+                }
+                let id = crate::bar::panels::PanelId::Overview;
+                let sessions =
+                    if crate::bar::has_visible_panels() && crate::bar::panels::is_open(app, id) {
+                        crate::bar::open_sessions(app, id)
+                    } else {
+                        Vec::new()
+                    };
+                if sessions.is_empty() {
+                    bar_overview = None;
+                } else {
+                    let next = (sessions, manager.bar_overview());
+                    if bar_overview.as_ref() != Some(&next) {
+                        crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
+                        bar_overview = Some(next);
+                    }
+                }
+            }
         }
-        let until = [
-            Some(tick),
+        use shortcuts::Binding;
+        let step = queue.next_step(
+            Instant::now(),
             key_loop.keys.repeat_at(),
             manager.action_settle_at(),
-        ]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(tick);
-        let event = rx.recv_timeout(until.saturating_duration_since(Instant::now()));
-        use shortcuts::Binding;
-        let (binding, response) = match event {
-            Ok(Event::Command(action, response)) => (Some(Binding::Window(action)), Some(response)),
-            Ok(Event::Key(id, pressed)) => (key_loop.keys.key(id, pressed, Instant::now()), None),
-            #[cfg(target_os = "macos")]
-            Ok(Event::BarChanged) => continue,
-            Ok(Event::Wake) => {
-                tick = Instant::now();
+        );
+        let (binding, response) = match step {
+            LoopStep::Tick => {
+                let refresh = manager
+                    .subscribers
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    > 0
+                    || {
+                        let state = manager.state.lock().unwrap();
+                        state.requested || state.isolation.has_entries()
+                    };
+                let sample = manager.tick(refresh, &mut config, &settings);
+                if cfg!(target_os = "macos")
+                    && manager.state.lock().unwrap().ownership() != "manager"
+                {
+                    if refresh {
+                        config.shortcuts = manager
+                            .state
+                            .lock()
+                            .unwrap()
+                            .tiling_config
+                            .shortcuts
+                            .clone();
+                    } else if let Ok(next) = settings() {
+                        config.shortcuts = next.shortcuts;
+                    }
+                }
+                hooks.sample(sample, &config.hooks);
+                #[cfg(target_os = "macos")]
+                {
+                    let areas = manager.main_window_areas(&config);
+                    crate::bar::publish_window_edges(
+                        app,
+                        areas
+                            .iter()
+                            .map(|area| {
+                                (
+                                    area.id.clone(),
+                                    (area.tiling.x, area.tiling.x + area.tiling.width),
+                                )
+                            })
+                            .collect(),
+                    );
+                    if crate::main_window::publish(areas) || crate::main_window::awaits_placement()
+                    {
+                        crate::main_window::place(app);
+                    }
+                }
+                queue.finish_tick(Instant::now() + Duration::from_secs(1));
                 continue;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (
+            LoopStep::Input(Event::Command(action, response)) => {
+                (Some(Binding::Window(action)), Some(response))
+            }
+            LoopStep::Input(Event::Key(id, pressed)) => {
+                (key_loop.keys.key(id, pressed, Instant::now()), None)
+            }
+            LoopStep::Input(_) => continue,
+            LoopStep::Repeat => (
                 key_loop.keys.repeat(Instant::now()).map(Binding::Window),
                 None,
             ),
-            Err(_) => return,
+            LoopStep::Wait(until) => {
+                if !connected {
+                    return;
+                }
+                match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(event) => queue.push(event, Instant::now()),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+                continue;
+            }
         };
+        queue.mark_bar_dirty();
         let action = match binding {
             Some(Binding::Window(action)) => action,
             Some(Binding::Desk(desk)) => {
@@ -2524,7 +2732,7 @@ fn run_loop(
             }
         };
         if action == Action::Reload && result.is_ok() {
-            tick = Instant::now();
+            queue.request_tick(Instant::now());
         }
         manager.complete_window_command(action, result, response);
     }
@@ -3691,7 +3899,7 @@ mod tests {
         assert_eq!(internal.workspaces[0].name, "Mail");
 
         manager.update(|state| {
-            state.observation.displays = json!([]);
+            state.set_displays(json!([]));
             true
         });
         let data = manager.bar_overview();
@@ -7339,5 +7547,145 @@ mod tests {
         manager.recover(true).unwrap();
         assert!(frame_in(&desktop, 2).x < 999);
         assert_eq!(snapshot(&manager)["deskMode"], "focus");
+    }
+
+    #[test]
+    fn run_loop_queue_prioritizes_inputs_coalesces_wakes_and_prevents_tick_starvation() {
+        use std::sync::mpsc::channel;
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let mut queue = LoopQueue::new(start);
+        let (tx, rx) = channel();
+        let (cmd_tx_1, _cmd_rx_1) = channel();
+        let (cmd_tx_2, _cmd_rx_2) = channel();
+        tx.send(Event::Wake).unwrap();
+        tx.send(Event::Wake).unwrap();
+        tx.send(Event::Key(1, true)).unwrap();
+        tx.send(Event::Wake).unwrap();
+        tx.send(Event::Command(Action::Layout, cmd_tx_1)).unwrap();
+        tx.send(Event::Command(Action::Float, cmd_tx_2)).unwrap();
+        assert!(queue.drain_ready(&rx, start));
+
+        assert!(matches!(
+            queue.next_step(start, None, None),
+            LoopStep::Input(Event::Key(1, true))
+        ));
+        assert!(matches!(
+            queue.next_step(start, None, None),
+            LoopStep::Input(Event::Command(Action::Layout, _))
+        ));
+        assert!(matches!(
+            queue.next_step(start, None, None),
+            LoopStep::Input(Event::Command(Action::Float, _))
+        ));
+        assert!(matches!(queue.next_step(start, None, None), LoopStep::Tick));
+
+        let next_tick = start + Duration::from_millis(250);
+        queue.finish_tick(next_tick);
+        assert!(matches!(
+            queue.next_step(start + Duration::from_millis(10), None, None),
+            LoopStep::Wait(until) if until == next_tick
+        ));
+
+        for id in 0..=MAX_INPUTS_BEFORE_DUE_TICK {
+            queue.push(Event::Key(id as u32, true), next_tick);
+        }
+        for id in 0..MAX_INPUTS_BEFORE_DUE_TICK {
+            assert!(matches!(
+                queue.next_step(next_tick, None, None),
+                LoopStep::Input(Event::Key(found, true)) if found == id as u32
+            ));
+        }
+        assert!(matches!(
+            queue.next_step(next_tick, None, None),
+            LoopStep::Tick
+        ));
+        let deferred_start = next_tick + Duration::from_millis(500);
+        queue.finish_tick(deferred_start);
+        assert!(matches!(
+            queue.next_step(next_tick, None, None),
+            LoopStep::Input(Event::Key(found, true))
+                if found == MAX_INPUTS_BEFORE_DUE_TICK as u32
+        ));
+
+        queue.push(Event::Key(99, true), deferred_start);
+        queue.push(Event::Key(100, true), deferred_start);
+        assert!(matches!(
+            queue.next_step(deferred_start, None, None),
+            LoopStep::Input(Event::Key(99, true))
+        ));
+        assert!(matches!(
+            queue.next_step(deferred_start + MAX_TICK_DEFER, None, None),
+            LoopStep::Tick
+        ));
+        assert!(matches!(
+            queue.next_step(deferred_start + MAX_TICK_DEFER, None, None),
+            LoopStep::Input(Event::Key(100, true))
+        ));
+    }
+
+    #[test]
+    fn active_tick_reads_tiling_and_checks_isolation_once_per_pass() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingDesktop {
+            isolation_calls: Arc<AtomicUsize>,
+        }
+
+        impl crate::tiling::Desktop for CountingDesktop {
+            fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+                Ok(Vec::new())
+            }
+
+            fn apply(&mut self, _: &[crate::tiling::Move]) {}
+
+            fn isolation_topology(&self) -> Result<Topology, String> {
+                self.isolation_calls.fetch_add(1, Ordering::Relaxed);
+                Ok(isolated_topology())
+            }
+
+            fn recovery_topology(&self) -> Result<Topology, String> {
+                Ok(isolated_topology())
+            }
+        }
+
+        let isolation_calls = Arc::new(AtomicUsize::new(0));
+        let settings_calls = Arc::new(AtomicUsize::new(0));
+        let tiling_reader_calls = Arc::new(AtomicUsize::new(0));
+        let tiling_reader_count = tiling_reader_calls.clone();
+        let manager = Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                conflict: None,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(CountingDesktop {
+                isolation_calls: isolation_calls.clone(),
+            }),
+        )
+        .with_tiling(move || {
+            tiling_reader_count.fetch_add(1, Ordering::Relaxed);
+            Ok(crate::tiling::TilingConfig::default())
+        });
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+
+        let mut config = crate::tiling::TilingConfig::default();
+        let count = settings_calls.clone();
+        manager.tick(true, &mut config, move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Ok(crate::tiling::TilingConfig::default())
+        });
+
+        assert_eq!(settings_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(tiling_reader_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(isolation_calls.load(Ordering::Relaxed), 1);
     }
 }
