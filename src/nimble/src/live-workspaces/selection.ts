@@ -7,6 +7,7 @@ export type Selection =
   | { kind: "desktop" }
   | { kind: "workspace"; workspace: string; index: number }
   | { kind: "display"; display: string }
+  | { kind: "disconnected" }
   | { kind: "bar"; display: string | null }
   | { kind: "barPart"; part: BarPart; display: string | null }
   | { kind: "focus" }
@@ -26,6 +27,7 @@ export function guidance(selection: Selection): string {
   switch (selection.kind) {
     case "desktop": return "Select a display, the bar, a window or a Workspace to change it.";
     case "workspace": return "A Workspace groups windows on one display. Switch to it with its keys or the bar.";
+    case "disconnected": return "Nimble keeps these settings for the next time you connect each display.";
     case "display": return "This display's Workspaces, layout and bar. Nimble keeps its settings while it's unplugged.";
     case "bar": return "The Workspace bar shows your Workspaces and readings at the top of each display.";
     case "barPart": return selection.part === "numbers"
@@ -41,7 +43,7 @@ export function guidance(selection: Selection): string {
   }
 }
 
-const KINDS = new Set(["desktop", "workspace", "display", "bar", "barPart", "focus", "layout", "setup", "guide"]);
+const KINDS = new Set(["desktop", "workspace", "display", "disconnected", "bar", "barPart", "focus", "layout", "setup", "guide"]);
 
 export function rememberedSelection(): Selection | null {
   try {

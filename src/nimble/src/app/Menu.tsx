@@ -3,6 +3,7 @@ import { Icon, type IconName } from "./icons";
 
 interface MenuItem {
   label: string;
+  detail?: string;
   icon?: IconName;
   disabled?: boolean;
   danger?: boolean;
@@ -96,7 +97,7 @@ export default function Menu({ label, children = label, className = "btn", align
                   item.onSelect();
                 }}>
                 {item.icon && <Icon name={item.icon} />}
-                {item.label}
+                {item.label}{item.detail && <> <small>{item.detail}</small></>}
               </button>
             </Fragment>
           ))}

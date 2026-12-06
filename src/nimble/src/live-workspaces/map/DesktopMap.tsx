@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import Menu from "../../app/Menu";
+import { Icon } from "../../app/icons";
 import type { Platform } from "../../runtime/types";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { displayState, plateStyle } from "../presentation";
 import { BAR_PART_NAMES, type BarPart, type Selection } from "../selection";
 import type { TilingSettings } from "../tiling";
-import KeysStrip from "./KeysStrip";
+import WorkspaceKeys from "./WorkspaceKeys";
 import MapActions from "./MapActions";
-import { NotConnectedRow } from "./NotConnected";
 import type { NotConnected } from "./remembered";
 import { displayLayout, placeDisplays, sampleWindows } from "./layout";
 
@@ -82,7 +83,15 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
       <header className="ws-map-head">
         <h2 className="ws-map-title">Your desktop</h2>
         <span className="ws-muted">{summary(status.displays)}</span>
-        {selection.kind !== "desktop" && <button type="button" className="btn ghost sm" onClick={() => onSelect({ kind: "desktop" })}>Clear selection</button>}
+        <div className="ws-map-tools">
+          {selection.kind !== "desktop" && <button type="button" className="btn ghost sm" onClick={() => onSelect({ kind: "desktop" })}>Clear selection</button>}
+          {(macos || away.length > 0) && <div className="ws-map-quick-actions">
+            {macos && <WorkspaceKeys rows={rows} tiling={tiling} onSelect={onAction} onCreate={onCreate} />}
+            {away.length > 0 && <Menu label="More desktop map actions" className="icon-btn" align="end" items={[
+              { label: "Disconnected displays", detail: String(away.length), icon: "display", onSelect: () => onAction({ kind: "disconnected" }) },
+            ]}><Icon name="more" /></Menu>}
+          </div>}
+        </div>
       </header>
       <div className="map-board" onClick={() => onSelect({ kind: "desktop" })}>
       {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
@@ -149,12 +158,19 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
                     setOver(null);
                     if (name && onMove && !shelf.some(({ row }) => row.name === name)) onMove(name, display.id);
                   }}>
-                  {shelf.map(({ row, index }) => <li key={row.name} draggable={!!onMove}
-                    onDragStart={(event) => { dragging.current = row.name; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.name); }}
-                    onDragEnd={() => { dragging.current = null; setOver(null); }}>
-                    {part(`${row.name}, Workspace ${index + 1}`, { kind: "workspace", workspace: row.name, index }, "map-chip", undefined,
-                      <><span className="ws-plate small" style={plateStyle(row.color, index)}>{index + 1}</span>{row.name}</>)}
-                  </li>)}
+                  {shelf.map(({ row, index }) => {
+                    const number = index + 1;
+                    const name = row.name === String(number) ? "" : row.name;
+                    const label = name ? `${name}, Workspace ${number}` : `Workspace ${number}`;
+                    return (
+                      <li key={row.name} draggable={!!onMove}
+                        onDragStart={(event) => { dragging.current = row.name; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.name); }}
+                        onDragEnd={() => { dragging.current = null; setOver(null); }}>
+                        {part(label, { kind: "workspace", workspace: row.name, index }, "map-chip", undefined,
+                          <><span className="ws-plate small" style={plateStyle(row.color, index)}>{number}</span>{name}</>)}
+                      </li>
+                    );
+                  })}
                   {onCreate && <li><button type="button" className="map-part map-chip map-add" aria-label={`New Workspace on ${display.name}`} title={`New Workspace on ${display.name}`}
                     onClick={(event) => { event.stopPropagation(); onCreate({ display: display.id }); }}>+</button></li>}
                 </ul>
@@ -164,8 +180,6 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
         </div>
       </div>
       {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace under another display to move it there.</p>}
-      <NotConnectedRow displays={away} selection={selection} onSelect={onSelect} />
-      {macos && <KeysStrip rows={rows} tiling={tiling} onSelect={onSelect} onCreate={onCreate} />}
       </div>
       <MapActions selection={selection} display={"display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined}
         macos={macos} barOn={barOn} onSelect={onAction} onCreate={onCreate} />

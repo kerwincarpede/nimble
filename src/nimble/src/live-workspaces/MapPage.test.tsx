@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
 import { mockCommands } from "../test/mockCommands";
@@ -63,6 +63,15 @@ function page() {
   return render(<ToastProvider><WorkspacesPage /></ToastProvider>);
 }
 
+async function openDisconnected() {
+  const trigger = await screen.findByRole("button", { name: "More desktop map actions" });
+  expect(trigger.closest("header")).toHaveTextContent("Your desktop");
+  expect(screen.queryByRole("menuitem", { name: "Disconnected displays 1" })).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
+  return trigger;
+}
+
 describe("the Workspaces map", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -93,9 +102,44 @@ describe("the Workspaces map", () => {
     expect(await screen.findByRole("list", { name: "Workspaces on HISENSE" })).toBeInTheDocument();
     plug([builtIn, dell], ["H"]);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    const away = await screen.findByRole("region", { name: "Not connected" });
+    expect(screen.queryByRole("button", { name: /HISENSE/ })).toBeNull();
+    const map = screen.getByRole("region", { name: "Your desktop" });
+    const header = within(map).getByRole("heading", { name: "Your desktop" }).closest("header")!;
+    expect(within(header).getAllByRole("button")).toEqual([
+      screen.getByRole("button", { name: "Workspace keys" }),
+      screen.getByRole("button", { name: "More desktop map actions" }),
+    ]);
+    await openDisconnected();
+    const away = screen.getByRole("list", { name: "Disconnected displays" });
     fireEvent.click(await within(away).findByRole("button", { name: /HISENSE/ }));
     expect(await screen.findByText("Its bar layout and readings")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "All disconnected displays" }));
+    expect(screen.getByRole("list", { name: "Disconnected displays" })).toBeVisible();
+    plug([builtIn, dell, hisense], []);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(screen.queryByRole("button", { name: "More desktop map actions" })).toBeNull();
+    expect(screen.getByText("No disconnected displays with saved settings.")).toBeVisible();
+    expect(screen.getByRole("list", { name: "Workspaces on HISENSE" })).toBeInTheDocument();
+  });
+
+  it("opens the disconnected list as an inspector sheet in a narrow window", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(600);
+    try {
+      backend();
+      page();
+      const trigger = await openDisconnected();
+      const list = screen.getByRole("list", { name: "Disconnected displays" });
+      expect(screen.getByRole("button", { name: "Back to the map" })).toHaveFocus();
+      fireEvent.click(within(list).getByRole("button", { name: /HISENSE/ }));
+      expect(screen.getByRole("heading", { name: "HISENSE" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "All disconnected displays" }));
+      expect(screen.getByRole("list", { name: "Disconnected displays" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Back to the map" }));
+      expect(screen.queryByRole("list", { name: "Disconnected displays" })).toBeNull();
+      expect(trigger).toBeVisible();
+    } finally {
+      width.mockRestore();
+    }
   });
 
   it("draws each display's name and size and its Workspaces under the screen, and the bar's numbers and readings", async () => {
@@ -114,7 +158,9 @@ describe("the Workspaces map", () => {
   it("forgets a display that isn't connected: its layout, bar settings and Workspaces", async () => {
     const { edits, saves, bars } = backend();
     page();
-    const away = await screen.findByRole("region", { name: "Not connected" });
+    expect(screen.queryByRole("button", { name: /HISENSE/ })).toBeNull();
+    await openDisconnected();
+    const away = screen.getByRole("list", { name: "Disconnected displays" });
     fireEvent.click(await within(away).findByRole("button", { name: /HISENSE/ }));
     expect(screen.getByText("Its bar layout and readings")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Forget…" }));
@@ -123,6 +169,7 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
     expect(bars).toContainEqual({ forget: "H" });
     expect(await screen.findByText("Forgot HISENSE")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Not connected" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More desktop map actions" })).toBeNull();
+    expect(screen.getByText("No disconnected displays with saved settings.")).toBeVisible();
   });
 });

@@ -7,7 +7,7 @@ import { displayLayout } from "./layout";
 import { BarControls, DisplayBarControls, FocusControls, NumbersControls, ReadingControls } from "./BarFocusPanes";
 import DesktopSummary from "./DesktopSummary";
 import DisplayGaps from "./DisplayGaps";
-import { NotConnectedPane } from "./NotConnected";
+import { DisconnectedDisplays, NotConnectedPane } from "./NotConnected";
 import LayoutPicker from "../LayoutPicker";
 import type { NotConnected } from "./remembered";
 
@@ -45,6 +45,13 @@ export default function MapPane({ selection, status, rows, tiling, macos, saveSt
   const layoutPicker = <LayoutPicker label={`Layout on ${name}`} disabled={!display || !saveTiling}
     value={resolved.own ? resolved.layout : null} inherited={{ title: "Global default", layout: tiling?.layout ?? "tiles" }}
     onChange={(layout: WorkspaceLayout | null) => display && saveTiling?.((settings) => setDisplayLayout(settings, display, status.displays, layout))} />;
+  const unplugged = selection.kind === "display" && !display && away.find((entry) => entry.id === selection.display);
+  if (selection.kind === "disconnected" || (selection.kind === "display" && !display && !unplugged)) {
+    return <>
+      <PaneHeader title="Disconnected displays" selection={{ kind: "disconnected" }} />
+      <DisconnectedDisplays displays={away} onSelect={onSelect} />
+    </>;
+  }
   switch (selection.kind) {
     case "desktop":
     case "guide":
@@ -53,13 +60,13 @@ export default function MapPane({ selection, status, rows, tiling, macos, saveSt
         <DesktopSummary status={status} rows={rows} away={away} macos={macos} onSelect={onSelect} onCreate={() => onCreate()} />
       </>;
     case "display": {
-      const unplugged = !display && away.find((entry) => entry.id === selection.display);
       if (unplugged) {
         const main = status.displays.find((screen) => screen.primary) ?? status.displays[0];
         return <>
           <PaneHeader title={unplugged.name} selection={selection} saveStatus={saveStatus}
             guide="Not connected. Nimble keeps these settings until you plug it in again or forget it." />
-          <NotConnectedPane display={unplugged} mainName={main?.name ?? "the main display"} onForget={onForget && (() => onForget(unplugged))} />
+          <button type="button" className="btn ghost" onClick={() => onSelect({ kind: "disconnected" })}>All disconnected displays</button>
+          <NotConnectedPane key={unplugged.id} display={unplugged} mainName={main?.name ?? "the main display"} onForget={onForget && (() => onForget(unplugged))} />
         </>;
       }
       const own = rows.map((row, index) => ({ row, index, state: displayState(row, status) }))

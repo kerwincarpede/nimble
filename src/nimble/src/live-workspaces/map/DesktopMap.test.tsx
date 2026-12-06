@@ -36,6 +36,18 @@ describe("DesktopMap", () => {
     expect(screen.getByRole("list", { name: "Workspaces on Built-in" })).toHaveTextContent("Mail");
   });
 
+  it("shows a Workspace's number only once when it matches its name", () => {
+    const onSelect = vi.fn();
+    render(<DesktopMap status={status} rows={[rows[0], row("2", ""), row("7", "")]} tiling={null}
+      platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} />);
+    const shelf = within(screen.getByRole("list", { name: "Workspaces on Built-in" }));
+    const numbered = shelf.getByRole("button", { name: "Workspace 2" });
+    expect(numbered).toHaveTextContent(/^2$/);
+    expect(shelf.getByRole("button", { name: "7, Workspace 3" })).toHaveTextContent("7");
+    fireEvent.click(numbered);
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "2", index: 1 });
+  });
+
   it("keeps Workspaces on the correct shelf when monitors share a label", () => {
     const displays = [status.displays[0], status.displays[1], {
       ...status.displays[1], id: "3", workArea: { ...status.displays[1].workArea, x: 2592 },
@@ -116,13 +128,15 @@ describe("DesktopMap around the displays", () => {
     }
     fireEvent.click(nav.getByRole("button", { name: "New Workspace" }));
     expect(onCreate).toHaveBeenLastCalledWith({});
+    fireEvent.click(screen.getByRole("button", { name: "Workspace keys" }));
     fireEvent.click(screen.getByRole("button", { name: "⌥3: free" }));
     expect(onCreate).toHaveBeenLastCalledWith({ digit: "3" });
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "events" });
   });
 
-  it("leaves out the bar shortcut off macOS", () => {
+  it("leaves out the bar and Workspace keys shortcuts off macOS", () => {
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="linux" selection={{ kind: "desktop" }} barOn paused={false} onSelect={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Workspace keys" })).toBeNull();
     expect(within(screen.getByRole("navigation", { name: "Next actions" })).queryByRole("button", { name: /Workspace bar/ })).toBeNull();
   });
 });
@@ -174,28 +188,55 @@ describe("MapPane", () => {
   });
 });
 
-describe("KeysStrip", () => {
-  it("shows each key's Workspace, what other keys do, and both kinds of key", () => {
+describe("Workspace keys", () => {
+  it("opens from the map header and shows each key and both modes", () => {
     const onSelect = vi.fn();
     const onCreate = vi.fn();
     render(<DesktopMap status={status} rows={rows} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} onCreate={onCreate}
       tiling={{ shortcuts: { direct: { "alt+2": "workspace-switch Design", "alt+shift+1": "workspace-send-and-follow Mail", "alt+0": "balance" } } }} />);
-    const keys = within(screen.getByRole("region", { name: "Workspace keys" }));
+    const trigger = screen.getByRole("button", { name: "Workspace keys" });
+    const open = () => {
+      fireEvent.click(trigger);
+      return within(screen.getByRole("dialog", { name: "Workspace keys" }));
+    };
+    expect(trigger.closest("header")).toHaveTextContent("Your desktop");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog", { name: "Workspace keys" })).toBeNull();
+    let keys = open();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("dialog", { name: "Workspace keys" })).toHaveFocus();
     expect(keys.getByRole("button", { name: "⌥2: switch to Design" })).toHaveTextContent("Design");
     fireEvent.click(keys.getByRole("button", { name: "⌥2: switch to Design" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "Design", index: 1 });
-    fireEvent.click(keys.getByRole("button", { name: "⌥0 evens out window sizes" }));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(open().getByRole("button", { name: "⌥0 evens out window sizes" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
-    fireEvent.click(keys.getByRole("button", { name: "⌥1: free" }));
+    fireEvent.click(open().getByRole("button", { name: "⌥1: free" }));
     expect(onCreate).toHaveBeenLastCalledWith({ digit: "1" });
+    keys = open();
     fireEvent.click(keys.getByRole("radio", { name: "Send and follow" }));
     expect(keys.getByRole("button", { name: "⌥⇧1: send the window to Mail" })).toHaveTextContent("Mail");
     expect(keys.getByText("Option Shift")).toBeInTheDocument();
+    fireEvent.click(keys.getByRole("button", { name: "Edit shortcuts" }));
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
+  });
+
+  it("dismisses with Escape or an outside click and returns focus after Escape", () => {
+    render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: "Workspace keys" });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Workspace keys" }), { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Your desktop" }));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("opens Keys for a free key when New Workspace isn't available", () => {
     const onSelect = vi.fn();
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "Workspace keys" }));
     fireEvent.click(screen.getByRole("button", { name: "⌥0: free" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
   });

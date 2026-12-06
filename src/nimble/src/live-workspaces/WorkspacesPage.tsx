@@ -239,6 +239,10 @@ export default function WorkspacesPage({ start = null }: {
     setSelection(value.kind === "desktop" ? null : { map: value });
     setDetail(value.kind !== "desktop");
   };
+  const selectInInspector = (value: MapSelectionAll) => {
+    select(value);
+    if (!compact || detail) requestAnimationFrame(() => inspector.current?.focus());
+  };
   const showSetup = (page: SetupPage, focusId?: string) => {
     setSelection({ setup: page });
     setDetail(true);
@@ -255,7 +259,7 @@ export default function WorkspacesPage({ start = null }: {
     const dialogueBase = setup ? null : dialogue?.base;
     return queueEdit(() => saveEdit(edit, dialogueBase ?? latest.current));
   };
-  const saveEdit = async (edit: WorkspaceEdit, base: WorkspaceSnapshot | null) => {
+  const saveEdit = async (edit: WorkspaceEdit, base: WorkspaceSnapshot | null, selectWorkspace = true) => {
     if (!base) return;
     setFailure(null);
     const gone = edit.kind === "remove" ? base.workspaces.find((row) => row.name === edit.name) : undefined;
@@ -273,11 +277,13 @@ export default function WorkspacesPage({ start = null }: {
       setDialogue(null);
       const name = edit.kind === "rename" ? edit.target : edit.kind === "remove" ? edit.target : edit.name;
       const index = next.workspaces.findIndex((row) => row.name === name);
-      setSelection((current) => {
-        if (current && "setup" in current && edit.kind !== "create" && edit.kind !== "rename") return current;
-        return index >= 0 ? { workspace: next.workspaces[index].name, index } : null;
-      });
-      setCursor(index >= 0 ? index : null);
+      if (selectWorkspace) {
+        setSelection((current) => {
+          if (current && "setup" in current && edit.kind !== "create" && edit.kind !== "rename") return current;
+          return index >= 0 ? { workspace: next.workspaces[index].name, index } : null;
+        });
+        setCursor(index >= 0 ? index : null);
+      }
       if (edit.kind === "create" || edit.kind === "rename") setDetail(true);
       if (edit.kind === "remove" && !next.workspaces.length) setDetail(false);
       if (edit.kind === "create") toast(`Created ${edit.name}`);
@@ -375,9 +381,8 @@ export default function WorkspacesPage({ start = null }: {
       setBarKept((kept) => kept.filter((id) => id !== display.id));
       void barSettings({ forget: display.id }).then((settings) => setBarKept(settings.kept ?? [])).catch((error: unknown) => toast(String(error), "warn"));
     }
-    for (const name of display.workspaces) void queueEdit(() => saveEdit({ kind: "display", name, display: "" }, latest.current));
-    setSelection(null);
-    setDetail(false);
+    for (const name of display.workspaces) void queueEdit(() => saveEdit({ kind: "display", name, display: "" }, latest.current, false));
+    selectInInspector({ kind: "disconnected" });
     toast(`Forgot ${display.name}`);
   };
   const keyCount = rows.reduce((count, row) => count + chordsFor(tiling, { kind: "switch", workspace: row.name }).length
@@ -514,10 +519,7 @@ export default function WorkspacesPage({ start = null }: {
       <PanelRow panel="workspaces" first={compact ? rail(true) : drawList} folded={rail(false)} compact={compact} second={<div className={`ws-centre${compact && detail ? " sheet" : ""}`}><PanelRow panel="pane" compact={compact} first={
         <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} selection={asMapSelection(selection)}
           barOn={barOn} paused={!!snapshot.status.paused} onSelect={select} away={away} hiddenReadings={hidden}
-          onAction={(next) => {
-            select(next);
-            if (!compact) requestAnimationFrame(() => inspector.current?.focus());
-          }}
+          onAction={selectInInspector}
           onCreate={saving || snapshot.problem ? undefined : (prefill) => openDialog({ kind: "create", ...prefill })}
           onMove={saving || snapshot.problem ? undefined : (name, display) => {
             const row = rows.find((candidate) => candidate.name === name);
@@ -536,7 +538,7 @@ export default function WorkspacesPage({ start = null }: {
               footer={<div className="ws-card"><p>Changes save to tiling.toml in your Nimble folder.</p>{codeButton}</div>}
               onHide={() => { setGuideHidden(true); setHideGuide(true); setSelection(null); }} />
               : paneMap ? <MapPane selection={paneMap} status={snapshot.status} rows={rows} tiling={tiling}
-              macos={platform === "macos"} saveStatus={saveStatus} onSelect={select} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
+              macos={platform === "macos"} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
               barOn={barOn} onBarChanged={() => setBarRevision((n) => n + 1)}
               saveTiling={snapshot.problem ? undefined : (update) => void saveSettings(update)}
               away={away} onForget={snapshot.problem || saving ? undefined : forgetDisplay} />
