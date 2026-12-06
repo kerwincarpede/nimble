@@ -39,6 +39,8 @@ interface Props {
   onPaste?: (key: string | null) => void;
   onDelete?: (key: string) => void;
   onMoveKey?: (from: string, to: string) => void;
+  direct?: ReadonlyMap<string, string>;
+  allowAdd?: boolean;
 }
 
 const DRAG_START = 6;
@@ -76,7 +78,7 @@ function sized(slot: Slot | undefined, cap: string): string {
   return `${slot.w > 1.5 ? " wide" : ""}${slot.h < 1 ? " short" : ""}${tight(cap, slot.w)}`;
 }
 
-export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, onLeader, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey }: Props) {
+export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, onLeader, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, allowAdd = true }: Props) {
   const { platform } = useHost();
   const level = itemsAt(leader.items, path) ?? [];
   const hyperRoot = leader.trigger.mode === "hyper" && !path.length;
@@ -86,7 +88,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const board = keyboardBoard(platform, keyboard);
   const slots = board.slots;
   const onMap = new Set(slots.map((slot) => slot.key).filter(Boolean));
-  const others = level.filter((item) => !onMap.has(item.key));
+  const others = [...new Set([...level.map((item) => item.key), ...(direct?.keys() ?? [])])].filter((key) => !onMap.has(key));
   const marks = new Map<string, Mark[]>();
   for (const other of leaders) {
     if (!other.trigger.key || other.trigger.mode === "hyper") continue;
@@ -256,9 +258,11 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
 
   const key = (ch: string, item: MenuItem | undefined, slot?: Slot) => {
     const i = index++;
-    const kind = item ? kindOf(item, platform) : null;
-    const name = item ? `${KINDS.find((k) => k.kind === kind)?.name}, ${labelOf(item)}` : "free";
-    const selected = item ? selectedKey === ch : adding === ch;
+    const directLabel = direct?.get(ch);
+    const kind = item ? kindOf(item, platform) : directLabel ? "switch" : null;
+    const name = item ? `${KINDS.find((k) => k.kind === kind)?.name}, ${labelOf(item)}` : directLabel ?? "free";
+    const assigned = !!item || !!directLabel;
+    const selected = assigned ? selectedKey === ch : adding === ch;
     const found = slot ? marks.get(slot.code) : undefined;
     const cap = slot?.cap ?? keyCap(ch, platform);
     const drag = dragging?.from === ch ? " lifted" : dragging?.over === ch ? (item ? " swap-to" : " drop-to") : "";
@@ -266,21 +270,22 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       <button
         key={slot?.code ?? `other-${ch}`}
         type="button"
-        className={`kk ${item ? `typed ty-${kind}` : "free"}${only && kind !== only ? " dim" : ""}${selected ? " sel" : ""}${item && dup.has(ch) ? " dup" : ""}${markClass(found)}${sized(slot, cap)}${drag}`}
+        className={`kk ${assigned ? `typed ty-${kind}` : "free"}${only && kind !== only ? " dim" : ""}${selected ? " sel" : ""}${item && dup.has(ch) ? " dup" : ""}${markClass(found)}${sized(slot, cap)}${drag}`}
         style={{ "--i": i, ...(slot ? place(slot) : {}) } as CSSProperties}
         aria-label={`${hyperRoot ? "Hyper + " : ""}${slot?.name ?? keySpoken(ch, platform)}, ${name}${leaderWords(found)}`}
         aria-pressed={selected || undefined}
-        title={item ? labelOf(item) : undefined}
+        title={item ? labelOf(item) : directLabel}
+        disabled={!allowAdd && !assigned}
         data-key={ch}
         onPointerDown={item ? (event) => pressKey(event, ch, item, cap) : undefined}
         onClick={() => {
           if (dropped.current) return;
-          if (item) onSelect(ch);
+          if (assigned) onSelect(ch);
           else onFree(adding === ch ? null : ch);
         }}
         onDoubleClick={() => item?.type === "submenu" && onOpen(ch)}
         onContextMenu={(event) => {
-          if (!onCopy && !onPaste && !onDelete) return;
+          if (directLabel || !allowAdd || (!onCopy && !onPaste && !onDelete)) return;
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
           if (item) {
@@ -294,7 +299,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         }}
       >
         <span className="kk-l">{cap}</span>
-        {item && <span className="kk-n">{labelOf(item)}</span>}
+        {assigned && <span className="kk-n">{item ? labelOf(item) : directLabel}</span>}
         {item?.type === "submenu" && <span className="kk-sub">▸</span>}
         {leaderBadges(found)}
       </button>
@@ -367,7 +372,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           {others.length > 0 && (
             <div className="kbrow other">
               <span>Other keys</span>
-              {others.map((item) => key(item.key, item))}
+              {others.map((ch) => key(ch, level.find((item) => item.key === ch)))}
             </div>
           )}
           <div className="kbrow spec" role="group" aria-label="Leaders">
@@ -440,7 +445,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         )}
       </div>
       <p className="kbhint">
-        Click a key to edit it, or a dashed key to add one. Drag a key to move it, or right-click it to copy, paste or delete. A kind's tag shows only its keys. Double-click a menu to open it. Striped keys are kept for every menu, and a tagged key opens a leader.
+        {direct ? "Choose a key to edit it. A dashed key adds an action in the unshifted view. Double-click a menu to open it." : "Click a key to edit it, or a dashed key to add one. Drag a key to move it, or right-click it to copy, paste or delete. A kind's tag shows only its keys. Double-click a menu to open it. Striped keys are kept for every menu, and a tagged key opens a leader."}
         {path.length > 0 && <> <kbd className="kc xs">⌫</kbd> or a breadcrumb goes up.</>}
       </p>
     </>

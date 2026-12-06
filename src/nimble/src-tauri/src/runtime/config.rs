@@ -295,6 +295,24 @@ fn join(
     Ok(root)
 }
 
+fn validate_shortcut_edit(value: &Value, old_shortcuts: Option<&Value>) -> Result<(), ConfigError> {
+    let config =
+        crate::tiling::TilingConfig::from_namespace(Some(value)).map_err(ConfigError::Invalid)?;
+    let old_direct = old_shortcuts.and_then(|shortcuts| shortcuts.get("direct"));
+    for chord in config.shortcuts.direct.keys() {
+        if old_direct.is_some_and(|direct| direct.get(chord).is_some()) {
+            continue;
+        }
+        let key = crate::leader::shortcut::parse(chord).map_err(ConfigError::Invalid)?;
+        if key.mods.is_empty() {
+            return Err(ConfigError::Invalid(format!(
+                "Direct shortcut {chord} needs a modifier."
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn new_file(schema: &str) -> String {
     format!("#:schema {schema}\nversion = {CONFIG_VERSION}\n")
 }
@@ -1229,7 +1247,19 @@ impl ConfigStore {
             return Err(ConfigError::Conflict { on_disk: current });
         }
         let mut namespaces = self.writable(file)?;
-        let value = update(namespaces.remove(name))?;
+        let existing = namespaces.remove(name);
+        let old_shortcuts = if name == "tiling" {
+            existing
+                .as_ref()
+                .and_then(|value| value.get("shortcuts"))
+                .cloned()
+        } else {
+            None
+        };
+        let value = update(existing)?;
+        if name == "tiling" && old_shortcuts.as_ref() != value.get("shortcuts") {
+            validate_shortcut_edit(&value, old_shortcuts.as_ref())?;
+        }
         namespaces.insert(name.into(), value);
         let written = self.write_file(file, &namespaces)?;
         Ok(with_revision_part(&current, file, &written))
@@ -3130,6 +3160,34 @@ vertical = 12 # rows
             json!({"named":[{"name":"1"}]})
         );
         assert_eq!(document.namespaces["tiling"], json!({"inner": 2}));
+    }
+
+    #[test]
+    fn workspace_shortcuts_round_trip_and_reject_conflicting_actions() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let value = json!({"shortcuts": {
+            "direct": {"Alt+1":"workspace-switch Code"},
+            "workspaceLayer": {"enabled": false, "items": [{"type":"submenu","label":"Tools","key":"t","items":[{"type":"bench","key":"b","label":"Last Bench","run":"back"}]}]}
+        }});
+        let based_on = store.current_revision().unwrap();
+        let revision = store
+            .save_tiling_with_leader_revision(value.clone(), &based_on)
+            .unwrap();
+        assert_eq!(store.peek_namespace("tiling").unwrap(), Some(value.clone()));
+        let mut clashing = value.clone();
+        clashing["shortcuts"]["direct"]["Option+T"] = json!("workspace-back");
+        assert!(matches!(
+            store.save_namespace("tiling", clashing, &revision),
+            Err(ConfigError::Invalid(_))
+        ));
+        let mut unsupported = value.clone();
+        unsupported["shortcuts"]["direct"]["Alt+IntlBackslash"] = json!("workspace-back");
+        assert!(matches!(
+            store.save_tiling_with_leader_revision(unsupported, &revision),
+            Err(ConfigError::Invalid(message)) if message.contains("Alt+IntlBackslash")
+        ));
+        assert_eq!(store.peek_namespace("tiling").unwrap(), Some(value));
     }
 
     #[test]

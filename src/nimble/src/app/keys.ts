@@ -64,6 +64,13 @@ export function keyLabel(key: string, platform: Platform): string {
   return [...mods, keyName(main, platform)].join(mods.length ? names.join : "");
 }
 
+export function modifierLabel(key: string, platform: Platform): string {
+  return key.split("+").map((part) => {
+    const alias = ALIASES[part.toLowerCase()];
+    return alias ? MODIFIERS[platform][alias] : part;
+  }).join(MODIFIERS[platform].join);
+}
+
 export function settingsShortcut(platform: Platform): string {
   return platform === "macos" ? "⌘ ," : "Ctrl ,";
 }

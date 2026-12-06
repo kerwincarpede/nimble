@@ -2197,6 +2197,12 @@ fn run_loop(
                     state.requested || state.isolation.has_entries()
                 };
             let sample = manager.tick(refresh, &mut config, &settings);
+            if cfg!(target_os = "macos")
+                && manager.state.lock().unwrap().ownership() != "manager"
+                && let Ok(next) = settings()
+            {
+                config.shortcuts = next.shortcuts;
+            }
             hooks.sample(sample, &config.hooks);
             #[cfg(target_os = "macos")]
             {
@@ -2306,6 +2312,11 @@ fn run_loop(
                     hooks::run_detached(script);
                     manager.complete_command(Ok(()), None);
                 }
+                continue;
+            }
+            Some(Binding::WorkspaceLayer { key, shortcut }) => {
+                crate::bar::release_keyboard();
+                crate::leader::open_workspace_shortcut(app, key, shortcut);
                 continue;
             }
             Some(Binding::Escape) | None => continue,

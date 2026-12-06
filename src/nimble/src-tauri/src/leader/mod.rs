@@ -6,6 +6,7 @@ pub mod panel;
 pub mod portal;
 pub mod shortcut;
 pub mod toggle;
+pub mod workspace_layer;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -54,7 +55,9 @@ impl Snapshot {
 
     fn shortcut_item(&self, path: &[String]) -> Option<MenuItem> {
         let (id, keys) = path.split_first()?;
-        if self.config.leader(id)?.trigger.mode != model::TriggerMode::Hyper {
+        if id != workspace_layer::ID
+            && self.config.leader(id)?.trigger.mode != model::TriggerMode::Hyper
+        {
             return None;
         }
         self.find_item(id, keys, None).ok()
@@ -172,6 +175,50 @@ fn load_config<R: Runtime>(app: &AppHandle<R>) -> Result<Snapshot, String> {
         config: loaded.config,
         revision: loaded.revision,
     })
+}
+
+fn load_workspace_shortcuts(
+    app: &AppHandle,
+    expected: Option<(&str, Shortcut)>,
+) -> Result<Snapshot, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Workspace shortcuts run on macOS.".into());
+    }
+    let snapshot = app
+        .state::<RuntimeState>()
+        .store()
+        .load()
+        .map_err(|error| error.to_string())?;
+    let settings =
+        crate::tiling::TilingConfig::from_namespace(snapshot.document.namespaces.get("tiling"))?;
+    let layer = settings.shortcuts.workspace_layer;
+    if !layer.enabled {
+        return Err("Workspace shortcuts are turned off.".into());
+    }
+    if let Some((key, shortcut)) = expected
+        && layer.shortcut(key)? != shortcut
+    {
+        return Err("The Workspace shortcut changed.".into());
+    }
+    Ok(Snapshot {
+        config: LeaderConfig {
+            leaders: vec![layer.leader()],
+        },
+        revision: snapshot.revision,
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn open_workspace_shortcut(app: &AppHandle, key: String, shortcut: Shortcut) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(live) = load_workspace_shortcuts(&handle, Some((&key, shortcut))) {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                present_menu(&app, live, &[workspace_layer::ID.into(), key])
+            });
+        }
+    });
 }
 
 pub fn activate<R: Runtime>(app: &AppHandle<R>) {
@@ -987,7 +1034,16 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             keys,
             revision,
         } => {
-            let live = fresh(&app).await?;
+            let live = if leader_id == workspace_layer::ID {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    load_workspace_shortcuts(&handle, None)
+                })
+                .await
+                .map_err(|error| error.to_string())??
+            } else {
+                fresh(&app).await?
+            };
             let item = live.find_item(&leader_id, &keys, revision.as_deref())?;
             run_item(&app, item, true).await
         }

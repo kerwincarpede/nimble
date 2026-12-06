@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { assess, workspaceLayer } from "../live-workspaces/keyBindings";
+import type { TilingSettings } from "../live-workspaces/tiling";
+import { changeWorkspaceModifier, itemKeyProblem, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, workspaceBindings } from "./workspaceLayerModel";
+
+const configured: TilingSettings = { shortcuts: {
+  direct: {
+    "Option+Digit2": "workspace-switch Mail", "Alt+Shift+2": "workspace-send-and-follow Mail", "Alt+J": "focus down",
+    "Control+9": "desk-switch Mail", "Alt+Period": "workspace-next --no-wrap",
+  },
+  workspaceLayer: { enabled: false, items: [{ key: "t", type: "submenu", label: "Tools", items: [] }] },
+} };
+
+function settings(result: ReturnType<typeof changeWorkspaceModifier>): TilingSettings {
+  if ("problem" in result) throw new Error(result.problem);
+  return result.settings;
+}
+
+const direct = (value: TilingSettings) => value.shortcuts?.direct;
+
+describe("Workspace shortcut layer", () => {
+  it("projects the configured keys onto primary, shifted and independent views", () => {
+    expect(workspaceLayer(null)).toEqual({ enabled: true, modifier: "Alt", items: [] });
+    expect(workspaceBindings(configured)).toMatchObject([
+      { key: "2", grouped: true, shifted: false },
+      { key: "2", grouped: true, shifted: true },
+      { key: "9", grouped: false },
+      { key: ".", grouped: true },
+    ]);
+    expect(["KeyZ", "Numpad5", "Backslash", "ShiftLeft", "Escape"].map(physicalMenuKey)).toEqual(["z", "Numpad5", "\\", null, null]);
+  });
+
+  it("moves only grouped Workspace bindings and retains the custom actions and off state", () => {
+    const next = settings(changeWorkspaceModifier(configured, "Control", []));
+    expect(direct(next)).toEqual({
+      "Control+Digit2": "workspace-switch Mail", "Control+Shift+2": "workspace-send-and-follow Mail", "Alt+J": "focus down",
+      "Control+9": "desk-switch Mail", "Control+Period": "workspace-next --no-wrap",
+    });
+    expect(workspaceLayer(next)).toMatchObject({ enabled: false, modifier: "Control", items: workspaceLayer(configured).items });
+    expect(changeWorkspaceModifier(configured, "Control", [{ name: "My menu", key: "Ctrl+2" }])).toEqual({ problem: "Control+Digit2: My menu in Leader Cuts already uses this key." });
+  });
+
+  it("keeps individual aliases and rejects conflicts in either editor", () => {
+    expect(direct(settings(rebindWorkspaceShortcut(configured, "Option+Digit2", "Super+9", [])))).toMatchObject({ "Super+9": "workspace-switch Mail", "Control+9": "desk-switch Mail" });
+    expect(direct(settings(rebindWorkspaceShortcut(configured, "Alt+Shift+2", null, [])))).not.toHaveProperty("Alt+Shift+2");
+    expect(rebindWorkspaceShortcut(configured, "Alt+Shift+2", "Alt+T", [])).toHaveProperty("problem", "A Workspace shortcut action already uses this key.");
+    expect(assess(configured, { kind: "back" }, "Option+KeyT", [], "macos").kind).toBe("refused");
+    expect(itemKeyProblem(configured, "j", [], [])).toMatch(/direct shortcut/);
+    expect(itemKeyProblem(configured, "`", [], [])).toMatch(/show or hide/);
+    expect(itemKeyProblem(configured, "T", [], [])).toMatch(/unshifted/);
+    expect(itemKeyProblem(configured, "t", [], workspaceLayer(configured).items)).toMatch(/Another action/);
+  });
+
+  it("keeps a shortcut whose default is taken and leaves commands without defaults alone", () => {
+    const current = { shortcuts: { direct: {
+      "Alt+1": "focus left", "Alt+4": "workspace-switch Mail", "Alt+J": "workspace-send Mail",
+      "Alt+Shift+4": "workspace-send-and-follow Mail",
+    } } };
+    const restored = restoreWorkspaceDefaults(current, ["Mail"], []);
+    expect(direct(settings(restored))).toMatchObject({
+      "Alt+1": "focus left", "Alt+4": "workspace-switch Mail", "Alt+J": "workspace-send Mail",
+      "Alt+Shift+1": "workspace-send-and-follow Mail",
+    });
+    expect(direct(settings(restored))).not.toHaveProperty("Alt+Shift+4");
+    expect(restored).toMatchObject({ skipped: [expect.stringContaining("focuses the window")] });
+  });
+
+  it("can restore digits that were swapped with each other", () => {
+    const current = { shortcuts: { direct: { "Alt+2": "workspace-switch Mail", "Alt+1": "workspace-switch Web" } } };
+    expect(direct(settings(restoreWorkspaceDefaults(current, ["Mail", "Web"], [])))).toMatchObject({
+      "Alt+1": "workspace-switch Mail", "Alt+2": "workspace-switch Web",
+    });
+  });
+
+  it("checks the destination default without needing an intermediate Alt chord", () => {
+    const current: TilingSettings = { shortcuts: {
+      direct: { "Control+2": "workspace-switch Mail", "Alt+2": "focus left" },
+      workspaceLayer: { modifier: "Control" },
+    } };
+    const restored = settings(restoreWorkspaceDefaults(current, ["Mail"], []));
+    expect(direct(restored)).toMatchObject({ "Alt+1": "workspace-switch Mail", "Alt+2": "focus left" });
+    expect(direct(restored)).not.toHaveProperty("Control+2");
+  });
+
+  it("restores Alt without overwriting custom actions, other bindings or existing leader triggers", () => {
+    const changed = settings(changeWorkspaceModifier(configured, "Super", []));
+    const result = restoreWorkspaceDefaults(changed, ["Mail"], [{ name: "Main", key: "Alt+Shift+1" }]);
+    expect(direct(settings(result))).toEqual({
+      "Alt+J": "focus down", "Control+9": "desk-switch Mail", "Alt+1": "workspace-switch Mail",
+      "Alt+Comma": "workspace-previous --no-wrap", "Alt+Period": "workspace-next --no-wrap", "Alt+Tab": "workspace-back",
+      "Super+Shift+2": "workspace-send-and-follow Mail",
+    });
+    expect(result).toMatchObject({ skipped: [expect.stringContaining("Main")] });
+    expect(workspaceLayer(settings(result))).toEqual({ enabled: true, modifier: "Alt", items: workspaceLayer(configured).items });
+  });
+});

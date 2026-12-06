@@ -9,7 +9,7 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, windowCells, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -271,6 +271,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
       </header>
       <p className="ws-muted">{mac ? "These work anywhere while Nimble manages windows." : "Saved here and used on your Mac, where Nimble manages windows."}{" "}
         Choose a key, then press the keys you want. Esc cancels; Backspace clears.</p>
+      {mac && !workspaceLayer(tiling).enabled && <p className="ws-muted">The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</p>}
       <div className="ws-actions ws-wrap">
         <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
         {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {

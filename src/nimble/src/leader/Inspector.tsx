@@ -265,9 +265,10 @@ interface ItemProps {
   onChange: (item: MenuItem) => void;
   onDelete: () => void;
   onOpen: () => void;
+  physicalKey?: (code: string) => string | null;
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen }: ItemProps) {
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey }: ItemProps) {
   const { platform, wayland } = useHost();
   const ids = useId();
   const [listening, setListening] = useState(false);
@@ -285,7 +286,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       setListening(false);
       return;
     }
-    const key = menuKeyOf(event, platform);
+    const key = physicalKey ? physicalKey(event.code) : menuKeyOf(event, platform);
     if (!key || isReservedKey(key)) {
       setMessage("Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;

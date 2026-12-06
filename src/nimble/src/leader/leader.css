@@ -7,6 +7,9 @@
 .lc-left .lp-sub { margin: -4px 0 4px; font-size: 13.5px; color: var(--ink-2); text-wrap: pretty; }
 .lc-centre { padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lc-centre > * { flex: none; }
+.layer-controls { flex-wrap: wrap; }
+.layer-other h3 { margin: 0; }
+.layer-item fieldset { display: grid; gap: 12px; margin: 0; padding: 0; min-width: 0; border: 0; }
 .lc-bottom { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 9px var(--panel-width, minmax(0, 1fr)); }
 .lc-bottom.folded { grid-template-columns: minmax(0, 1fr) 44px; }
 .lc-tree { overflow: auto; padding: 16px 20px 28px; min-width: 0; display: flex; flex-direction: column; gap: 10px; transition: padding-bottom var(--d3) var(--ease); }

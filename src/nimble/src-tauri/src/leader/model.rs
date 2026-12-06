@@ -294,6 +294,9 @@ impl LeaderConfig {
             if leader.id.trim().is_empty() {
                 return Err("A leader is missing its ID. Reload Nimble and try again.".into());
             }
+            if leader.id == super::workspace_layer::ID {
+                return Err("The Workspace shortcuts ID is built in.".into());
+            }
             if !ids.insert(leader.id.as_str()) {
                 return Err("Two leaders share an ID. Reload Nimble and try again.".into());
             }
@@ -331,7 +334,7 @@ impl LeaderConfig {
     }
 }
 
-fn shortcut_key(key: &str) -> String {
+pub(super) fn shortcut_key(key: &str) -> String {
     if key.len() == 1 {
         let ch = key.chars().next().unwrap();
         if ch.is_ascii_alphabetic() {
