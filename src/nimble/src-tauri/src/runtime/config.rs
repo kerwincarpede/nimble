@@ -170,12 +170,15 @@ struct CachedParse {
 
 static PARSE_CACHE: Mutex<Vec<CachedParse>> = Mutex::new(Vec::new());
 
+// Counted per thread so tests running in parallel don't move each other's count.
 #[cfg(test)]
-static PARSE_UNCACHED_CALLS: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    static PARSE_UNCACHED_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 fn parse_uncached(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
     #[cfg(test)]
-    PARSE_UNCACHED_CALLS.fetch_add(1, Ordering::Relaxed);
+    PARSE_UNCACHED_CALLS.set(PARSE_UNCACHED_CALLS.get() + 1);
     let text = std::str::from_utf8(bytes).map_err(|e| ConfigError::Invalid(e.to_string()))?;
     let root: toml::Table = toml::from_str(text)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", file_name(name))))?;
@@ -3718,10 +3721,10 @@ vertical = 12 # rows
     fn parse_cache_reuses_identical_bytes_and_invalidates_on_any_change() {
         let content = b"version = 1\ninner = 6\nouter = 8\n";
         let first = parse("tiling", content).unwrap();
-        let before = PARSE_UNCACHED_CALLS.load(Ordering::Relaxed);
+        let before = PARSE_UNCACHED_CALLS.get();
         let second = parse("tiling", content).unwrap();
         assert_eq!(first, second);
-        assert_eq!(PARSE_UNCACHED_CALLS.load(Ordering::Relaxed), before);
+        assert_eq!(PARSE_UNCACHED_CALLS.get(), before);
 
         let updated = b"version = 1\ninner = 9\nouter = 8\n";
         let third = parse("tiling", updated).unwrap();
@@ -3730,8 +3733,8 @@ vertical = 12 # rows
 
         let broken = b"version = [broken";
         assert!(parse("tiling", broken).is_err());
-        let before_err = PARSE_UNCACHED_CALLS.load(Ordering::Relaxed);
+        let before_err = PARSE_UNCACHED_CALLS.get();
         assert!(parse("tiling", broken).is_err());
-        assert_eq!(PARSE_UNCACHED_CALLS.load(Ordering::Relaxed), before_err);
+        assert_eq!(PARSE_UNCACHED_CALLS.get(), before_err);
     }
 }

@@ -2430,6 +2430,8 @@ struct LoopQueue {
     inputs_since_due_tick: usize,
     tick_due_since: Option<std::time::Instant>,
     tick_at: std::time::Instant,
+    /// A tick that must run before further input, such as after Reload.
+    tick_first: bool,
 }
 
 #[cfg(unix)]
@@ -2443,6 +2445,7 @@ impl LoopQueue {
             inputs_since_due_tick: 0,
             tick_due_since: None,
             tick_at: now,
+            tick_first: false,
         }
     }
 
@@ -2485,7 +2488,8 @@ impl LoopQueue {
         let tick_due = self.wake_pending || now >= self.tick_at;
         if tick_due {
             let due_since = *self.tick_due_since.get_or_insert(now);
-            let starved = self.inputs_since_due_tick >= MAX_INPUTS_BEFORE_DUE_TICK
+            let starved = self.tick_first
+                || self.inputs_since_due_tick >= MAX_INPUTS_BEFORE_DUE_TICK
                 || now.saturating_duration_since(due_since) >= MAX_TICK_DEFER;
             if !starved {
                 if let Some(event) = self.inputs.pop_front() {
@@ -2498,6 +2502,7 @@ impl LoopQueue {
                 }
             }
             self.wake_pending = false;
+            self.tick_first = false;
             self.tick_due_since = None;
             self.inputs_since_due_tick = 0;
             return LoopStep::Tick;
@@ -2528,8 +2533,11 @@ impl LoopQueue {
         }
     }
 
+    /// Runs a tick before any further input, so input after Reload sees
+    /// the reloaded config applied, as it did before input went first.
     fn request_tick(&mut self, now: std::time::Instant) {
         self.wake_pending = true;
+        self.tick_first = true;
         self.tick_at = now;
     }
 
@@ -7555,6 +7563,25 @@ mod tests {
         manager.recover(true).unwrap();
         assert!(frame_in(&desktop, 2).x < 999);
         assert_eq!(snapshot(&manager)["deskMode"], "focus");
+    }
+
+    #[test]
+    fn run_loop_queue_runs_a_requested_tick_before_queued_input() {
+        use std::time::Instant;
+
+        let start = Instant::now();
+        let mut queue = LoopQueue::new(start);
+        assert!(matches!(queue.next_step(start, None, None), LoopStep::Tick));
+        queue.finish_tick(start + std::time::Duration::from_secs(1));
+
+        queue.push(Event::Key(7, true), start);
+        queue.request_tick(start);
+        assert!(matches!(queue.next_step(start, None, None), LoopStep::Tick));
+        queue.finish_tick(start + std::time::Duration::from_secs(1));
+        assert!(matches!(
+            queue.next_step(start, None, None),
+            LoopStep::Input(Event::Key(7, true))
+        ));
     }
 
     #[test]

@@ -447,12 +447,11 @@ fn set_park_reap_deadline(app: &AppHandle, deadline: Option<Instant>) {
 fn reap_parked(app: &AppHandle) {
     let now = Instant::now();
     let (evicted, next_deadline) = DESKTOP.with_borrow_mut(|desktop| {
-        let evicted = desktop
-            .parked
-            .evict(now, PARK_TTL, MAX_PARKED, |panel| !panel.fold.pending());
-        let next = desktop
-            .parked
-            .next_deadline(PARK_TTL, |panel| !panel.fold.pending());
+        // A panel that can't be destroyed stays parked, as it did before
+        // reaping, so its window and label stay tracked for reuse.
+        let reapable = |panel: &Panel| !panel.fold.pending() && can_destroy(panel);
+        let evicted = desktop.parked.evict(now, PARK_TTL, MAX_PARKED, reapable);
+        let next = desktop.parked.next_deadline(PARK_TTL, reapable);
         (evicted, next)
     });
     for (label, panel) in evicted {
@@ -1451,6 +1450,10 @@ fn set_levels() {
             }
         }
     });
+}
+
+fn can_destroy(panel: &Panel) -> bool {
+    panel.original_class.is_some() && native(&panel.window).is_some()
 }
 
 fn destroy_panel(panel: &Panel) -> bool {
