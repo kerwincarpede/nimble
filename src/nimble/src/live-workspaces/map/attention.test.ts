@@ -19,7 +19,7 @@ describe("attention", () => {
     expect(attention(failed, [row("Code", 1), row("3"), row("4", 2), row("Mail")], away)).toEqual([
       { kind: "keys", text: "3 and Mail have no keys" },
       { kind: "name", workspace: "3", text: "Workspaces 3 and 4 have no names yet" },
-      { kind: "away", display: "D1", text: "Mail waits for DELL, which isn't connected" },
+      { kind: "away", text: "1 Workspace is waiting for a disconnected display" },
       { kind: "events", text: "An Event failed the last time it ran" },
     ]);
   });
@@ -27,6 +27,8 @@ describe("attention", () => {
   it("words one Workspace and several failed Events", () => {
     const failed = { ...status, hooks: { workspaceChanged: { at: 1, ok: false, code: 1, message: null }, focusChanged: { at: 1, ok: false, code: 2, message: null } } };
     expect(attention(failed, [row("5", 1)], []).map((item) => item.text)).toEqual(["Workspace 5 has no name yet", "2 Events failed the last time they ran"]);
+    const away = ["DELL", "HISENSE"].map((name) => ({ id: name, name, workspaces: [name], layout: false, gaps: false, bar: false }));
+    expect(attention(status, [], away)).toEqual([{ kind: "away", text: "2 Workspaces are waiting for disconnected displays" }]);
     expect(list(["A", "B", "C"])).toBe("A, B and C");
   });
 });

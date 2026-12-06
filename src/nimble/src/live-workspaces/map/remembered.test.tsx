@@ -110,13 +110,23 @@ describe("remembered displays", () => {
     expect(actions).toHaveLength(2);
   });
 
-  it("draws the Not connected row and forgets from its pane", () => {
+  it("opens the disconnected list and forgets from a display’s pane", () => {
     const away = [{ id: "H1", name: "HISENSE", workspaces: ["Code"], layout: true, gaps: false, bar: true }];
     const onSelect = vi.fn();
     render(<DesktopMap status={unplugged} rows={rows} tiling={tiling} platform="linux" selection={{ kind: "desktop" }}
       barOn paused={false} onSelect={onSelect} away={away} />);
-    const region = screen.getByRole("region", { name: "Not connected" });
-    fireEvent.click(within(region).getByRole("button", { name: /HISENSE.*1 Workspace waits/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More desktop map actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "disconnected" });
+    const another = { id: "A", name: "Acer", workspaces: [], layout: false, gaps: true, bar: false };
+    render(<MapPane status={unplugged} rows={rows} tiling={tiling} macos saveStatus={null} onCreate={vi.fn()} onSelect={onSelect}
+      selection={{ kind: "disconnected" }} away={[another, ...away]} />);
+    const list = within(screen.getByRole("list", { name: "Disconnected displays" }));
+    const [first, second] = list.getAllByRole("button");
+    expect(first).toHaveTextContent("HISENSE");
+    expect(first).toHaveTextContent("1 Workspace waiting · Layout · Workspace bar");
+    expect(second).toHaveTextContent("AcerSpacing");
+    fireEvent.click(first);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "display", display: "H1" });
 
     const onForget = vi.fn();

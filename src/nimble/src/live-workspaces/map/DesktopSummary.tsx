@@ -17,7 +17,7 @@ export default function DesktopSummary({ status, rows, away, macos, onSelect, on
   const go = (issue: Attention) => {
     if (issue.kind === "keys") onSelect({ kind: "setup", page: "keys" });
     else if (issue.kind === "events") onSelect({ kind: "setup", page: "events" });
-    else if (issue.kind === "away") onSelect({ kind: "display", display: issue.display });
+    else if (issue.kind === "away") onSelect({ kind: "disconnected" });
     else if (issue.kind === "name") {
       const found = states.find(({ row }) => row.name === issue.workspace);
       if (found) onSelect({ kind: "workspace", workspace: found.row.name, index: found.index });
@@ -41,9 +41,12 @@ export default function DesktopSummary({ status, rows, away, macos, onSelect, on
                   <strong>{display.name}</strong>
                   <small>{here.length} {here.length === 1 ? "Workspace" : "Workspaces"}{display.primary ? " · Main" : ""}</small>
                 </button>
-                {showing && <button type="button" className="map-part map-chip" onClick={() => onSelect({ kind: "workspace", workspace: showing.row.name, index: showing.index })}>
+                {showing && <button type="button" className="map-part ws-now-workspace" onClick={() => onSelect({ kind: "workspace", workspace: showing.row.name, index: showing.index })}>
                   <span className="ws-plate small" style={plateStyle(showing.row.color, showing.index)} aria-hidden="true">{showing.index + 1}</span>
-                  {showing.row.name}{showing.state.state?.focused ? " · Focused" : " · Showing"} · {windows} {windows === 1 ? "window" : "windows"}
+                  <span className="ws-now-workspace-details">
+                    <strong>{showing.row.name}</strong>{" "}
+                    <small>{showing.state.state?.focused ? "Focused" : "Showing"} · {windows} {windows === 1 ? "window" : "windows"}</small>
+                  </span>
                 </button>}
               </li>
             );

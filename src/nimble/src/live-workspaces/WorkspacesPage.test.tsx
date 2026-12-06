@@ -173,6 +173,11 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     expect(await screen.findByRole("option", { name: /Code.*Waiting.*Built-in/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /Mail.*Active.*Built-in/ })).toBeVisible();
+    const showing = within(screen.getByRole("region", { name: "Now" })).getByRole("button", { name: "Mail Showing · 2 windows" });
+    expect(within(showing).getByText("Mail")).toBeVisible();
+    expect(within(showing).getByText("Showing · 2 windows")).toBeVisible();
+    fireEvent.click(showing);
+    expect(screen.getByLabelText("Preferred display")).toHaveValue("DELL");
     await openWorkspace("Code");
     expect(screen.getByText("HISENSE is disconnected. This Workspace falls back to Built-in.")).toBeVisible();
     fireEvent.click(screen.getByRole("option", { name: /Mail/ }));

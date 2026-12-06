@@ -3,27 +3,33 @@ import Dialog from "../../app/Dialog";
 import type { Selection } from "../selection";
 import type { NotConnected } from "./remembered";
 
-export function NotConnectedRow({ displays, selection, onSelect }: {
+export function DisconnectedDisplays({ displays, onSelect }: {
   displays: NotConnected[];
-  selection: Selection;
   onSelect: (selection: Selection) => void;
 }) {
-  if (!displays.length) return null;
+  if (!displays.length) return <p className="ws-muted">No disconnected displays with saved settings.</p>;
+  const ordered = [...displays].sort((a, b) =>
+    Number(!!b.workspaces.length) - Number(!!a.workspaces.length) || a.name.localeCompare(b.name));
   return (
-    <section className="map-away" aria-label="Not connected">
-      <h3>Not connected · settings kept</h3>
-      <ul>
-        {displays.map((display) => (
+    <ul className="ws-disconnected" aria-label="Disconnected displays">
+      {ordered.map((display) => {
+        const count = display.workspaces.length;
+        const details = [
+          count > 0 && (count === 1 ? "1 Workspace waiting" : `${count} Workspaces waiting`),
+          display.layout && "Layout",
+          display.gaps && "Spacing",
+          display.bar && "Workspace bar",
+        ].filter(Boolean).join(" · ");
+        return (
           <li key={display.id}>
-            <button type="button" className="map-away-display" aria-pressed={selection.kind === "display" && selection.display === display.id}
-              onClick={(event) => { event.stopPropagation(); onSelect({ kind: "display", display: display.id }); }}>
+            <button type="button" className="ws-display-card" onClick={() => onSelect({ kind: "display", display: display.id })}>
               <strong>{display.name}</strong>
-              <small>{display.workspaces.length ? `${display.workspaces.length} ${display.workspaces.length === 1 ? "Workspace waits" : "Workspaces wait"}` : "Settings kept"}</small>
+              <small>{details}</small>
             </button>
           </li>
-        ))}
-      </ul>
-    </section>
+        );
+      })}
+    </ul>
   );
 }
 

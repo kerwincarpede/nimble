@@ -52,6 +52,7 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
   const choices = {
     desktop: ["create", "focus", "bar", "layout", "keys", "rules", "events"],
     guide: ["create", "keys", "focus"],
+    disconnected: ["create", "keys", "layout"],
     workspace: ["keys", "focus", "rules", "events"],
     display: ["layout", "create", "bar", "focus"],
     layout: ["focus", "rules", "create"],
@@ -59,7 +60,7 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
     bar: ["numbers", "focus", "keys"],
     barPart: ["bar", "focus", "keys"],
     setup: ["create", "focus", "layout", "keys"],
-  }[selection.kind].filter((key) => (key !== "create" || onCreate) && (key !== "bar" && key !== "numbers" || macos)
+  }[selection.kind === "display" && !display ? "disconnected" : selection.kind].filter((key) => (key !== "create" || onCreate) && (key !== "bar" && key !== "numbers" || macos)
     && !(selection.kind === "setup" && selection.page === key));
   return <>
     <div className="map-action-split" role="separator" tabIndex={0} aria-label="Resize action panel" aria-controls={id}

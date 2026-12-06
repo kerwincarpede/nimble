@@ -22,7 +22,7 @@ export default function KeysStrip({ rows, tiling, onSelect, onCreate }: {
   });
   const chord = (digit: string) => (mode === "switch" ? `Alt+${digit}` : `Alt+Shift+${digit}`);
   return (
-    <section className="map-keys" aria-label="Workspace keys" onClick={(event) => event.stopPropagation()}>
+    <section className="map-keys" aria-label="Workspace keys">
       <header className="map-keys-head">
         <h3>Workspace keys</h3>
         <Segmented<Mode> label="What the keys do" size="sm" value={mode} onChange={setMode}
@@ -43,8 +43,7 @@ export default function KeysStrip({ rows, tiling, onSelect, onCreate }: {
             : other ? `${mode === "switch" ? "⌥" : "⌥⇧"}${digit} ${describe(other)}` : `${mode === "switch" ? "⌥" : "⌥⇧"}${digit}: free`;
           return (
             <button key={digit} type="button" className={`map-key${owner ? " set" : other ? " other" : " free"}`} aria-label={label} title={label}
-              onClick={(event) => {
-                event.stopPropagation();
+              onClick={() => {
                 if (owner) onSelect({ kind: "workspace", workspace: owner.row.name, index: owner.index });
                 else if (!other && onCreate) onCreate({ digit });
                 else onSelect({ kind: "setup", page: "keys" });

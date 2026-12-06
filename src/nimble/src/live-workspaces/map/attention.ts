@@ -4,7 +4,7 @@ import type { NotConnected } from "./remembered";
 export type Attention =
   | { kind: "keys"; text: string }
   | { kind: "name"; text: string; workspace: string }
-  | { kind: "away"; text: string; display: string }
+  | { kind: "away"; text: string }
   | { kind: "events"; text: string };
 
 export function list(names: string[]): string {
@@ -20,12 +20,11 @@ export function attention(status: ManagementStatus, rows: NamedWorkspace[], away
     kind: "name", workspace: numbered[0],
     text: numbered.length === 1 ? `Workspace ${numbered[0]} has no name yet` : `Workspaces ${list(numbered)} have no names yet`,
   });
-  for (const display of away) {
-    if (display.workspaces.length) found.push({
-      kind: "away", display: display.id,
-      text: `${list(display.workspaces)} ${display.workspaces.length === 1 ? "waits" : "wait"} for ${display.name}, which isn't connected`,
-    });
-  }
+  const waiting = away.reduce((count, display) => count + display.workspaces.length, 0);
+  if (waiting > 0) found.push({
+    kind: "away",
+    text: waiting === 1 ? "1 Workspace is waiting for a disconnected display" : `${waiting} Workspaces are waiting for disconnected displays`,
+  });
   const failed = Object.entries(status.hooks ?? {}).filter(([, result]) => result && !result.ok);
   if (failed.length) found.push({ kind: "events", text: failed.length === 1 ? "An Event failed the last time it ran" : `${failed.length} Events failed the last time they ran` });
   return found;
