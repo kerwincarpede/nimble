@@ -138,6 +138,35 @@ describe("useWorkspaceStore", () => {
     expect(result.current.save).toEqual({ state: "saved" });
   });
 
+  it("stays pending when a save finishes ahead of a newer quiet edit", async () => {
+    const pending: Array<() => void> = [];
+    const { result, saves } = await loadedStore({
+      save: (request) => new Promise((resolve) => {
+        pending.push(() => resolve(echo(request)));
+      }),
+    });
+    vi.useFakeTimers();
+
+    act(() => result.current.change(rename("First")));
+    await act(async () => {});
+    expect(saves()).toHaveLength(1);
+    act(() => result.current.change(rename("Latest"), { quiet: true }));
+    await act(async () => pending[0]());
+
+    expect(result.current.snapshot?.config.profiles[0].name).toBe("First");
+    expect(result.current.profiles[0].name).toBe("Latest");
+    expect(result.current.save).toEqual({ state: "saving" });
+    await act(() => vi.advanceTimersByTimeAsync(449));
+    expect(saves()).toHaveLength(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(saves()[1]).toMatchObject({ basedOn: "rev-1+", config: { profiles: [{ name: "Latest" }] } });
+    expect(result.current.save).toEqual({ state: "saving" });
+    await act(async () => pending[1]());
+    expect(result.current.snapshot?.config.profiles[0].name).toBe("Latest");
+    expect(result.current.save).toEqual({ state: "saved" });
+  });
+
   it("holds back an invalid profile, shown with its problem, until it is fixed", async () => {
     const { result, saves } = await loadedStore();
     act(() => result.current.change(rename("  ")));
@@ -151,7 +180,7 @@ describe("useWorkspaceStore", () => {
     expect(names(saves()[0].config)).toEqual(["Desk 2"]);
   });
 
-  it("starts again from the file when a save fails", async () => {
+  it("keeps edits after an outside change until they are discarded", async () => {
     let loads = 0;
     const { result } = await loadedStore({
       load: () => {
@@ -165,7 +194,10 @@ describe("useWorkspaceStore", () => {
     act(() => result.current.change(rename("Mine")));
     await waitFor(() => expect(result.current.save.state).toBe("failed"));
     expect(result.current.save).toEqual({ state: "failed", message: expect.stringContaining("changed outside Nimble") });
-    await waitFor(() => expect(result.current.profiles[0].name).toBe("Outside"));
+    expect(result.current.profiles[0].name).toBe("Mine");
+    expect(result.current.snapshot?.revision).toBe("rev-1");
+    await act(async () => { await result.current.discard(); });
+    expect(result.current.profiles[0].name).toBe("Outside");
     expect(result.current.snapshot?.revision).toBe("rev-4");
   });
 
@@ -173,8 +205,9 @@ describe("useWorkspaceStore", () => {
     let current: WorkspaceSnapshot = { ...snapshot([profile("desk", "Desk")], "rev-1"), recoveredFrom: "workspaces.toml has a mistake." };
     const { result } = await loadedStore({
       load: () => current,
-      save: () => {
-        throw new Error("workspaces.toml has a mistake. Nimble saves nothing to it until then.");
+      save: (request) => {
+        if (current.recoveredFrom) throw new Error("workspaces.toml has a mistake. Nimble saves nothing to it until then.");
+        return echo(request);
       },
     });
     act(() => result.current.change(rename("Mine")));
@@ -185,6 +218,7 @@ describe("useWorkspaceStore", () => {
     await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "rev-2" }));
     await waitFor(() => expect(result.current.save).toEqual({ state: "saved" }));
     expect(result.current.snapshot?.recoveredFrom).toBeNull();
+    expect(result.current.profiles[0].name).toBe("Mine");
   });
 
   it("keeps the edit on screen when a save fails and the file cannot be read", async () => {

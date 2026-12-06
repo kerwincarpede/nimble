@@ -19,6 +19,8 @@ export interface Workspaces {
   save: SaveState;
   change: (change: ProfilesChange, options?: { quiet?: boolean }) => void;
   reload: () => Promise<WorkspaceSnapshot | null>;
+  retry: () => void;
+  discard: () => Promise<void>;
 }
 
 const QUIET_MS = 450;
@@ -56,13 +58,14 @@ export function useWorkspaceStore(): Workspaces {
         adopt(next);
         if (readable) setSave((current) => (current.state === "failed" ? { state: "saved" } : current));
       } else if (latest.current && next.folder === latest.current.folder && JSON.stringify(next.config.profiles) === JSON.stringify(latest.current.config.profiles)) {
-        latest.current = { ...next, config: latest.current.config };
+        const base = latest.current;
+        latest.current = { ...next, config: base.config };
         setSnapshot(latest.current);
-        if (readable && failed.current) flushAgain.current();
+        if (readable && failed.current && (base.recoveredFrom || next.revision !== base.revision)) flushAgain.current();
       }
       return next;
     } catch (reason) {
-      setError(String(reason));
+      if (!latest.current) setError(String(reason));
       return null;
     }
   }, [adopt]);
@@ -98,20 +101,23 @@ export function useWorkspaceStore(): Workspaces {
       if (shown.current === next) {
         shown.current = saved.config.profiles;
         setProfiles(saved.config.profiles);
+        if (!timer.current && !again.current) setSave({ state: "saved" });
       }
-      setSave({ state: "saved" });
     } catch (reason) {
-      setSave({ state: "failed", message: String(reason) });
       const fresh = await workspace({ kind: "load" }).catch(() => null);
-      if (fresh) adopt(fresh);
+      if (fresh && fresh.folder === base.folder && JSON.stringify(fresh.config.profiles) === JSON.stringify(base.config.profiles)) {
+        latest.current = { ...fresh, config: base.config };
+        setSnapshot(latest.current);
+      }
+      if (!timer.current && !again.current) setSave({ state: "failed", message: String(reason) });
     } finally {
       busy.current = false;
     }
     if (again.current) {
       again.current = false;
-      flushAgain.current();
+      if (!timer.current) flushAgain.current();
     }
-  }, [adopt]);
+  }, []);
 
   useEffect(() => {
     flushAgain.current = () => void flush();
@@ -125,9 +131,10 @@ export function useWorkspaceStore(): Workspaces {
       clearTimeout(timer.current);
       if (options.quiet) {
         timer.current = setTimeout(() => void flush(), QUIET_MS);
-        setSave((current) => (current.state === "saving" ? current : { state: "saving" }));
+        setSave({ state: "saving" });
       } else {
         timer.current = undefined;
+        if (busy.current) setSave({ state: "saving" });
         void flush();
       }
     },
@@ -148,7 +155,20 @@ export function useWorkspaceStore(): Workspaces {
     };
   }, [reload]);
 
-  return { snapshot, profiles, error, save, change, reload };
+  const discard = async () => {
+    if (busy.current || timer.current) return;
+    const before = shown.current;
+    try {
+      const fresh = await workspace({ kind: "load" });
+      if (shown.current !== before || busy.current || timer.current) return;
+      adopt(fresh);
+      setSave({ state: "saved" });
+    } catch (reason) {
+      setSave({ state: "failed", message: String(reason) });
+    }
+  };
+
+  return { snapshot, profiles, error, save, change, reload, retry: () => { if (!timer.current && !busy.current) void flush(); }, discard };
 }
 
 export const WorkspacesContext = createContext<Workspaces>({
@@ -158,6 +178,8 @@ export const WorkspacesContext = createContext<Workspaces>({
   save: { state: "saved" },
   change: () => {},
   reload: async () => null,
+  retry: () => {},
+  discard: async () => {},
 });
 
 export function workspacesSettled(save: SaveState): boolean {

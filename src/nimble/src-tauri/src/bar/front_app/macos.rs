@@ -1,43 +1,11 @@
-use objc2::AnyThread;
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation, NSImage, NSRunningApplication,
-    NSWorkspace,
-};
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 
-use super::{FrontApp, cached_icon};
-
-const ICON_POINTS: f64 = 32.0;
-
-#[allow(deprecated)]
-fn icon_png(app: &NSRunningApplication) -> Option<Vec<u8>> {
-    autoreleasepool(|_| {
-        let icon = app.icon()?;
-        let size = NSSize::new(ICON_POINTS, ICON_POINTS);
-        let small = NSImage::initWithSize(NSImage::alloc(), size);
-        small.lockFocus();
-        icon.drawInRect_fromRect_operation_fraction(
-            NSRect::new(NSPoint::new(0.0, 0.0), size),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
-            NSCompositingOperation::Copy,
-            1.0,
-        );
-        small.unlockFocus();
-        let tiff = small.TIFFRepresentation()?;
-        let bitmap = NSBitmapImageRep::imageRepWithData(&tiff)?;
-        let png = unsafe {
-            bitmap.representationUsingType_properties(
-                NSBitmapImageFileType::PNG,
-                &NSDictionary::new(),
-            )
-        }?;
-        Some(png.to_vec())
-    })
-}
+use super::FrontApp;
+use crate::app_icon::{cached_icon, macos_png};
 
 fn icon(app: &NSRunningApplication, bundle_id: &str) -> Option<String> {
-    cached_icon(bundle_id, || icon_png(app))
+    cached_icon(bundle_id, || app.icon().and_then(|icon| macos_png(&icon)))
 }
 
 pub(in crate::bar) fn is_running(pid: i32) -> bool {

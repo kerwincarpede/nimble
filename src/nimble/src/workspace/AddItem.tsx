@@ -6,10 +6,21 @@ import { runtime } from "../runtime/api";
 import { AppPicker } from "../runtime/TargetFields";
 import { addressProblem, newShellCommand, unavailableTargets, type Action, type AppId, type Target } from "../runtime/types";
 
+function addChoices(manager: string) {
+  const text: Record<AddKind, string> = {
+    app: "Opens it, then puts its window in place.",
+    folder: `Opens it in ${manager} or the app you choose for folders.`,
+    url: "Opens an address in your browser, or the app that owns it.",
+    command: "Runs it in your login shell.",
+  };
+  return addKinds(manager).map(({ kind, label, icon }) => ({ kind, icon, label: `${kind === "app" ? "An" : "A"} ${label.toLowerCase()}`, text: text[kind] }));
+}
+
 export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind) => void; label?: string }) {
   const { platform } = useHost();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => {
@@ -19,21 +30,25 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   return (
-    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), setOpen(false))}>
-      <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), trigger.current?.focus(), setOpen(false))}>
+      <button ref={trigger} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => {
+        trigger.current?.focus();
+        setOpen(!open);
+      }}>
         <Icon name="plus" />
         {label}
+        <Icon name="down" />
       </button>
       {open && (
-        <div className="pop right" role="menu">
-          {addKinds(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
+        <div className="pop right add-kinds" role="menu">
+          {addChoices(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
             <button key={kind} type="button" role="menuitem" onClick={() => {
+              trigger.current?.focus();
               setOpen(false);
               onChoose(kind);
             }}>
               <Icon name={icon} />
-              {name}
-              <small>{text}</small>
+              <span><b>{name}</b><small>{text}</small></span>
             </button>
           ))}
         </div>
@@ -46,10 +61,12 @@ interface AdderProps {
   kind: AddKind;
   taken: AppId[];
   onAdd: (action: Action) => void;
+  onAddMany?: (actions: Action[]) => void;
   onClose: () => void;
+  bare?: boolean;
 }
 
-export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
+export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: AdderProps) {
   const { platform } = useHost();
   const ids = useId();
   const [path, setPath] = useState("");
@@ -57,8 +74,10 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
   const [name, setName] = useState("");
   const [command, setCommand] = useState(newShellCommand());
   const [problem, setProblem] = useState<string | null>(null);
-  const add = (label: string, target: Target) => onAdd({ id: crypto.randomUUID(), label, targets: { ...unavailableTargets(), [platform]: target } });
-  const head = (title: string) => (
+  const toAction = (label: string, target: Target): Action => ({ id: crypto.randomUUID(), label, targets: { ...unavailableTargets(), [platform]: target } });
+  const add = (label: string, target: Target) => onAdd(toAction(label, target));
+  const className = `adder${bare ? " bare" : ""}`;
+  const head = (title: string) => !bare && (
     <div className="adder-head">
       <b>{title}</b>
       <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
@@ -66,7 +85,9 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
   );
 
   if (kind === "app") {
-    return <AppPicker platform={platform} title="Choose an app" taken={taken} onClose={onClose} onPick={(label, app) => add(label, { type: "app", app })} />;
+    return <AppPicker bare={bare} platform={platform} title={onAddMany ? "Choose apps" : "Choose an app"} taken={taken} onClose={onClose}
+      onPick={(label, app) => add(label, { type: "app", app })}
+      onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
   }
   if (kind === "folder") {
     const submit = () => {
@@ -74,7 +95,7 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
       add(name.trim() || path.trim().split(/[\\/]/).filter(Boolean).pop() || path.trim(), { type: "folder", path: path.trim() });
     };
     return (
-      <div className="adder">
+      <div className={className}>
         {head("Add a folder")}
         <div className="row">
           <button type="button" className="btn" onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
@@ -116,12 +137,12 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
       add(name.trim() || fallback, { type: "url", url: url.trim() });
     };
     return (
-      <div className="adder">
+      <div className={className}>
         {head("Add a website")}
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
-            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus onChange={(e) => {
+            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
               setUrl(e.target.value);
               setProblem(null);
             }} />
@@ -144,11 +165,11 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
     add(name.trim() || (command.mode === "shell" ? command.script.trim().split("\n")[0].slice(0, 40) : command.program), { type: "command", command });
   };
   return (
-    <div className="adder">
+    <div className={className}>
       {head("Add a command")}
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
-        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus onChange={(e) => {
+        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
           setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
           setProblem(null);
         }} />

@@ -5,6 +5,8 @@ import type { InstalledApp } from "../workspace/api";
 import { APP_ID_HELP, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { appIdText } from "../workspace/profile";
+import Dropdown from "../app/Dropdown";
+import { useAppIcon } from "../workspace/appIcons";
 import { runtime } from "./api";
 import {
   APP_ID_KINDS,
@@ -22,9 +24,12 @@ import {
 } from "./types";
 import "./runtime.css";
 
-export function AppTile({ name, size = 28 }: { name: string; size?: number }) {
+export function AppTile({ name, app, size = 28 }: { name: string; app?: AppId; size?: number }) {
+  const tile = useRef<HTMLSpanElement>(null);
+  const icon = useAppIcon(app, tile);
+  if (icon) return <img className="tile app-icon" src={icon} width={size} height={size} alt="" draggable={false} />;
   return (
-    <span className={`tile t${tileTone(name)}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }} aria-hidden="true">
+    <span ref={tile} className={`tile t${tileTone(name)}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }} aria-hidden="true">
       {initials(name)}
     </span>
   );
@@ -35,17 +40,20 @@ interface PickerProps {
   title: string;
   taken?: AppId[];
   onPick: (name: string, app: AppId) => void;
+  onPickMany?: (apps: InstalledApp[]) => void;
   onClose: () => void;
   note?: (app: InstalledApp) => string | undefined;
   manualEntry?: boolean;
+  bare?: boolean;
   searchLabel?: string;
 }
 
-export function AppPicker({ platform, title, taken = [], onPick, onClose, note, manualEntry = true, searchLabel = "Search apps" }: PickerProps) {
+export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onClose, note, manualEntry = true, bare = false, searchLabel = "Search apps" }: PickerProps) {
   const apps = useInstalledApps();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
   const [manual, setManual] = useState(false);
+  const [picked, setPicked] = useState<InstalledApp[]>([]);
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -58,6 +66,16 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
   const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(q));
   const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
+  const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));
+  const choose = (app: InstalledApp) => {
+    if (!onPickMany) {
+      onPick(app.name, app.app);
+      return;
+    }
+    if (isTaken(app)) return;
+    setPicked((before) => before.some((other) => sameAppIdentity(other.app, app.app))
+      ? before.filter((other) => !sameAppIdentity(other.app, app.app)) : [...before, app]);
+  };
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step && shown.length) {
@@ -68,7 +86,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
     } else if (event.key === "Enter" && highlighted >= 0) {
       event.preventDefault();
       const app = shown[highlighted];
-      if (!isTaken(app)) onPick(app.name, app.app);
+      if (!isTaken(app)) choose(app);
     }
   };
   const addManual = () => {
@@ -78,14 +96,23 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
       setProblem(issue ?? "Give the app a name.");
       return;
     }
-    onPick(name.trim(), app);
+    if (onPickMany && isTaken({ name, app })) {
+      setProblem("This app is already in the Bench.");
+      return;
+    }
+    choose({ name: name.trim(), app });
+    if (onPickMany) {
+      setProblem(null);
+      setId("");
+      setName("");
+    }
   };
   return (
-    <div className="adder" ref={root}>
-      <div className="adder-head">
+    <div className={`adder${bare ? " bare" : ""}`} ref={root}>
+      {!bare && <div className="adder-head">
         <b>{title}</b>
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
-      </div>
+      </div>}
       <div className="search">
         <Icon name="search" />
         <input type="search" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
@@ -105,8 +132,9 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
           const word = added ? "Added" : note?.(app);
           return (
             <li key={`${app.name}-${appIdText(app.app)}`}>
-              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`} onClick={() => onPick(app.name, app.app)}>
-                <AppTile name={app.name} size={24} />
+              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+                aria-pressed={onPickMany && !added ? isPicked(app) : undefined} onClick={() => choose(app)}>
+                <AppTile name={app.name} app={app.app} size={24} />
                 <span>{app.name}</span>
                 {word && <small>{word}</small>}
               </button>
@@ -128,9 +156,21 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
             <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="row">
-            <button type="button" className="btn ink" onClick={addManual}>Add app</button>
+            <button type="button" className="btn ink" onClick={addManual}>{onPickMany ? "Select app" : "Add app"}</button>
             {problem && <p className="msg bad" role="alert">{problem}</p>}
           </div>
+        </div>
+      )}
+      {onPickMany && (
+        <div className="app-picker-batch">
+          {picked.length > 0 && <ul aria-label="Selected apps" className="row">
+            {picked.map((app) => <li key={appIdText(app.app)}>
+              <button type="button" className="btn sm ghost" aria-label={`Remove ${app.name} from selection`} onClick={() => choose(app)}>{app.name}<Icon name="x" /></button>
+            </li>)}
+          </ul>}
+          <div><button type="button" className="btn ink" disabled={!picked.length} onClick={() => onPickMany(picked)}>
+            {picked.length ? `Add ${picked.length} ${picked.length === 1 ? "app" : "apps"}` : "Add selected apps"}
+          </button></div>
         </div>
       )}
     </div>
@@ -160,39 +200,50 @@ interface FieldsProps {
   platform: Platform;
   onChange: (target: Target, pickedName?: string) => void;
   typeChoice?: boolean;
+  platformLabel?: string;
+  browseHere?: boolean;
+  dropdown?: boolean;
+  typeOnly?: boolean;
+  typeLabel?: boolean;
 }
 
-export function TargetFields({ target, platform, onChange, typeChoice = true }: FieldsProps) {
+export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, dropdown = false, typeOnly = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
   const problem = targetProblem(target, platform);
-  const label = `${PLATFORM_NAMES[platform]} (this computer)`;
+  const label = platformLabel;
+  const suffix = typeChoice || !typeLabel ? "" : ` on ${label}`;
+  const setAppKind = (value: string) => {
+    if (target.type !== "app") return;
+    const kind = value as AppId["kind"];
+    const text = appIdText(target.app);
+    onChange({ type: "app", app: kind === "exe" ? { kind, path: text } : { kind, id: text } as AppId });
+  };
   return (
     <div className="target-fields">
       {typeChoice && (
         <div className="field">
           <label htmlFor={`${ids}-type`}>{label}</label>
-          <select id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} onChange={(e) => onChange(blankTarget(e.target.value as Target["type"], platform))}>
+          {dropdown ? <Dropdown id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} options={TYPE_CHOICES.map((type) => ({ value: type, label: TYPE_NAMES[type] }))}
+            onChange={(type) => onChange(blankTarget(type as Target["type"], platform))} />
+          : <select id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} onChange={(e) => onChange(blankTarget(e.target.value as Target["type"], platform))}>
             {TYPE_CHOICES.map((type) => <option key={type} value={type}>{TYPE_NAMES[type]}</option>)}
-          </select>
+          </select>}
         </div>
       )}
-      {target.type === "app" && (
+      {!typeOnly && target.type === "app" && (
         <>
           {APP_ID_KINDS[platform].length > 1 && (
             <div className="field">
               <label htmlFor={`${ids}-kind`}>Identify by</label>
-              <select id={`${ids}-kind`} value={target.app.kind} onChange={(e) => {
-                const kind = e.target.value as AppId["kind"];
-                const text = appIdText(target.app);
-                onChange({ type: "app", app: kind === "exe" ? { kind, path: text } : { kind, id: text } as AppId });
-              }}>
+              {dropdown ? <Dropdown id={`${ids}-kind`} value={target.app.kind} options={APP_ID_KINDS[platform].map((kind) => ({ value: kind, label: APP_KIND_NAMES[kind] }))} onChange={setAppKind} />
+              : <select id={`${ids}-kind`} value={target.app.kind} onChange={(e) => setAppKind(e.target.value)}>
                 {APP_ID_KINDS[platform].map((kind) => <option key={kind} value={kind}>{APP_KIND_NAMES[kind]}</option>)}
-              </select>
+              </select>}
             </div>
           )}
           <div className="field">
-            <label htmlFor={`${ids}-app`}>{APP_KIND_NAMES[target.app.kind]}{typeChoice ? "" : ` on ${label}`}</label>
+            <label htmlFor={`${ids}-app`}>{APP_KIND_NAMES[target.app.kind]}{suffix}</label>
             <input
               id={`${ids}-app`}
               type="text"
@@ -204,8 +255,8 @@ export function TargetFields({ target, platform, onChange, typeChoice = true }: 
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: e.target.value } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
-          {!picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
-          {picking && (
+          {browseHere && !picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
+          {browseHere && picking && (
             <div className="wide">
               <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app) => {
                 onChange({ type: "app", app }, name);
@@ -215,24 +266,24 @@ export function TargetFields({ target, platform, onChange, typeChoice = true }: 
           )}
         </>
       )}
-      {target.type === "folder" && (
+      {!typeOnly && target.type === "folder" && (
         <div className="field">
-          <label htmlFor={`${ids}-folder`}>Folder{typeChoice ? "" : ` on ${label}`}</label>
+          <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
             <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => onChange({ type: "folder", path: e.target.value })} />
-            <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
+            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
               Choose folder…
-            </button>
+            </button>}
           </div>
         </div>
       )}
-      {(target.type === "url" || target.type === "urls") && (
-        <LinksField links={linksOf(target)} invalid={!!problem} suffix={typeChoice ? "" : ` on ${label}`} onChange={(urls) => onChange(linksTarget(urls))} />
+      {!typeOnly && (target.type === "url" || target.type === "urls") && (
+        <LinksField links={linksOf(target)} invalid={!!problem} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
       )}
-      {target.type === "command" && <CommandFields command={target.command} onChange={(command) => onChange({ type: "command", command })} />}
-      {problem && <p className="msg bad wide">{problem}</p>}
-      {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
-      {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
+      {!typeOnly && target.type === "command" && <CommandFields command={target.command} onChange={(command) => onChange({ type: "command", command })} />}
+      {!typeOnly && problem && <p className="msg bad wide">{problem}</p>}
+      {!typeOnly && target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
+      {!typeOnly && target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
     </div>
   );
 }

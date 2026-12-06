@@ -161,11 +161,18 @@ impl Desktop {
                 continue;
             };
             let name = String::from_utf8_lossy(&info.name).into_owned();
+            let built_in_name = name.clone();
             displays.push(Display {
                 id: name.clone(),
                 name,
                 work_area,
                 primary: output == primary,
+                screen: super::Screen {
+                    built_in: ["eDP", "LVDS", "DSI"]
+                        .iter()
+                        .any(|kind| built_in_name.starts_with(kind)),
+                    resolution: Some((bounds.width, bounds.height)),
+                },
             });
         }
         if displays.is_empty() {

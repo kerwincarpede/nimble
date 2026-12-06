@@ -167,11 +167,16 @@ unsafe extern "system" fn collect_display(
                 fallback_name
             };
             let displays = &mut *(data.0 as *mut Vec<Display>);
+            let bounds = rectangle(info.monitorInfo.rcMonitor);
             displays.push(Display {
                 id,
                 name,
                 work_area: rectangle(info.monitorInfo.rcWork),
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                screen: super::Screen {
+                    built_in: false,
+                    resolution: Some((bounds.width, bounds.height)),
+                },
             });
         }
     }

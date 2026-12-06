@@ -176,7 +176,7 @@ function settings({ section = "general", platform = "linux", wayland = false, va
   render(
     <HostContext.Provider value={{ platform, wayland }}>
       <LeadersContext.Provider value={value}>
-        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null }}>
+        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} }}>
           <ToastProvider>
             <Harness start={section} onClose={onClose} updates={updates} textSize={textSize} />
           </ToastProvider>

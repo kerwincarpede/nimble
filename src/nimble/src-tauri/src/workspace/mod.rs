@@ -30,6 +30,10 @@ use activation::{
 use layout::{BenchDesktop, Desktop, WindowAccess};
 use profiles::{Profile, WorkspaceConfig, WorkspaceSnapshot};
 
+#[cfg(target_os = "macos")]
+pub(crate) use apps::macos::bundle_path;
+
+const MAX_ICONS: usize = 64;
 const MOVED: &str = "The configuration folder changed. Reload benches before continuing.";
 const CANCELLED: &str = "Activation was cancelled.";
 const REMOVED: &str =
@@ -65,6 +69,7 @@ pub enum WorkspaceRequest {
     Load,
     Displays,
     DeskNames,
+    DeskColors,
     AppRules,
     ExcludedApps {
         apps: Vec<AppId>,
@@ -101,6 +106,9 @@ pub enum WorkspaceRequest {
     },
     Apps,
     CheckApps {
+        apps: Vec<AppId>,
+    },
+    AppIcons {
         apps: Vec<AppId>,
     },
     BundleNames {
@@ -226,6 +234,18 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             .await?;
             Ok(json!(names))
         }
+        WorkspaceRequest::DeskColors => {
+            let colors = blocking(move || {
+                let runtime = app.state::<RuntimeState>();
+                let store = runtime.store();
+                let value = store
+                    .read_namespace("desks")
+                    .map_err(|error| error.to_string())?;
+                crate::manager::desk_colors(runtime.desks(&store, value).as_ref())
+            })
+            .await?;
+            Ok(json!(colors))
+        }
         WorkspaceRequest::AppRules => {
             let rules = blocking(move || {
                 let store = app.state::<RuntimeState>().store();
@@ -319,6 +339,15 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
                 ));
             }
             Ok(json!(blocking(move || Ok(apps::check(&apps))).await?))
+        }
+        WorkspaceRequest::AppIcons { apps } => {
+            if apps.len() > MAX_ICONS {
+                return Err(format!("Read at most {MAX_ICONS} app icons at a time."));
+            }
+            Ok(json!(
+                blocking(move || { Ok(apps.iter().map(crate::app_icon::of).collect::<Vec<_>>()) })
+                    .await?
+            ))
         }
         WorkspaceRequest::BundleNames { bundle_ids } => {
             if bundle_ids.len() > apps::MAX_CHECKS {

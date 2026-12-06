@@ -1,7 +1,7 @@
 import { PLATFORMS, PLATFORM_NAMES, targetProblem, type Action, type AppId, type Platform, type Target } from "../runtime/types";
 import type { IconName } from "../app/icons";
 import type { GlyphShape, Profile } from "./api";
-import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem } from "./layouts";
+import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem, sameTopology } from "./layouts";
 
 export const GLYPHS: { shape: GlyphShape; name: string }[] = [
   { shape: "ring", name: "Ring" },
@@ -70,6 +70,26 @@ export function canRearrange(profile: Profile, platform: Platform, wayland: bool
   return profileHasLayoutForPlatform(profile, platform, wayland);
 }
 
+export const TARGET_ICONS: Record<Exclude<Target["type"], "unavailable" | "app">, IconName> = { folder: "folder", url: "url", urls: "url", command: "cmd" };
+
+export const KIND_NAMES: Record<Target["type"], string> = {
+  app: "App",
+  folder: "Folder",
+  url: "Website",
+  urls: "Websites",
+  command: "Command",
+  unavailable: "Not set up here",
+};
+
+export function nth(count: number): string {
+  const teen = count % 100 >= 11 && count % 100 <= 13;
+  return `${count}${(!teen && ["th", "st", "nd", "rd"][count % 10]) || "th"}`;
+}
+
+export function canRerunOnSwitch(target: Target): boolean {
+  return target.type === "folder" || target.type === "url" || target.type === "urls" || target.type === "command";
+}
+
 export function profileProblem(profile: Profile): string | null {
   if (!profile.name.trim()) return "Give the Bench a name.";
   if (profile.landingDesk !== undefined && profile.landingDesk !== null && !profile.landingDesk.trim()) {
@@ -81,11 +101,7 @@ export function profileProblem(profile: Profile): string | null {
     rerun.add(id);
     const item = profile.items.find((entry) => entry.id === id);
     if (!item) return "Each rerun item must belong to this Bench.";
-    const nonApp = PLATFORMS.some((platform) => {
-      const type = item.targets[platform].type;
-      return type === "folder" || type === "url" || type === "urls" || type === "command";
-    });
-    if (!nonApp) return "Only folders, websites and commands can rerun on switch.";
+    if (!PLATFORMS.some((platform) => canRerunOnSwitch(item.targets[platform]))) return "Only folders, websites and commands can rerun on switch.";
   }
   for (const item of profile.items) {
     if (!item.label.trim()) return "Give each thing a name.";
@@ -118,6 +134,20 @@ export function removeProfileItem(profile: Profile, itemId: string): Profile {
     layouts: pruneLayoutsForRemovedItem(profile.layouts ?? [], itemId),
     ...(profile.rerunOnSwitch !== undefined ? { rerunOnSwitch: rerun } : {}),
   };
+}
+
+export function restoreProfileItem(current: Profile, previous: Profile, item: Action): Profile {
+  if (current.items.some(({ id }) => id === item.id)) return current;
+  const index = previous.items.findIndex(({ id }) => id === item.id);
+  const items = [...current.items];
+  items.splice(index, 0, item);
+  const layouts = current.layouts?.map((layout) => {
+    const old = previous.layouts?.find((other) => layout.platform === other.platform && sameTopology(layout.displays, other.displays));
+    const restored = old?.placements.filter((placement) => placement.itemId === item.id);
+    return restored?.length ? { ...layout, placements: [...layout.placements, ...restored] } : layout;
+  });
+  const restored = { ...current, items, layouts };
+  return previous.rerunOnSwitch?.includes(item.id) ? toggleProfileRerun(restored, item.id, true) : restored;
 }
 
 export function toggleProfileRerun(profile: Profile, itemId: string, enabled: boolean): Profile {

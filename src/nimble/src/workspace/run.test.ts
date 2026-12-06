@@ -55,6 +55,7 @@ describe("itemState", () => {
 
 const activation = (results: ItemResult[], overrides: Partial<Activation> = {}): Activation => ({
   id: 1,
+  profileId: "work",
   profileName: "Client work",
   state: "finished",
   items: results.map((result, index) => ({ id: `i${index}`, label: `Item ${index}`, result })),

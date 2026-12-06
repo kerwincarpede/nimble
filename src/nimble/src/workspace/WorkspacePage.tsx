@@ -4,16 +4,20 @@ import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
+import PanelRow from "../leader/PanelRow";
+import { remember, remembered } from "../leader/storage";
 import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
-import { workspace, type Displays, type OpenWindows, type Profile } from "./api";
+import { workspace, type Displays, type Profile } from "./api";
 import Arrange from "./Arrange";
+import { DeskColors } from "./deskColors";
+import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import { healthOf, needsAttention, useHealthChecks } from "./health";
 import Inspector from "./Inspector";
-import { sameAppIdentity } from "./layouts";
 import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
 import { duplicateProfile, metaLine, plural } from "./profile";
+import RunProgress from "./RunProgress";
 import { settledCount } from "./run";
 import { useActivation } from "./useActivation";
 import { useWorkspaces, workspacesSettled } from "./useWorkspaces";
@@ -21,6 +25,7 @@ import { openConfigFile } from "../runtime/editor";
 import { runtime } from "../runtime/api";
 import FileText from "../app/FileText";
 import "./workspace.css";
+import "./benches.css";
 
 interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
@@ -29,7 +34,7 @@ interface Props {
 
 export default function WorkspacePage({ onShowLeader, initialStart = null }: Props) {
   const { platform, wayland } = useHost();
-  const { snapshot, profiles, error, save, change, reload } = useWorkspaces();
+  const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
   const [codeError, setCodeError] = useState<string | null>(null);
   const { config } = useLeaders();
   const toast = useToast();
@@ -37,12 +42,23 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const [selected, setSelected] = useState<string | null>(null);
   const [arrived, setArrived] = useState<string | null>(null);
   const [creating, setCreating] = useState<Start | null>(initialStart);
-  const [adjusting, setAdjusting] = useState(false);
+  const [adjusting, setAdjusting] = useState<{ setup?: number } | null>(null);
+  const [compact, setCompact] = useState(() => window.innerWidth <= 1060);
+  const [detailsFolded, setDetailsFolded] = useState(() => remembered("nimble.benches.detailsFolded") === "true");
+  const foldDetails = (folded: boolean) => {
+    setDetailsFolded(folded);
+    remember("nimble.benches.detailsFolded", String(folded));
+  };
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
+  const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
-  const [open, setOpen] = useState<OpenWindows | null>(null);
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
+  useEffect(() => {
+    const resize = () => setCompact(window.innerWidth <= 1060);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+
   const allItems = useMemo(() => profiles.flatMap((profile) => profile.items), [profiles]);
   const checks = useHealthChecks(allItems, platform);
   const health = useCallback((item: Profile["items"][number]) => healthOf(item, platform, checks.installed), [platform, checks]);
@@ -59,42 +75,23 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     workspace({ kind: "deskNames" })
       .then((names) => { if (current) setDeskNames(names ?? null); })
       .catch(() => { if (current) setDeskNames(null); });
+    workspace({ kind: "deskColors" }).then((colors) => { if (current) setDeskColors(colors ?? {}); }).catch(() => {});
     return () => { current = false; };
   }, [snapshot?.revision]);
-
-  const lastRun = activation.activation?.id ?? null;
-  useEffect(() => {
-    if (lastRun === null) return;
-    const read = () => workspace({ kind: "openWindows" }).then(setOpen).catch(() => setOpen(null));
-    void read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, [lastRun]);
 
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
-  const attention = profiles.filter((profile) => profile.items.some((item) => needsAttention(health(item))));
+  const runInProgress = run && (run.state === "running" || run.state === "cancelling");
+  const stopRun = () => { if (run) void activation.cancel(run.id); };
+  const hideRun = () => { if (run) setHiddenRun(run.id); };
+  const runCount = runInProgress ? `${settledCount(run)}/${run.items.length}` : null;
+  const lastRun = activation.activation;
+  const failures = new Map(lastRun?.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
+  const issuesOf = (profile: Profile) => profile.items.filter((item) => needsAttention(health(item)) || (lastRun?.profileId === profile.id && failures.has(item.id))).length;
+  const attention = profiles.filter((profile) => issuesOf(profile) > 0);
 
   const profileChange = (next: Profile, options?: { quiet?: boolean }) => change((list) => list.map((profile) => (profile.id === next.id ? next : profile)), options);
-
-  const suggestionFor = (profile: Profile) => {
-    if (!open?.available || !activation.activation || activation.activation.profileName !== profile.name) return null;
-    const missing = open.windows.find((window) => !dismissed.has(`${profile.id}:${window.appName}`)
-      && !profile.items.some((item) => {
-        const target = item.targets[platform];
-        return target.type === "app" && sameAppIdentity(target.app, window.app);
-      }));
-    if (!missing) return null;
-    return {
-      name: missing.appName,
-      add: () => {
-        profileChange({ ...profile, items: [...profile.items, { id: crypto.randomUUID(), label: missing.appName, targets: { windows: { type: "unavailable" }, macos: { type: "unavailable" }, linux: { type: "unavailable" }, [platform]: { type: "app", app: missing.app } } }] });
-        toast(`Added ${missing.appName} to ${profile.name}`);
-      },
-      dismiss: () => setDismissed((before) => new Set(before).add(`${profile.id}:${missing.appName}`)),
-    };
-  };
 
   if (!snapshot || error) {
     return (
@@ -140,14 +137,19 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
     }
   };
   const editAsCode = (
-    <button type="button" className="btn sm" disabled={!workspacesSettled(save)} title={!workspacesSettled(save) ? "Wait for your changes to save first" : undefined} onClick={() => void openCode()}>Open in editor</button>
+    <button type="button" className="btn sm ghost" disabled={!workspacesSettled(save)} title={!workspacesSettled(save) ? "Wait for your changes to save first" : "Open in editor"} onClick={() => void openCode()}><Icon name="code" />Open in editor</button>
   );
   const codeNotice = codeError && <p className="msg bad" role="alert"><FileText text={codeError} /></p>;
 
   if (!profiles.length) {
     return (
       <>
+        {run && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
         <div className="emptyws">
+          {save.state !== "saved" && <>
+            <p className="wi-meta" role="status"><BenchSaveStatus save={save} /></p>
+            <BenchSaveRecovery save={save} onRetry={retry} onDiscard={() => void discard()} />
+          </>}
           <svg className="empty-art" viewBox="0 0 220 90" aria-hidden="true">
             <rect x="2" y="4" width="132" height="76" rx="6" fill="none" style={{ stroke: "var(--ink-3)" }} strokeWidth="1.5" />
             <rect x="146" y="30" width="72" height="50" rx="5" fill="none" style={{ stroke: "var(--ink-3)" }} strokeWidth="1.5" />
@@ -171,17 +173,19 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   }
 
   return (
-    <div className="split">
+    <DeskColors value={deskColors}>
+    <div className={`benches-page${compact ? " compact" : ""}`}>
+      <PanelRow panel="benches-library" compact={compact} foldedBadge={runCount} minRemaining={520 + (detailsFolded ? 36 : 309)} first={(fold) => (
       <aside className="list-pane" aria-label="Benches">
         <div className="lp-head">
           <h1>Benches</h1>
           <div className="row">
-            {editAsCode}
             <button type="button" className="btn ink sm" onClick={() => setCreating("start")}><Icon name="plus" />New</button>
+            {fold}
           </div>
         </div>
         {codeNotice}
-        <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")}</p>
+        <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")} · recipes you run</p>
         {attention.length > 0 && (
           <button type="button" className="health-sum" onClick={() => setSelected(attention[0].id)}>
             <Icon name="warn" />
@@ -192,58 +196,58 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
         <ul className="wsl" aria-label="Bench list">
           {profiles.map((profile) => {
             const keys = workspacePaths(config?.leaders ?? [], profile.id).find((path) => path.mode === "activate");
-            const issues = profile.items.filter((item) => needsAttention(health(item))).length;
-            const mine = run && run.profileName === profile.name && (run.state === "running" || run.state === "cancelling") ? run : null;
+            const issues = issuesOf(profile);
+            const mine = runInProgress && run.profileId === profile.id ? run : null;
             const damaged = snapshot.profileErrors[profile.id];
             return (
-              <li key={profile.id}>
+              <li key={profile.id} className={profile.id === current?.id ? "on" : undefined}>
                 <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, wayland)}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} onClick={() => setSelected(profile.id)}>
                   <Plate profile={profile} />
                   <span className="wsr-txt">
                     <b>{profile.name}</b>
-                    <small>{damaged ? "Needs fixing" : metaLine(profile, platform, wayland)}</small>
+                    <small className={(damaged || issues) && !mine ? "warn" : undefined}>{mine ? `${settledCount(mine)} of ${mine.items.length}` : damaged ? "Needs fixing" : issues ? "Needs attention" : plural(profile.items.length, "thing")}</small>
                   </span>
                   <span className="wsr-end">
                     {keys?.keys.map((key, index) => <kbd key={index} className="kc xs">{key}</kbd>)}
-                    {(issues > 0 || damaged) && <span className="hdot" title={damaged ?? `${plural(issues, "item")} ${issues === 1 ? "needs" : "need"} attention`} />}
                   </span>
                   {mine && <span className="rowprog" aria-hidden="true"><i style={{ width: `${(settledCount(mine) / Math.max(1, mine.items.length)) * 100}%` }} /></span>}
                 </button>
-                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
-                  <Icon name="play" />
+                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || save.state !== "saved" || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
+                  <Icon name="launch" />
                 </button>
               </li>
             );
           })}
         </ul>
-        <div className="lp-foot">
-          <p className="engrave">Tip</p>
-          <p className="faint">Hover a Bench and press <Icon name="play" /> to launch it without opening it.</p>
-        </div>
+        <div className="lp-foot">{editAsCode}<p>Benches live in <code>benches.toml</code>. Selecting one never runs it.</p></div>
       </aside>
-      <section className="insp-pane" aria-label="Selected Bench">
-        {current && (
-          <>
-            {snapshot.profileErrors[current.id] && <p className="notice bad" role="alert"><Icon name="warn" />{snapshot.profileErrors[current.id]}</p>}
+      )} second={current && (
             <Inspector
               key={current.id}
               profile={current}
               profiles={profiles}
+              compact={compact}
+              detailsFold={[detailsFolded, foldDetails]}
+              runError={activation.error}
+              damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}
               save={save}
+              onRetrySave={retry}
+              onDiscardEdits={() => void discard()}
               health={health}
               activation={run}
+              failures={lastRun?.profileId === current.id ? failures : new Map<string, string>()}
               running={running}
               busy={activation.busy}
               arrive={arrived === current.id}
-              suggestion={suggestionFor(current)}
-              activityVersion={run && !running ? run.id : 0}
+              activityVersion={activation.activation?.profileId === current.id && !running ? activation.activation.id : 0}
               onChange={profileChange}
+              onEdit={(edit) => change((list) => list.map((profile) => profile.id === current.id ? edit(profile) : profile))}
               onLaunch={() => void activation.activate(current.id, snapshot)}
               onSwitch={() => void activation.switchBench(current.id, snapshot)}
               onRearrange={() => void activation.restore(current.id, snapshot)}
-              onCancel={() => run && void activation.cancel(run.id)}
-              onDoneRun={() => run && setHiddenRun(run.id)}
+              onCancel={stopRun}
+              onDoneRun={hideRun}
               onDuplicate={() => {
                 const copy = duplicateProfile(current, profiles);
                 change((list) => [...list, copy]);
@@ -254,28 +258,25 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               onDelete={() => {
                 change((list) => list.filter(({ id }) => id !== current.id));
                 setSelected(null);
-                toast(`Deleted ${current.name}`, "info");
               }}
-              onAdjust={() => setAdjusting(true)}
+              onAdjust={(setup) => setAdjusting({ setup })}
               onShowLeader={onShowLeader}
             />
-            {activation.error && <p className="msg bad" role="alert">{activation.error}</p>}
-          </>
-        )}
-      </section>
+      )} />
       {dialog}
       {adjusting && current && (
-        <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(false)} footer={
+        <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(null)} footer={
           <>
             <span className="why"><Icon name="info" />Changes save as you go.</span>
-            <button type="button" className="btn ink" onClick={() => setAdjusting(false)}>Done</button>
+            <button type="button" className="btn ink" onClick={() => setAdjusting(null)}>Done</button>
           </>
         }>
           <div className="dlg-body">
-            <Arrange profile={current} displays={displays} deskNames={deskNames} onChange={profileChange} />
+            <Arrange profile={current} displays={displays} deskNames={deskNames} initialSetup={adjusting.setup} onChange={profileChange} />
           </div>
         </Dialog>
       )}
     </div>
+    </DeskColors>
   );
 }

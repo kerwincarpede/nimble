@@ -5,7 +5,7 @@ import { mockCommands } from "../test/mockCommands";
 import { ACTIVATION_EVENT, type Activation, type ActivationState } from "./api";
 import { useLanded } from "./useLanded";
 
-const run = (state: ActivationState): Activation => ({ id: 1, profileName: "Desk", state, items: [] });
+const run = (state: ActivationState): Activation => ({ id: 1, profileId: "desk", profileName: "Desk", state, items: [] });
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
