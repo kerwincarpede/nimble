@@ -45,6 +45,7 @@ export interface Displays {
   displays: WorkspaceDisplay[];
   wayland: boolean;
   unavailable: string | null;
+  managesWorkspaces?: boolean;
 }
 
 export type GlyphShape = "ring" | "square" | "tri" | "diamond" | "bars" | "cross";
@@ -59,6 +60,8 @@ export interface Profile {
   glyph?: GlyphShape | null;
   landingDesk?: string | null;
   rerunOnSwitch?: string[];
+  disabledItems?: string[];
+  workspaceLayout?: "tiles" | "accordion" | "zones" | null;
 }
 
 export interface InstalledApp {
@@ -155,6 +158,7 @@ export type PlacementResult =
   | { state: "restored"; message: string }
   | { state: "preserved"; message: string }
   | { state: "fallback"; message: string }
+  | { state: "unjoined"; message: string; note: string }
   | { state: "skipped"; message: string };
 
 export type LayoutOutcome =

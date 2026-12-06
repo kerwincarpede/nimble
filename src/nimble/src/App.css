@@ -284,6 +284,9 @@ html.workspace-bar-window,
 html.zone-overlay-window,
 .zone-overlay-window body { background: transparent; overflow: hidden; }
 body { color: var(--ink); font-family: var(--ui); font-size: 13.5px; line-height: 1.45; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable="true"], pre, code, .mono, .path, .msg.bad, .notice.bad, [role="alert"], .run-st, .run-sum.bad { -webkit-user-select: text; user-select: text; }
+button, button * { -webkit-user-select: none; user-select: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

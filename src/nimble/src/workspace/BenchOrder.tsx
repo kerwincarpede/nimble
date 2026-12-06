@@ -1,4 +1,5 @@
-import { useId, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { Switch } from "../app/controls";
 import { Grip, Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
 import { PLATFORM_NAMES, type Action, type Platform } from "../runtime/types";
@@ -6,8 +7,8 @@ import type { Displays, Placement, Profile, SavedLayout } from "./api";
 import { placementLabel, shortPosition } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
 import type { Health } from "./health";
-import { displayLabel } from "./layouts";
-import { canRerunOnSwitch, KIND_NAMES, TARGET_ICONS, targetSummary } from "./profile";
+import { displayLabel, folderName } from "./layouts";
+import { canRerunOnSwitch, isOff, KIND_NAMES, TARGET_ICONS, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import { useItemOrder } from "./useItemOrder";
 
@@ -34,6 +35,10 @@ interface Props {
   selected?: string;
   onSelect: (itemId: string) => void;
   onReorder: (items: Action[]) => void;
+  onEnabled: (itemId: string, enabled: boolean) => void;
+  order: Action[] | null;
+  dragging?: string;
+  onDrag: (event: PointerEvent<HTMLElement>, item: Action) => void;
   add: ReactNode;
   editor: ReactNode;
   heading: Ref<HTMLHeadingElement>;
@@ -42,12 +47,12 @@ interface Props {
   onQuery: (query: string) => void;
 }
 
-export default function BenchOrder({ profile, platform, wayland, layout, displays, excluded, health, failed, selected, onSelect, onReorder, add, editor, heading, itemRef, query, onQuery }: Props) {
+export default function BenchOrder({ profile, platform, wayland, layout, displays, excluded, health, failed, selected, onSelect, onReorder, onEnabled, order, dragging, onDrag, add, editor, heading, itemRef, query, onQuery }: Props) {
   const id = useId();
   const filter = query.trim().toLowerCase();
   const live = displays?.platform === platform ? displays.displays : [];
   const { items } = profile;
-  const { list, shown, dragging, announce, move, startDrag, moveDrag, endDrag, cancelDrag } = useItemOrder<HTMLOListElement>(items, onReorder);
+  const { list, shown, announce, move } = useItemOrder<HTMLOListElement>(order ?? items, onReorder);
   const showSearch = items.length >= 9 || !!query;
   const rows = shown.map((item, index) => {
     const target = item.targets[platform];
@@ -106,29 +111,32 @@ export default function BenchOrder({ profile, platform, wayland, layout, display
             const status = health(item);
             const target = item.targets[platform];
             const isExcluded = isExcludedItem(excluded, platform, item);
+            const off = isOff(profile, item.id);
+            const folder = target.type === "app" && target.folder ? folderName(target.folder) : null;
             const reruns = canRerunOnSwitch(target) && profile.rerunOnSwitch?.includes(item.id);
             return (
-              <li key={item.id} data-k={item.id} value={index + 1} className={dragging === item.id ? "dragging" : undefined}>
-                <button type="button" className="grip" disabled={!!filter || items.length < 2} aria-label={`Move ${item.label}. Use the arrow keys.`}
-                  onKeyDown={(event) => reorder(event, index, false)}
-                  onPointerDown={(event) => startDrag(event, item.id)} onPointerMove={moveDrag} onPointerUp={endDrag}
-                  onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}><Grip /></button>
+              <li key={item.id} data-k={item.id} value={index + 1} className={[dragging === item.id ? "dragging" : "", off ? "off" : ""].filter(Boolean).join(" ") || undefined}>
+                <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}. Use the arrow keys.`}
+                  onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
                 <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  aria-label={`${index + 1}. ${item.label}, ${where}${isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${failed(item.id) ? ", Failed last run" : ""}`}
-                  title={places.length ? places.join("\n") : where} onClick={() => onSelect(item.id)} onKeyDown={(event) => reorder(event, index, true)}>
+                  aria-label={`${index + 1}. ${item.label}, ${where}${folder ? `, folder ${folder}` : ""}${off ? ", Off" : isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${!off && failed(item.id) ? ", Failed last run" : ""}`}
+                  title={places.length ? places.join("\n") : where} onPointerDown={(event) => onDrag(event, item)} onClick={() => onSelect(item.id)} onKeyDown={(event) => reorder(event, index, true)}>
                   <span className="bench-item-index" aria-hidden="true">{index + 1}</span>
                   <BenchItemTile item={item} platform={platform} />
                   <span className="bench-row-text"><b>{item.label}</b><small>
+                    {folder && <><span className="mono">{folder}</span> · </>}
                     {saved[0] && layout ? <><PlaceLine placement={saved[0]} display={displayLabel(saved[0].displayId, layout, live)} />{saved.length > 1 && ` · +${saved.length - 1} more`}</>
                       : target.type === "app" ? `App · ${where.charAt(0).toLowerCase()}${where.slice(1)}` : <>{target.type !== "unavailable" && `${KIND_NAMES[target.type]} · `}<span className="mono">{where.replace(/^https?:\/\//, "")}</span></>}
                   </small></span>
-                  {isExcluded ? <span className="bench-chip warn">{EXCLUDED_LABEL}</span>
+                  {off ? <span className="bench-chip off">Off</span>
+                    : isExcluded ? <span className="bench-chip warn">{EXCLUDED_LABEL}</span>
                     : status.kind === "off" ? <span className="bench-chip off">Not set up here</span>
                     : status.kind === "missing" ? <span className="bench-chip warn" title={status.text}><Icon name="warn" />Not installed</span>
                     : failed(item.id) ? <span className="bench-chip bad"><Icon name="warn" />Failed last run</span>
                     : reruns && <span className="bench-chip">Reruns on Switch</span>}
                   <Icon name="chev" />
                 </button>
+                <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={(enabled) => onEnabled(item.id, enabled)} />
               </li>
             );
           })}

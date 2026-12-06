@@ -203,11 +203,10 @@ interface FieldsProps {
   platformLabel?: string;
   browseHere?: boolean;
   dropdown?: boolean;
-  typeOnly?: boolean;
   typeLabel?: boolean;
 }
 
-export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, dropdown = false, typeOnly = false, typeLabel = true }: FieldsProps) {
+export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, dropdown = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
   const problem = targetProblem(target, platform);
@@ -231,7 +230,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           </select>}
         </div>
       )}
-      {!typeOnly && target.type === "app" && (
+      {target.type === "app" && (
         <>
           {APP_ID_KINDS[platform].length > 1 && (
             <div className="field">
@@ -266,7 +265,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           )}
         </>
       )}
-      {!typeOnly && target.type === "folder" && (
+      {target.type === "folder" && (
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
@@ -277,13 +276,13 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           </div>
         </div>
       )}
-      {!typeOnly && (target.type === "url" || target.type === "urls") && (
+      {(target.type === "url" || target.type === "urls") && (
         <LinksField links={linksOf(target)} invalid={!!problem} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
       )}
-      {!typeOnly && target.type === "command" && <CommandFields command={target.command} onChange={(command) => onChange({ type: "command", command })} />}
-      {!typeOnly && problem && <p className="msg bad wide">{problem}</p>}
-      {!typeOnly && target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
-      {!typeOnly && target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
+      {target.type === "command" && <CommandFields command={target.command} chooseFolder={dropdown} onChange={(command) => onChange({ type: "command", command })} />}
+      {problem && <p className="msg bad wide">{problem}</p>}
+      {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
+      {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
     </div>
   );
 }
@@ -349,7 +348,24 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
   );
 }
 
-export function CommandFields({ command, onChange }: { command: CommandSpec; onChange: (command: CommandSpec) => void }) {
+export function FolderInput({ id, value, placeholder, label, onChange, onClear }: {
+  id: string;
+  value: string;
+  placeholder?: string;
+  label: string;
+  onChange: (path: string) => void;
+  onClear?: () => void;
+}) {
+  return (
+    <div className="row nowrap folder-input">
+      <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
+      {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
+      <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => { if (path) onChange(path); }).catch(() => {})}>Choose…</button>
+    </div>
+  );
+}
+
+export function CommandFields({ command, onChange, chooseFolder = false }: { command: CommandSpec; onChange: (command: CommandSpec) => void; chooseFolder?: boolean }) {
   const ids = useId();
   const envText = command.env.map((v) => `${v.name}=${v.value}`).join("\n");
   return (
@@ -373,7 +389,8 @@ export function CommandFields({ command, onChange }: { command: CommandSpec; onC
       )}
       <div className="field">
         <label htmlFor={`${ids}-cwd`}>Run in folder (optional)</label>
-        <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />
+        {chooseFolder ? <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} onChange={(cwd) => onChange({ ...command, cwd: cwd || null })} />
+        : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
       </div>
       <details className="wide advanced">
         <summary>Advanced</summary>

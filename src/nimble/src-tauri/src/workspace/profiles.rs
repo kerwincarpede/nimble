@@ -38,10 +38,23 @@ pub struct Profile {
     pub landing_desk: Option<String>,
     #[serde(
         default,
+        skip_serializing_if = "Option::is_none",
+        rename = "workspaceLayout"
+    )]
+    #[schemars(with = "Option<crate::tiling::tree::Mode>")]
+    pub workspace_layout: Option<String>,
+    #[serde(
+        default,
         skip_serializing_if = "Vec::is_empty",
         rename = "rerunOnSwitch"
     )]
     pub rerun_on_switch: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        rename = "disabledItems"
+    )]
+    pub disabled_items: Vec<String>,
 }
 
 pub const GLYPHS: &[&str] = &["ring", "square", "tri", "diamond", "bars", "cross"];
@@ -83,6 +96,29 @@ impl WorkspaceConfig {
 }
 
 impl Profile {
+    pub(super) fn enabled(mut self) -> Result<Self, String> {
+        if self.disabled_items.is_empty() {
+            return Ok(self);
+        }
+        let disabled: HashSet<String> = self.disabled_items.drain(..).collect();
+        self.items.retain(|item| !disabled.contains(&item.id));
+        self.rerun_on_switch.retain(|id| !disabled.contains(id));
+        for layout in &mut self.layouts {
+            layout
+                .placements
+                .retain(|placement| !disabled.contains(&placement.item_id));
+        }
+        if self.items.is_empty() {
+            return Err("Every item in this bench is off. Turn one on first.".into());
+        }
+        Ok(self)
+    }
+
+    pub(super) fn workspace_mode(&self) -> Option<crate::tiling::tree::Mode> {
+        let name = self.workspace_layout.as_deref()?;
+        serde_json::from_value(name.into()).ok()
+    }
+
     fn validate_items(&self) -> Result<(), String> {
         if self.color.is_some_and(|color| !(1..=6).contains(&color)) {
             return Err("Choose one of the six colours.".into());
@@ -93,6 +129,9 @@ impl Profile {
             .is_some_and(|glyph| !GLYPHS.contains(&glyph))
         {
             return Err("Choose one of the glyph shapes.".into());
+        }
+        if self.workspace_layout.is_some() && self.workspace_mode().is_none() {
+            return Err("Choose tiles, accordion or zones for workspaceLayout.".into());
         }
         if self
             .landing_desk
@@ -126,6 +165,15 @@ impl Profile {
             });
             if !has_non_app {
                 return Err("Only folders, websites and commands can rerun on switch.".into());
+            }
+        }
+        let mut disabled = HashSet::new();
+        for id in &self.disabled_items {
+            if !disabled.insert(id) {
+                return Err("List each disabled item at most once.".into());
+            }
+            if !self.items.iter().any(|item| &item.id == id) {
+                return Err("Each disabled item must belong to this bench.".into());
             }
         }
         let mut ids = HashSet::new();
@@ -424,8 +472,10 @@ futureSlot = false
                 wayland_command: None,
                 color: None,
                 glyph: None,
+                workspace_layout: None,
                 landing_desk: None,
                 rerun_on_switch: Vec::new(),
+                disabled_items: Vec::new(),
                 items: vec![Action {
                     id: "site".into(),
                     label: "Docs".into(),
@@ -542,6 +592,40 @@ futureSlot = false
     }
 
     #[test]
+    fn workspace_layout_folders_arguments_and_disabled_items_round_trip_and_fail_per_profile() {
+        let app = |extra: serde_json::Value| {
+            let mut target = serde_json::json!({
+                "type": "app", "app": { "kind": "bundleId", "id": "com.microsoft.VSCode" }
+            });
+            target
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::json!([{ "id": "code", "label": "Code", "targets": {
+                "macos": target, "windows": { "type": "unavailable" }, "linux": { "type": "unavailable" }
+            }}])
+        };
+        let plain = app(serde_json::json!({}));
+        let full =
+            app(serde_json::json!({ "folder": "/dev/nimble", "args": ["--profile", "Work"] }));
+        let value = serde_json::json!({ "profiles": [
+            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "disabledItems": ["code"] },
+            { "id": "b", "name": "B", "items": plain },
+            { "id": "c", "name": "C", "items": [], "workspaceLayout": "spiral" },
+            { "id": "d", "name": "D", "items": [], "disabledItems": ["gone"] },
+            { "id": "e", "name": "E", "items": app(serde_json::json!({ "folder": " " })) }
+        ]});
+        let config: WorkspaceConfig = serde_json::from_value(value.clone()).unwrap();
+        let errors = config.profile_errors();
+        assert_eq!(errors.keys().collect::<Vec<_>>(), ["c", "d", "e"]);
+        assert_eq!(
+            config.profiles[0].workspace_mode(),
+            Some(crate::tiling::tree::Mode::Zones)
+        );
+        assert_eq!(serde_json::to_value(&config).unwrap(), value);
+    }
+
+    #[test]
     fn colours_and_glyphs_are_optional_and_checked_per_profile() {
         let home = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(home.path());
@@ -623,6 +707,8 @@ futureSlot = false
                     app: crate::runtime::action::AppId::DesktopId {
                         id: "org.example.Editor".into(),
                     },
+                    folder: None,
+                    args: Vec::new(),
                 },
                 ..PlatformTargets::default()
             },

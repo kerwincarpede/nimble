@@ -1494,6 +1494,18 @@ impl Tiler {
         self.change_workspace_mode(screens, config, &key, Some(next))
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_workspace_mode(&mut self, key: &str, mode: tree::Mode) -> Result<(), String> {
+        if self.restart.pending.is_some() {
+            return Err("Wait for the Workspace layout to restore, then try again.".into());
+        }
+        if !self.engine.desks.is_desk(key) {
+            return Err("There is no Workspace with this name.".into());
+        }
+        self.engine.set_mode(key, mode);
+        Ok(())
+    }
+
     #[cfg(any(target_os = "macos", all(unix, test)))]
     pub(crate) fn change_workspace_mode(
         &mut self,

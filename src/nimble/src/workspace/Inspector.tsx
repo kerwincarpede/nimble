@@ -2,14 +2,15 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
+import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
-import { FoldControl } from "../leader/foldControl";
 import PanelRow from "../leader/PanelRow";
 import { useLeaders } from "../leader/useLeaders";
+import { LAYOUT_CHOICES } from "../live-workspaces/tiling";
 import { workspacePaths } from "../leader/triggers";
 import type { Action, Platform, Target } from "../runtime/types";
 import { PLATFORMS } from "../runtime/types";
@@ -21,16 +22,17 @@ import { closestSetup } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
 import { WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
-import BenchOrder from "./BenchOrder";
+import BenchOrder, { BenchItemTile } from "./BenchOrder";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import Plate from "./Plate";
 import {
-  appsOf, canRearrange, canRerunOnSwitch, duplicateName, moveItem, plural, removeProfileItem, restoreProfileItem, toggleProfileRerun, type AddKind,
+  appsOf, canRearrange, canRerunOnSwitch, duplicateName, enabledProfile, isOff, moveItem, plural, removeProfileItem, restoreProfileItem, setItemEnabled, thingsText, toggleProfileRerun, type AddKind,
 } from "./profile";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
-import { sameTopology } from "./layouts";
+import { connectedSetup, displayLabel, sameTopology } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
+import { useBenchDrag } from "./useBenchDrag";
 import type { SaveState } from "./useWorkspaces";
 
 const ADD_TITLES: Record<AddKind, string> = { app: "Choose apps", folder: "Add a folder", url: "Add a website", command: "Add a command" };
@@ -39,7 +41,6 @@ interface Props {
   profile: Profile;
   profiles: Profile[];
   compact: boolean;
-  detailsFold: readonly [boolean, (folded: boolean) => void];
   runError: string | null;
   damaged?: string;
   displays: Displays | null;
@@ -77,7 +78,6 @@ export default function Inspector(props: Props) {
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<BenchSelection | null>(null);
   const [query, setQuery] = useState("");
-  const [mapExpanded, setMapExpanded] = useState<boolean | null>(null);
   const [mapLayer, setMapLayer] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
@@ -106,22 +106,27 @@ export default function Inspector(props: Props) {
   const orderHeading = useRef<HTMLHeadingElement>(null);
   const restoreNameFocus = useRef(false);
   const nameHintId = useId();
+  const layoutId = useId();
   const duplicate = duplicateName(profiles, name, profile.id);
   const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
   const mine = activation?.profileId === profile.id;
   const visibleRun = activation && (mine || activation.state === "running" || activation.state === "cancelling") ? activation : null;
   const keys = workspacePaths(config?.leaders ?? [], profile.id);
-  const blocked = running || busy || save.state !== "saved" || !!props.damaged;
-  const rearrange = canRearrange(profile, platform, wayland);
-  const runBlocked = props.damaged ?? (save.state !== "saved" ? "Save your changes before running the Bench." : null);
-  const apps = appsOf(profile.items, platform).length > 0;
-  const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => profile.items.some(({ id }) => id === itemId)));
+  const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || save.state !== "saved" || !!props.damaged;
+  const runnable = enabledProfile(profile);
+  const allOff = profile.items.length > 0 && !runnable.items.length;
+  const managed = platform === "macos" && displays?.managesWorkspaces !== false;
+  const rearrange = canRearrange(runnable, platform, wayland);
+  const namesWorkspace = !!profile.landingDesk || !!enabledProfile(profile).layouts?.some((other) => other.platform === platform && other.placements.some(({ desk }) => desk));
+  const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state !== "saved" ? "Save your changes before running the Bench." : null);
+  const apps = runnable.items.some((item) => item.targets[platform].type === "app");
+  const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => runnable.items.some(({ id }) => id === itemId)));
   const windowsHint = !apps ? "Opens everything in order."
     : wayland && profile.waylandCommand ? "Opens everything in order, then runs your compositor command."
     : !wayland && savedPlaces ? "Opens everything in order, then puts each window in its saved place."
     : "Opens everything in order. Windows open wherever their apps put them.";
   const launchHint = runBlocked ?? (profile.items.length ? windowsHint : "Add something to open first.");
-  const switchHint = runBlocked ?? (apps ? "Opens only what isn't running. Open windows stay where they are." : "Runs only the items set to run again on Switch.");
+  const switchHint = runBlocked ?? (apps ? profile.workspaceLayout && managed ? "Opens only what isn't running, then sets the layout of this Bench's Workspaces." : "Opens only what isn't running. Open windows stay where they are." : "Runs only the items set to run again on Switch.");
   const rearrangeHint = runBlocked ?? (rearrange ? "Moves open windows back to their saved places. Opens nothing."
     : !apps ? "Add an app first."
     : wayland ? "Add a compositor command to rearrange windows on Wayland." : "Save a window position first.");
@@ -182,7 +187,6 @@ export default function Inspector(props: Props) {
       source.current = document.activeElement;
     }
     setSelected(next);
-    props.detailsFold[1](false);
     focusDetailsHeading(() => detailsHeading.current);
   };
   const selectItem = (itemId: string) => {
@@ -193,7 +197,6 @@ export default function Inspector(props: Props) {
     source.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelected(null);
     setSheetOpen(true);
-    props.detailsFold[1](false);
     focusDetailsHeading(() => settingsHeading.current);
   };
   const closeDetails = () => {
@@ -228,7 +231,6 @@ export default function Inspector(props: Props) {
     });
   };
   const showWindow = (placementId: string) => {
-    setMapExpanded(true);
     setMapLayer(null);
     if (props.compact) {
       setSelected(null);
@@ -245,6 +247,28 @@ export default function Inspector(props: Props) {
     const existing = profile.layouts ?? [];
     props.onChange({ ...profile, layouts: layout ? existing.map((other) => other === layout ? next : other) : [...existing, next] }, { quiet });
   };
+  const [announcement, setAnnouncement] = useState("");
+  const dragSource = (item: Action) => ({
+    itemId: item.id, label: item.label, places: !wayland && item.targets[platform].type === "app" && !isExcludedItem(excluded, platform, item),
+  });
+  const { drag, start: startDrag } = useBenchDrag({
+    items: profile.items,
+    onReorder: (items) => {
+      props.onChange({ ...profile, items });
+      const moved = items.findIndex((item, index) => item.id !== profile.items[index]?.id);
+      setAnnouncement(`Opening order changed from position ${moved + 1}.`);
+    },
+    onPlace: (source, { displayId, rect, name }) => {
+      const setup = layout ?? connectedSetup(platform, live);
+      const own = setup.placements.filter(({ itemId }) => itemId === source.itemId);
+      const moved = own.find(({ id }) => id === (source.placementId ?? selected?.placementId)) ?? own[0];
+      saveLayout({ ...setup, placements: moved
+        ? setup.placements.map((row) => row.id === moved.id ? { ...row, displayId, rect } : row)
+        : [...setup.placements, { id: crypto.randomUUID(), itemId: source.itemId, title: "", displayId, rect }] });
+      setAnnouncement(`${source.label} placed: ${name} of ${displayLabel(displayId, setup, live)}.`);
+    },
+  });
+  const draggedItem = profile.items.find(({ id }) => id === drag?.source.itemId);
   const updateItem = (next: Action, targetPlatform?: Platform) => {
     const items = profile.items.map((item) => item.id === next.id ? next : item);
     const layouts = targetPlatform && next.targets[targetPlatform].type !== "app"
@@ -263,14 +287,15 @@ export default function Inspector(props: Props) {
     toast(`Removed ${item.label}`, "info", { label: "Undo", run: () => props.onEdit((current) => restoreProfileItem(current, profile, item)) });
   };
 
-  const hasApps = !wayland && apps;
   const placed = wayland ? 0 : layout?.placements.filter(({ itemId }) => profile.items.some(({ id }) => id === itemId)).length ?? 0;
   const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
         itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays}
         excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem}
-        onReorder={(items) => props.onChange({ ...profile, items })} add={<AddMenu onChoose={setAdding} />}
+        onReorder={(items) => props.onChange({ ...profile, items })} order={drag?.order ?? null} dragging={drag?.source.from === "list" ? drag.source.itemId : undefined}
+        onEnabled={(itemId, enabled) => props.onEdit((current) => setItemEnabled(current, itemId, enabled))}
+        onDrag={(event, item) => startDrag(event, { ...dragSource(item), from: "list", reorders: !query.trim() && profile.items.length > 1 })} add={<AddMenu onChoose={setAdding} />}
         editor={adding && createPortal(<Dialog title={ADD_TITLES[adding]} eyebrow={profile.name}
           className={adding === "app" ? "bench-app-dialog" : "bench-add-dialog"} onClose={() => setAdding(null)}><div className="dlg-body"><Adder bare
           kind={adding}
@@ -290,7 +315,7 @@ export default function Inspector(props: Props) {
   );
   const arrangement = (
       <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} runSetup={runSetup} excluded={excluded} selected={selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null} onSelect={revealDetails}
-        expanded={mapExpanded} onExpand={setMapExpanded} layer={mapLayer} onLayer={setMapLayer}
+        drop={drag?.target ?? null} onDrag={(event, item, placementId) => startDrag(event, { ...dragSource(item), from: "map", reorders: false, placementId })} layer={mapLayer} onLayer={setMapLayer}
         windowRef={(id, element) => { if (element) mapButtons.current.set(id, element); else mapButtons.current.delete(id); }}
         onSetup={(index) => {
           setChosenSetup(index === null ? null : layouts[index]?.displays ?? null);
@@ -320,12 +345,12 @@ export default function Inspector(props: Props) {
         {!props.compact && <div className="bench-details-top">
           {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button><kbd className="kc xs" title="Escape also goes back">esc</kbd></>
             : <p className="bench-eyebrow">Bench settings</p>}
-          <FoldControl.Consumer>{(fold) => fold}</FoldControl.Consumer>
         </div>}
         {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} layout={layout} placement={placement}
           displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} failure={props.failures.get(selectedItem.id)} heading={detailsHeading}
           onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
           onTarget={(target, label) => setTarget(selectedItem, platform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
+          onEnabled={(enabled) => props.onEdit((current) => setItemEnabled(current, selectedItem.id, enabled))}
           onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
           onRemove={() => removeItem(selectedItem)} onAdjust={adjust}
           onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
@@ -338,7 +363,17 @@ export default function Inspector(props: Props) {
             <h2 ref={settingsHeading} tabIndex={-1}>When it finishes</h2>
             <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={props.deskNames ?? null} value={profile.landingDesk}
               onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
-            <p className="bench-help">After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place.</p>
+            <p className="bench-help">{managed ? "After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place."
+              : platform === "macos" ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used on macOS, where Nimble manages Workspaces."}</p>
+            {platform === "macos" && <div className="field">
+              <label htmlFor={layoutId}>Workspace layout</label>
+              <Dropdown id={layoutId} value={profile.workspaceLayout ?? ""} onChange={(value) => props.onChange({ ...profile, workspaceLayout: (value || null) as Profile["workspaceLayout"] })} options={[
+                { value: "", label: "Leave as it is" },
+                ...LAYOUT_CHOICES.map(({ value, title }) => ({ value, label: title, mark: <span className={`ws-layout-preview ${value}`} aria-hidden="true"><i /><i /><i /></span> })),
+              ]} />
+              <p className="bench-help">{profile.workspaceLayout && !namesWorkspace ? "Choose a Workspace for a window, or a Landing Workspace, for this to have an effect."
+                : "Applies to the Workspaces this Bench uses, and stays until you change it."}</p>
+            </div>}
           </section>
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
           <Activity profileId={profile.id} version={props.activityVersion} />
@@ -351,7 +386,7 @@ export default function Inspector(props: Props) {
   );
 
   return (
-    <PanelRow panel="benches-details" minRemaining={520} compact={props.compact} foldedState={props.detailsFold} first={
+    <PanelRow panel="benches-details" minRemaining={520} compact={props.compact} first={
     <section className="insp-pane" aria-label="Selected Bench">
     <div className={`wi${arrive ? " arrive" : ""}`}>
       <div className="bench-pinned" ref={pinned}>
@@ -403,7 +438,7 @@ export default function Inspector(props: Props) {
             </h1>
           )}
           <p className="wi-meta" role="status">
-            {plural(profile.items.length, "thing")}{placed > 0 && ` · ${plural(placed, "window")} placed`} · <BenchSaveStatus save={save} />
+            {thingsText(profile)}{placed > 0 && ` · ${plural(placed, "window")} placed`} · <BenchSaveStatus save={save} />
           </p>
         </div>
       </div>
@@ -436,7 +471,7 @@ export default function Inspector(props: Props) {
       </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
-      <p className="bench-hint">{hints[hinted]}{hinted === "launch" && !runBlocked && profile.items.length > 0 && profile.landingDesk && <> You finish in <DeskTag name={profile.landingDesk} />.</>}</p>
+      <p className="bench-hint">{hints[hinted]}{hinted === "launch" && !runBlocked && profile.items.length > 0 && managed && profile.landingDesk && <> You finish in <DeskTag name={profile.landingDesk} />.</>}</p>
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
@@ -446,10 +481,13 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm" autoFocus onClick={() => setDeleting(false)}>Keep</button>
         </div>
       )}
-      <div className={`bench-board${placed ? " has-positions" : ""}`}>
-        {hasApps ? [arrangement, order] : [order, arrangement]}
+      <div className="bench-board">
+        {[arrangement, order]}
       </div>
       </div>
+      <p className="visually-hidden" role="status">{announcement}</p>
+      {drag && draggedItem && createPortal(
+        <span className="bench-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y }}><BenchItemTile item={draggedItem} platform={platform} size={20} />{draggedItem.label}</span>, document.body)}
       {props.compact && details}
     </div>
     </section>

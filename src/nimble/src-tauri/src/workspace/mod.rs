@@ -3,12 +3,15 @@ mod activity;
 mod apps;
 #[cfg(test)]
 mod bench_tests;
+mod late;
+#[cfg(test)]
+mod late_tests;
 mod layout;
 #[cfg(target_os = "macos")]
 pub(crate) use layout::{display_uuid, screen_number};
 mod profiles;
 
-use std::sync::LazyLock;
+use std::{cell::RefCell, sync::LazyLock, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::runtime::{
     RuntimeState,
-    action::{AppId, Platform},
+    action::{Action, AppId, Platform, Target},
     announce_change,
     config::ConfigStore,
     executor::SystemLauncher,
@@ -24,15 +27,18 @@ use crate::runtime::{
 
 use activation::{
     ActivationMode, Activations, ItemResult, LayoutPlan, check_restore, execute_action,
-    execute_switch_action, finalize_layout, plan_layout, restore_existing_item,
-    restore_item_placements, restore_items, switch_item_placements,
+    execute_switch_action, finalize_layout, plan_layout, restore_existing_item, restore_items,
+    switch_item_placements,
 };
+use late::LatePlacements;
 use layout::{BenchDesktop, Desktop, WindowAccess};
 use profiles::{Profile, WorkspaceConfig, WorkspaceSnapshot};
 
 #[cfg(target_os = "macos")]
 pub(crate) use apps::macos::bundle_path;
 
+const NO_LAYOUT_DESK: &str =
+    "Workspace layout unchanged: choose a Workspace for a window, or a landing Workspace.";
 const MAX_ICONS: usize = 64;
 const MOVED: &str = "The configuration folder changed. Reload benches before continuing.";
 const CANCELLED: &str = "Activation was cancelled.";
@@ -206,6 +212,15 @@ fn last_app() -> Option<apps::InstalledApp> {
     None
 }
 
+fn manages_workspaces() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::manager::desks_unavailable().is_none()
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 #[tauri::command]
 pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Result<Value, String> {
     match request {
@@ -219,8 +234,13 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
         }
         WorkspaceRequest::Displays => {
             let handle = app.clone();
-            let displays = blocking(move || Ok(layout::inspect(&handle))).await?;
-            Ok(json!(displays))
+            let displays = blocking(move || {
+                let mut displays = json!(layout::inspect(&handle));
+                displays["managesWorkspaces"] = json!(manages_workspaces());
+                Ok(displays)
+            })
+            .await?;
+            Ok(displays)
         }
         WorkspaceRequest::DeskNames => {
             let names = blocking(move || {
@@ -447,6 +467,7 @@ fn begin_activate(
     folder: String,
     hooks: Hooks,
 ) -> Result<activation::Activation, String> {
+    let profile = profile.enabled()?;
     let (progress, generation) = ACTIVATIONS.start_activate_run(&profile)?;
     let run_id = progress.id;
     announce(&app);
@@ -461,9 +482,19 @@ fn begin_activate(
             let displays = desktop.displays()?;
             Ok((desktop, displays))
         });
-        let _placement = crate::manager::reserve_recipe();
+        let plan = wrap_bench_plan(plan, false);
+        let joins = joins_desks(&profile, &plan);
+        if let LayoutPlan::Selected { desktop, .. } = &plan {
+            desktop.routing.set(joins);
+        }
+        let reserved = RefCell::new((!joins).then(crate::manager::reserve_recipe));
         let mut requested_apps = Vec::new();
         let check = || check_active_folder(&app, &folder, run_id, generation);
+        let report = |item: &str, placements: &[layout::PlacementResult]| {
+            ACTIVATIONS.report_placements(run_id, generation, item, placements);
+            announce(&app);
+        };
+        let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
         let done = ACTIVATIONS.execute_run_with_layout(
             run_id,
             generation,
@@ -473,31 +504,68 @@ fn begin_activate(
                 if let Err(reason) = ensure_folder(&state.store(), &folder) {
                     return (ItemResult::Failed { reason }, Vec::new());
                 }
+                let target = item.targets.for_platform(platform);
                 let result = execute_action(
                     item,
                     platform,
                     &SystemLauncher,
-                    apps::is_running,
+                    |app| target.app_folder().is_none() && apps::is_running(app),
                     check,
                     &mut requested_apps,
                 );
-                let placements =
-                    restore_item_placements(&plan, item, platform, &result, true, check);
+                let mut late = late.borrow_mut();
+                let reopened = result == ItemResult::Reused
+                    && has_no_window(&plan, item, platform)
+                    && check().is_ok()
+                    && crate::runtime::executor::run(item, platform, &SystemLauncher).is_ok();
+                late.after_item(opens_windows(target, &result), check, report);
+                let fresh = reopened || result != ItemResult::Reused;
+                let (wait, patience) = if fresh {
+                    (late::FIRST_WAIT, late::FINAL_WAIT)
+                } else {
+                    (Duration::ZERO, Duration::ZERO)
+                };
+                let placements = late.place(item, &result, wait, patience, check);
                 (result, placements)
             },
-            |cancelled, collected| {
-                let state = app.state::<RuntimeState>();
-                finalize_layout(
+            |cancelled, _| {
+                let mut late = late.borrow_mut();
+                if !cancelled {
+                    late.finish(check, report);
+                }
+                let cancelled = cancelled || check().is_err();
+                drop(reserved.take());
+                let layout_note = apply_desk_layout(
+                    &ACTIVATIONS,
+                    &profile,
+                    platform,
                     &plan,
-                    collected,
+                    run_id,
+                    generation,
+                    cancelled,
+                );
+                let landing_note = focus_switch_target(
+                    &ACTIVATIONS,
+                    &plan,
+                    run_id,
+                    generation,
+                    cancelled,
+                    None,
+                    profile.landing_desk.as_deref(),
+                );
+                let state = app.state::<RuntimeState>();
+                let outcome = finalize_layout(
+                    &plan,
+                    &late.results(),
                     cancelled,
                     ActivationMode::Activate,
-                    profile.landing_desk.as_deref(),
+                    None,
                     || ensure_folder(&state.store(), &folder),
-                )
+                );
+                activation::with_layout_note(outcome, notes(layout_note, landing_note))
             },
         );
-        drop(_placement);
+        drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
@@ -555,12 +623,42 @@ fn check_switch_placement(
     }
 }
 
+fn opens_windows(target: &Target, result: &ItemResult) -> bool {
+    !matches!(target, Target::App { .. } | Target::Unavailable)
+        && matches!(result, ItemResult::Completed | ItemResult::HandedOff)
+}
+
+fn has_no_window<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    item: &Action,
+    platform: Platform,
+) -> bool {
+    platform == Platform::Macos
+        && matches!(
+            (plan, item.targets.for_platform(platform)),
+            (LayoutPlan::Selected { desktop, .. }, Target::App { app, .. })
+                if desktop.windows(app).is_ok_and(|windows| windows.is_empty())
+        )
+}
+
+fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
+    let LayoutPlan::Selected { desktop, .. } = plan else {
+        return true;
+    };
+    desktop.windows(app).map_or(true, |windows| {
+        windows
+            .iter()
+            .any(|window| layout::names_folder(&window.title, folder))
+    })
+}
+
 fn begin_switch(
     app: AppHandle,
     profile: Profile,
     folder: String,
     hooks: Hooks,
 ) -> Result<activation::Activation, String> {
+    let profile = profile.enabled()?;
     let (progress, generation) = ACTIVATIONS.start_switch_run(&profile)?;
     let run_id = progress.id;
     announce(&app);
@@ -584,6 +682,12 @@ fn begin_switch(
                 ensure_folder(&app.state::<RuntimeState>().store(), &folder)
             })
         };
+        let report = |item: &str, placements: &[layout::PlacementResult]| {
+            ACTIVATIONS.report_placements(run_id, generation, item, placements);
+            announce(&app);
+        };
+        let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
+        let kept = RefCell::new(Vec::new());
         let done = ACTIVATIONS.execute_run_with_layout(
             run_id,
             generation,
@@ -593,23 +697,61 @@ fn begin_switch(
                 if let Err(reason) = ensure_folder(&state.store(), &folder) {
                     return (ItemResult::Failed { reason }, Vec::new());
                 }
+                let target = item.targets.for_platform(platform);
                 let result = execute_switch_action(
                     item,
                     platform,
                     &SystemLauncher,
-                    apps::is_running,
+                    |app| {
+                        apps::is_running(app)
+                            && target
+                                .app_folder()
+                                .is_none_or(|folder| folder_is_open(&plan, app, folder))
+                    },
                     check,
                     &mut requested_apps,
                     &profile.rerun_on_switch,
                 );
+                let mut late = late.borrow_mut();
+                late.after_item(opens_windows(target, &result), check, report);
+                if matches!(result, ItemResult::HandedOff | ItemResult::AlreadyRequested) {
+                    let placements = late.place(
+                        item,
+                        &result,
+                        late::FIRST_WAIT,
+                        late::FINAL_WAIT,
+                        placement_check,
+                    );
+                    return (result, placements);
+                }
                 let (placements, candidate) =
-                    switch_item_placements(&plan, item, platform, &result, true, placement_check);
+                    switch_item_placements(&plan, item, platform, &result, false, placement_check);
+                kept.borrow_mut().extend(placements.iter().cloned());
                 if focus_target.borrow().is_none() {
                     *focus_target.borrow_mut() = candidate;
                 }
                 (result, placements)
             },
-            |cancelled, collected| {
+            |cancelled, _| {
+                let mut late = late.borrow_mut();
+                if !cancelled {
+                    late.finish(check, report);
+                }
+                let cancelled = cancelled || check().is_err();
+                if focus_target.borrow().is_none() {
+                    *focus_target.borrow_mut() = late.focus.take();
+                }
+                let mut collected = kept.take();
+                collected.extend(late.results());
+                let layout_note = apply_desk_layout(
+                    &ACTIVATIONS,
+                    &profile,
+                    platform,
+                    &plan,
+                    run_id,
+                    generation,
+                    cancelled,
+                );
                 let landing_note = focus_switch_target(
                     &ACTIVATIONS,
                     &plan,
@@ -622,18 +764,90 @@ fn begin_switch(
                 let state = app.state::<RuntimeState>();
                 let outcome = finalize_layout(
                     &plan,
-                    collected,
+                    &collected,
                     cancelled,
                     ActivationMode::Switch,
                     None,
                     || ensure_folder(&state.store(), &folder),
                 );
-                activation::with_layout_note(outcome, landing_note)
+                activation::with_layout_note(outcome, notes(layout_note, landing_note))
             },
         );
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
+}
+
+fn bench_desks<'a, D>(profile: &'a Profile, plan: &'a LayoutPlan<'_, D>) -> Vec<&'a str> {
+    let placements = match plan {
+        LayoutPlan::Selected { placements, .. } => *placements,
+        _ => &[],
+    };
+    let mut names = Vec::new();
+    for name in placements
+        .iter()
+        .filter_map(|placement| placement.desk.as_deref())
+        .chain(profile.landing_desk.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> bool {
+    matches!(plan, LayoutPlan::Selected { desktop, .. } if desktop.manages_desks())
+        && !bench_desks(profile, plan).is_empty()
+}
+
+fn apply_desk_layout<D: WindowAccess>(
+    activations: &Activations,
+    profile: &Profile,
+    platform: Platform,
+    plan: &LayoutPlan<'_, D>,
+    run_id: u32,
+    generation: u64,
+    cancelled: bool,
+) -> Option<String> {
+    let mode = profile.workspace_mode()?;
+    if cancelled {
+        return None;
+    }
+    activations
+        .with_current_run(run_id, generation, || {
+            if platform != Platform::Macos {
+                return Some("Workspace layout is not supported on this platform.".into());
+            }
+            if let LayoutPlan::Unavailable(reason) = plan {
+                return Some(format!("Workspace layout unchanged: {reason}"));
+            }
+            let names = bench_desks(profile, plan);
+            let LayoutPlan::Selected { desktop, .. } = plan else {
+                return Some(NO_LAYOUT_DESK.into());
+            };
+            if names.is_empty() {
+                return Some(NO_LAYOUT_DESK.into());
+            }
+            let failed: Vec<String> = names
+                .into_iter()
+                .filter_map(|desk| {
+                    let reason = desktop.set_desk_layout(desk, mode).err()?;
+                    Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
+                })
+                .collect();
+            (!failed.is_empty()).then(|| failed.join(" "))
+        })
+        .flatten()
+}
+
+fn notes(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(format!("{first} {second}")),
+        (first, second) => first.or(second),
+    }
 }
 
 fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, BenchDesktop<D>> {
@@ -646,7 +860,10 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             exact_topology,
             tiling,
         } => LayoutPlan::Selected {
-            desktop: BenchDesktop { desktop, routing },
+            desktop: BenchDesktop {
+                desktop,
+                routing: routing.into(),
+            },
             displays,
             placements,
             ambiguous,
@@ -674,6 +891,7 @@ async fn begin_restore(
 ) -> Result<activation::Activation, String> {
     let platform = Platform::current();
     let wayland = layout::wayland();
+    let profile = profile.enabled()?;
     check_restore(&profile, platform, wayland)?;
     let (reserved, mut started) = tauri::async_runtime::channel(1);
     drop(tauri::async_runtime::spawn_blocking(move || {
@@ -698,7 +916,11 @@ async fn begin_restore(
             }
         };
         let run_id = progress.id;
-        let _placement = (!reapply).then(crate::manager::reserve_recipe);
+        let joins = reapply || joins_desks(&profile, &plan);
+        if let LayoutPlan::Selected { desktop, .. } = &plan {
+            desktop.routing.set(joins);
+        }
+        let reserved = RefCell::new((!joins).then(crate::manager::reserve_recipe));
         announce(&app);
         (hooks.started)();
         let check = || check_active_folder(&app, &folder, run_id, generation);
@@ -714,22 +936,30 @@ async fn begin_restore(
                 restore_existing_item(&plan, item, platform, check)
             },
             |cancelled, collected| {
+                let cancelled = cancelled || check().is_err();
+                drop(reserved.take());
+                let layout_note = apply_desk_layout(
+                    &ACTIVATIONS,
+                    &profile,
+                    platform,
+                    &plan,
+                    run_id,
+                    generation,
+                    cancelled,
+                );
                 let state = app.state::<RuntimeState>();
-                finalize_layout(
+                let outcome = finalize_layout(
                     &plan,
                     collected,
                     cancelled,
                     ActivationMode::Restore,
-                    if reapply {
-                        None
-                    } else {
-                        profile.landing_desk.as_deref()
-                    },
+                    None,
                     || ensure_folder(&state.store(), &folder),
-                )
+                );
+                activation::with_layout_note(outcome, layout_note)
             },
         );
-        drop(_placement);
+        drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
     started
@@ -1100,8 +1330,10 @@ mod tests {
             wayland_command: None,
             color: None,
             glyph: None,
+            workspace_layout: None,
             landing_desk: None,
             rerun_on_switch: Vec::new(),
+            disabled_items: Vec::new(),
         }
     }
 
@@ -1255,6 +1487,8 @@ mod tests {
             targets: PlatformTargets {
                 linux: Target::App {
                     app: app_id.clone(),
+                    folder: None,
+                    args: Vec::new(),
                 },
                 ..PlatformTargets::default()
             },

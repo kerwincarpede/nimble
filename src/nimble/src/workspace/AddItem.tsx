@@ -3,7 +3,7 @@ import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
 import { addKinds, type AddKind } from "./profile";
 import { runtime } from "../runtime/api";
-import { AppPicker } from "../runtime/TargetFields";
+import { AppPicker, FolderInput } from "../runtime/TargetFields";
 import { addressProblem, newShellCommand, unavailableTargets, type Action, type AppId, type Target } from "../runtime/types";
 
 function addChoices(manager: string) {
@@ -177,7 +177,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       <div className="adder-grid">
         <div className="field">
           <label htmlFor={`${ids}-cwd`}>Run in folder (optional)</label>
-          <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} placeholder="~/Projects/app" autoComplete="off" onChange={(e) => setCommand({ ...command, cwd: e.target.value || null })} />
+          <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} placeholder="~/Projects/app" onChange={(cwd) => setCommand({ ...command, cwd: cwd || null })} />
         </div>
         <div className="field">
           <label htmlFor={`${ids}-name`}>Name</label>

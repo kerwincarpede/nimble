@@ -8,7 +8,9 @@ export function itemState(item: ItemProgress, restore: boolean): { tone: Tone; t
   const skipped = item.placements?.find((placement) => placement.state === "skipped");
   const where = placed
     ? placed.state === "fallback"
-      ? " · fallback display"
+      ? " · on another display"
+      : placed.state === "unjoined"
+        ? ` · ${placed.note}`
       : placed.state === "preserved"
         ? " · kept in place"
         : ` · ${placed.message.replace(/^Window restored on (.*)\.$/, "placed on $1")}`
@@ -51,6 +53,17 @@ export function settledCount(activation: Activation): number {
   return activation.items.filter(({ result }) => result.state !== "pending" && result.state !== "running").length;
 }
 
+function unplaced(activation: Activation): string | null {
+  const reasons = activation.items.flatMap((item) => {
+    const skipped = item.placements?.find((placement) => placement.state === "skipped");
+    if (!skipped || item.result.state === "failed" || item.result.state === "cancelled") return [];
+    const reason = skipped.message === EXCLUDED_LABEL ? "excluded." : skipped.message.replace(/([.!?])\s.*$/s, "$1");
+    return [`${item.label} wasn't placed: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`];
+  });
+  if (!reasons.length) return null;
+  return reasons.length > 2 ? `${reasons.slice(0, 2).join(" ")} ${reasons.length - 2} more in Step results.` : reasons.join(" ");
+}
+
 export function runSummary(activation: Activation): { text: string; bad: boolean } {
   const total = activation.items.length;
   const opened = activation.items.filter(({ result }) => ["completed", "reused", "handedOff", "alreadyRequested"].includes(result.state)).length;
@@ -61,7 +74,7 @@ export function runSummary(activation: Activation): { text: string; bad: boolean
   }
   if (activation.mode === "restore") {
     const layout = activation.layout;
-    return { text: layout ? layout.message : `${activation.profileName}'s windows are in place`, bad: !!layout && layout.state !== "restored" };
+    return { text: layout ? [layout.message, unplaced(activation)].filter(Boolean).join(" ") : `${activation.profileName}'s windows are in place`, bad: !!layout && layout.state !== "restored" };
   }
   const doneCount = activation.mode === "switch" ? opened + activation.items.filter(({ result }) => result.state === "skipped").length : opened;
   const parts = [`${activation.profileName} is ready · ${doneCount} of ${total}`];
@@ -69,7 +82,7 @@ export function runSummary(activation: Activation): { text: string; bad: boolean
   const unavailableCount = activation.items.filter(({ result }) => result.state === "cancelled" || result.state === "unavailable").length;
   const reportedSkipped = activation.mode === "switch" ? unavailableCount : skipped;
   if (reportedSkipped) parts.push(`${reportedSkipped} skipped`);
-  const layoutIssue = activation.layout && activation.layout.state !== "restored" ? activation.layout.message : null;
+  const layoutIssue = activation.layout && activation.layout.state !== "restored" ? [activation.layout.message, unplaced(activation)].filter(Boolean).join(" ") : null;
   return { text: [parts.join(" · "), layoutIssue].filter(Boolean).join(". "), bad: failed > 0 || !!layoutIssue };
 }
 

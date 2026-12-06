@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Placement, SavedLayout, WorkspaceDisplay } from "./api";
-import { closestSetup, displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
+import { dropPosition, closestSetup, displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 
 function slot(id: string, x: number, y: number, width: number, height: number): Placement {
   return { id, itemId: id, title: "", displayId: "laptop", rect: { x, y, width, height } };
@@ -58,5 +58,9 @@ describe("Bench map", () => {
     const groups = windowStacks([slot("big", 0, 0, 100, 100), ghost], 66);
     expect(groups[1].offset).toBe(0);
     expect(groups[1].rect).toEqual(ghost.rect);
+  });
+
+  it.each([[0.1, 0.5, "Left half"], [0.9, 0.5, "Right half"], [0.5, 0.1, "Top half"], [0.5, 0.9, "Bottom half"], [0.1, 0.1, "Top-left quarter"], [0.9, 0.9, "Bottom-right quarter"], [0.5, 0.5, "Full"]])("drops at %s, %s as %s", (x, y, name) => {
+    expect(dropPosition(x, y).name).toBe(name);
   });
 });

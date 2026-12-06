@@ -107,6 +107,22 @@ pub fn exit_problem(program: &str, code: i32) -> String {
     }
 }
 
+fn with_folder(mut args: Vec<String>, folder: &Option<String>) -> Vec<String> {
+    args.extend(folder.clone());
+    args
+}
+
+fn open_args(flags: &[&str], id: &str, folder: &Option<String>, args: &[String]) -> Vec<String> {
+    let mut all: Vec<String> = flags.iter().map(|flag| flag.to_string()).collect();
+    all.push(id.into());
+    all.extend(folder.clone());
+    if !args.is_empty() {
+        all.push("--args".into());
+        all.extend_from_slice(args);
+    }
+    all
+}
+
 pub fn opener(platform: Platform, target: &Target) -> Option<(String, Vec<String>)> {
     let s = |v: &str| v.to_string();
     match (platform, target) {
@@ -114,8 +130,10 @@ pub fn opener(platform: Platform, target: &Target) -> Option<(String, Vec<String
             Platform::Macos,
             Target::App {
                 app: AppId::BundleId { id },
+                folder,
+                args,
             },
-        ) => Some((s("open"), vec![s("-b"), id.clone()])),
+        ) => Some((s("open"), open_args(&["-b"], id, folder, args))),
         (Platform::Macos, Target::Folder { path: v } | Target::Url { url: v }) => {
             Some((s("open"), vec![v.clone()]))
         }
@@ -123,12 +141,15 @@ pub fn opener(platform: Platform, target: &Target) -> Option<(String, Vec<String
             Platform::Windows,
             Target::App {
                 app: AppId::Exe { path },
+                folder,
+                args,
             },
-        ) => Some((path.clone(), vec![])),
+        ) => Some((path.clone(), with_folder(args.clone(), folder))),
         (
             Platform::Windows,
             Target::App {
                 app: AppId::Aumid { id },
+                ..
             },
         ) => Some((s("explorer.exe"), vec![format!("shell:AppsFolder\\{id}")])),
         (Platform::Windows, Target::Folder { path }) => {
@@ -142,10 +163,12 @@ pub fn opener(platform: Platform, target: &Target) -> Option<(String, Vec<String
             Platform::Linux,
             Target::App {
                 app: AppId::DesktopId { id },
+                folder,
+                ..
             },
         ) => {
             let id = id.strip_suffix(".desktop").unwrap_or(id);
-            Some((s("gtk-launch"), vec![id.to_string()]))
+            Some((s("gtk-launch"), with_folder(vec![id.to_string()], folder)))
         }
         (Platform::Linux, Target::Folder { path: v } | Target::Url { url: v }) => {
             Some((s("xdg-open"), vec![v.clone()]))
@@ -160,8 +183,10 @@ pub fn opener_background(platform: Platform, target: &Target) -> Option<(String,
             Platform::Macos,
             Target::App {
                 app: AppId::BundleId { id },
+                folder,
+                args,
             },
-        ) => Some(("open".into(), vec!["-g".into(), "-b".into(), id.clone()])),
+        ) => Some(("open".into(), open_args(&["-g", "-b"], id, folder, args))),
         _ => opener(platform, target),
     }
 }
@@ -182,6 +207,13 @@ pub fn run_background(
     run_with(action, platform, launcher, opener_background)
 }
 
+pub const MISSING_FOLDER: &str = "The folder could not be found or opened.";
+
+pub fn usable_folder(folder: &str) -> bool {
+    let path = std::path::Path::new(folder);
+    path.is_absolute() && path.is_dir()
+}
+
 type Opener = fn(Platform, &Target) -> Option<(String, Vec<String>)>;
 
 fn run_with(
@@ -194,6 +226,11 @@ fn run_with(
     target
         .validate(platform)
         .map_err(|e| RunError::Invalid(e.to_string()))?;
+    if let Some(folder) = target.app_folder()
+        && !usable_folder(folder)
+    {
+        return Err(RunError::Failed(MISSING_FOLDER.into()));
+    }
     match target {
         Target::Unavailable => Err(RunError::Unavailable(platform)),
         Target::Command { command } => run_command(command, platform),
@@ -512,6 +549,8 @@ mod tests {
             app: AppId::BundleId {
                 id: "com.apple.Notes".into(),
             },
+            folder: None,
+            args: Vec::new(),
         };
         assert_eq!(
             opener(Platform::Macos, &app),
@@ -521,6 +560,8 @@ mod tests {
             app: AppId::DesktopId {
                 id: "org.gnome.Nautilus.desktop".into(),
             },
+            folder: None,
+            args: Vec::new(),
         };
         assert_eq!(
             opener(Platform::Linux, &desktop).unwrap().1,
@@ -530,6 +571,8 @@ mod tests {
             app: AppId::Aumid {
                 id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into(),
             },
+            folder: None,
+            args: Vec::new(),
         };
         assert_eq!(opener(Platform::Windows, &aumid).unwrap().0, "explorer.exe");
     }
@@ -697,11 +740,96 @@ mod tests {
     }
 
     #[test]
+    fn apps_take_a_folder_and_arguments_where_the_platform_can_pass_them() {
+        let target = |app: &AppId, folder: bool, args: bool| Target::App {
+            app: app.clone(),
+            folder: folder.then(|| "/dev/a b".to_owned()),
+            args: if args {
+                vec!["--profile".into(), "My Work".into()]
+            } else {
+                Vec::new()
+            },
+        };
+        let mac = AppId::BundleId { id: "code".into() };
+        let windows = AppId::Exe {
+            path: "C:\\Code.exe".into(),
+        };
+        let linux = AppId::DesktopId { id: "code".into() };
+        let args = |platform, app: &AppId, folder, args| {
+            opener(platform, &target(app, folder, args)).unwrap().1
+        };
+        for (folder, extra, mac_args, windows_args) in [
+            (false, false, vec!["-b", "code"], vec![]),
+            (
+                true,
+                false,
+                vec!["-b", "code", "/dev/a b"],
+                vec!["/dev/a b"],
+            ),
+            (
+                false,
+                true,
+                vec!["-b", "code", "--args", "--profile", "My Work"],
+                vec!["--profile", "My Work"],
+            ),
+            (
+                true,
+                true,
+                vec!["-b", "code", "/dev/a b", "--args", "--profile", "My Work"],
+                vec!["--profile", "My Work", "/dev/a b"],
+            ),
+        ] {
+            assert_eq!(args(Platform::Macos, &mac, folder, extra), mac_args);
+            assert_eq!(
+                args(Platform::Windows, &windows, folder, extra),
+                windows_args
+            );
+        }
+        assert_eq!(
+            args(Platform::Linux, &linux, true, false),
+            ["code", "/dev/a b"]
+        );
+        assert!(
+            target(&linux, false, true)
+                .validate(Platform::Linux)
+                .is_err()
+        );
+        let aumid = AppId::Aumid { id: "x!App".into() };
+        assert!(
+            target(&aumid, true, false)
+                .validate(Platform::Windows)
+                .is_err()
+        );
+        assert!(
+            target(&aumid, false, true)
+                .validate(Platform::Windows)
+                .is_err()
+        );
+        assert!(
+            target(&aumid, false, false)
+                .validate(Platform::Windows)
+                .is_ok()
+        );
+        let launcher = FakeLauncher::default();
+        let missing = Target::App {
+            app: linux,
+            folder: Some("/no/such/folder".into()),
+            args: Vec::new(),
+        };
+        assert_eq!(
+            run(&action(missing), Platform::Linux, &launcher),
+            Err(RunError::Failed(MISSING_FOLDER.into()))
+        );
+    }
+
+    #[test]
     fn background_opener_uses_open_g_for_macos_bundles_and_preserves_other_targets() {
         let bundle = Target::App {
             app: AppId::BundleId {
                 id: "com.example.App".into(),
             },
+            folder: None,
+            args: Vec::new(),
         };
         assert_eq!(
             opener_background(Platform::Macos, &bundle),

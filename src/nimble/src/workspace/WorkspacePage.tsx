@@ -5,7 +5,6 @@ import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
-import { remember, remembered } from "../leader/storage";
 import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
 import { workspace, type Displays, type Profile } from "./api";
@@ -16,7 +15,7 @@ import { healthOf, needsAttention, useHealthChecks } from "./health";
 import Inspector from "./Inspector";
 import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
-import { duplicateProfile, metaLine, plural } from "./profile";
+import { duplicateProfile, isOff, metaLine, plural, thingsText } from "./profile";
 import RunProgress from "./RunProgress";
 import { settledCount } from "./run";
 import { useActivation } from "./useActivation";
@@ -25,12 +24,15 @@ import { openConfigFile } from "../runtime/editor";
 import { runtime } from "../runtime/api";
 import FileText from "../app/FileText";
 import "./workspace.css";
+import "../live-workspaces/setup.css";
 import "./benches.css";
 
 interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
   initialStart?: Start | null;
 }
+
+const WIDE_LAYOUT = 260 + 9 + 520 + 9 + 360;
 
 export default function WorkspacePage({ onShowLeader, initialStart = null }: Props) {
   const { platform, wayland } = useHost();
@@ -43,18 +45,13 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const [arrived, setArrived] = useState<string | null>(null);
   const [creating, setCreating] = useState<Start | null>(initialStart);
   const [adjusting, setAdjusting] = useState<{ setup?: number } | null>(null);
-  const [compact, setCompact] = useState(() => window.innerWidth <= 1060);
-  const [detailsFolded, setDetailsFolded] = useState(() => remembered("nimble.benches.detailsFolded") === "true");
-  const foldDetails = (folded: boolean) => {
-    setDetailsFolded(folded);
-    remember("nimble.benches.detailsFolded", String(folded));
-  };
+  const [compact, setCompact] = useState(() => window.innerWidth < WIDE_LAYOUT);
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
   const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
   useEffect(() => {
-    const resize = () => setCompact(window.innerWidth <= 1060);
+    const resize = () => setCompact(window.innerWidth < WIDE_LAYOUT);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
@@ -85,10 +82,9 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const runInProgress = run && (run.state === "running" || run.state === "cancelling");
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
-  const runCount = runInProgress ? `${settledCount(run)}/${run.items.length}` : null;
   const lastRun = activation.activation;
   const failures = new Map(lastRun?.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
-  const issuesOf = (profile: Profile) => profile.items.filter((item) => needsAttention(health(item)) || (lastRun?.profileId === profile.id && failures.has(item.id))).length;
+  const issuesOf = (profile: Profile) => profile.items.filter((item) => !isOff(profile, item.id) && (needsAttention(health(item)) || (lastRun?.profileId === profile.id && failures.has(item.id)))).length;
   const attention = profiles.filter((profile) => issuesOf(profile) > 0);
 
   const profileChange = (next: Profile, options?: { quiet?: boolean }) => change((list) => list.map((profile) => (profile.id === next.id ? next : profile)), options);
@@ -175,13 +171,12 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   return (
     <DeskColors value={deskColors}>
     <div className={`benches-page${compact ? " compact" : ""}`}>
-      <PanelRow panel="benches-library" compact={compact} foldedBadge={runCount} minRemaining={520 + (detailsFolded ? 36 : 309)} first={(fold) => (
+      <PanelRow panel="benches-library" compact={compact} minRemaining={520 + 9 + 360} first={(
       <aside className="list-pane" aria-label="Benches">
         <div className="lp-head">
           <h1>Benches</h1>
           <div className="row">
             <button type="button" className="btn ink sm" onClick={() => setCreating("start")}><Icon name="plus" />New</button>
-            {fold}
           </div>
         </div>
         {codeNotice}
@@ -205,14 +200,14 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
                   <Plate profile={profile} />
                   <span className="wsr-txt">
                     <b>{profile.name}</b>
-                    <small className={(damaged || issues) && !mine ? "warn" : undefined}>{mine ? `${settledCount(mine)} of ${mine.items.length}` : damaged ? "Needs fixing" : issues ? "Needs attention" : plural(profile.items.length, "thing")}</small>
+                    <small className={(damaged || issues) && !mine ? "warn" : undefined}>{mine ? `${settledCount(mine)} of ${mine.items.length}` : damaged ? "Needs fixing" : issues ? "Needs attention" : thingsText(profile)}</small>
                   </span>
                   <span className="wsr-end">
                     {keys?.keys.map((key, index) => <kbd key={index} className="kc xs">{key}</kbd>)}
                   </span>
                   {mine && <span className="rowprog" aria-hidden="true"><i style={{ width: `${(settledCount(mine) / Math.max(1, mine.items.length)) * 100}%` }} /></span>}
                 </button>
-                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || save.state !== "saved" || !profile.items.length || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
+                <button type="button" className="wsr-go" aria-label={`Launch ${profile.name}`} disabled={running || save.state !== "saved" || profile.items.every(({ id }) => isOff(profile, id)) || !!damaged} onClick={() => void activation.activate(profile.id, snapshot)}>
                   <Icon name="launch" />
                 </button>
               </li>
@@ -227,7 +222,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               profile={current}
               profiles={profiles}
               compact={compact}
-              detailsFold={[detailsFolded, foldDetails]}
               runError={activation.error}
               damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}

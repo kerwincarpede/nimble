@@ -124,12 +124,13 @@ impl Activation {
             for placement in &item.placements {
                 let message = match placement {
                     PlacementResult::Fallback { message }
+                    | PlacementResult::Unjoined { message, .. }
                         if self.mode != ActivationMode::Activate =>
                     {
                         Some(message)
                     }
                     PlacementResult::Skipped { message }
-                        if self.mode == ActivationMode::Switch
+                        if self.mode != ActivationMode::Restore
                             || (message == EXCLUDED_PLACEMENT
                                 && !(self.mode == ActivationMode::Restore
                                     && item.result == ItemResult::Unavailable)) =>
@@ -551,6 +552,37 @@ impl Activations {
     }
 }
 
+impl Activations {
+    pub(super) fn report_placements(
+        &self,
+        run_id: u32,
+        generation: u64,
+        item_id: &str,
+        placements: &[PlacementResult],
+    ) {
+        self.update(|state| {
+            if state.generation != generation {
+                return;
+            }
+            let Some(run) = state.active.as_mut().filter(|run| run.id == run_id) else {
+                return;
+            };
+            let restoring = run.mode == ActivationMode::Restore;
+            for item in run.items.iter_mut().filter(|item| item.id == item_id) {
+                item.placements = placements.to_vec();
+                if restoring
+                    && item.result == ItemResult::Unavailable
+                    && placements
+                        .iter()
+                        .any(|result| !matches!(result, PlacementResult::Skipped { .. }))
+                {
+                    item.result = ItemResult::Reused;
+                }
+            }
+        });
+    }
+}
+
 enum Step {
     Go,
     Cancelled,
@@ -612,11 +644,17 @@ fn execute_item(
     let target = action.targets.for_platform(platform);
     match target {
         Target::Unavailable => return ItemResult::Unavailable,
-        Target::App { app } => {
+        Target::App { app, folder, .. } => {
             if is_running(app) {
                 return ItemResult::Reused;
             }
-            if requested_apps.iter().any(|id| apps::same_identity(id, app)) {
+            if let Some(folder) = folder {
+                if !crate::runtime::executor::usable_folder(folder) {
+                    return ItemResult::Failed {
+                        reason: crate::runtime::executor::MISSING_FOLDER.into(),
+                    };
+                }
+            } else if requested_apps.iter().any(|id| apps::same_identity(id, app)) {
                 return ItemResult::AlreadyRequested;
             }
         }
@@ -646,7 +684,10 @@ fn execute_item(
     };
     match outcome {
         Ok(RunOutcome::HandedOff) => {
-            if let Target::App { app } = target {
+            if let Target::App {
+                app, folder: None, ..
+            } = target
+            {
                 requested_apps.push(app.clone());
             }
             ItemResult::HandedOff
@@ -831,7 +872,7 @@ pub(super) fn restore_items<D>(
         .collect()
 }
 
-fn with_unambiguous<H>(
+pub(super) fn with_unambiguous<H>(
     placements: &[&Placement],
     ambiguous: &HashSet<String>,
     run: impl FnOnce(&[&Placement]) -> (Vec<PlacementResult>, Option<H>),
@@ -884,19 +925,7 @@ pub(super) fn restore_item_placements<D: WindowAccess>(
         return Vec::new();
     }
     match (item.targets.for_platform(platform), item_result) {
-        (Target::App { app }, ItemResult::Reused) => {
-            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
-                return matching
-                    .iter()
-                    .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
-                    .collect();
-            }
-            with_unambiguous(&matching, ambiguous, |safe| {
-                restore_on_with_focus(desktop, displays, app, safe, false, platform, tiling, check)
-            })
-            .0
-        }
-        (Target::App { app }, ItemResult::HandedOff | ItemResult::AlreadyRequested) => {
+        (Target::App { app, folder, .. }, ItemResult::Reused) => {
             if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
                 return matching
                     .iter()
@@ -905,7 +934,37 @@ pub(super) fn restore_item_placements<D: WindowAccess>(
             }
             with_unambiguous(&matching, ambiguous, |safe| {
                 restore_on_with_focus(
-                    desktop, displays, app, safe, waiting, platform, tiling, check,
+                    desktop,
+                    displays,
+                    app,
+                    folder.as_deref(),
+                    safe,
+                    false,
+                    platform,
+                    tiling,
+                    check,
+                )
+            })
+            .0
+        }
+        (Target::App { app, folder, .. }, ItemResult::HandedOff | ItemResult::AlreadyRequested) => {
+            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
+                return matching
+                    .iter()
+                    .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
+                    .collect();
+            }
+            with_unambiguous(&matching, ambiguous, |safe| {
+                restore_on_with_focus(
+                    desktop,
+                    displays,
+                    app,
+                    folder.as_deref(),
+                    safe,
+                    waiting,
+                    platform,
+                    tiling,
+                    check,
                 )
             })
             .0
@@ -936,7 +995,7 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
     else {
         return (Vec::new(), None);
     };
-    let Target::App { app } = item.targets.for_platform(platform) else {
+    let Target::App { app, folder, .. } = item.targets.for_platform(platform) else {
         return (Vec::new(), None);
     };
     let matching: Vec<&Placement> = placements
@@ -976,7 +1035,15 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
                 );
             }
             let (results, focus) = with_unambiguous(&matching, ambiguous, |safe| {
-                inspect_existing_on(desktop, app, safe, platform, tiling, check)
+                inspect_existing_on(
+                    desktop,
+                    app,
+                    folder.as_deref(),
+                    safe,
+                    platform,
+                    tiling,
+                    check,
+                )
             });
             (results, focus.map(|h| (app.clone(), h)))
         }
@@ -992,7 +1059,15 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
             }
             let (results, focus) = with_unambiguous(&matching, ambiguous, |safe| {
                 restore_on_with_focus(
-                    desktop, displays, app, safe, waiting, platform, tiling, check,
+                    desktop,
+                    displays,
+                    app,
+                    folder.as_deref(),
+                    safe,
+                    waiting,
+                    platform,
+                    tiling,
+                    check,
                 )
             });
             (results, focus.map(|h| (app.clone(), h)))
@@ -1112,6 +1187,9 @@ pub(super) fn finalize_layout<D: WindowAccess>(
                 .filter(|name| !name.is_empty())
                 && seen.insert(desk.to_owned())
                 && let Some(note) = desktop.desk_note(Some(desk))
+                && !collected.iter().any(|result| {
+                    matches!(result, PlacementResult::Unjoined { note: shown, .. } if *shown == note)
+                })
             {
                 notes.push(note);
             }
@@ -1252,6 +1330,8 @@ mod tests {
     fn app(id: &str) -> Target {
         Target::App {
             app: AppId::DesktopId { id: id.into() },
+            folder: None,
+            args: Vec::new(),
         }
     }
 
@@ -1263,8 +1343,10 @@ mod tests {
             wayland_command: None,
             color: None,
             glyph: None,
+            workspace_layout: None,
             landing_desk: None,
             rerun_on_switch: Vec::new(),
+            disabled_items: Vec::new(),
             items: vec![
                 action("Browser", app("org.example.Browser")),
                 action("Editor", app("org.example.Editor.desktop")),
@@ -1779,7 +1861,7 @@ mod tests {
         assert_eq!(
             done.layout,
             Some(LayoutOutcome::Restored {
-                message: "Restored 1 window.".into()
+                message: "Placed 1 window.".into()
             })
         );
         assert_eq!(done.items[0].result, ItemResult::Reused);

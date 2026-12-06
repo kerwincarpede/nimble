@@ -30,7 +30,7 @@ export type CommandSpec = CommandMode & {
 
 export type Target =
   | { type: "unavailable" }
-  | { type: "app"; app: AppId }
+  | { type: "app"; app: AppId; folder?: string | null; args?: string[] }
   | { type: "folder"; path: string }
   | { type: "url"; url: string }
   | { type: "urls"; urls: string[] }
@@ -136,7 +136,9 @@ export function targetProblem(target: Target, platform: Platform): string | null
     case "app": {
       if (!APP_ID_KINDS[platform].includes(target.app.kind)) return "That kind of app ID does not work here.";
       const value = target.app.kind === "exe" ? target.app.path : target.app.id;
-      return value.trim() ? null : "Choose an app, or enter its ID.";
+      if (!value.trim()) return "Choose an app, or enter its ID.";
+      if (typeof target.folder === "string" && !target.folder.trim()) return "Choose a folder.";
+      return null;
     }
     case "folder":
       return target.path.trim() ? null : "Choose a folder.";
@@ -164,4 +166,22 @@ export function newShellCommand(script = ""): CommandSpec {
 
 export function addressProblem(url: string): string | null {
   return validUrl(url.trim()) ? null : "Enter a full address, such as https://example.com";
+}
+
+export function takesFolder(app: AppId): boolean {
+  return app.kind !== "aumid";
+}
+
+export function takesArgs(app: AppId): boolean {
+  return app.kind === "bundleId" || app.kind === "exe";
+}
+
+export function changeApp(target: Target, app: AppId): Target {
+  const before = target.type === "app" ? target : null;
+  return {
+    type: "app",
+    app,
+    ...(before?.folder && takesFolder(app) ? { folder: before.folder } : {}),
+    ...(before?.args?.length && takesArgs(app) ? { args: before.args } : {}),
+  };
 }

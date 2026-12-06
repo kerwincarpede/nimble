@@ -1,5 +1,5 @@
 import type { DisplayRect, Placement, SavedLayout, WorkspaceDisplay } from "./api";
-import { displayLabel, presetOf } from "./layouts";
+import { displayLabel, LAYOUT_PRESETS, presetOf } from "./layouts";
 
 export const WINDOW_TITLE_HEIGHT = 17;
 
@@ -80,4 +80,11 @@ export function windowStacks(placements: Placement[], screenHeight: number) {
     }
   });
   return groups;
+}
+
+export function dropPosition(x: number, y: number): { name: string; rect: Placement["rect"] } {
+  const across = x < 0.25 ? "left" : x > 0.75 ? "right" : "";
+  const down = y < 0.25 ? "Top" : y > 0.75 ? "Bottom" : "";
+  const name = across && down ? `${down}-${across} quarter` : across ? `${across === "left" ? "Left" : "Right"} half` : down ? `${down} half` : "Full";
+  return LAYOUT_PRESETS.find((preset) => preset.name === name)!;
 }

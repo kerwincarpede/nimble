@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
@@ -8,11 +8,12 @@ import { useToast } from "../app/toast";
 import { AppTile } from "../runtime/TargetFields";
 import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
-import { displayGeometry, placementLabel, positionName, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
+import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
 import { ambiguousPlacements, connectedSetup, layoutTopologyLabel, mergeCapturedWindows, sameAppIdentity, sameTopology } from "./layouts";
-import { plural, targetSummary } from "./profile";
+import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
+import type { DropTarget } from "./useBenchDrag";
 import { useWorkspaces } from "./useWorkspaces";
 
 export interface BenchSelection {
@@ -34,8 +35,8 @@ interface MapProps {
   onSetup: (layoutIndex: number | null) => void;
   onAdjust: () => void;
   onShowOrder: () => void;
-  expanded: boolean | null;
-  onExpand: (expanded: boolean) => void;
+  drop: DropTarget | null;
+  onDrag: (event: PointerEvent<HTMLElement>, item: Action, placementId?: string) => void;
   layer: string | null;
   onLayer: (layer: string | null) => void;
   windowRef: (placementId: string, element: HTMLButtonElement | null) => void;
@@ -47,18 +48,21 @@ interface SavedWindow {
   item: Action;
   placement: Placement;
   issue?: string;
+  off: boolean;
 }
 
 function windowLabel({ item, placement }: SavedWindow) {
   return placement.title ? `${item.label} · ${placement.title}` : item.label;
 }
 
-function WindowDrawing({ platform, screen, windows, total, selected, onChoose, onStack, onAll, windowRef }: {
+function WindowDrawing({ platform, screen, windows, total, selected, drop, onDrag, onChoose, onStack, onAll, windowRef }: {
   platform: Platform;
   screen: Screen;
   windows: SavedWindow[];
   total: number;
   selected: string | undefined;
+  drop: DropTarget | null;
+  onDrag: MapProps["onDrag"];
   onChoose: (window: SavedWindow) => void;
   onStack: (title: string, windows: SavedWindow[]) => void;
   onAll: () => void;
@@ -82,7 +86,8 @@ function WindowDrawing({ platform, screen, windows, total, selected, onChoose, o
 
   return (
     <figure className={`bench-display${screen.connected ? "" : " gone"}`} style={{ "--display-scale": screen.scale, "--display-ratio": screen.ratio } as CSSProperties}>
-      <div ref={screenRef} className="bench-screen" role="group" aria-label={screen.name} style={{ aspectRatio: screen.ratio }}>
+      <div ref={screenRef} className="bench-screen" role="group" aria-label={screen.name} data-drop-display={screen.connected ? screen.id : undefined} style={{ aspectRatio: screen.ratio }}>
+        {drop?.displayId === screen.id && <span className="bench-drop" style={rectStyle(drop.rect)}><span>{drop.name}</span></span>}
         {groups.map(({ key, windows: spots, rect, offset }, index) => {
           const choices = spots.map((placement) => byId.get(placement.id)!);
           const active = choices.find(({ placement }) => placement.id === selected);
@@ -90,14 +95,15 @@ function WindowDrawing({ platform, screen, windows, total, selected, onChoose, o
           const count = choices.length;
           const target = window.item.targets[platform];
           const where = `${positionName(rect)} · ${screen.name}`;
-          const label = count > 1 ? `${count} windows at ${where}` : [`${windowLabel(window)} window`, where, window.placement.desk, window.issue].filter(Boolean).join(", ");
+          const label = count > 1 ? `${count} windows at ${where}` : [`${windowLabel(window)} window`, where, window.placement.desk, window.off && "Off", window.issue].filter(Boolean).join(", ");
           const covered = groups.slice(index + 1).some(({ rect: other }) => rect.x < other.x + other.width && other.x < rect.x + rect.width && rect.y < other.y + other.height && other.y < rect.y + rect.height);
           return (
             <button key={key} ref={(element) => spots.forEach(({ id }) => windowRef(id, element))} type="button"
-              className={`bench-window${window.issue ? " warning" : ""}${active ? " selected" : ""}${offset ? " under" : ""}${covered ? " covered" : ""}`}
+              className={`bench-window${window.issue ? " warning" : ""}${window.off ? " off" : ""}${active ? " selected" : ""}${offset ? " under" : ""}${covered ? " covered" : ""}`}
               aria-label={label} title={label} aria-haspopup={count > 1 ? "dialog" : undefined}
               aria-pressed={count === 1 ? !!active : undefined}
               style={{ left: `calc(${rect.x}% + 3px)`, top: `calc(${rect.y}% + ${3 + offset}px)`, width: `calc(${rect.width}% - 6px)`, height: `calc(${rect.height}% - ${6 + offset}px)`, "--window-layer": index + 1 } as CSSProperties}
+              onPointerDown={(event) => onDrag(event, window.item, window.placement.id)}
               onClick={() => count > 1 ? onStack(where, choices) : onChoose(window)}>
               <span className="bench-window-title" aria-hidden="true">
                 <span className="bench-window-dots"><i /><i /><i /></span>
@@ -124,10 +130,9 @@ function WindowDrawing({ platform, screen, windows, total, selected, onChoose, o
   );
 }
 
-export default function BenchMap({ profile, platform, wayland, displays, layouts, layout, runSetup, excluded, selected, onSelect, onSetup, onAdjust, onShowOrder, expanded, onExpand, layer, onLayer, windowRef }: MapProps) {
+export default function BenchMap({ profile, platform, wayland, displays, layouts, layout, runSetup, excluded, selected, onSelect, onSetup, onAdjust, onShowOrder, drop, onDrag, layer, onLayer, windowRef }: MapProps) {
   const { change } = useWorkspaces();
   const toast = useToast();
-  const id = useId();
   const [picker, setPicker] = useState<{ title: string; items: BenchSelection[] } | null>(null);
   const [capture, setCapture] = useState<OpenWindows | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -147,7 +152,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
     const item = byId.get(placement.itemId);
     if (!item) return [];
     const issue = isExcludedItem(excluded, platform, item) ? EXCLUDED_LABEL : ambiguous.has(placement.id) ? "Needs a distinct window title" : undefined;
-    return [{ item, placement, issue }];
+    return [{ item, placement, issue, off: isOff(profile, item.id) }];
   });
   const layers = [...new Set(allWindows.map(({ placement }) => placement.desk ?? ""))];
   const shownLayer = layer !== null && layers.includes(layer) ? layer : null;
@@ -155,7 +160,6 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   const shownSetup = layout ?? (live.length ? connectedSetup(platform, live) : null);
   const geometry = shownSetup ? displayGeometry(shownSetup, live) : null;
   const unsaved = apps.filter((item) => !allWindows.some(({ placement }) => placement.itemId === item.id));
-  const open = expanded ?? !!apps.length;
   const setupOptions = layouts.map((setup, index) => ({ value: String(index), label: layoutTopologyLabel(setup, live), detail: layoutUse(setup, index) }));
   const chooseSetup = layouts.length > 1 || (!!layout && !sameTopology(layout.displays, connected));
 
@@ -203,17 +207,17 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
     <section className="bench-section bench-arrangement" aria-label="Windows">
       <header className="bench-section-head">
         <div>
-          <h2 className="bench-section-title"><button type="button" className="bench-map-toggle" aria-expanded={open} aria-controls={id} onClick={() => onExpand(!open)}><Icon name={open ? "down" : "chev"} />Window arrangement</button></h2>
+          <h2 className="bench-section-title">Window arrangement</h2>
           <p>{allWindows.length ? `${plural(allWindows.length, "window")} placed` : "Nothing has a saved place yet"}
-            {unsaved.length > 0 && allWindows.length > 0 && <> · <button type="button" className="bench-link" aria-haspopup="dialog" onClick={() => setPicker({ title: "Apps without a saved place", items: unsaved.map(({ id }) => ({ itemId: id })) })}>{unsaved.length} without a place</button></>}
+            {unsaved.length > 0 && allWindows.length > 0 && ` · ${unsaved.length} without a place`}
           </p>
         </div>
         <div className="bench-section-actions">
-          {open && <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} onClick={update}><Icon name="capture" />Update from what's open…</button>}
-          {allWindows.length > 0 && <button type="button" className="btn sm ghost bench-jump" onClick={onShowOrder}>Opening order ↓</button>}
+          <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} onClick={update}><Icon name="capture" />Update from what's open…</button>
+          <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order ↓</button>
         </div>
       </header>
-      <div id={id} className="bench-map-content" hidden={!open}>
+      <div className="bench-map-content">
         {(chooseSetup || layers.length > 1 || allWindows.some(({ placement }) => placement.desk)) && <div className="bench-map-options">
           {chooseSetup && <>
             <span>Display setup</span>
@@ -236,19 +240,19 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
             {geometry.screens.map((screen) => {
               const saved = allWindows.filter(({ placement }) => placement.displayId === screen.id);
               return <WindowDrawing key={screen.id} platform={platform} screen={screen} windows={windows.filter(({ placement }) => placement.displayId === screen.id)} total={saved.length}
-                selected={selected?.placementId} onChoose={choose} onStack={chooseFrom} onAll={() => chooseFrom(screen.name, saved)} windowRef={windowRef} />;
+                selected={selected?.placementId} drop={drop} onDrag={onDrag} onChoose={choose} onStack={chooseFrom} onAll={() => chooseFrom(screen.name, saved)} windowRef={windowRef} />;
             })}
           </div>
         )}
-        {!allWindows.length && unsaved.length > 0 && <div className="bench-loose" role="group" aria-label="Apps without a saved place">
-          <span>Choose an app to give it a place:</span>
+        {apps.length > 0 && (unsaved.length > 0 ? <div className="bench-loose" role="group" aria-label="Apps without a saved place">
+          <span>Choose an app to give it a place, or drag it:</span>
           {unsaved.map((item) => {
             const target = item.targets[platform];
-            return <button key={item.id} type="button" aria-label={`Place ${item.label}`} aria-pressed={selected?.itemId === item.id} onClick={() => pick({ itemId: item.id })}>
+            return <button key={item.id} type="button" aria-label={`Place ${item.label}`} aria-pressed={selected?.itemId === item.id} onPointerDown={(event) => onDrag(event, item)} onClick={() => pick({ itemId: item.id })}>
               <AppTile name={item.label} app={target.type === "app" ? target.app : undefined} size={18} />{item.label}
             </button>;
           })}
-        </div>}
+        </div> : <p className="bench-loose">Drag a window to move its saved place.</p>)}
         {!apps.length && <p className="bench-help">No apps yet, so nothing to place. Add an app, or update from what's open to save the windows you have now.</p>}
         {geometry && !geometry.exact && <p className="bench-help">Disconnected displays are shown at an estimated size. Their saved positions are kept.</p>}
         {ambiguous.size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
@@ -271,7 +275,6 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           <button type="button" className="btn" disabled={!selectedWindows.size} onClick={() => {
             change((list) => list.map((current) => current.id === profile.id ? mergeCapturedWindows(current, capture, selectedWindows, platform, assignments) : current));
             setCapture(null);
-            onExpand(true);
             onSetup(null);
           }}>Save chosen windows</button></>
       }><div className="dlg-body"><CaptureWindows open={capture} chosen={selectedWindows} onChoose={setSelectedWindows} assignments={assignments} onAssignments={setAssignments} /></div></Dialog>, document.body)}

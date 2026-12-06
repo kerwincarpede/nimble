@@ -2,7 +2,9 @@ use crate::runtime::action::{Action, AppId, Platform, Target};
 
 pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
     match action.targets.for_platform(platform) {
-        Target::App { app } => Some(app),
+        Target::App {
+            app, folder: None, ..
+        } => Some(app),
         _ => None,
     }
 }
@@ -60,7 +62,11 @@ mod tests {
         let app = AppId::BundleId {
             id: "com.example.App".into(),
         };
-        let opens = action(Target::App { app: app.clone() });
+        let opens = action(Target::App {
+            app: app.clone(),
+            folder: None,
+            args: Vec::new(),
+        });
         assert_eq!(app_of(&opens, Platform::Macos), Some(&app));
         assert_eq!(app_of(&opens, Platform::Linux), None);
         let folder = action(Target::Folder {

@@ -17,7 +17,7 @@ describe("itemState", () => {
     ).toEqual({ tone: "ok", text: "✓ Opened · placed on Desk Monitor" });
     expect(itemState(item({ state: "completed" }, [{ state: "restored", message: "Moved." }]), false).text).toBe("✓ Opened · Moved.");
     expect(itemState(item({ state: "completed" }, [{ state: "fallback", message: "Used another display." }]), false).text).toBe(
-      "✓ Opened · fallback display",
+      "✓ Opened · on another display",
     );
     expect(itemState(item({ state: "completed" }, [{ state: "preserved", message: "Kept existing window." }]), false)).toEqual({
       tone: "ok",
@@ -138,5 +138,14 @@ describe("runSummary", () => {
       text: "Client work is ready · 2 of 3 · 1 skipped. One window skipped.",
       bad: true,
     });
+  });
+});
+
+describe("unplaced windows", () => {
+  it("name the item and the reason, and stay short when there are many", () => {
+    const item = (label: string) => ({ id: label, label, result: { state: "reused" as const }, placements: [{ state: "skipped" as const, message: "Several windows match. Set a unique, exact window title in the bench." }] });
+    const run = (labels: string[]) => runSummary({ id: 1, profileId: "d", profileName: "Dev", mode: "activate", state: "finished", items: labels.map(item), layout: { state: "partial", message: "1 of 2 windows placed." } }).text;
+    expect(run(["Visual Studio Code"])).toBe("Dev is ready · 1 of 1. 1 of 2 windows placed. Visual Studio Code wasn't placed: several windows match.");
+    expect(run(["A", "B", "C", "D"])).toMatch(/B wasn't placed: several windows match\. 2 more in Step results\.$/);
   });
 });

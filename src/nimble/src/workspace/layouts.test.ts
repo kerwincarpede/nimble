@@ -22,6 +22,7 @@ import {
   sameAppIdentity,
   sameTopology,
   updateRectField,
+  namesFolder,
 } from "./layouts";
 
 const liveDisplays: WorkspaceDisplay[] = [
@@ -633,5 +634,27 @@ describe("captureItems", () => {
     expect(second.layouts![0].placements[0].id).toBe(placement.id);
     expect(second.layouts![0].placements).toHaveLength(1);
     expect(mergeCapturedWindows(profile, { ...open, displays: [] }, new Set(["w3"]), "linux", false).layouts).toEqual([]);
+  });
+});
+
+describe("folder windows", () => {
+  const app = { kind: "bundleId" as const, id: "com.microsoft.VSCode" };
+  const off = { type: "unavailable" as const };
+  const item = (id: string, folder?: string) => ({ id, label: id, targets: { macos: { type: "app" as const, app, ...(folder ? { folder } : {}) }, windows: off, linux: off } });
+  const place = (id: string, title = "") => ({ id, itemId: id, title, displayId: "d1", rect: { x: 0, y: 0, width: 50, height: 100 } });
+
+  it("match editor titles, clash only when they can't be told apart, and update by folder", () => {
+    for (const title of ["mod.rs — nimble", "nimble", "● mod.rs — nimble"]) expect(namesFolder(title, "/dev/nimble")).toBe(true);
+    expect(namesFolder("mod.rs — nimble-docs", "/dev/nimble")).toBe(false);
+    const layout = { platform: "macos" as const, displays: ["d1"], placements: [place("one"), place("two")] };
+    const bench = { id: "b", name: "B", items: [item("one", "/dev/one"), item("two", "/dev/two")], layouts: [layout] };
+    expect(ambiguousPlacements(bench, layout).size).toBe(0);
+    expect(ambiguousPlacements({ ...bench, items: [item("one", "/dev/one"), item("two", "/x/one")] }, layout).size).toBe(2);
+    expect(ambiguousPlacements({ ...bench, items: [item("one"), item("two", "/dev/two")] }, layout).size).toBe(2);
+    const open = { available: true, reason: null, displays: [{ id: "d1", name: "Main", primary: true, workArea: { x: 0, y: 0, width: 100, height: 100 } }],
+      windows: [{ id: "w1", app, appName: "Code", title: "b — two", displayId: "d1", rect: { x: 50, y: 0, width: 50, height: 100 } }, { id: "w2", app, appName: "Code", title: "a — one", displayId: "d1", rect: { x: 0, y: 0, width: 100, height: 100 } }] };
+    const merged = mergeCapturedWindows(bench, open, new Set(["w1", "w2"]), "macos", false);
+    expect(merged.items).toHaveLength(2);
+    expect(merged.layouts?.[0].placements.map(({ id, title, rect }) => [id, title, rect.x, rect.width])).toEqual([["one", "", 0, 100], ["two", "", 50, 50]]);
   });
 });

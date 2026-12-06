@@ -234,6 +234,8 @@ pub(crate) async fn open_activity_monitor(window: tauri::WebviewWindow) -> Resul
                 app: AppId::BundleId {
                     id: "com.apple.ActivityMonitor".into(),
                 },
+                folder: None,
+                args: Vec::new(),
             };
             let (program, args) =
                 opener(Platform::Macos, &target).ok_or("Could not open Activity Monitor.")?;
