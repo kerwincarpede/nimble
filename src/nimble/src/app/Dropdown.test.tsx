@@ -40,6 +40,17 @@ describe("Dropdown", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
+  it("takes focus when a click opens it from elsewhere, so keys reach the list", () => {
+    const { button, change } = setup();
+    button.blur();
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(change).toHaveBeenCalledExactlyOnceWith("code");
+  });
+
   it("finds an option by typing, and repeats one letter to step through matches", () => {
     const { button } = setup();
     fireEvent.keyDown(button, { key: "c" });

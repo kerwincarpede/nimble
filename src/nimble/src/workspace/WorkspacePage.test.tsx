@@ -763,7 +763,7 @@ describe("WorkspacePage", () => {
     fireEvent.click(row("Writing"));
     const unavailable = within(inspector()).getByRole("button", { name: "Rearrange" });
     expect(unavailable).toBeDisabled();
-    expect(unavailable).toHaveAccessibleDescription("Save a window position first.");
+    expect(unavailable).toHaveAccessibleDescription("Add an app first.");
     expect(within(inspector()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
@@ -925,6 +925,64 @@ describe("WorkspacePage", () => {
     add(/A website/);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
+  });
+
+  it.each([["A website", "Address"], ["A command", "Command"]])("focuses the field when %s opens and returns focus to Add", async (kind, field) => {
+    backend();
+    renderPage();
+    const section = await screen.findByRole("region", { name: "What opens" });
+    const add = within(section).getByRole("button", { name: "Add" });
+    fireEvent.click(add);
+    fireEvent.click(within(section).getByRole("menuitem", { name: new RegExp(kind) }));
+    const input = within(screen.getByRole("dialog")).getByLabelText(field);
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(add).toHaveFocus();
+  });
+
+  it("returns focus to Change… and goes back with Esc from the page body, but not from under an open layer", async () => {
+    backend();
+    renderPage();
+    await loaded();
+    fireEvent.click(orderItem("Figma"));
+    const change = within(itemDetails()).getByRole("button", { name: "Change the app for Figma" });
+    fireEvent.click(change);
+    const search = screen.getByRole("searchbox", { name: "Search apps" });
+    expect(search).toHaveFocus();
+    const escape = () => {
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    };
+    escape();
+    expect(itemDetails()).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(change).toHaveFocus();
+
+    const more = screen.getByRole("button", { name: "More for Client work" });
+    fireEvent.click(more);
+    escape();
+    expect(itemDetails()).toBeInTheDocument();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "Client work. Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "" } });
+    escape();
+    expect(itemDetails()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    escape();
+    expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
+    expect(settings()).toBeInTheDocument();
+  });
+
+  it("says what Launch does with and without saved places and apps", async () => {
+    backend({ profiles: [clientWork, { ...clientWork, id: "loose", name: "Loose", layouts: [] }, writing] });
+    renderPage();
+    await loaded();
+    expect(screen.getByText(/then puts each window in its saved place/)).toBeInTheDocument();
+    fireEvent.click(row("Loose"));
+    expect(screen.getByText("Opens everything in order. Windows open wherever their apps put them.")).toBeInTheDocument();
+    fireEvent.click(row("Writing"));
+    expect(screen.getByText("Opens everything in order.")).toBeInTheDocument();
   });
 
   it("removes an item and its placements, and saves a quiet rename", async () => {

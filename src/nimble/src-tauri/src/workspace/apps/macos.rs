@@ -40,6 +40,16 @@ pub(super) fn installed() -> Vec<InstalledApp> {
         .collect()
 }
 
+pub(crate) fn bundle_path(id: &str) -> Option<String> {
+    autoreleasepool(|_| {
+        app_bundles(&search_folders()).into_iter().find_map(|path| {
+            let path = path.to_str()?;
+            let bundle = NSBundle::bundleWithPath(&NSString::from_str(path))?;
+            (bundle.bundleIdentifier()?.to_string() == id).then(|| path.to_owned())
+        })
+    })
+}
+
 pub(super) fn check(apps: &[AppId]) -> Vec<bool> {
     autoreleasepool(|_| {
         let workspace = NSWorkspace::sharedWorkspace();

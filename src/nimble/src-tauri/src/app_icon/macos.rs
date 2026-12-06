@@ -5,7 +5,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
-use super::{PNG, cached_icon};
+use super::{PNG, found_icon};
+use crate::workspace::bundle_path;
 
 const ICON_POINTS: f64 = 32.0;
 
@@ -41,8 +42,10 @@ pub(super) fn icon(bundle_id: &str) -> Option<String> {
     }
     autoreleasepool(|_| {
         let workspace = NSWorkspace::sharedWorkspace();
-        let url = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id))?;
-        let path = url.path()?;
-        cached_icon(id, || png(&workspace.iconForFile(&path)))
+        let path = workspace
+            .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+            .and_then(|url| url.path())
+            .or_else(|| bundle_path(id).map(|path| NSString::from_str(&path)))?;
+        found_icon(id, || png(&workspace.iconForFile(&path)))
     })
 }

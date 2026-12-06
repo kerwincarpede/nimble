@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useCallback, useSyncExternalStore, type RefObject } from "react";
 import type { AppId } from "../runtime/types";
 import { workspace } from "./api";
 
@@ -40,25 +40,25 @@ function request(key: string, listener: () => void): () => void {
   };
 }
 
+function watch(key: string, element: HTMLElement | null, changed: () => void): () => void {
+  if (icons.get(key)) return () => {};
+  if (typeof IntersectionObserver === "undefined" || !element) return request(key, changed);
+  let stop = () => {};
+  const observer = new IntersectionObserver((entries) => {
+    if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+    observer.disconnect();
+    if (icons.get(key)) changed();
+    else stop = request(key, changed);
+  }, { rootMargin: "120px" });
+  observer.observe(element);
+  return () => {
+    observer.disconnect();
+    stop();
+  };
+}
+
 export function useAppIcon(app: AppId | undefined, element: RefObject<HTMLElement | null>): string | null {
   const key = app ? JSON.stringify(app) : null;
-  const [, setLoaded] = useState(0);
-  useEffect(() => {
-    if (!key || icons.has(key)) return;
-    const loaded = () => setLoaded((count) => count + 1);
-    if (typeof IntersectionObserver === "undefined" || !element.current) return request(key, loaded);
-    let stop = () => {};
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
-      observer.disconnect();
-      if (icons.has(key)) loaded();
-      else stop = request(key, loaded);
-    }, { rootMargin: "120px" });
-    observer.observe(element.current);
-    return () => {
-      observer.disconnect();
-      stop();
-    };
-  }, [key, element]);
-  return (key && icons.get(key)) || null;
+  const subscribe = useCallback((changed: () => void) => key ? watch(key, element.current, changed) : () => {}, [key, element]);
+  return useSyncExternalStore(subscribe, () => (key && icons.get(key)) || null);
 }

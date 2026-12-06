@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type Ref } from "react";
+import { useId, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
@@ -137,7 +137,7 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
   );
 }
 
-function AppField({ item, platform, target, onPick }: { item: Action; platform: Platform; target: Target; onPick: () => void }) {
+function AppField({ item, platform, target, onPick }: { item: Action; platform: Platform; target: Target; onPick: (event: MouseEvent<HTMLButtonElement>) => void }) {
   if (target.type !== "app") return null;
   return (
     <div className="field">
@@ -161,7 +161,10 @@ export default function BenchDetails({ heading, ...props }: Props) {
   const index = profile.items.findIndex(({ id }) => id === item.id);
   const last = profile.items.length - 1;
   const titleProblem = props.layout && placement && ambiguousPlacements(profile, props.layout).has(placement.id);
-  const pick = () => setPicking(true);
+  const pick = (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus();
+    setPicking(true);
+  };
   return (
     <>
       <header className="bench-item-head">

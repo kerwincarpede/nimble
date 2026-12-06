@@ -30,6 +30,9 @@ use activation::{
 use layout::{BenchDesktop, Desktop, WindowAccess};
 use profiles::{Profile, WorkspaceConfig, WorkspaceSnapshot};
 
+#[cfg(target_os = "macos")]
+pub(crate) use apps::macos::bundle_path;
+
 const MAX_ICONS: usize = 64;
 const MOVED: &str = "The configuration folder changed. Reload benches before continuing.";
 const CANCELLED: &str = "Activation was cancelled.";

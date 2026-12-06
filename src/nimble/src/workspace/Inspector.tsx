@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
@@ -114,9 +114,16 @@ export default function Inspector(props: Props) {
   const blocked = running || busy || save.state !== "saved" || !!props.damaged;
   const rearrange = canRearrange(profile, platform, wayland);
   const runBlocked = props.damaged ?? (save.state !== "saved" ? "Save your changes before running the Bench." : null);
-  const launchHint = runBlocked ?? "Opens everything in order, then puts each window in its saved place.";
-  const switchHint = runBlocked ?? "Opens only what isn't running. Open windows stay where they are.";
+  const apps = appsOf(profile.items, platform).length > 0;
+  const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => profile.items.some(({ id }) => id === itemId)));
+  const windowsHint = !apps ? "Opens everything in order."
+    : wayland && profile.waylandCommand ? "Opens everything in order, then runs your compositor command."
+    : !wayland && savedPlaces ? "Opens everything in order, then puts each window in its saved place."
+    : "Opens everything in order. Windows open wherever their apps put them.";
+  const launchHint = runBlocked ?? (profile.items.length ? windowsHint : "Add something to open first.");
+  const switchHint = runBlocked ?? (apps ? "Opens only what isn't running. Open windows stay where they are." : "Runs only the items set to run again on Switch.");
   const rearrangeHint = runBlocked ?? (rearrange ? "Moves open windows back to their saved places. Opens nothing."
+    : !apps ? "Add an app first."
     : wayland ? "Add a compositor command to rearrange windows on Wayland." : "Save a window position first.");
   const [hinted, setHinted] = useState<"launch" | "switch" | "rearrange">("launch");
   const hints = { launch: launchHint, switch: switchHint, rearrange: rearrangeHint };
@@ -195,6 +202,18 @@ export default function Inspector(props: Props) {
     setSheetExpanded(false);
     requestAnimationFrame(() => (source.current?.isConnected ? source.current : orderHeading.current)?.focus({ preventScroll: true }));
   };
+  const escapeBack = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || renaming || (props.compact ? !sheetVisible : !selectedItem)) return;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body) return;
+    if (document.querySelector('[aria-modal="true"], [role="menu"], .dropdown-list')) return;
+    closeDetails();
+  });
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => escapeBack(event);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, []);
   const showItem = (itemId: string) => {
     setQuery("");
     if (props.compact) {
@@ -244,7 +263,7 @@ export default function Inspector(props: Props) {
     toast(`Removed ${item.label}`, "info", { label: "Undo", run: () => props.onEdit((current) => restoreProfileItem(current, profile, item)) });
   };
 
-  const hasApps = !wayland && appsOf(profile.items, platform).length > 0;
+  const hasApps = !wayland && apps;
   const placed = wayland ? 0 : layout?.placements.filter(({ itemId }) => profile.items.some(({ id }) => id === itemId)).length ?? 0;
   const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
   const order = (
@@ -417,7 +436,7 @@ export default function Inspector(props: Props) {
       </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
-      <p className="bench-hint">{hints[hinted]}{hinted === "launch" && !runBlocked && profile.landingDesk && <> You finish in <DeskTag name={profile.landingDesk} />.</>}</p>
+      <p className="bench-hint">{hints[hinted]}{hinted === "launch" && !runBlocked && profile.items.length > 0 && profile.landingDesk && <> You finish in <DeskTag name={profile.landingDesk} />.</>}</p>
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (

@@ -13,7 +13,7 @@ use windows::{
     core::HSTRING,
 };
 
-use super::{cached_icon, ico};
+use super::{found_icon, ico};
 
 const PIXELS: u32 = 64;
 
@@ -21,7 +21,7 @@ pub(super) fn icon(key: &str, location: &str) -> Option<String> {
     if key.trim().is_empty() || key.contains('\0') {
         return None;
     }
-    cached_icon(key, || {
+    found_icon(key, || {
         let location = HSTRING::from(location);
         thread::spawn(move || {
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }

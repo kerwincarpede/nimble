@@ -20,6 +20,17 @@ describe("app icons", () => {
     expect(calls.map(({ payload }) => payload)).toEqual([{ request: { kind: "appIcons", apps: [app("safari"), app("zed")] } }]);
   });
 
+  it("asks again the next time an app without an icon is shown", async () => {
+    let icon: string | null = null;
+    const calls = mockCommands({ workspace_request: () => [icon] });
+    const first = render(<AppTile name="News" app={app("news")} />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    first.unmount();
+    icon = "data:image/png;base64,AA==";
+    const { container } = render(<AppTile name="News" app={app("news")} />);
+    await waitFor(() => expect(container.querySelector("img")).toHaveAttribute("src", icon));
+  });
+
   it("keeps the initials when icons can't be read", async () => {
     const calls = mockCommands({ workspace_request: () => { throw new Error("no icons"); } });
     render(<AppTile name="Safari" app={app("safari")} />);

@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 use gio::glib::{KeyFile, KeyFileFlags};
 
-use super::{cached_icon, icon_file};
+use super::{found_icon, icon_file};
 
 pub(super) fn icon(id: &str) -> Option<String> {
     let id = id.strip_suffix(".desktop").unwrap_or(id);
@@ -18,7 +18,7 @@ pub(super) fn icon(id: &str) -> Option<String> {
                 .is_ok()
         })?;
     let name = entry.string("Desktop Entry", "Icon").ok()?;
-    cached_icon(id, || icon_file(&name, &data_folders()))
+    found_icon(id, || icon_file(&name, &data_folders()))
 }
 
 fn data_folders() -> Vec<PathBuf> {

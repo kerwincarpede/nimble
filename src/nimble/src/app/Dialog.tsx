@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 
 interface Props {
@@ -20,17 +20,17 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
   });
 
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? panel.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel.current)?.focus();
     return () => before?.focus?.();
-  }, []);
+  }, [before]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     handleKey?.(event);

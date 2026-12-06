@@ -115,7 +115,10 @@ export default function Dropdown({ id, label, value, options, onChange, classNam
       <button ref={button} id={id} type="button" role="combobox" className={`dropdown ${className}`.trim()} disabled={disabled}
         aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        onClick={() => setActive(open ? null : Math.max(chosen, 0))} onKeyDown={onKeyDown} onBlur={() => setActive(null)}>
+        onMouseDown={(event) => event.preventDefault()} onClick={() => {
+          button.current?.focus({ preventScroll: true });
+          setActive(open ? null : Math.max(chosen, 0));
+        }} onKeyDown={onKeyDown} onBlur={() => setActive(null)}>
         {current?.mark}<span>{current?.label}</span><Icon name="down" />
       </button>
       {open && createPortal(

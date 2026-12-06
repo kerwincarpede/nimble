@@ -51,6 +51,19 @@ pub(crate) fn cached_icon(
     icon
 }
 
+fn found_icon(key: &str, read: impl FnOnce() -> Option<(&'static str, Vec<u8>)>) -> Option<String> {
+    if let Some(Some(known)) = ICONS.lock().unwrap().get(key) {
+        return Some(known.clone());
+    }
+    let (mime, bytes) = read()?;
+    let icon = data_url(mime, &bytes);
+    ICONS
+        .lock()
+        .unwrap()
+        .insert(key.to_owned(), Some(icon.clone()));
+    Some(icon)
+}
+
 fn data_url(mime: &str, bytes: &[u8]) -> String {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut url = format!("data:{mime};base64,");
@@ -192,6 +205,27 @@ mod tests {
             );
         }
         assert_eq!((reads, none_reads), (1, 1));
+    }
+
+    #[test]
+    fn a_failed_read_does_not_stop_a_later_lookup_by_id() {
+        let key = "com.example.failed-first";
+        assert_eq!(cached_icon(key, || None), None);
+        assert_eq!(found_icon(key, || None), None);
+        let icon = found_icon(key, || Some((PNG, b"foo".to_vec())));
+        assert_eq!(icon.as_deref(), Some("data:image/png;base64,Zm9v"));
+        assert_eq!(cached_icon(key, || None), icon);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_a_bundle_by_scanning_when_launch_services_does_not_know_it() {
+        let path = crate::workspace::bundle_path("com.apple.calculator");
+        assert_eq!(path.as_deref(), Some("/System/Applications/Calculator.app"));
+        assert_eq!(
+            crate::workspace::bundle_path("app.nimble.no-such-app"),
+            None
+        );
     }
 
     #[test]

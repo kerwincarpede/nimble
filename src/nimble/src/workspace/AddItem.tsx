@@ -20,6 +20,7 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
   const { platform } = useHost();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => {
@@ -29,8 +30,11 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   return (
-    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), setOpen(false))}>
-      <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), trigger.current?.focus(), setOpen(false))}>
+      <button ref={trigger} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => {
+        trigger.current?.focus();
+        setOpen(!open);
+      }}>
         <Icon name="plus" />
         {label}
         <Icon name="down" />
@@ -39,6 +43,7 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
         <div className="pop right add-kinds" role="menu">
           {addChoices(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
             <button key={kind} type="button" role="menuitem" onClick={() => {
+              trigger.current?.focus();
               setOpen(false);
               onChoose(kind);
             }}>
@@ -137,7 +142,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
-            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus onChange={(e) => {
+            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
               setUrl(e.target.value);
               setProblem(null);
             }} />
@@ -164,7 +169,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       {head("Add a command")}
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
-        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus onChange={(e) => {
+        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
           setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
           setProblem(null);
         }} />
