@@ -48,6 +48,35 @@ export interface BarFrontApp {
   icon: string | null;
 }
 
+export type BenchMode = "activate" | "switch" | "restore";
+
+export type BenchState = "running" | "cancelling" | "finished" | "cancelled";
+
+export type BenchItemKind = "app" | "command" | "url" | "folder" | "other";
+
+export interface BenchProgress {
+  id: number;
+  sequence: number;
+  profileId: string;
+  profileName: string;
+  color?: number | null;
+  glyph?: string | null;
+  mode: BenchMode;
+  state: BenchState;
+  settled: number;
+  total: number;
+  failed: number;
+  unplaced: number;
+  unavailable: number;
+  layoutIssue: boolean;
+  currentLabel?: string | null;
+  currentKind?: BenchItemKind | null;
+  currentIcon?: string | null;
+  landingDesk?: string | null;
+  detail?: string | null;
+  durationMs: number;
+}
+
 export interface BarState {
   revision: number;
   display: BarDisplay;
@@ -55,6 +84,7 @@ export interface BarState {
   frontApp: BarFrontApp | null;
   panel: BarPanel | null;
   wing?: WingPresentation;
+  bench?: BenchProgress | null;
 }
 
 export interface WingPresentation {
@@ -134,6 +164,10 @@ export function barWingUpdate(presentation: number, width?: number): Promise<voi
   return invoke("bar_wing_update", { presentation, width });
 }
 
+export function barBenchExpand(expanded: boolean): Promise<void> {
+  return invoke("bar_bench_expand", { expanded });
+}
+
 export const BAR_FOCUS_EVENT = "bar://focus";
 
 export type BarFocusStart = "first" | "last" | "layout";
@@ -162,6 +196,12 @@ export const BAR_OPEN_WORKSPACES_EVENT = "bar://open-workspaces";
 
 export function barOpenWorkspaces(): Promise<void> {
   return invoke("bar_open_workspaces");
+}
+
+export const BAR_OPEN_BENCHES_EVENT = "bar://open-benches";
+
+export function barOpenBenches(profileId?: string): Promise<void> {
+  return invoke("bar_open_benches", profileId ? { profileId } : {});
 }
 
 export const BAR_OPEN_PAGE_EVENT = "bar://open-bar-page";

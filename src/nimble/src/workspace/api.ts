@@ -236,6 +236,7 @@ export interface WorkspaceResults {
 }
 
 export const ACTIVATION_EVENT = "workspace://activation";
+export const ACTIVITY_EVENT = "workspace://activity";
 
 export function workspace<K extends WorkspaceRequest["kind"]>(
   request: Extract<WorkspaceRequest, { kind: K }>,

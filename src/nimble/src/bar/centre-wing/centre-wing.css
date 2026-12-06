@@ -17,9 +17,12 @@
 }
 
 .centre-wing[data-notched] { --wing-camera: min(var(--wing-limit), calc(var(--bar-camera-width) + 16px)); }
-.centre-wing:not(:has(.bar-leading > *, .bar-trailing > *, nav > *)) {
+.centre-wing:not(:has(.bar-leading > *, .bar-trailing > *, nav > *, .bar-bench-fast-rim)) {
   visibility: hidden;
   inline-size: 1px;
+}
+.centre-wing:has(> .bar-bench-fast-rim) {
+  min-inline-size: min(var(--wing-limit), max(180px, calc(var(--bar-camera-width, 0px) + 48px)));
 }
 .centre-wing[data-preparing] { visibility: hidden; }
 .centre-wing-camera { grid-column: 2; background: var(--bar-bg); }

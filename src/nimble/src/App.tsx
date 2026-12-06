@@ -1,7 +1,7 @@
 import "./App.css";
 import { listen } from "@tauri-apps/api/event";
-import { BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { HostContext, type Host } from "./app/platform";
 import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
@@ -57,6 +57,8 @@ function App() {
   const textSize = useTextSize();
   const [focus, setFocus] = useState<LeaderFocus | null>(null);
   const [focusCount, setFocusCount] = useState(0);
+  const [focusBench, setFocusBench] = useState<{ id: string; request: number } | null>(null);
+  const focusBenchSeq = useRef(0);
 
   useEffect(() => {
     runtime({ kind: "platform" }).then((platform) => setHost((current) => ({ ...current, platform }))).catch(() => {});
@@ -90,6 +92,7 @@ function App() {
   }, []);
   const go = useCallback((next: View) => {
     setStart(null);
+    setFocusBench(null);
     remember("nimble.view", next);
     setView((current) => {
       if (current !== next) setFrom(ORDER.indexOf(next) > ORDER.indexOf(current) ? 14 : -14);
@@ -103,6 +106,14 @@ function App() {
       setSettings(null);
       go("live-workspaces");
     }, { target: "main" });
+    const stopBenches = listen<string | null>(BAR_OPEN_BENCHES_EVENT, ({ payload }) => {
+      setSettings(null);
+      go("workspaces");
+      if (payload) {
+        focusBenchSeq.current += 1;
+        setFocusBench({ id: payload, request: focusBenchSeq.current });
+      }
+    }, { target: "main" });
     const stopPage = listen(BAR_OPEN_PAGE_EVENT, () => {
       setSettings(null);
       go("live-workspaces");
@@ -111,6 +122,7 @@ function App() {
     }, { target: "main" });
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});
+      void stopBenches.then((unlisten) => unlisten()).catch(() => {});
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [go, host.platform]);
@@ -140,7 +152,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && host.platform !== "macos" ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && host.platform !== "macos" ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

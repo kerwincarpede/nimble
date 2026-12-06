@@ -1377,4 +1377,145 @@ describe("Parked bar windows", () => {
     expect(await screen.findByRole("main")).toBeInTheDocument();
     expect(barCalls.some(({ cmd }) => cmd === "ai_usage")).toBe(false);
   });
+
+  it("morphs the centre notch into circular-ring Bench progress, hands off its profileId, and keeps keyboard focus out of hidden slots", async () => {
+    const state = displayState(4, true, "capsules");
+    const calls = mockCommands({
+      bar_state: () => state,
+      bar_bench_expand: () => null,
+      bar_open_benches: () => null,
+    });
+    render(<BarWindow />);
+    const nav = await screen.findByRole("navigation", { name: "Workspaces" });
+    expect(nav).not.toHaveAttribute("data-bench");
+
+    await act(() => emit(BAR_STATE_EVENT, {
+      ...state,
+      revision: 2,
+      bench: {
+        id: 1,
+        sequence: 2,
+        profileId: "dev",
+        profileName: "Dev",
+        color: 6,
+        glyph: "diamond",
+        mode: "activate",
+        state: "running",
+        settled: 14,
+        total: 37,
+        failed: 0,
+        unplaced: 0,
+        unavailable: 0,
+        layoutIssue: false,
+        currentLabel: "pnpm dev",
+        currentKind: "command",
+        currentIcon: null,
+        landingDesk: "2",
+        detail: null,
+        durationMs: 900,
+      },
+    }));
+
+    expect(nav).toHaveAttribute("data-bench", "open");
+    expect(screen.getByText("pnpm dev")).toBeInTheDocument();
+    expect(screen.getByText("14 / 37")).toBeInTheDocument();
+    expect(screen.getByText("38%")).toBeInTheDocument();
+    expect(nav.querySelectorAll(".bar-workspace-row[inert]")).toHaveLength(2);
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: true } }));
+
+    await act(() => emit(BAR_STATE_EVENT, {
+      ...state,
+      revision: 3,
+      bench: {
+        id: 1,
+        sequence: 3,
+        profileId: "dev",
+        profileName: "Dev",
+        color: 6,
+        glyph: "diamond",
+        mode: "activate",
+        state: "finished",
+        settled: 35,
+        total: 37,
+        failed: 2,
+        unplaced: 0,
+        unavailable: 0,
+        layoutIssue: false,
+        currentLabel: null,
+        currentKind: null,
+        currentIcon: null,
+        landingDesk: "2",
+        detail: "Docker: not installed",
+        durationMs: 2100,
+      },
+    }));
+
+    expect(screen.getByText("2 problems")).toBeInTheDocument();
+    await act(() => emit(BAR_FOCUS_EVENT, "first"));
+    const details = screen.getByRole("button", { name: "Details ↗" });
+    expect(details).toHaveFocus();
+    fireEvent.click(details);
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_open_benches", payload: { profileId: "dev" } }));
+  });
+
+  it("shows the fast-run rim flash without expanding in Centre Wing and left-placed Workspaces", async () => {
+    const fastBench = {
+      id: 40,
+      sequence: 4,
+      profileId: "dev",
+      profileName: "Dev",
+      color: 6,
+      glyph: "diamond",
+      mode: "activate" as const,
+      state: "finished" as const,
+      settled: 2,
+      total: 2,
+      failed: 0,
+      unplaced: 0,
+      unavailable: 0,
+      layoutIssue: false,
+      currentLabel: null,
+      currentKind: null,
+      currentIcon: null,
+      landingDesk: "2",
+      detail: null,
+      durationMs: 120,
+    };
+
+    const wingState = { ...displayState(4, true, "centre-wing"), wing: { id: 1, appeared: true } };
+    const wingCalls = mockCommands({ bar_state: () => wingState, bar_bench_expand: () => null });
+    const wing = render(<BarWindow />);
+    await screen.findByRole("button", { name: "Workspace Code" });
+    await act(() => emit(BAR_STATE_EVENT, { ...wingState, revision: 2, bench: { ...fastBench, state: "running", settled: 0, durationMs: 0 } }));
+    await act(() => emit(BAR_STATE_EVENT, { ...wingState, revision: 3, bench: fastBench }));
+    expect(wing.container.querySelector(".centre-wing > .bar-bench-fast-rim")).not.toBeNull();
+    expect(wingCalls.some((call) => call.cmd === "bar_bench_expand")).toBe(false);
+    wing.unmount();
+
+    const { DEFAULT_PRESET, storedPreset } = await import("./preset");
+    const leftState = {
+      ...displayState(4, true, "capsules"),
+      display: { ...displayState(4, true, "capsules").display, preset: storedPreset({ ...DEFAULT_PRESET, wsPlace: "left" }) },
+    };
+    const leftCalls = mockCommands({ bar_state: () => leftState, bar_bench_expand: () => null });
+    const leftView = render(<BarWindow />);
+    await screen.findByRole("navigation", { name: "Workspaces" });
+    await act(() => emit(BAR_STATE_EVENT, { ...leftState, revision: 2, bench: { ...fastBench, id: 41, state: "running", settled: 0, durationMs: 0 } }));
+    await act(() => emit(BAR_STATE_EVENT, { ...leftState, revision: 3, bench: { ...fastBench, id: 41 } }));
+    expect(leftView.container.querySelector(".bar-workspaces-capsule > .bar-bench-fast-rim")).not.toBeNull();
+    expect(leftCalls.some((call) => call.cmd === "bar_bench_expand")).toBe(false);
+    leftView.unmount();
+
+    const emptyWidgets: BarWidgetSetting[] = [
+      "workspaces", "frontApp", "cpu", "memory", "ai", "battery", "volume", "clock",
+    ].map((id) => ({ id, enabled: false }));
+    const emptyWingState = { ...displayState(0, false, "centre-wing", emptyWidgets), wing: { id: 2, appeared: true } };
+    const emptyWingCalls = mockCommands({ bar_state: () => emptyWingState, bar_bench_expand: () => null });
+    const emptyWing = render(<BarWindow />);
+    await screen.findByRole("main");
+    await act(() => emit(BAR_STATE_EVENT, { ...emptyWingState, revision: 2, bench: { ...fastBench, id: 42, state: "running", settled: 0, durationMs: 0 } }));
+    await act(() => emit(BAR_STATE_EVENT, { ...emptyWingState, revision: 3, bench: { ...fastBench, id: 42 } }));
+    expect(emptyWing.container.querySelector(".centre-wing > .bar-bench-fast-rim")).not.toBeNull();
+    expect(emptyWingCalls.some((call) => call.cmd === "bar_bench_expand")).toBe(false);
+  });
 });

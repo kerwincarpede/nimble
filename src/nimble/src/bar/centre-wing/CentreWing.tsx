@@ -11,9 +11,10 @@ interface Props {
   notched: boolean;
   presentation?: WingPresentation;
   fold: number | null;
+  fastFlash?: number;
 }
 
-export function CentreWing({ leading, trailing, workspaces, limit, notched, presentation, fold }: Props) {
+export function CentreWing({ leading, trailing, workspaces, limit, notched, presentation, fold, fastFlash = 0 }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const animations = useRef<Animation[]>([]);
   const id = presentation?.id;
@@ -105,6 +106,9 @@ export function CentreWing({ leading, trailing, workspaces, limit, notched, pres
           </div>
         </div>
       </div>
+      {fastFlash > 0 && (
+        <span key={fastFlash} className="bar-bench-fast-rim bar-bench-fast-wing" aria-hidden="true" />
+      )}
     </div>
   );
 }

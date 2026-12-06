@@ -3,7 +3,9 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSP
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { NotchBenchProgress } from "./bench/NotchBenchProgress";
+import { useBenchNotch } from "./bench/useBenchNotch";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
 import { DeviceReadings } from "./device/deviceReadings";
@@ -37,7 +39,7 @@ function preloadPanel(id: BarPanelId) {
   else void import("./device/DevicePanel");
 }
 
-const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup";
+const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup, .bar-bench-details";
 const FOCUS_STOPS = `nav .bar-slot, ${WIDGET_STOPS}`;
 
 export default function BarWindow() {
@@ -182,8 +184,8 @@ function Bar() {
   });
 
   const stops = (includeWidgets: boolean) => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>(
-    includeWidgets ? FOCUS_STOPS : "nav .bar-slot",
-  ) ?? []);
+    includeWidgets ? FOCUS_STOPS : "nav .bar-slot, .bar-bench-details",
+  ) ?? []).filter((button) => !button.closest("[inert]"));
   const leave = () => {
     setKeyboard(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -287,7 +289,7 @@ function Bar() {
         return;
       }
       if (document.activeElement?.closest(".bar-panel")) return;
-      const buttons = Array.from(bar.current?.querySelectorAll<HTMLButtonElement>(FOCUS_STOPS) ?? []);
+      const buttons = stops(true);
       const start = payload === "first" ? buttons[0]
         : payload === "last" ? buttons[buttons.length - 1]
         : buttons.find((button) => button.hasAttribute("aria-current")) ?? buttons[0];
@@ -321,6 +323,18 @@ function Bar() {
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
   const activeState = state && !parked ? state : null;
+  const activeRail = activeState?.display.layout === "rail-left" || activeState?.display.layout === "rail-right";
+  const benchNotch = useBenchNotch(
+    activeState ? (activeState.bench ?? null) : undefined,
+    Boolean(activeState) && !activeRail,
+    Boolean(panel),
+    active.speed,
+  );
+  const openBenchDetails = () => {
+    const profileId = benchNotch.shown?.profileId;
+    benchNotch.closeNow();
+    run(barOpenBenches(profileId));
+  };
   const groups = activeState ? widgetGroups(activeState.display.widgets) : null;
   const activeWidgets = groups ? [...groups.left, ...groups.centre, ...groups.right] : [];
   const activeNotchTab = activeState?.display.layout === "notch-tab";
@@ -409,13 +423,32 @@ function Bar() {
         return activeState.frontApp && <FrontAppWidget key={id} app={activeState.frontApp} iconOnly={display.narrow || rail} />;
       }
       if (id !== "workspaces" || !workspaceContent) return null;
+      const benchInCentre = !workspacesLeft && Boolean(benchNotch.shown);
+      const benchOpen = benchInCentre && benchNotch.open;
       return (
         <nav key={id} data-panel-owner aria-label="Workspaces"
+          data-bench={benchOpen ? "open" : undefined}
+          data-bench-fast={benchNotch.fastFlash > 0 || undefined}
           className={workspacesLeft ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
-          <div className="bar-workspace-row">
+          <div className="bar-workspace-row" inert={benchOpen || undefined}>
             {workspaces.managing ? left : <span className="bar-status">{rail ? "Off" : "Window management is off"}</span>}
           </div>
-          {split && <div className="bar-workspace-row">{workspaces.managing && right}</div>}
+          {split && <div className="bar-workspace-row" inert={benchOpen || undefined}>{workspaces.managing && right}</div>}
+          {benchInCentre && benchNotch.shown && (
+            <NotchBenchProgress
+              bench={benchNotch.shown}
+              open={benchNotch.open}
+              nodeRef={benchNotch.nodeRef}
+              onPointerEnter={benchNotch.onPointerEnter}
+              onPointerLeave={benchNotch.onPointerLeave}
+              onFocus={benchNotch.onFocus}
+              onBlur={benchNotch.onBlur}
+              onOpenDetails={openBenchDetails}
+            />
+          )}
+          {benchNotch.fastFlash > 0 && (
+            <span key={benchNotch.fastFlash} className="bar-bench-fast-rim" aria-hidden="true" />
+          )}
           {capsuleLayout && !workspacesLeft && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
         </nav>
       );
@@ -455,6 +488,24 @@ function Bar() {
       </Suspense>
     );
 
+    const floatingBench = (workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent) && benchNotch.shown ? (
+      <div className="bar-bench-floating" data-open={String(benchNotch.open)}>
+        <NotchBenchProgress
+          bench={benchNotch.shown}
+          open={benchNotch.open}
+          nodeRef={benchNotch.nodeRef}
+          onPointerEnter={benchNotch.onPointerEnter}
+          onPointerLeave={benchNotch.onPointerLeave}
+          onFocus={benchNotch.onFocus}
+          onBlur={benchNotch.onBlur}
+          onOpenDetails={openBenchDetails}
+        />
+      </div>
+    ) : null;
+    const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && benchNotch.fastFlash > 0 ? (
+      <span key={benchNotch.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
+    ) : null;
+
     if (centreWing) {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
@@ -471,8 +522,10 @@ function Bar() {
               limit={display.wingLimit ?? 1}
               presentation={activeState.wing}
               fold={fold}
+              fastFlash={benchNotch.fastFlash}
             />
           </Suspense>
+          {floatingBench}
           {detail}
         </main>
       );
@@ -497,6 +550,8 @@ function Bar() {
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
           {groups.centre.filter((id) => id === "workspaces").map(widget)}
+          {barFastFlash}
+          {floatingBench}
           {problem}
           {detail}
         </main>
@@ -511,9 +566,11 @@ function Bar() {
             {problem}
           </div>
           {!workspacesLeft && groups.centre.map(widget)}
+          {barFastFlash}
           <div className="bar-trailing-track">
             <div className="bar-trailing" data-panel-owner>{capsules(rightIds, "right")}</div>
           </div>
+          {floatingBench}
           {detail}
         </main>
       );
@@ -526,11 +583,13 @@ function Bar() {
             {problem}
           </div>
           {groups.centre.map(widget)}
+          {barFastFlash}
           <div className="bar-trailing-track">
             <div className="bar-trailing" data-panel-owner>
               {rightWidgets}
             </div>
           </div>
+          {floatingBench}
           {detail}
         </main>
       );
