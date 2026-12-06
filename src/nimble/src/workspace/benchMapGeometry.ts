@@ -3,6 +3,18 @@ import { displayLabel, presetOf } from "./layouts";
 
 export const WINDOW_TITLE_HEIGHT = 16;
 
+export function closestSetup(layouts: SavedLayout[], connectedIds: string[]): number | null {
+  const connected = new Set(connectedIds);
+  const ranked = layouts.map((layout, index) => {
+    const saved = new Set(layout.displays);
+    const missing = [...saved].filter((id) => !connected.has(id)).length;
+    const extra = [...connected].filter((id) => !saved.has(id)).length;
+    return { index, distance: missing + extra };
+  }).sort((left, right) => left.distance - right.distance);
+  const [first, second] = ranked;
+  return first && first.distance !== second?.distance ? first.index : null;
+}
+
 export function displayGeometry(layout: SavedLayout, live: WorkspaceDisplay[]) {
   const known = layout.displays.map((id) => live.find((display) => display.id === id && display.workArea.width > 0 && display.workArea.height > 0));
   const exact = known.every(Boolean);

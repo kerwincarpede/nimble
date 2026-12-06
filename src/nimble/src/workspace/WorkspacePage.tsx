@@ -10,11 +10,13 @@ import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
 import { workspace, type Displays, type Profile } from "./api";
 import Arrange from "./Arrange";
+import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import { healthOf, needsAttention, useHealthChecks } from "./health";
 import Inspector from "./Inspector";
 import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
 import { duplicateProfile, metaLine, plural } from "./profile";
+import RunProgress from "./RunProgress";
 import { settledCount } from "./run";
 import { useActivation } from "./useActivation";
 import { useWorkspaces, workspacesSettled } from "./useWorkspaces";
@@ -38,7 +40,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const [selected, setSelected] = useState<string | null>(null);
   const [arrived, setArrived] = useState<string | null>(null);
   const [creating, setCreating] = useState<Start | null>(initialStart);
-  const [adjusting, setAdjusting] = useState(false);
+  const [adjusting, setAdjusting] = useState<{ setup?: number } | null>(null);
   const [compact, setCompact] = useState(() => window.innerWidth <= 1060);
   const [detailsFolded, setDetailsFolded] = useState(() => remembered("nimble.benches.detailsFolded") === "true");
   const foldDetails = (folded: boolean) => {
@@ -77,6 +79,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
   const runInProgress = run && (run.state === "running" || run.state === "cancelling");
+  const stopRun = () => { if (run) void activation.cancel(run.id); };
+  const hideRun = () => { if (run) setHiddenRun(run.id); };
   const runCount = runInProgress ? `${settledCount(run)}/${run.items.length}` : null;
   const attention = profiles.filter((profile) => profile.items.some((item) => needsAttention(health(item))));
 
@@ -133,7 +137,12 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   if (!profiles.length) {
     return (
       <>
+        {run && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
         <div className="emptyws">
+          {save.state !== "saved" && <>
+            <p className="wi-meta" role="status"><BenchSaveStatus save={save} /></p>
+            <BenchSaveRecovery save={save} onRetry={retry} onDiscard={() => void discard()} />
+          </>}
           <svg className="empty-art" viewBox="0 0 220 90" aria-hidden="true">
             <rect x="2" y="4" width="132" height="76" rx="6" fill="none" style={{ stroke: "var(--ink-3)" }} strokeWidth="1.5" />
             <rect x="146" y="30" width="72" height="50" rx="5" fill="none" style={{ stroke: "var(--ink-3)" }} strokeWidth="1.5" />
@@ -229,8 +238,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               onLaunch={() => void activation.activate(current.id, snapshot)}
               onSwitch={() => void activation.switchBench(current.id, snapshot)}
               onRearrange={() => void activation.restore(current.id, snapshot)}
-              onCancel={() => run && void activation.cancel(run.id)}
-              onDoneRun={() => run && setHiddenRun(run.id)}
+              onCancel={stopRun}
+              onDoneRun={hideRun}
               onDuplicate={() => {
                 const copy = duplicateProfile(current, profiles);
                 change((list) => [...list, copy]);
@@ -241,22 +250,21 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               onDelete={() => {
                 change((list) => list.filter(({ id }) => id !== current.id));
                 setSelected(null);
-                toast(`Deleted ${current.name}`, "info");
               }}
-              onAdjust={() => setAdjusting(true)}
+              onAdjust={(setup) => setAdjusting({ setup })}
               onShowLeader={onShowLeader}
             />
       )} />
       {dialog}
       {adjusting && current && (
-        <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(false)} footer={
+        <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(null)} footer={
           <>
             <span className="why"><Icon name="info" />Changes save as you go.</span>
-            <button type="button" className="btn ink" onClick={() => setAdjusting(false)}>Done</button>
+            <button type="button" className="btn ink" onClick={() => setAdjusting(null)}>Done</button>
           </>
         }>
           <div className="dlg-body">
-            <Arrange profile={current} displays={displays} deskNames={deskNames} onChange={profileChange} />
+            <Arrange profile={current} displays={displays} deskNames={deskNames} initialSetup={adjusting.setup} onChange={profileChange} />
           </div>
         </Dialog>
       )}

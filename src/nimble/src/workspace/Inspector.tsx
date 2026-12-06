@@ -14,12 +14,14 @@ import type { Activation, Displays, Profile, SavedLayout } from "./api";
 import { Adder, AddMenu } from "./AddItem";
 import BenchDetails from "./BenchDetails";
 import BenchMap, { type BenchSelection } from "./BenchMap";
+import { closestSetup } from "./benchMapGeometry";
 import { WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
 import BenchOrder from "./BenchOrder";
+import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import Plate from "./Plate";
 import {
-  appsOf, canRearrange, canRerunOnSwitch, duplicateName, metaLine, removeProfileItem, restoreProfileItem, toggleProfileRerun, type AddKind,
+  appsOf, canRearrange, canRerunOnSwitch, duplicateName, metaLine, moveItem, plural, removeProfileItem, restoreProfileItem, toggleProfileRerun, type AddKind,
 } from "./profile";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
@@ -54,21 +56,8 @@ interface Props {
   onDoneRun: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onAdjust: () => void;
+  onAdjust: (setup?: number) => void;
   onShowLeader: (focus: LeaderFocus) => void;
-}
-
-function saveText(save: SaveState): { text: string; bad: boolean } {
-  switch (save.state) {
-    case "saved":
-      return { text: "changes save as you go", bad: false };
-    case "saving":
-      return { text: "saving…", bad: false };
-    case "waiting":
-      return { text: `not saved yet: ${save.problem}`, bad: true };
-    case "failed":
-      return { text: `not saved: ${save.message}`, bad: true };
-  }
 }
 
 export default function Inspector(props: Props) {
@@ -86,12 +75,15 @@ export default function Inspector(props: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [pinnedHeight, setPinnedHeight] = useState(0);
-  const [chosenSetup, setChosenSetup] = useState<number | null>(null);
+  const [chosenSetup, setChosenSetup] = useState<string[] | null>(null);
   const layouts = (profile.layouts ?? []).filter((layout) => layout.platform === platform);
   const live = displays?.platform === platform ? displays.displays : [];
-  const setupIndex = chosenSetup ?? Math.max(0, layouts.findIndex((layout) => sameTopology(layout.displays, live.map(({ id }) => id))));
-  const layout = layouts[Math.min(setupIndex, layouts.length - 1)];
+  const runSetup = live.length && !displays?.unavailable ? closestSetup(layouts, live.map(({ id }) => id)) : null;
+  const explicitSetup = chosenSetup && layouts.find((layout) => sameTopology(layout.displays, chosenSetup));
+  const layout = explicitSetup || layouts[runSetup ?? 0];
+  const adjust = () => props.onAdjust(layout ? layouts.indexOf(layout) : undefined);
   const selectedItem = profile.items.find(({ id }) => id === selected?.itemId);
+  const sheetVisible = props.compact && (!!selectedItem || sheetOpen);
   const itemWindows = layout?.placements.filter(({ itemId }) => itemId === selectedItem?.id) ?? [];
   const placement = itemWindows.find(({ id }) => id === selected?.placementId) ?? itemWindows[0];
   const excluded = useExcludedApps(platform, profile.items);
@@ -109,7 +101,6 @@ export default function Inspector(props: Props) {
   const nameHintId = useId();
   const duplicate = duplicateName(profiles, name, profile.id);
   const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
-  const status = saveText(save);
   const mine = activation?.profileId === profile.id;
   const visibleRun = activation && (mine || activation.state === "running" || activation.state === "cancelling") ? activation : null;
   const keys = workspacePaths(config?.leaders ?? [], profile.id);
@@ -245,20 +236,25 @@ export default function Inspector(props: Props) {
           taken={appsOf(profile.items, platform)}
           onClose={() => setAdding(null)}
           onAdd={(item) => {
-            props.onChange({ ...profile, items: [...profile.items, item] });
+            props.onEdit((current) => ({ ...current, items: [...current.items, item] }));
             setAdding(null);
             toast(`Added ${item.label} to ${profile.name}`);
+          }}
+          onAddMany={(items) => {
+            props.onEdit((current) => ({ ...current, items: [...current.items, ...items] }));
+            setAdding(null);
+            toast(`Added ${plural(items.length, "app")} to ${profile.name}`);
           }}
         />} />
   );
   const arrangement = (
-      <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} excluded={excluded} selected={selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null} onSelect={revealDetails}
+      <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} runSetup={runSetup} excluded={excluded} selected={selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null} onSelect={revealDetails}
         expanded={mapExpanded} onExpand={setMapExpanded} layer={mapLayer} onLayer={setMapLayer}
         windowRef={(id, element) => { if (element) mapButtons.current.set(id, element); else mapButtons.current.delete(id); }}
         onSetup={(index) => {
-          setChosenSetup(index);
+          setChosenSetup(index === null ? null : layouts[index]?.displays ?? null);
           setSelected((before) => before && { itemId: before.itemId });
-        }} onAdjust={props.onAdjust} onShowOrder={() => {
+        }} onAdjust={adjust} onShowOrder={() => {
           orderHeading.current?.focus({ preventScroll: true });
           orderHeading.current?.scrollIntoView?.({ block: "start" });
         }} />
@@ -317,7 +313,7 @@ export default function Inspector(props: Props) {
             </h1>
           )}
           <p className="wi-meta" role="status">
-            {metaLine(profile, platform, wayland)} · <span className={status.bad ? "bad" : ""}><FileText text={status.text} /></span>
+            {metaLine(profile, platform, wayland)} · <BenchSaveStatus save={save} />
           </p>
         </div>
       </div>
@@ -334,22 +330,19 @@ export default function Inspector(props: Props) {
           <Icon name="rearrange" />
           Rearrange
         </button>
-        <Menu label={`More for ${profile.name}`} className="icon-btn" items={[
+        <Menu label={`More for ${profile.name}`} className="icon-btn" align="end" items={[
           { label: "Bench settings", icon: "config", onSelect: openSettings },
           { label: "Duplicate", icon: "copy", onSelect: props.onDuplicate },
-          { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: () => setDeleting(true) },
+          { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: () => { setSelected(null); setSheetOpen(false); setDeleting(true); } },
         ]}><Icon name="more" /></Menu>
       </div>
       </header>
       {visibleRun && <div className="bench-run-area"><RunProgress key={visibleRun.id} activation={visibleRun} profile={mine ? profile : undefined}
         busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} /></div>}
       </div>
-      <div className="wi-scroll">
+      <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
       {props.warning && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.warning} /></p>}
-      {(save.state === "failed" || save.state === "waiting") && <div className="row">
-        {save.state === "failed" && <button type="button" className="btn sm" onClick={props.onRetrySave}>Retry save</button>}
-        <button type="button" className="btn sm ghost" onClick={props.onDiscardEdits}>Discard unsaved edits</button>
-      </div>}
+      <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
         <div className="confirm" role="alert">
           <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working." : "This can't be undone."}</p>
@@ -365,7 +358,7 @@ export default function Inspector(props: Props) {
     </section>
     } second={
       <aside className={`bench-details${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
-        hidden={props.compact && !selectedItem && !sheetOpen} aria-label={selectedItem ? "Item details" : "Bench details"}
+        hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench details"}
         style={props.compact ? { "--bench-pinned-height": `${pinnedHeight}px` } as CSSProperties : undefined}
         onKeyDown={(event) => {
           if (event.key === "Escape" && (props.compact || selectedItem)) {
@@ -384,8 +377,13 @@ export default function Inspector(props: Props) {
           onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
           onTarget={(targetPlatform, target, label) => setTarget(selectedItem, targetPlatform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
           onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
-          onRemove={() => removeItem(selectedItem)} onClose={closeDetails} onAdjust={props.onAdjust}
-          onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} />
+          onRemove={() => removeItem(selectedItem)} onClose={closeDetails} onAdjust={adjust}
+          onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
+          onMove={(end) => props.onEdit((current) => {
+            const from = current.items.findIndex(({ id }) => id === selectedItem.id);
+            const to = end === "first" ? 0 : current.items.length - 1;
+            return { ...current, items: moveItem(current.items, from, to) };
+          })} />
         : <>
           <section className="wi-sec" aria-label="Bench settings">
             <h2 ref={settingsHeading} tabIndex={-1} className="bench-section-title">When it finishes</h2>

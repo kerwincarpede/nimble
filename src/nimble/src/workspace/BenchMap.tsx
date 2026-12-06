@@ -6,7 +6,7 @@ import { useToast } from "../app/toast";
 import { AppTile } from "../runtime/TargetFields";
 import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
-import { displayGeometry, placementLabel, positionName, rectStyle, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMap";
+import { displayGeometry, placementLabel, positionName, rectStyle, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
 import { ambiguousPlacements, layoutTopologyLabel, mergeCapturedWindows, sameAppIdentity, sameTopology } from "./layouts";
 import { plural, targetSummary } from "./profile";
@@ -26,6 +26,7 @@ interface MapProps {
   displays: Displays | null;
   layouts: SavedLayout[];
   layout?: SavedLayout;
+  runSetup: number | null;
   excluded: ExcludedApps;
   selected: BenchSelection | null;
   onSelect: (selection: BenchSelection) => void;
@@ -108,7 +109,7 @@ function WindowDrawing({ screen, windows, selected, onChoose, onStack, windowRef
   );
 }
 
-export default function BenchMap({ profile, platform, wayland, displays, layouts, layout, excluded, selected, onSelect, onSetup, onAdjust, onShowOrder, expanded, onExpand, layer, onLayer, windowRef }: MapProps) {
+export default function BenchMap({ profile, platform, wayland, displays, layouts, layout, runSetup, excluded, selected, onSelect, onSetup, onAdjust, onShowOrder, expanded, onExpand, layer, onLayer, windowRef }: MapProps) {
   const { change } = useWorkspaces();
   const toast = useToast();
   const id = useId();
@@ -119,6 +120,11 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   const [assignments, setAssignments] = useState(false);
   const live = displays?.platform === platform ? displays.displays : [];
   const connected = live.map((display) => display.id);
+  const runLayout = runSetup === null ? undefined : layouts[runSetup];
+  const layoutUse = (setup: SavedLayout, index: number) => {
+    if (index !== runSetup) return "Saved preview";
+    return sameTopology(setup.displays, connected) ? "Connected now" : "Closest setup for runs";
+  };
   const apps = profile.items.filter((item) => item.targets[platform].type === "app");
   const byId = new Map(apps.map((item) => [item.id, item]));
   const ambiguous = layout ? ambiguousPlacements(profile, layout) : new Set<string>();
@@ -195,7 +201,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           <label className="field">
             <span className="label">Display setup</span>
             <select value={layout ? layouts.indexOf(layout) : ""} onChange={(event) => { onLayer(null); onSetup(Number(event.target.value)); }}>
-              {layouts.map((setup, index) => <option key={index} value={index}>{layoutTopologyLabel(setup, live)} · {sameTopology(setup.displays, connected) ? "Connected now" : "Saved preview"}</option>)}
+              {layouts.map((setup, index) => <option key={index} value={index}>{layoutTopologyLabel(setup, live)} · {layoutUse(setup, index)}</option>)}
             </select>
           </label>
           {layers.length > 1 && <label className="field">
@@ -207,6 +213,9 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           </label>}
         </div>}
         {displays?.unavailable && <p className="sub"><FileText text={displays.unavailable} /></p>}
+        {layouts.length > 0 && connected.length > 0 && !displays?.unavailable && !runLayout &&
+          <p className="sub">Multiple saved setups match these displays equally. Save a setup for the connected displays to use it in a run.</p>}
+        {runLayout && layout !== runLayout && <p className="sub">Runs use {layoutTopologyLabel(runLayout, live)} with these displays connected.</p>}
         {geometry && layout && (
           <>
             <div className="map-board bench-map-board" aria-label="Display layout">
@@ -252,7 +261,6 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
             setCapture(null);
             onExpand(true);
             onSetup(null);
-            toast(`Saved ${plural(selectedWindows.size, "chosen window")}`);
           }}>Save chosen windows</button></>
       }><div className="dlg-body"><CaptureWindows open={capture} chosen={selectedWindows} onChoose={setSelectedWindows} assignments={assignments} onAssignments={setAssignments} /></div></Dialog>}
     </section>

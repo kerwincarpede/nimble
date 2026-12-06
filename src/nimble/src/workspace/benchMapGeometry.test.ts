@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { Placement, SavedLayout, WorkspaceDisplay } from "./api";
-import { displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMap";
+import { closestSetup, displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 
 function slot(id: string, x: number, y: number, width: number, height: number): Placement {
   return { id, itemId: id, title: "", displayId: "laptop", rect: { x, y, width, height } };
 }
 
 describe("Bench map", () => {
+  it("ranks display setups by missing and extra displays and rejects ties", () => {
+    const single: SavedLayout = { platform: "macos", displays: ["built-in"], placements: [] };
+    const withStudio = { ...single, displays: ["built-in", "studio"] };
+    const externalOnly = { ...single, displays: ["external"] };
+    expect(closestSetup([externalOnly, withStudio, single], ["built-in"])).toBe(2);
+    expect(closestSetup([externalOnly, withStudio], ["built-in"])).toBe(1);
+    expect(closestSetup([withStudio, { ...single, displays: ["built-in", "external"] }], ["built-in"])).toBeNull();
+    expect(closestSetup([], ["built-in"])).toBeNull();
+  });
+
   it("keeps relative position, scale and aspect ratios for connected displays", () => {
     const displays: WorkspaceDisplay[] = [
       { id: "portrait", name: "Portrait", primary: false, workArea: { x: -900, y: -300, width: 900, height: 1800 } },

@@ -35,17 +35,19 @@ interface PickerProps {
   title: string;
   taken?: AppId[];
   onPick: (name: string, app: AppId) => void;
+  onPickMany?: (apps: InstalledApp[]) => void;
   onClose: () => void;
   note?: (app: InstalledApp) => string | undefined;
   manualEntry?: boolean;
   searchLabel?: string;
 }
 
-export function AppPicker({ platform, title, taken = [], onPick, onClose, note, manualEntry = true, searchLabel = "Search apps" }: PickerProps) {
+export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onClose, note, manualEntry = true, searchLabel = "Search apps" }: PickerProps) {
   const apps = useInstalledApps();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
   const [manual, setManual] = useState(false);
+  const [picked, setPicked] = useState<InstalledApp[]>([]);
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -58,6 +60,16 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
   const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(q));
   const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
+  const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));
+  const choose = (app: InstalledApp) => {
+    if (!onPickMany) {
+      onPick(app.name, app.app);
+      return;
+    }
+    if (isTaken(app)) return;
+    setPicked((before) => before.some((other) => sameAppIdentity(other.app, app.app))
+      ? before.filter((other) => !sameAppIdentity(other.app, app.app)) : [...before, app]);
+  };
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step && shown.length) {
@@ -68,7 +80,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
     } else if (event.key === "Enter" && highlighted >= 0) {
       event.preventDefault();
       const app = shown[highlighted];
-      if (!isTaken(app)) onPick(app.name, app.app);
+      if (!isTaken(app)) choose(app);
     }
   };
   const addManual = () => {
@@ -78,7 +90,16 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
       setProblem(issue ?? "Give the app a name.");
       return;
     }
-    onPick(name.trim(), app);
+    if (onPickMany && isTaken({ name, app })) {
+      setProblem("This app is already in the Bench.");
+      return;
+    }
+    choose({ name: name.trim(), app });
+    if (onPickMany) {
+      setProblem(null);
+      setId("");
+      setName("");
+    }
   };
   return (
     <div className="adder" ref={root}>
@@ -105,7 +126,8 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
           const word = added ? "Added" : note?.(app);
           return (
             <li key={`${app.name}-${appIdText(app.app)}`}>
-              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`} onClick={() => onPick(app.name, app.app)}>
+              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+                aria-pressed={onPickMany && !added ? isPicked(app) : undefined} onClick={() => choose(app)}>
                 <AppTile name={app.name} size={24} />
                 <span>{app.name}</span>
                 {word && <small>{word}</small>}
@@ -128,9 +150,21 @@ export function AppPicker({ platform, title, taken = [], onPick, onClose, note, 
             <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="row">
-            <button type="button" className="btn ink" onClick={addManual}>Add app</button>
+            <button type="button" className="btn ink" onClick={addManual}>{onPickMany ? "Select app" : "Add app"}</button>
             {problem && <p className="msg bad" role="alert">{problem}</p>}
           </div>
+        </div>
+      )}
+      {onPickMany && (
+        <div className="app-picker-batch">
+          {picked.length > 0 && <ul aria-label="Selected apps" className="row">
+            {picked.map((app) => <li key={appIdText(app.app)}>
+              <button type="button" className="btn sm ghost" aria-label={`Remove ${app.name} from selection`} onClick={() => choose(app)}>{app.name}<Icon name="x" /></button>
+            </li>)}
+          </ul>}
+          <div><button type="button" className="btn ink" disabled={!picked.length} onClick={() => onPickMany(picked)}>
+            {picked.length ? `Add ${picked.length} ${picked.length === 1 ? "app" : "apps"}` : "Add selected apps"}
+          </button></div>
         </div>
       )}
     </div>
@@ -161,9 +195,10 @@ interface FieldsProps {
   onChange: (target: Target, pickedName?: string) => void;
   typeChoice?: boolean;
   platformLabel?: string;
+  browseHere?: boolean;
 }
 
-export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)` }: FieldsProps) {
+export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
   const problem = targetProblem(target, platform);
@@ -205,8 +240,8 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: e.target.value } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
-          {!picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
-          {picking && (
+          {browseHere && !picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
+          {browseHere && picking && (
             <div className="wide">
               <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app) => {
                 onChange({ type: "app", app }, name);
@@ -221,9 +256,9 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           <label htmlFor={`${ids}-folder`}>Folder{typeChoice ? "" : ` on ${label}`}</label>
           <div className="row nowrap">
             <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => onChange({ type: "folder", path: e.target.value })} />
-            <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
+            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
               Choose folder…
-            </button>
+            </button>}
           </div>
         </div>
       )}

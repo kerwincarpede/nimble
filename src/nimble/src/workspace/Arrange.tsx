@@ -86,16 +86,17 @@ interface ArrangeProps {
   profile: Profile;
   displays: Displays | null;
   deskNames?: string[] | null;
+  initialSetup?: number;
   onChange: (profile: Profile, options?: { quiet?: boolean }) => void;
 }
 
-export default function Arrange({ profile, displays, deskNames = null, onChange }: ArrangeProps) {
+export default function Arrange({ profile, displays, deskNames = null, initialSetup, onChange }: ArrangeProps) {
   const { platform, wayland } = useHost();
   const openAppRules = useOpenAppRules();
   const layouts = profile.layouts ?? [];
   const mine = layouts.map((layout, index) => ({ layout, index })).filter(({ layout }) => layout.platform === platform);
   const connectedIds = displays?.displays.map((display) => display.id) ?? [];
-  const [setup, setSetup] = useState(() => Math.max(0, mine.findIndex(({ layout }) => sameTopology(layout.displays, connectedIds))));
+  const [setup, setSetup] = useState(() => initialSetup ?? Math.max(0, mine.findIndex(({ layout }) => sameTopology(layout.displays, connectedIds))));
   const [selected, setSelected] = useState<string | null>(null);
   const current = mine[Math.min(setup, mine.length - 1)] ?? null;
   const placement = current?.layout.placements.find(({ id }) => id === selected) ?? null;

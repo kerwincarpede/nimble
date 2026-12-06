@@ -46,10 +46,11 @@ interface AdderProps {
   kind: AddKind;
   taken: AppId[];
   onAdd: (action: Action) => void;
+  onAddMany?: (actions: Action[]) => void;
   onClose: () => void;
 }
 
-export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
+export function Adder({ kind, taken, onAdd, onAddMany, onClose }: AdderProps) {
   const { platform } = useHost();
   const ids = useId();
   const [path, setPath] = useState("");
@@ -57,7 +58,8 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
   const [name, setName] = useState("");
   const [command, setCommand] = useState(newShellCommand());
   const [problem, setProblem] = useState<string | null>(null);
-  const add = (label: string, target: Target) => onAdd({ id: crypto.randomUUID(), label, targets: { ...unavailableTargets(), [platform]: target } });
+  const toAction = (label: string, target: Target): Action => ({ id: crypto.randomUUID(), label, targets: { ...unavailableTargets(), [platform]: target } });
+  const add = (label: string, target: Target) => onAdd(toAction(label, target));
   const head = (title: string) => (
     <div className="adder-head">
       <b>{title}</b>
@@ -66,7 +68,9 @@ export function Adder({ kind, taken, onAdd, onClose }: AdderProps) {
   );
 
   if (kind === "app") {
-    return <AppPicker platform={platform} title="Choose an app" taken={taken} onClose={onClose} onPick={(label, app) => add(label, { type: "app", app })} />;
+    return <AppPicker platform={platform} title={onAddMany ? "Choose apps" : "Choose an app"} taken={taken} onClose={onClose}
+      onPick={(label, app) => add(label, { type: "app", app })}
+      onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
   }
   if (kind === "folder") {
     const submit = () => {

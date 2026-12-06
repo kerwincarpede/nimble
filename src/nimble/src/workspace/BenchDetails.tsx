@@ -5,7 +5,7 @@ import { TargetFields } from "../runtime/TargetFields";
 import { PLATFORMS, PLATFORM_NAMES, type Action, type Platform, type Target } from "../runtime/types";
 import type { Displays, Placement, Profile, SavedLayout } from "./api";
 import { BenchItemTile } from "./BenchOrder";
-import { displayGeometry, placementLabel, rectStyle } from "./benchMap";
+import { displayGeometry, placementLabel, rectStyle } from "./benchMapGeometry";
 import { PlacementDestination } from "./Destinations";
 import type { Health } from "./health";
 import { ambiguousPlacements, connectedSetup, LAYOUT_PRESETS } from "./layouts";
@@ -36,6 +36,8 @@ interface Props {
   onAdjust: () => void;
   onShowOrder: () => void;
   onShowMap: (placementId: string) => void;
+  orderFiltered: boolean;
+  onMove: (end: "first" | "last") => void;
 }
 
 function WindowPreview({ layout, placement, displays, excluded }: { layout: SavedLayout; placement: Placement; displays: Displays | null; excluded: boolean }) {
@@ -120,6 +122,7 @@ export default function BenchDetails({ heading, ...props }: Props) {
   const id = useId();
   const target = item.targets[platform];
   const reruns = profile.rerunOnSwitch?.includes(item.id) ?? false;
+  const index = profile.items.findIndex(({ id }) => id === item.id);
   const titleProblem = props.layout && placement && ambiguousPlacements(profile, props.layout).has(placement.id);
   return (
     <>
@@ -145,11 +148,20 @@ export default function BenchDetails({ heading, ...props }: Props) {
         <details className="bench-other-targets">
           <summary>Other computers</summary>
           {PLATFORMS.filter((other) => other !== platform).map((other) => (
-            <TargetFields key={other} target={item.targets[other]} platform={other} platformLabel={PLATFORM_NAMES[other]}
+            <TargetFields key={other} target={item.targets[other]} platform={other} platformLabel={PLATFORM_NAMES[other]} browseHere={false}
               onChange={(next) => props.onTarget(other, next)} />
           ))}
         </details>
       </section>
+      {profile.items.length > 1 && <section className="wi-sec" aria-label="Opening order">
+        <h3 className="bench-section-title">Opening order</h3>
+        <p className="sub" role="status">Position {index + 1} of {profile.items.length}</p>
+        {props.orderFiltered && <p className="sub">Clear the search to reorder.</p>}
+        <div className="row">
+          <button type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => props.onMove("first")}>Move to first</button>
+          <button type="button" className="btn sm" disabled={props.orderFiltered || index === profile.items.length - 1} onClick={() => props.onMove("last")}>Move to last</button>
+        </div>
+      </section>}
       <div className="row spread">
         <button type="button" className="btn sm" onClick={props.onShowOrder}>Show in order</button>
         <button type="button" className="btn sm danger" onClick={props.onRemove}>Remove item</button>

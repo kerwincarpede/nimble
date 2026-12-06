@@ -3,7 +3,7 @@ import { Grip, Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
 import { PLATFORM_NAMES, type Action, type Platform, type Target } from "../runtime/types";
 import type { Displays, Profile, SavedLayout } from "./api";
-import { placementLabel } from "./benchMap";
+import { placementLabel } from "./benchMapGeometry";
 import type { Health } from "./health";
 import { canRerunOnSwitch, TARGET_ICONS, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";

@@ -101,21 +101,21 @@ export function useWorkspaceStore(): Workspaces {
       if (shown.current === next) {
         shown.current = saved.config.profiles;
         setProfiles(saved.config.profiles);
+        if (!timer.current && !again.current) setSave({ state: "saved" });
       }
-      setSave({ state: "saved" });
     } catch (reason) {
-      setSave({ state: "failed", message: String(reason) });
       const fresh = await workspace({ kind: "load" }).catch(() => null);
       if (fresh && fresh.folder === base.folder && JSON.stringify(fresh.config.profiles) === JSON.stringify(base.config.profiles)) {
         latest.current = { ...fresh, config: base.config };
         setSnapshot(latest.current);
       }
+      if (!timer.current && !again.current) setSave({ state: "failed", message: String(reason) });
     } finally {
       busy.current = false;
     }
     if (again.current) {
       again.current = false;
-      flushAgain.current();
+      if (!timer.current) flushAgain.current();
     }
   }, []);
 
@@ -131,9 +131,10 @@ export function useWorkspaceStore(): Workspaces {
       clearTimeout(timer.current);
       if (options.quiet) {
         timer.current = setTimeout(() => void flush(), QUIET_MS);
-        setSave((current) => (current.state === "saving" ? current : { state: "saving" }));
+        setSave({ state: "saving" });
       } else {
         timer.current = undefined;
+        if (busy.current) setSave({ state: "saving" });
         void flush();
       }
     },

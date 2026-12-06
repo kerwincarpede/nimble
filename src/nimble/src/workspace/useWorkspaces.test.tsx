@@ -138,6 +138,35 @@ describe("useWorkspaceStore", () => {
     expect(result.current.save).toEqual({ state: "saved" });
   });
 
+  it("stays pending when a save finishes ahead of a newer quiet edit", async () => {
+    const pending: Array<() => void> = [];
+    const { result, saves } = await loadedStore({
+      save: (request) => new Promise((resolve) => {
+        pending.push(() => resolve(echo(request)));
+      }),
+    });
+    vi.useFakeTimers();
+
+    act(() => result.current.change(rename("First")));
+    await act(async () => {});
+    expect(saves()).toHaveLength(1);
+    act(() => result.current.change(rename("Latest"), { quiet: true }));
+    await act(async () => pending[0]());
+
+    expect(result.current.snapshot?.config.profiles[0].name).toBe("First");
+    expect(result.current.profiles[0].name).toBe("Latest");
+    expect(result.current.save).toEqual({ state: "saving" });
+    await act(() => vi.advanceTimersByTimeAsync(449));
+    expect(saves()).toHaveLength(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(saves()[1]).toMatchObject({ basedOn: "rev-1+", config: { profiles: [{ name: "Latest" }] } });
+    expect(result.current.save).toEqual({ state: "saving" });
+    await act(async () => pending[1]());
+    expect(result.current.snapshot?.config.profiles[0].name).toBe("Latest");
+    expect(result.current.save).toEqual({ state: "saved" });
+  });
+
   it("holds back an invalid profile, shown with its problem, until it is fixed", async () => {
     const { result, saves } = await loadedStore();
     act(() => result.current.change(rename("  ")));
