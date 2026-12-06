@@ -26,6 +26,8 @@ import { useAutosave } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
 import { openConfigFile } from "../runtime/editor";
 import FileText from "../app/FileText";
+import WorkspaceLayerPage, { type WorkspaceLayerDraft, type WorkspaceLayerDraftState } from "./WorkspaceLayerPage";
+import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME } from "./workspaceLayerModel";
 import "./leader.css";
 
 export interface LeaderFocus {
@@ -39,7 +41,7 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
   { kind: "menu", title: "Menu", text: "Holds more items behind one key", icon: "menu" },
 ];
 
-export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
+export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
   const { platform, wayland } = useHost();
   const { config, saved, status, edit, dirty, recoveredFrom, error } = useLeaders();
   const broken = !!recoveredFrom || !!error?.includes("Nimble saves nothing");
@@ -49,6 +51,8 @@ export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
   const band = useBand();
   const leaders = config?.leaders ?? [];
   const [leaderId, setLeaderId] = useState<string | null>(focus?.leaderId ?? null);
+  const localWorkspaceDraft = useState<WorkspaceLayerDraft | null>(null);
+  const showingWorkspaceLayer = leaderId === WORKSPACE_LAYER_ID;
   const [selected, setSelected] = useState<string[] | "root">(focus?.keys ?? "root");
   const [level, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
   const [direction, setDirection] = useState(0);
@@ -290,6 +294,10 @@ export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
           </div>
           <p className="lp-sub">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
           {recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>}
+          <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer || undefined} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
+            <span className="kc sm"><Icon name="key" /></span>
+            <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{(workspaceLayerDraft ?? localWorkspaceDraft)[0] ? "Unsaved changes" : "Built in"}</small></span>
+          </button>
           {(leaders.length > 0 || hyperConfigured) && (
             <div className="leaders-stack">
               <ul className="leaders" aria-label="Leaders">
@@ -297,8 +305,8 @@ export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
                   const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status);
                   const active = other.trigger.mode === "hyper" ? status?.hyper?.active : !!other.trigger.key && !problem;
                   return (
-                    <li key={other.id} className={`ldr-row${other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
-                      <button type="button" className={`ldr${other.id === leader?.id ? " sel" : ""}`} aria-current={other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
+                    <li key={other.id} className={`ldr-row${!showingWorkspaceLayer && other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
+                      <button type="button" className={`ldr${!showingWorkspaceLayer && other.id === leader?.id ? " sel" : ""}`} aria-current={!showingWorkspaceLayer && other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
                         <kbd className={`kc sm${other.trigger.mode === "hyper" ? " hyper-keycap" : other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? <HyperMark size={24} /> : other.trigger.key ? keyLabel(other.trigger.key, platform) : "—"}</kbd>
                         <span className="ldr-txt">
                           <b>{other.name || "Unnamed"}</b>
@@ -369,7 +377,7 @@ export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
         </aside>
       } second={
         <section className="lc-centre" aria-label="Keyboard map">
-          {leader ? (
+          {showingWorkspaceLayer ? <WorkspaceLayerPage leaders={leaders} onLeader={chooseLeader} draftState={workspaceLayerDraft ?? localWorkspaceDraft} /> : leader ? (
             <KeyboardMap
               leader={leader}
               leaders={leaders}
@@ -402,8 +410,8 @@ export default function LeaderPage({ focus }: { focus: LeaderFocus | null }) {
           )}
         </section>
       } />
-      {leader && <BandSplit band={band} />}
-      {leader && (
+      {leader && !showingWorkspaceLayer && <BandSplit band={band} />}
+      {leader && !showingWorkspaceLayer && (
         <PanelRow panel="inspector" first={
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">

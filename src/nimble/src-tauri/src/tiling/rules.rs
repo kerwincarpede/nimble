@@ -316,10 +316,36 @@ impl From<&str> for ShortcutValue {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShortcutConfig {
     pub direct: std::collections::BTreeMap<String, ShortcutValue>,
     pub service: std::collections::BTreeMap<String, String>,
+    pub workspace_layer: crate::leader::workspace_layer::WorkspaceLayer,
+}
+
+impl ShortcutConfig {
+    fn validate_workspace_layer(&self) -> Result<(), String> {
+        let layer = &self.workspace_layer;
+        layer.validate()?;
+        if layer.items.is_empty() {
+            return Ok(());
+        }
+        let used = self
+            .direct
+            .keys()
+            .filter_map(|key| crate::leader::shortcut::parse(key).ok())
+            .map(|key| key.id())
+            .collect::<std::collections::BTreeSet<_>>();
+        for item in &layer.items {
+            let key = layer.shortcut(item.key())?;
+            if used.contains(&key.id()) {
+                return Err(format!(
+                    "{key} is already a direct shortcut. Pick another Workspace shortcut."
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
@@ -435,6 +461,7 @@ impl TilingConfig {
         config.exclude = tables.pop().unwrap_or_default();
         config.float = tables.pop().unwrap_or_default();
         config.problems = problems;
+        config.shortcuts.validate_workspace_layer()?;
         Ok(config)
     }
 

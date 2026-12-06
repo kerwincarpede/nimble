@@ -1,6 +1,7 @@
 import type { WorkspaceLayout } from "./api";
 import type { ZoneLayout, ZoneSettings } from "./zones/presets";
 import { displayLabel } from "./presentation";
+import type { MenuItem } from "../leader/types";
 
 export type InnerGap = number | { horizontal?: number; vertical?: number };
 
@@ -10,6 +11,14 @@ export const SIDES: Side[] = ["top", "bottom", "left", "right"];
 export type OuterGap = number | Partial<Record<Side, number>>;
 
 export type ShortcutValue = string | { run: string };
+
+export type WorkspaceModifier = "Alt" | "Control" | "Super";
+
+export interface WorkspaceLayer {
+  enabled: boolean;
+  modifier: WorkspaceModifier;
+  items: MenuItem[];
+}
 
 export interface DisplayRule extends ZoneSettings {
   id?: string;
@@ -29,7 +38,7 @@ export interface TilingSettings extends ZoneSettings {
   animation?: { retile?: boolean; duration?: number; easing?: Easing; [field: string]: unknown };
   displays?: DisplayRule[];
   float?: unknown[];
-  shortcuts?: { direct?: Record<string, ShortcutValue>; service?: Record<string, string>; [field: string]: unknown };
+  shortcuts?: { direct?: Record<string, ShortcutValue>; service?: Record<string, string>; workspaceLayer?: Partial<WorkspaceLayer>; [field: string]: unknown };
   hooks?: { deskChanged?: string; focusChanged?: string; [field: string]: unknown };
   [field: string]: unknown;
 }

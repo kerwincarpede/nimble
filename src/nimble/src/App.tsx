@@ -15,6 +15,7 @@ import { useUpdates } from "./app/useUpdates";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
+import type { WorkspaceLayerDraft } from "./leader/WorkspaceLayerPage";
 import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed } from "./onboarding/dismissed";
@@ -41,6 +42,7 @@ function App() {
   const workspaces = useWorkspaceStore();
   const landed = useLanded();
   const leaders = useLeaderStore();
+  const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
   const [view, setView] = useState<View>(() => ORDER.find((view) => view === remembered("nimble.view")) ?? "live-workspaces");
   const [rulesRequest, setRulesRequest] = useState(0);
   const [from, setFrom] = useState(0);
@@ -133,12 +135,12 @@ function App() {
         <LeadersContext.Provider value={leaders}>
           <OpenSettingsContext.Provider value={openSettings}>
           <OpenAppRulesContext.Provider value={openAppRules}>
-          <div className={`app${leaders.dirty ? " dirty" : ""}`}>
+          <div className={`app${leaders.dirty || workspaceLayerDraft[0] ? " dirty" : ""}`}>
             <ToastProvider>
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && host.platform !== "macos" ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} /> : <LeaderPage key={focusCount} focus={focus} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && host.platform !== "macos" ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

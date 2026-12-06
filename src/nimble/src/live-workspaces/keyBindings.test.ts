@@ -135,6 +135,15 @@ describe("suggested keys and digits", () => {
     expect(digitsOutOfOrder(renumbered, ["Code", "Web", "Mail"])).toBe(false);
     const blocked = renumber(keys({ "Alt+2": "workspace-switch Code", "Alt+1": "focus left" }), ["Code"]);
     expect(blocked.settings.shortcuts?.direct).toEqual({ "Alt+1": "focus left", "Alt+2": "workspace-switch Code" });
+    const original = { "Alt+2": "workspace-switch Code", "Alt+3": "workspace-switch Mail" };
+    const layer = renumber({ shortcuts: { direct: original, workspaceLayer: {
+      items: [{ type: "submenu", key: "1", label: "Tools", items: [] }],
+    } } }, ["Code", "Mail"]);
+    expect(layer.settings.shortcuts?.direct).toEqual(original);
+    expect(layer.skipped).toMatchObject([
+      { chord: "Alt+1", skipped: "Used by an action in Workspace shortcuts." },
+      { chord: "Alt+2", skipped: "Already switches to Code." },
+    ]);
     expect(blocked.skipped[0].skipped).toBe("Already focuses the window to the left.");
   });
 

@@ -311,8 +311,9 @@ pub async fn handle<R: Runtime>(
             check_leader_revision,
         } => {
             let store = state.store();
+            let tiling_keys = check_leader_revision && namespace == "tiling";
             let revision = blocking(move || {
-                if check_leader_revision && namespace == "tiling" {
+                if tiling_keys {
                     store.save_tiling_with_leader_revision(value, &based_on)
                 } else {
                     store.save_namespace(&namespace, value, &based_on)
@@ -320,6 +321,9 @@ pub async fn handle<R: Runtime>(
             })
             .await?
             .map_err(|e| e.to_string())?;
+            if tiling_keys {
+                announce_change(app, &revision);
+            }
             Ok(json!({ "revision": revision }))
         }
         RuntimeRequest::Revision => {

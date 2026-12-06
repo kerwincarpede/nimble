@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
@@ -7,7 +6,6 @@ import { useInstalledApps } from "../workspace/apps";
 import PanelRow from "../leader/PanelRow";
 import WorkspaceRail, { type RailEntry } from "./WorkspaceRail";
 import { remember, remembered } from "../leader/storage";
-import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { openConfigFile } from "../runtime/editor";
 import { useToast } from "../app/toast";
 import AppRulesPanel from "./AppRules";
@@ -23,6 +21,7 @@ import SpacingSetup from "./SpacingSetup";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
 import WorkspaceInspector, { WorkspaceStatus } from "./WorkspaceInspector";
 import { useAppRules } from "./useAppRules";
+import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
 import { displayPreference, displayState, plateStyle, reorderHint } from "./presentation";
 import { displayLayout } from "./map/layout";
 import DesktopMap from "./map/DesktopMap";
@@ -65,55 +64,6 @@ function asMapSelection(selection: Selection): MapSelectionAll {
 }
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
-
-function useWorkspaceSnapshot() {
-  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const generation = useRef(0);
-  const accept = (next: WorkspaceSnapshot) => {
-    generation.current += 1;
-    setSnapshot(next);
-    setError(null);
-    setLoading(false);
-  };
-  const load = useCallback(async () => {
-    const current = ++generation.current;
-    try {
-      const next = await liveWorkspaces({ kind: "load" });
-      if (current === generation.current) {
-        setSnapshot(next);
-        setError(null);
-      }
-    } catch (error) {
-      if (current === generation.current) setError(String(error));
-    } finally {
-      if (current === generation.current) setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    const reload = () => void load();
-    reload();
-    let gone = false;
-    let stop: (() => void) | undefined;
-    void listen(CONFIG_CHANGED_EVENT, reload).then((unlisten) => { if (gone) unlisten(); else stop = unlisten; }).catch(() => {});
-    window.addEventListener("focus", reload);
-    const timer = window.setInterval(() => {
-      const current = generation.current;
-      void liveWorkspaces({ kind: "status" }).then((status) => {
-        if (current === generation.current) setSnapshot((old) => old && { ...old, status });
-      }).catch(() => {});
-    }, 1500);
-    return () => {
-      gone = true;
-      generation.current += 1;
-      stop?.();
-      window.removeEventListener("focus", reload);
-      window.clearInterval(timer);
-    };
-  }, [load]);
-  return { snapshot, loading, error, accept, reload: load };
-}
 
 export default function WorkspacesPage({ start = null }: {
   /** Opens with App rules, the bar (the bar's request or a saved Bar view) or the focus highlight (a saved Focus view) selected. */

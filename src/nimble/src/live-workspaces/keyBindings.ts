@@ -1,5 +1,5 @@
 import type { Platform } from "../runtime/types";
-import type { ShortcutValue, TilingSettings } from "./tiling";
+import type { ShortcutValue, TilingSettings, WorkspaceLayer } from "./tiling";
 
 export type KeyCell =
   | { kind: "switch" | "send"; workspace: string }
@@ -48,7 +48,7 @@ const MODIFIER_ALIASES: Record<string, string> = {
   super: "super", meta: "super", cmd: "super", command: "super", cmdorctrl: "super", commandorcontrol: "super",
 };
 export const MODIFIER_ORDER = ["control", "alt", "shift", "super"];
-const SHORT_KEYS: Record<string, string> = { comma: ",", period: ".", slash: "/", semicolon: ";", quote: "'", minus: "-", equal: "=", bracketleft: "[", bracketright: "]", backquote: "`" };
+const SHORT_KEYS: Record<string, string> = { comma: ",", period: ".", slash: "/", semicolon: ";", quote: "'", minus: "-", equal: "=", bracketleft: "[", bracketright: "]", backslash: "\\", backquote: "`", return: "enter" };
 
 function mainKey(key: string): string {
   const lower = key.toLowerCase();
@@ -102,6 +102,20 @@ export function reservedBy(chord: string, platform: Platform): string | null {
   const id = chordId(chord);
   if (!(id in RESERVED[platform])) return null;
   return { macos: "macOS", windows: "Windows", linux: "Your desktop" }[platform] + ` keeps ${RESERVED[platform][id]}. Pick another.`;
+}
+
+export function workspaceLayer(settings: TilingSettings | null): WorkspaceLayer {
+  return { enabled: true, modifier: "Alt", items: [], ...settings?.shortcuts?.workspaceLayer };
+}
+
+export function inWorkspaceLayer(chord: string, modifier: WorkspaceLayer["modifier"]): boolean {
+  const mods = chordId(chord).split("+").slice(0, -1);
+  return mods.includes(modifier.toLowerCase()) && mods.every((mod) => mod === modifier.toLowerCase() || mod === "shift");
+}
+
+function workspaceActionChords(settings: TilingSettings | null): Set<string> {
+  const layer = workspaceLayer(settings);
+  return new Set(layer.items.map((item) => chordId(`${layer.modifier}+${item.key}`)));
 }
 
 function directKeys(settings: TilingSettings | null): Record<string, ShortcutValue> {
@@ -228,6 +242,9 @@ export function assess(
   const id = chordId(chord);
   const leader = leaderKeys.find((leader) => chordId(leader.key) === id);
   if (leader) return { kind: "refused", message: `The ${leader.name} Leader Cut opens with this key. Pick another.` };
+  if (workspaceActionChords(settings).has(id)) {
+    return { kind: "refused", message: "Workspace shortcuts in Leader Cuts already use this key. Pick another." };
+  }
   const held = Object.entries(directKeys(settings)).find(([existing]) => chordId(existing) === id);
   if (!held) {
     const toggle = cell.kind === "window" && cell.command === "toggle-nimble";
@@ -362,25 +379,26 @@ export function renumber(settings: TilingSettings | null, workspaces: string[]):
       }
     }
   });
-  const moving = new Set(moves.map((move) => move.from));
-  const direct: Record<string, ShortcutValue> = Object.fromEntries(Object.entries(directKeys(settings)).filter(([chord]) => !moving.has(chord)));
-  const held = (chord: string) => Object.keys(direct).find((existing) => chordId(existing) === chordId(chord));
+  const original = Object.entries(directKeys(settings));
+  const layerChords = workspaceActionChords(settings);
   const skipped: Planned[] = [];
-  const kept: typeof moves = [];
-  for (const move of moves) {
-    const taken = held(move.to);
-    if (taken) {
-      kept.push(move);
-      skipped.push({ cell: move.cell, chord: move.to, skipped: `Already ${describe(direct[taken])}.` });
-    } else {
-      direct[move.to] = move.value;
-    }
+  let proposed = moves;
+  for (;;) {
+    const moving = new Set(proposed.map(({ from }) => from));
+    const direct = Object.fromEntries(original.filter(([chord]) => !moving.has(chord)));
+    const survivors = proposed.filter(({ cell, to, value }) => {
+      const id = chordId(to);
+      const taken = Object.keys(direct).find((key) => chordId(key) === id);
+      if (taken || layerChords.has(id)) {
+        skipped.push({ cell, chord: to, skipped: taken ? `Already ${describe(direct[taken])}.` : "Used by an action in Workspace shortcuts." });
+        return false;
+      }
+      direct[to] = value;
+      return true;
+    });
+    if (survivors.length === proposed.length) return { settings: withDirect(settings, direct), skipped };
+    proposed = survivors;
   }
-  for (const move of kept) {
-    if (!held(move.from)) direct[move.from] = directKeys(settings)[move.from];
-    else skipped.push({ cell: move.cell, chord: move.from, skipped: "Removed, because another Workspace now uses it." });
-  }
-  return { settings: withDirect(settings, direct), skipped };
 }
 
 export function digitsOutOfOrder(settings: TilingSettings | null, workspaces: string[]): boolean {

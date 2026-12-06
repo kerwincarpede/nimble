@@ -18,6 +18,7 @@ pub(super) enum Binding {
     Window(Action),
     Desk(DeskCommand),
     Run(String),
+    WorkspaceLayer { key: String, shortcut: Shortcut },
     Escape,
 }
 type Bindings = BTreeMap<u32, (Shortcut, Binding)>;
@@ -48,6 +49,32 @@ fn default_toggle(
     }) || config.service.values().any(|text| named(text));
     let key = parse(DEFAULT_TOGGLE_NIMBLE?).ok()?;
     (!configured && !taken(key.id())).then_some((key, Binding::Window(Action::ToggleNimble)))
+}
+
+fn add_workspace_layer(out: &mut Bindings, config: &ShortcutConfig) {
+    let layer = &config.workspace_layer;
+    if !layer.enabled {
+        return;
+    }
+    for item in &layer.items {
+        if let Ok(key) = layer.shortcut(item.key()) {
+            out.entry(key.id()).or_insert_with(|| {
+                (
+                    key,
+                    Binding::WorkspaceLayer {
+                        key: item.key().into(),
+                        shortcut: key,
+                    },
+                )
+            });
+        }
+    }
+}
+
+fn suppressed(config: &ShortcutConfig, key: Shortcut, binding: &Binding) -> bool {
+    !config.workspace_layer.enabled
+        && config.workspace_layer.owns(key)
+        && matches!(binding, Binding::Desk(_))
 }
 
 fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> {
@@ -84,6 +111,9 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
             return Err(format!("Direct shortcut {chord} needs a modifier."));
         }
         let binding = binding?;
+        if !service && suppressed(config, key, &binding) {
+            continue;
+        }
         if service && binding == Binding::Window(Action::Service) {
             return Err("Service shortcuts must select an action.".into());
         }
@@ -91,8 +121,13 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
             return Err(format!("Shortcut collision: {chord}"));
         }
     }
-    if !service && let Some((key, binding)) = default_toggle(config, |id| out.contains_key(&id)) {
-        out.insert(key.id(), (key, binding));
+    if !service {
+        if let Some((key, binding)) = default_toggle(config, |id| out.contains_key(&id)) {
+            out.insert(key.id(), (key, binding));
+        }
+        if cfg!(target_os = "macos") {
+            add_workspace_layer(&mut out, config);
+        }
     }
     Ok(out)
 }
@@ -112,6 +147,9 @@ fn standing(config: &ShortcutConfig) -> Bindings {
     }
     if let Some((key, binding)) = default_toggle(config, |id| taken.contains(&id)) {
         out.insert(key.id(), (key, binding));
+    }
+    if cfg!(target_os = "macos") {
+        add_workspace_layer(&mut out, config);
     }
     out
 }
@@ -324,6 +362,61 @@ mod tests {
             self.live.borrow_mut().remove(&key.to_string());
             Ok(())
         }
+    }
+
+    #[test]
+    fn workspace_layer_switch_leaves_other_direct_and_service_keys_alone() {
+        let config = direct(serde_json::json!({
+            "Option+1": "workspace-switch Code", "Option+Shift+1": "workspace-send-and-follow Code",
+            "Control+1": "desk-switch Mail", "Alt+H": "focus left"
+        }));
+        let mut config = config;
+        config
+            .service
+            .insert("2".into(), "workspace-switch Mail".into());
+        config.workspace_layer.enabled = false;
+        let active = bindings(&config, false).unwrap();
+        let id = |chord| parse(chord).unwrap().id();
+        assert!(!active.contains_key(&id("Alt+1")));
+        assert!(!active.contains_key(&id("Alt+Shift+1")));
+        assert!(active.contains_key(&id("Control+1")));
+        assert!(active.contains_key(&id("Alt+H")));
+        assert!(bindings(&config, true).unwrap().contains_key(&id("2")));
+        config.workspace_layer.enabled = true;
+        assert!(
+            bindings(&config, false)
+                .unwrap()
+                .contains_key(&id("Alt+Shift+1"))
+        );
+    }
+
+    #[test]
+    fn custom_workspace_layer_actions_stand_when_management_is_off_on_macos() {
+        let mut config = crate::tiling::TilingConfig::from_namespace(Some(&serde_json::json!({
+            "shortcuts": {
+                "direct": {"Control+1": "workspace-switch Code"},
+                "workspaceLayer": {"modifier": "Control", "items": [{"type":"submenu", "label":"Tools", "key":"t", "items":[]}]}
+            }
+        }))).unwrap().shortcuts;
+        let key = parse("Control+T").unwrap();
+        let idle = standing(&config);
+        assert!(!idle.contains_key(&parse("Control+1").unwrap().id()));
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                idle.get(&key.id()),
+                Some(&(
+                    key,
+                    Binding::WorkspaceLayer {
+                        key: "t".into(),
+                        shortcut: key
+                    }
+                ))
+            );
+        } else {
+            assert!(!idle.contains_key(&key.id()));
+        }
+        config.workspace_layer.enabled = false;
+        assert!(!standing(&config).contains_key(&key.id()));
     }
 
     #[test]
