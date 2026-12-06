@@ -34,6 +34,7 @@ unsafe extern "C" {
     fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
     fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
     fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
+    fn CFRunLoopStop(run_loop: *mut c_void);
 }
 
 const QUIET: Duration = Duration::from_millis(120);
@@ -48,22 +49,100 @@ unsafe extern "C" {
 }
 
 const ALREADY_REGISTERED: i32 = -25209;
+const GEOMETRY: *mut c_void = ptr::null_mut();
+const LIFECYCLE: *mut c_void = ptr::without_provenance_mut(1);
+const DESTROYED: *mut c_void = ptr::without_provenance_mut(2);
 
 pub(crate) fn button_down() -> bool {
     unsafe { CGEventSourceButtonState(0, 0) }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Notifications {
+    geometry: bool,
+    lifecycle: bool,
+}
+
 thread_local! {
-    static HEARD: Cell<bool> = const { Cell::new(false) };
+    static HEARD: Cell<Notifications> = const { Cell::new(Notifications { geometry: false, lifecycle: false }) };
 }
 
 unsafe extern "C" fn on_notification(
     _observer: CFTypeRef,
-    _element: CFTypeRef,
+    element: CFTypeRef,
     _notification: CFStringRef,
-    _refcon: *mut c_void,
+    tag: *mut c_void,
 ) {
-    let _ = HEARD.try_with(|heard| heard.set(true));
+    if tag == DESTROYED
+        && (element.is_null()
+            || !crate::manager::knows_window(&unsafe { CFType::wrap_under_get_rule(element) }))
+    {
+        return;
+    }
+    let _ = HEARD.try_with(|heard| {
+        let mut pending = heard.get();
+        if tag == GEOMETRY {
+            pending.geometry = true;
+        } else {
+            pending.lifecycle = true;
+            unsafe { CFRunLoopStop(CFRunLoopGetCurrent()) };
+        }
+        heard.set(pending);
+    });
+}
+
+#[derive(Default)]
+struct Settling {
+    last_geometry: Option<Instant>,
+    second_wake: Option<Instant>,
+    lifecycle: bool,
+    dropped: bool,
+}
+
+impl Settling {
+    fn hear(&mut self, notifications: Notifications, now: Instant) {
+        self.lifecycle |= notifications.lifecycle;
+        if notifications.geometry {
+            self.last_geometry = Some(now);
+            self.second_wake = None;
+        }
+    }
+
+    fn drop_recorded(&mut self, now: Instant) {
+        self.last_geometry = Some(now);
+        self.second_wake = None;
+        self.dropped = true;
+    }
+
+    fn ready(&mut self, now: Instant, down: bool) -> bool {
+        if down {
+            return false;
+        }
+        if self
+            .last_geometry
+            .is_some_and(|at| now.duration_since(at) >= QUIET)
+        {
+            self.last_geometry = None;
+            self.second_wake = Some(now + SETTLE);
+            self.dropped = false;
+            self.lifecycle = false;
+            return true;
+        }
+        if self.dropped {
+            return false;
+        }
+        if std::mem::take(&mut self.lifecycle) {
+            if self.last_geometry.is_none() {
+                self.second_wake = Some(now + SETTLE);
+            }
+            return true;
+        }
+        if self.second_wake.is_some_and(|at| now >= at) {
+            self.second_wake = None;
+            return true;
+        }
+        false
+    }
 }
 
 struct Watch {
@@ -87,14 +166,21 @@ impl Watch {
         }
         let element = unsafe { CFType::wrap_under_create_rule(element) };
         let mut registered = false;
-        for name in ["AXWindowMoved", "AXWindowResized"] {
+        for (name, tag) in [
+            ("AXWindowMoved", GEOMETRY),
+            ("AXWindowResized", GEOMETRY),
+            ("AXWindowCreated", LIFECYCLE),
+            ("AXUIElementDestroyed", DESTROYED),
+            ("AXWindowMiniaturized", LIFECYCLE),
+            ("AXWindowDeminiaturized", LIFECYCLE),
+        ] {
             let name = CFString::new(name);
             let result = unsafe {
                 AXObserverAddNotification(
                     observer.as_CFTypeRef(),
                     element.as_CFTypeRef(),
                     name.as_concrete_TypeRef(),
-                    ptr::null_mut(),
+                    tag,
                 )
             };
             registered |= result == 0 || result == ALREADY_REGISTERED;
@@ -139,19 +225,17 @@ pub(crate) fn start(wanted: impl Fn() -> bool + Send + 'static) {
 fn run(wanted: &dyn Fn() -> bool) {
     let mut watches: Vec<Watch> = Vec::new();
     let mut refreshed: Option<Instant> = None;
-    let mut last_heard: Option<Instant> = None;
-    let mut second_wake: Option<Instant> = None;
+    let mut settling = Settling::default();
     let mut dragging = false;
     loop {
         if !wanted() {
             watches.clear();
             refreshed = None;
-            last_heard = None;
-            second_wake = None;
+            settling = Settling::default();
             if std::mem::take(&mut dragging) {
                 crate::dropzone::follow(false);
             }
-            HEARD.with(|heard| heard.set(false));
+            HEARD.with(Cell::take);
             std::thread::sleep(IDLE);
             continue;
         }
@@ -173,11 +257,9 @@ fn run(wanted: &dyn Fn() -> bool) {
         }
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, SLICE, 0) };
         let down = button_down();
-        if HEARD.with(|heard| heard.replace(false)) {
-            last_heard = Some(Instant::now());
-            second_wake = None;
-            dragging |= down;
-        }
+        let heard = HEARD.with(Cell::take);
+        settling.hear(heard, Instant::now());
+        dragging |= down && heard.geometry;
         if down {
             dragging |= crate::manager::track_drag();
             if dragging {
@@ -186,21 +268,70 @@ fn run(wanted: &dyn Fn() -> bool) {
         } else if std::mem::take(&mut dragging) {
             crate::manager::record_drop(super::macos::pointer_position());
             crate::dropzone::follow(false);
-            last_heard = Some(Instant::now());
+            settling.drop_recorded(Instant::now());
         }
-        if let Some(at) = last_heard
-            && at.elapsed() >= QUIET
-            && !down
-        {
-            last_heard = None;
-            crate::manager::window_settled();
-            second_wake = Some(Instant::now() + SETTLE);
-        }
-        if let Some(at) = second_wake
-            && Instant::now() >= at
-        {
-            second_wake = None;
+        if settling.ready(Instant::now(), down) {
             crate::manager::window_settled();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lifecycle_wakes_immediately_even_with_geometry_pending() {
+        let now = Instant::now();
+        let mut settling = Settling::default();
+        settling.hear(
+            Notifications {
+                lifecycle: true,
+                geometry: true,
+            },
+            now,
+        );
+        assert!(settling.ready(now, false));
+        assert!(!settling.ready(now, false));
+        assert!(settling.ready(now + QUIET, false));
+        assert!(settling.ready(now + QUIET + SETTLE, false));
+        assert!(!settling.ready(now + QUIET + SETTLE, false));
+    }
+
+    #[test]
+    fn lifecycle_waits_for_button_release() {
+        let now = Instant::now();
+        let mut settling = Settling::default();
+        settling.hear(
+            Notifications {
+                lifecycle: true,
+                geometry: false,
+            },
+            now,
+        );
+        assert!(!settling.ready(now, true));
+        assert!(settling.ready(now, false));
+        assert!(!settling.ready(now, false));
+        assert!(!settling.ready(now + SETTLE, true));
+        assert!(settling.ready(now + SETTLE, false));
+        assert!(!settling.ready(now + QUIET, false));
+    }
+
+    #[test]
+    fn lifecycle_waits_for_the_recorded_drop_to_settle() {
+        let now = Instant::now();
+        let mut settling = Settling::default();
+        settling.drop_recorded(now);
+        settling.hear(
+            Notifications {
+                lifecycle: true,
+                geometry: false,
+            },
+            now,
+        );
+        assert!(!settling.ready(now, false));
+        assert!(settling.ready(now + QUIET, false));
+        assert!(!settling.ready(now + QUIET, false));
+        assert!(settling.ready(now + QUIET + SETTLE, false));
     }
 }
