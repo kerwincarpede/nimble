@@ -5,7 +5,8 @@ pub mod model;
 pub mod panel;
 pub mod portal;
 pub mod shortcut;
-pub mod toggle;
+#[cfg(any(target_os = "macos", test))]
+mod toggle;
 pub mod workspace_layer;
 
 use std::collections::{HashMap, HashSet};
@@ -320,8 +321,30 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
             .await
             .map_err(|e| e.to_string())?;
     }
-    if menu::settings(app).toggle_apps && toggle::hide_if_frontmost(&action, Platform::current()) {
-        return Ok(json!(RunOutcome::HandedOff));
+    #[cfg(target_os = "macos")]
+    if let Some(crate::runtime::action::AppId::BundleId { id }) =
+        toggle::app_of(&action, Platform::Macos)
+    {
+        use crate::manager::DeskOutcome;
+        let id = id.clone();
+        let toggle_apps = menu::settings(app).toggle_apps;
+        let outcome = tauri::async_runtime::spawn_blocking(move || {
+            if toggle_apps && toggle::hide_frontmost(&id) {
+                return Ok(DeskOutcome::Done);
+            }
+            crate::manager::activate_leader_app(&id)
+        })
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result)
+        .inspect_err(|error| {
+            if close_menu {
+                show_error(app, error);
+            }
+        })?;
+        if outcome == DeskOutcome::Done {
+            return Ok(json!(RunOutcome::HandedOff));
+        }
     }
     match runtime::run_stored(action).await {
         Ok(outcome) => {

@@ -48,6 +48,12 @@ pub(super) struct Switch {
     pub focus: Option<WindowId>,
 }
 
+enum SwitchFocus {
+    Current(Option<WindowId>),
+    #[cfg(any(target_os = "macos", test))]
+    Prefer(WindowId),
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Desks {
     pub config: Config,
@@ -232,18 +238,10 @@ impl Desks {
             self.observed_focus = focused;
             if let Some((id, desk)) =
                 focused.and_then(|id| self.members.get(&id).cloned().map(|d| (id, d)))
+                && (!isolated || self.is_selected(&desk, screens))
             {
-                let already_selected = self
-                    .config
-                    .index(&desk)
-                    .and_then(|index| self.config.named[index].screen(screens))
-                    .is_some_and(|screen| {
-                        self.active_on(&screen.id, screens) == Some(desk.as_str())
-                    });
-                if !isolated || already_selected {
-                    self.select(&desk, screens);
-                    self.remember(&desk, id);
-                }
+                self.select(&desk, screens);
+                self.remember(&desk, id);
             }
         }
     }
@@ -498,6 +496,53 @@ impl Desks {
         }
     }
 
+    pub fn is_selected(&self, desk: &str, screens: &[Screen]) -> bool {
+        self.config
+            .index(desk)
+            .and_then(|index| self.config.named[index].screen(screens))
+            .is_some_and(|screen| self.active_on(&screen.id, screens) == Some(desk))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn app_window(
+        &self,
+        candidates: impl Iterator<Item = (WindowId, bool)>,
+        screens: &[Screen],
+    ) -> Option<(&str, WindowId, bool)> {
+        candidates
+            .filter_map(|(id, visible)| Some((self.members.get(&id)?.as_str(), id, visible)))
+            .min_by_key(|&(desk, id, visible)| {
+                let recency = self
+                    .last
+                    .get(desk)
+                    .and_then(|history| history.iter().position(|&window| window == id));
+                (
+                    !(visible && self.is_selected(desk, screens)),
+                    desk != self.current(),
+                    desk != self.previous,
+                    recency.unwrap_or(usize::MAX),
+                )
+            })
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn switch_to_window(
+        &mut self,
+        desk: &str,
+        window: WindowId,
+        windows: &[Observed],
+        screens: &[Screen],
+    ) -> Result<Option<Switch>, String> {
+        self.switch_with_focus(
+            "desk-switch",
+            Some(desk),
+            false,
+            windows,
+            SwitchFocus::Prefer(window),
+            screens,
+        )
+    }
+
     pub fn switch(
         &mut self,
         command: &str,
@@ -507,6 +552,30 @@ impl Desks {
         focused: Option<WindowId>,
         screens: &[Screen],
     ) -> Result<Option<Switch>, String> {
+        self.switch_with_focus(
+            command,
+            target,
+            no_wrap,
+            windows,
+            SwitchFocus::Current(focused),
+            screens,
+        )
+    }
+
+    fn switch_with_focus(
+        &mut self,
+        command: &str,
+        target: Option<&str>,
+        no_wrap: bool,
+        windows: &[Observed],
+        focus: SwitchFocus,
+        screens: &[Screen],
+    ) -> Result<Option<Switch>, String> {
+        let (focused, preferred) = match focus {
+            SwitchFocus::Current(focused) => (focused, None),
+            #[cfg(any(target_os = "macos", test))]
+            SwitchFocus::Prefer(id) => (None, Some(id)),
+        };
         if no_wrap && !crate::tiling::actions::desk_steps(command) {
             return Err(format!("{command} does not accept --no-wrap."));
         }
@@ -591,10 +660,14 @@ impl Desks {
             .iter()
             .filter(|w| self.members.get(&w.id) == Some(&shown) && !(stay && Some(w.id) == focused))
             .map(|w| w.id);
-        let focus = eligible
-            .clone()
-            .filter(|id| recency(id).is_some())
-            .min_by_key(|id| recency(id))
+        let focus = preferred
+            .filter(|preferred| eligible.clone().any(|id| id == *preferred))
+            .or_else(|| {
+                eligible
+                    .clone()
+                    .filter(|id| recency(id).is_some())
+                    .min_by_key(|id| recency(id))
+            })
             .or_else(|| eligible.clone().next());
         raise.retain(|id| Some(*id) != focus);
         if !stay {

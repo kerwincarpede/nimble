@@ -12,7 +12,7 @@ pub(crate) mod zone_overlay;
 pub mod zones;
 
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
 
@@ -1273,6 +1273,10 @@ pub trait Desktop: Send {
         Err(isolation::IdentityError::Read(
             "Workspace recovery is unavailable on this system.".into(),
         ))
+    }
+    #[cfg(any(target_os = "macos", all(unix, test)))]
+    fn isolation_window_visible(&self, _: &isolation::Identity, _: &isolation::Topology) -> bool {
+        false
     }
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         self.apply(moves);

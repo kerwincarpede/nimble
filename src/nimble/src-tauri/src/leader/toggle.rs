@@ -7,23 +7,18 @@ pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
     }
 }
 
-pub fn hide_if_frontmost(action: &Action, platform: Platform) -> bool {
-    app_of(action, platform).is_some_and(hide_frontmost)
-}
-
 pub fn same_bundle(left: &str, right: &str) -> bool {
     let (left, right) = (left.trim(), right.trim());
     !left.is_empty() && left.eq_ignore_ascii_case(right)
 }
 
 #[cfg(target_os = "macos")]
-fn hide_frontmost(app: &AppId) -> bool {
+pub(super) fn hide_frontmost(id: &str) -> bool {
+    use std::time::Duration;
+
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSWorkspace;
 
-    let AppId::BundleId { id } = app else {
-        return false;
-    };
     autoreleasepool(|_| {
         let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
             return false;
@@ -31,13 +26,16 @@ fn hide_frontmost(app: &AppId) -> bool {
         let Some(bundle) = front.bundleIdentifier() else {
             return false;
         };
-        same_bundle(&bundle.to_string(), id) && front.hide()
+        same_bundle(&bundle.to_string(), id)
+            && crate::tiling::macos::front_window_visible(front.processIdentifier())
+            && front.isActive()
+            && (front.hide()
+                || super::wait_for(
+                    || front.isHidden(),
+                    Duration::from_millis(250),
+                    Duration::from_millis(10),
+                ))
     })
-}
-
-#[cfg(not(target_os = "macos"))]
-fn hide_frontmost(_: &AppId) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -69,7 +67,6 @@ mod tests {
             path: "/tmp".into(),
         });
         assert_eq!(app_of(&folder, Platform::Macos), None);
-        assert!(!hide_if_frontmost(&folder, Platform::Macos));
     }
 
     #[test]
