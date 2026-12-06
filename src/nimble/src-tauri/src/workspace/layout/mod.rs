@@ -33,6 +33,7 @@ pub(super) use unsupported::Desktop;
 pub(super) const WINDOW_WAIT: Duration = Duration::from_secs(4);
 pub(super) const NO_WINDOW: &str =
     "No matching window was found. Check the application ID and exact window title.";
+pub(super) const NO_TITLED_WINDOW: &str = "No window is titled";
 pub(super) const NO_FOLDER_WINDOW: &str = "No open window shows the folder";
 pub(super) const WINDOW_CHANGED: &str = "The window changed before it could be moved.";
 pub(super) const POLL: Duration = Duration::from_millis(125);
@@ -744,8 +745,11 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
             match self.desktop.send_to_desk(window, desk) {
                 Ok(()) => return Ok(None),
                 Err(reason) => {
-                    self.desktop.place_bench_frame(window, app, rect)?;
-                    return Ok(Some(format!("Workspace '{desk}' unchanged: {reason}")));
+                    let note = format!("Workspace '{desk}' unchanged: {reason}");
+                    return match self.desktop.place_bench_frame(window, app, rect) {
+                        Ok(()) => Ok(Some(note)),
+                        Err(_) => Err(note),
+                    };
                 }
             }
         }
@@ -825,10 +829,9 @@ fn match_window_index<T>(
 
 fn no_window(title: &str, folder: Option<&str>) -> String {
     match folder {
-        Some(folder) if title.is_empty() => {
-            format!("{NO_FOLDER_WINDOW} '{}' in its title.", folder_name(folder))
-        }
-        _ => NO_WINDOW.into(),
+        _ if !title.is_empty() => format!("{NO_TITLED_WINDOW} '{title}'."),
+        Some(folder) => format!("{NO_FOLDER_WINDOW} '{}' in its title.", folder_name(folder)),
+        None => NO_WINDOW.into(),
     }
 }
 
@@ -1723,7 +1726,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(matches!(
             results.as_slice(),
-            [PlacementResult::Skipped { message }] if message.contains("No matching window")
+            [PlacementResult::Skipped { message }] if message.contains("No window is titled")
         ));
         assert!(missing.placed.borrow().is_empty());
     }

@@ -224,6 +224,22 @@ fn unavailable_desks_fall_back_per_monitor_and_report_the_reason() {
 }
 
 #[test]
+fn a_failed_fallback_keeps_the_reason_the_workspace_refused() {
+    let slots = slots();
+    let reason = "The window is in the hidden Workspace 'chat' on another display. Switch to 'chat', then run the Bench again.";
+    let plan = plan(&slots[..1], true, Some(reason.into()));
+    desktop(&plan).recovery_pending.set(true);
+    let (_, results) = restore_existing_item(&plan, &editor(), Platform::Linux, || Ok(()));
+    assert_eq!(
+        results,
+        [PlacementResult::skipped(format!(
+            "Workspace 'dev' unchanged: {reason}"
+        ))]
+    );
+    assert!(desktop(&plan).placed.borrow().is_empty());
+}
+
+#[test]
 fn explicit_recipe_and_cancelled_slots_never_route() {
     let slots = slots();
     let recipe = plan(&slots[..1], false, None);

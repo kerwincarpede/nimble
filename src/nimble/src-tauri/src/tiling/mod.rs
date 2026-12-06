@@ -1495,6 +1495,14 @@ impl Tiler {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
+        self.engine.floating_frames.contains_key(&id)
+            || self.observed.iter().any(|window| {
+                window.id == id && config.floats(window.bundle_id.as_deref(), &window.app_name)
+            })
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn set_workspace_mode(&mut self, key: &str, mode: tree::Mode) -> Result<(), String> {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());

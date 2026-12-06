@@ -149,3 +149,14 @@ describe("unplaced windows", () => {
     expect(run(["A", "B", "C", "D"])).toMatch(/B wasn't placed: several windows match\. 2 more in Step results\.$/);
   });
 });
+
+describe("launched apps", () => {
+  const launched = (placements: ItemProgress["placements"]) => itemState({ id: "code", label: "Code", result: { state: "handedOff" }, placements }, false);
+  const restored = { state: "restored" as const, message: "Window restored on Main." };
+
+  it("read as opened once every window is placed, and as handed over otherwise", () => {
+    expect(launched([restored])).toEqual({ tone: "ok", text: "✓ Opened · placed on Main" });
+    expect(launched(undefined)).toEqual({ tone: "hand", text: "↗ Handed to the system" });
+    expect(launched([restored, { state: "skipped", message: "No window is titled 'VS Code'." }]).tone).toBe("skip");
+  });
+});

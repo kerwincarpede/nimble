@@ -8,8 +8,8 @@ use crate::runtime::action::{Action, AppId, Platform, Target};
 use super::{
     activation::{ItemResult, LayoutPlan, restore_item_placements, with_unambiguous},
     layout::{
-        NO_FOLDER_WINDOW, NO_WINDOW, Placement, PlacementResult, WINDOW_CHANGED, WindowAccess,
-        restore_with_focus,
+        NO_FOLDER_WINDOW, NO_TITLED_WINDOW, NO_WINDOW, Placement, PlacementResult, WINDOW_CHANGED,
+        WindowAccess, restore_with_focus,
     },
 };
 
@@ -40,6 +40,7 @@ fn missing(result: &PlacementResult) -> bool {
     };
     [NO_WINDOW, WINDOW_CHANGED].contains(&message.as_str())
         || message.starts_with(NO_FOLDER_WINDOW)
+        || message.starts_with(NO_TITLED_WINDOW)
         || message.starts_with("macOS Accessibility could not read")
         || message.starts_with("macOS did not finish reading")
 }

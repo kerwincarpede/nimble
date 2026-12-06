@@ -32,6 +32,7 @@ export function itemState(item: ItemProgress, restore: boolean): { tone: Tone; t
     case "alreadyRequested":
       return { tone: skipped ? "skip" : "ok", text: `✓ Already opening${where}${slotWarn}` };
     case "handedOff":
+      if (placed && !skipped) return { tone: "ok", text: `✓ Opened${where}` };
       return { tone: skipped ? "skip" : "hand", text: `↗ Handed to the system${where}${slotWarn}` };
     case "skipped":
       return { tone: "skip", text: "Skipped · stays as is" };
@@ -57,7 +58,7 @@ function unplaced(activation: Activation): string | null {
   const reasons = activation.items.flatMap((item) => {
     const skipped = item.placements?.find((placement) => placement.state === "skipped");
     if (!skipped || item.result.state === "failed" || item.result.state === "cancelled") return [];
-    const reason = skipped.message === EXCLUDED_LABEL ? "excluded." : skipped.message.replace(/([.!?])\s.*$/s, "$1");
+    const reason = skipped.message === EXCLUDED_LABEL ? "excluded." : skipped.message.startsWith("No window is titled") ? skipped.message : skipped.message.replace(/([.!?])\s.*$/s, "$1");
     return [`${item.label} wasn't placed: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`];
   });
   if (!reasons.length) return null;

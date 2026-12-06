@@ -388,9 +388,16 @@ impl WindowAccess for Desktop {
         app: &AppId,
         rect: Rect,
     ) -> Result<(), String> {
-        crate::manager::place_bench_frame(window.1, window.0.clone(), || {
+        let frame = crate::tiling::Rect {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
+        crate::manager::place_bench_frame(window.1, window.0.clone(), frame, || {
             self.place(window, app, rect)
         })
+        .map_err(explain)
     }
 
     type Handle = (CFType, i32, String);

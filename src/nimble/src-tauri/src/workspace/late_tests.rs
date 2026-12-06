@@ -486,3 +486,31 @@ fn a_running_app_without_a_window_is_reopened_and_its_window_awaited() {
     assert_eq!(log(&empty), ["send 5 Dev"]);
     assert!(!has_no_window(&empty, &code, Platform::Macos));
 }
+
+#[test]
+fn a_missing_title_is_named_and_still_awaited() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "VS Code".into();
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "nimble".into())]),
+            arrives: RefCell::new(Some((3, 2, "VS Code".into()))),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert_eq!(
+        first,
+        [PlacementResult::skipped("No window is titled 'VS Code'.")]
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["place 2"]);
+}
