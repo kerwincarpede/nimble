@@ -81,7 +81,12 @@ impl Tiler {
         desks: DeskView,
         current: &str,
     ) -> Result<(), String> {
-        let Some(path) = &self.restart.path else {
+        let Some(path) = self
+            .restart
+            .path
+            .as_ref()
+            .filter(|_| self.restart.pending.is_none())
+        else {
             return Ok(());
         };
         let engine = &self.engine;

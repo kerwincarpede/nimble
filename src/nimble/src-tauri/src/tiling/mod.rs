@@ -1698,18 +1698,11 @@ impl Tiler {
         self.desktop.place(&old)
     }
 
-    pub fn action(
-        &mut self,
-        action: actions::Action,
-        screens: &[Screen],
+    fn action_focus<'a>(
+        &self,
+        observed: &'a [Observed],
         config: &TilingConfig,
-    ) -> Result<(), String> {
-        use actions::Action::{CloseOthers, Float, Fullscreen};
-        if screens.is_empty() {
-            return Err("No displays available.".into());
-        }
-        let observed = self.desktop.windows()?;
-        let mut observed = self.logical_windows(observed)?;
+    ) -> Result<&'a Observed, String> {
         let id = match self.desktop.focused() {
             Ok(id) => id,
             Err(error) => {
@@ -1729,14 +1722,109 @@ impl Tiler {
             }
         };
         let Some(focused_window) = (!self.engine.parked.contains(&id))
-            .then(|| observed.iter().find(|window| window.id == id).cloned())
+            .then(|| observed.iter().find(|window| window.id == id))
             .flatten()
         else {
             return Err("Focus an eligible visible window first.".into());
         };
-        if self.engine.is_excluded(&focused_window, config) {
+        if self.engine.is_excluded(focused_window, config) {
             return Err(format!("{} is excluded.", focused_window.app_name));
         }
+        Ok(focused_window)
+    }
+
+    fn apply_action_layout(
+        &mut self,
+        screens: &[Screen],
+        observed: &[Observed],
+        config: &TilingConfig,
+    ) -> Vec<Move> {
+        self.engine.gliding = self.desktop.gliding();
+        self.engine.finished = self.desktop.finished_glides();
+        let moves = self.engine.step(screens, observed, config);
+        self.desktop.apply_animated(&moves, &config.animation);
+        moves
+    }
+
+    fn layout_action(
+        &mut self,
+        screens: &[Screen],
+        observed: Vec<Observed>,
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        #[cfg(unix)]
+        if self.restart.pending.is_some() {
+            return Err("Wait for the Workspace layout to restore, then try again.".into());
+        }
+        let stale = self.desktop.stale();
+        self.engine.focus = match self.action_focus(&observed, config) {
+            Ok(window) if !stale.contains(&window.id) => Some(window.id),
+            Ok(_) if screens.len() == 1 => None,
+            Ok(_) => return Err("Focus a tiled window first.".into()),
+            Err(_) if screens.len() == 1 => None,
+            Err(error) => return Err(error),
+        };
+        self.apply_action_layout(screens, &observed, config);
+        let focused_group = self.engine.focus.and_then(|id| {
+            let key = self.engine.windows.get(&id)?.tree.as_ref()?;
+            let (_, area, gap) = self.engine.areas.get(key)?;
+            Some((key.clone(), id, *area, *gap))
+        });
+        let key = if let Some((key, id, area, gap)) = focused_group {
+            let tree = self
+                .engine
+                .trees
+                .get_mut(&key)
+                .ok_or("No layout on this display.")?;
+            tree.edit(
+                actions::Action::Layout,
+                id,
+                area,
+                gap,
+                config.accordion_padding,
+            )?;
+            key
+        } else if let [screen] = screens {
+            let key = self.engine.desks.tree_for(None, &screen.id);
+            let tree = self
+                .engine
+                .trees
+                .get_mut(&key)
+                .filter(|tree| {
+                    self.engine.areas.contains_key(&key)
+                        && tree
+                            .windows()
+                            .into_iter()
+                            .any(|id| !self.engine.parked.contains(&id) && !stale.contains(&id))
+                })
+                .ok_or("No tiled windows in this Workspace.")?;
+            tree.toggle_mode();
+            key
+        } else {
+            return Err("Focus a tiled window first.".into());
+        };
+        self.engine.areas.remove(&key);
+        self.finish_action(screens, observed, config);
+        Ok(())
+    }
+
+    pub fn action(
+        &mut self,
+        action: actions::Action,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        use actions::Action::{CloseOthers, Float, Fullscreen, Layout};
+        if screens.is_empty() {
+            return Err("No displays available.".into());
+        }
+        let observed = self.desktop.windows()?;
+        let mut observed = self.logical_windows(observed)?;
+        if action == Layout {
+            return self.layout_action(screens, observed, config);
+        }
+        let focused_window = self.action_focus(&observed, config)?.clone();
+        let id = focused_window.id;
         #[cfg(target_os = "macos")]
         let _accordion_focus_change;
         if action == CloseOthers {
@@ -1782,10 +1870,7 @@ impl Tiler {
             return Err("The overlay always follows focus.".into());
         }
         self.engine.focus = Some(id);
-        self.engine.gliding = self.desktop.gliding();
-        self.engine.finished = self.desktop.finished_glides();
-        let moves = self.engine.step(screens, &observed, config);
-        self.desktop.apply_animated(&moves, &config.animation);
+        self.apply_action_layout(screens, &observed, config);
         let tree = self.engine.windows[&id].tree.clone();
         if action == Float {
             let want_float = tree.is_some();
@@ -1895,18 +1980,24 @@ impl Tiler {
                 self.engine.areas.remove(&key);
             }
         }
-        self.engine.gliding = self.desktop.gliding();
-        self.engine.finished = self.desktop.finished_glides();
-        let moves = self.engine.step(screens, &observed, config);
-        self.desktop.apply_animated(&moves, &config.animation);
-        for m in &moves {
+        self.finish_action(screens, observed, config);
+        Ok(())
+    }
+
+    fn finish_action(
+        &mut self,
+        screens: &[Screen],
+        mut observed: Vec<Observed>,
+        config: &TilingConfig,
+    ) {
+        for m in self.apply_action_layout(screens, &observed, config) {
             if let Some(w) = observed.iter_mut().find(|w| w.id == m.id) {
                 w.frame = m.frame;
             }
         }
         self.observed = observed;
-        Ok(())
     }
+
     pub fn run(
         &mut self,
         command: Command,
@@ -3489,6 +3580,29 @@ mod tests {
         *focused.lock().unwrap() = 3;
         assert!(tiler.action(Action::Balance, &screens, &config).is_err());
         assert_eq!(windows.lock().unwrap()[2].frame, rect(30, 30, 100, 100));
+
+        *focused.lock().unwrap() = 2;
+        tiler
+            .action(Action::Join(actions::Direction::Left), &screens, &config)
+            .unwrap();
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        assert_eq!(tiler.engine.trees["1"].mode, tree::Mode::Tiles);
+        assert!(tiler.engine.trees["1"].has_accordion());
+
+        *focused.lock().unwrap() = 0;
+        let external = screen("B", "External", rect(1000, 0, 1000, 500), false);
+        assert!(
+            tiler
+                .action(Action::Layout, &[screens[0].clone(), external], &config)
+                .is_err()
+        );
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        assert_eq!(tiler.engine.trees["1"].mode, tree::Mode::Accordion);
+        assert_eq!(tiler.engine.trees["2"].mode, tree::Mode::Tiles);
+        assert_eq!(*focused.lock().unwrap(), 0);
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        assert_eq!(tiler.engine.trees["1"].mode, tree::Mode::Tiles);
+        assert!(tiler.engine.trees["1"].has_accordion());
     }
 
     #[test]

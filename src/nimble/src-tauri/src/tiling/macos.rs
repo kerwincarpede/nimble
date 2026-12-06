@@ -92,20 +92,36 @@ fn symbol<T>(name: &std::ffi::CStr) -> Option<T> {
 }
 
 fn window_number(element: &CFType) -> Option<u32> {
-    read_window_number(element).ok().flatten()
+    read_window_number(element, None).ok().flatten()
 }
 
-fn read_window_number(element: &CFType) -> Result<Option<u32>, String> {
+fn read_window_number(
+    element: &CFType,
+    expected: Option<u32>,
+) -> Result<Option<u32>, IdentityError> {
     let Some(get_window) = symbol::<AxGetWindow>(c"_AXUIElementGetWindow") else {
-        return Err("The Accessibility window number API is unavailable.".into());
+        return Err(IdentityError::Read(
+            "The Accessibility window number API is unavailable.".into(),
+        ));
     };
     let mut number = 0u32;
-    match unsafe { get_window(element.as_CFTypeRef(), &raw mut number) } {
+    let code = unsafe { get_window(element.as_CFTypeRef(), &raw mut number) };
+    window_number_result(code, number, expected)
+}
+
+fn window_number_result(
+    code: i32,
+    number: u32,
+    expected: Option<u32>,
+) -> Result<Option<u32>, IdentityError> {
+    match code {
         0 => Ok((number != 0).then_some(number)),
         -25205 | -25212 => Ok(None),
-        code => Err(format!(
-            "Could not read an Accessibility window number ({code})."
-        )),
+        API_DISABLED => Err(IdentityError::Read(ACCESSIBILITY.into())),
+        _ => Err(IdentityError::Window {
+            number: expected,
+            reason: "macOS could not verify its window number.",
+        }),
     }
 }
 
@@ -755,7 +771,7 @@ fn eligible_identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)
         }
         set_timeout(&element)?;
         let identifier = string(&element, "AXIdentifier").map_err(|_| unavailable())?;
-        let number = read_window_number(&element)?;
+        let number = read_window_number(&element, Some(identity.number))?;
         Ok((element, number, identifier))
     });
     let Some(element) = match_number(identity, candidates, server_has_window)? else {
@@ -856,7 +872,7 @@ impl Desktop for AxDesktop {
                 .map(|id| id.to_string())
         })
         .ok_or_else(unavailable)?;
-        let number = read_window_number(&known.element)?.ok_or_else(unavailable)?;
+        let number = read_window_number(&known.element, known.number)?.ok_or_else(unavailable)?;
         let unavailable = || IdentityError::Window {
             number: Some(number),
             reason: "This window has no recoverable Accessibility identity.",
@@ -1289,6 +1305,21 @@ mod tests {
             identifier: identifier.into(),
             number: 42,
         }
+    }
+
+    #[test]
+    fn window_number_read_errors_distinguish_an_unverifiable_window_from_permission_loss() {
+        assert!(matches!(
+            window_number_result(CANNOT_COMPLETE, 0, Some(42)),
+            Err(IdentityError::Window {
+                number: Some(42),
+                ..
+            })
+        ));
+        assert!(matches!(
+            window_number_result(API_DISABLED, 0, Some(42)),
+            Err(IdentityError::Read(reason)) if reason == ACCESSIBILITY
+        ));
     }
 
     #[test]
