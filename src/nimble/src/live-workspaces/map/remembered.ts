@@ -11,6 +11,7 @@ export interface NotConnected extends KnownDisplay {
   workspaces: string[];
   layout: boolean;
   gaps: boolean;
+  zones?: boolean;
   bar: boolean;
 }
 
@@ -95,10 +96,11 @@ export function notConnected(known: KnownDisplay[], status: ManagementStatus, ti
         }).map((row) => row.name),
         layout: rule?.layout !== undefined,
         gaps: rule?.inner !== undefined || rule?.outer !== undefined,
+        ...(rule?.zoneLayout || rows.some((row) => row.displayLayouts?.[display.id]) ? { zones: true } : {}),
         bar: barKept.includes(display.id),
       };
     })
-    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.bar);
+    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.bar);
 }
 
 export function forgetRule(settings: TilingSettings, display: KnownDisplay, all: KnownDisplay[]): TilingSettings {

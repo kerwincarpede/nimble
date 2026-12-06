@@ -1,9 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::tiling::tree::Mode;
+use crate::tiling::zones::ZoneSettings;
 
 pub(crate) const MAX_ACTIONS: usize = 50;
 
@@ -109,6 +110,7 @@ impl WorkspaceAction {
 
 #[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Named {
     pub(crate) name: String,
     #[serde(default)]
@@ -117,6 +119,10 @@ pub(crate) struct Named {
     pub(crate) color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) layout: Option<Mode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) zone_layout: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) display_layouts: BTreeMap<String, ZoneSettings>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) enter: Vec<WorkspaceAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -156,6 +162,8 @@ impl Config {
                     display: if i < 6 { "HISENSE" } else { "built-in" }.into(),
                     color: None,
                     layout: None,
+                    zone_layout: None,
+                    display_layouts: Default::default(),
                     enter: Vec::new(),
                     leave: Vec::new(),
                 })

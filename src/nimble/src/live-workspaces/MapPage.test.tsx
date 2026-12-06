@@ -172,4 +172,36 @@ describe("the Workspaces map", () => {
     expect(screen.queryByRole("button", { name: "More desktop map actions" })).toBeNull();
     expect(screen.getByText("No disconnected displays with saved settings.")).toBeVisible();
   });
+
+  it("routes the Workspace-wide Zones option to the Workspace scope even with a display override", async () => {
+    const edits: WorkspaceEdit[] = [];
+    const snapshot: WorkspaceSnapshot = {
+      folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
+      workspaces: [{ ...row("Docs", ""), displayLayouts: { [builtIn.id]: { zoneLayout: "thirds" } } }],
+      tiling: { layout: "tiles" }, leaderKeys: [],
+      status: { ownership: "manager", enabled: true, permission: true, displays: [builtIn, dell] },
+    };
+    mockCommands({
+      live_workspace_request: ({ request }) => {
+        if (request.kind === "edit") {
+          edits.push(request.edit);
+          return { ...snapshot, revision: "r2" };
+        }
+        return request.kind === "status" ? snapshot.status : snapshot;
+      },
+      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Zones/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Workspace, Docs" })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Display, every display" })).toBeVisible();
+    fireEvent.click(dialog.getByRole("switch", { name: "Use zones" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(edits).toContainEqual({
+      kind: "zones",
+      update: { layouts: [], levels: [{ workspace: "Docs", display: null, settings: { layout: "zones" } }] },
+    }));
+  });
 });

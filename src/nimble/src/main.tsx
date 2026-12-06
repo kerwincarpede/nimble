@@ -5,6 +5,11 @@ import WindowRoot from "./app/WindowRoot";
 
 const which = new URLSearchParams(window.location.search).get("window");
 
+if (which === "zone-overlay") {
+  document.documentElement.classList.add("zone-overlay-window");
+  document.documentElement.dataset.theme = "dark";
+}
+
 if (which === "bar") {
   document.documentElement.classList.add("workspace-bar-window");
   document.documentElement.dataset.theme = "dark";

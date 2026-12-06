@@ -4,6 +4,7 @@ pub(crate) mod desk_config;
 #[cfg(unix)]
 mod desks;
 pub(crate) mod editor;
+mod zone_edit;
 
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
 
@@ -235,6 +236,10 @@ type BenchRunner = Box<dyn Fn(&str, Option<&str>) -> Result<(), String> + Send +
 type TilingReader = Box<dyn Fn() -> Result<crate::tiling::TilingConfig, String> + Send + Sync>;
 
 #[cfg(unix)]
+type KnownDisplaysReader =
+    Box<dyn Fn() -> Vec<crate::runtime::known_displays::KnownDisplay> + Send + Sync>;
+
+#[cfg(unix)]
 struct Manager {
     state: Mutex<State>,
     changed: Condvar,
@@ -242,6 +247,7 @@ struct Manager {
     read_desks: Box<dyn Fn() -> Result<desks::Config, String> + Send + Sync>,
     read_tiling: Option<TilingReader>,
     last_good_tiling: Option<TilingReader>,
+    known_displays: Option<KnownDisplaysReader>,
     tiling_read: std::sync::atomic::AtomicBool,
     run_bench: BenchRunner,
     events: std::sync::OnceLock<std::sync::mpsc::Sender<Event>>,
@@ -327,6 +333,7 @@ impl Manager {
             read_desks: Box::new(read_desks),
             read_tiling: None,
             last_good_tiling: None,
+            known_displays: None,
             tiling_read: Default::default(),
             run_bench: Box::new(
                 |_, _| Err("Bench actions are unavailable in this session.".into()),
@@ -451,6 +458,23 @@ impl Manager {
         self
     }
 
+    fn with_known_displays(
+        mut self,
+        known_displays: impl Fn() -> Vec<crate::runtime::known_displays::KnownDisplay>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.known_displays = Some(Box::new(known_displays));
+        self
+    }
+
+    fn known_displays(&self) -> Vec<crate::runtime::known_displays::KnownDisplay> {
+        self.known_displays
+            .as_ref()
+            .map_or_else(Vec::new, |read| read())
+    }
+
     fn reread_tiling(&self, state: &mut State) -> bool {
         if let Some(Ok(tiling)) = self.read_tiling() {
             state.tiling_config = tiling;
@@ -527,13 +551,14 @@ impl Manager {
     fn bar_overview(&self) -> crate::bar::overview::Overview {
         use crate::bar::overview::{Overview, OverviewDisplay, OverviewWorkspace};
         use crate::tiling::{actions::DeskCommand, rules::ShortcutValue};
+        let known = self.known_displays();
         let state = self.state.lock().unwrap();
         if state.ownership() != "manager" {
             return Overview::default();
         }
         let screens = crate::tiling::screens(&state.observation.displays);
         let tiler = self.tiler.lock().unwrap();
-        let config = &state.tiling_config;
+        let config = &effective(&state.tiling_config, "", &screens, &known);
         let mut keys = std::collections::BTreeMap::new();
         for (chord, binding) in &config.shortcuts.direct {
             if let ShortcutValue::Command(text) = binding
@@ -1071,8 +1096,13 @@ impl Manager {
         if state.recovery_pending() {
             return Err("Restore the pending Workspace windows before changing Workspaces.".into());
         }
-        let effective_config =
-            effective(&state.tiling_config, &state.desks.config.overlay, &screens);
+        let known = self.known_displays();
+        let effective_config = effective(
+            &state.tiling_config,
+            &state.desks.config.overlay,
+            &screens,
+            &known,
+        );
         let active_overlay = if state.tiling_config.excludes_macos(
             Some(&state.desks.config.overlay),
             &state.desks.config.overlay,
@@ -1467,11 +1497,12 @@ impl Manager {
     ) -> hooks::Sample {
         let mut sample = hooks::Sample::Off;
         let debounce = self.action_debounce;
+        let known = self.known_displays();
         let settings = || settings().inspect(|_| self.mark_tiling_read());
         let fallback = || self.last_good_tiling();
         let tile = |state: &mut State, tiler: &mut Tiler| {
             let (next, changed) =
-                Self::tile_state(state, tiler, config, settings, fallback, debounce);
+                Self::tile_state(state, tiler, config, settings, fallback, &known, debounce);
             sample = next;
             (refresh && Self::sample_window_app(state, tiler)) || changed
         };
@@ -1498,6 +1529,7 @@ impl Manager {
         config: &mut crate::tiling::TilingConfig,
         settings: impl FnOnce() -> Result<crate::tiling::TilingConfig, String>,
         fallback: impl FnOnce() -> Option<crate::tiling::TilingConfig>,
+        known: &[crate::runtime::known_displays::KnownDisplay],
         action_debounce: std::time::Duration,
     ) -> (hooks::Sample, bool) {
         use crate::tiling::{Command, screens};
@@ -1563,7 +1595,7 @@ impl Manager {
         };
         tiler.set_overlay(overlay);
         tiler.set_desks(state.desks.view(&screens));
-        let config = effective(config, overlay, &screens);
+        let config = effective(config, overlay, &screens, known);
         let command = Command::Tick {
             active: state.tiling(),
         };
@@ -1659,7 +1691,12 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_overlay(&overlay);
         tiler.set_desks(view);
-        let result = tiler.action(action, &displays, &effective(config, &overlay, &displays));
+        let known = self.known_displays();
+        let result = tiler.action(
+            action,
+            &displays,
+            &effective(config, &overlay, &displays, &known),
+        );
         if result.is_ok() {
             state.tiled = tiler.tiled();
             for (id, desk) in tiler.take_reassigned() {
@@ -1737,8 +1774,14 @@ fn effective(
     config: &crate::tiling::TilingConfig,
     overlay: &str,
     screens: &[crate::tiling::Screen],
+    known: &[crate::runtime::known_displays::KnownDisplay],
 ) -> crate::tiling::TilingConfig {
-    let names: Vec<&str> = screens.iter().map(|s| s.name.as_str()).collect();
+    let mut names: Vec<&str> = screens.iter().map(|s| s.name.as_str()).collect();
+    for display in known {
+        if !screens.iter().any(|screen| screen.id == display.id) {
+            names.push(display.name.as_str());
+        }
+    }
     let mut config = config.clone().with_display_names(&names);
     if !overlay.is_empty() && !config.excludes_macos(Some(overlay), overlay) {
         config.float.push(crate::tiling::rules::AppRule {
@@ -1820,11 +1863,19 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         let run_bench = move |command: &str, target: Option<&str>| {
             crate::workspace::run_cli(&bench_app, command, target)
         };
+        let known_app = app.clone();
+        let known_displays = move || {
+            use tauri::Manager as _;
+            known_app
+                .state::<crate::runtime::RuntimeState>()
+                .known_displays()
+        };
         let mut manager =
             Manager::with_config(observe, read_desks, crate::tiling::system_desktop(&app))
                 .with_tiling(read_tiling)
                 .with_last_good_tiling(last_good_tiling)
-                .with_bench(run_bench);
+                .with_bench(run_bench)
+                .with_known_displays(known_displays);
         {
             use tauri::Manager as _;
             let folder = app.state::<crate::runtime::RuntimeState>().logs_folder();
@@ -3216,13 +3267,55 @@ mod tests {
             {"id":"a","name":"DELL U2720Q","primary":true,
              "workArea":{"x":0,"y":0,"width":1000,"height":800}}
         ]));
-        let effective = effective(&config, "OpenWhispr", &screens);
+        let effective = effective(&config, "OpenWhispr", &screens, &[]);
         assert_eq!(
             effective.inner_for("a", "DELL U2720Q"),
             crate::tiling::tree::InnerGaps::all(3)
         );
         assert!(effective.floats(None, "openwhispr"));
         assert_eq!(effective.shortcuts, config.shortcuts);
+    }
+
+    #[test]
+    fn effective_settings_ignore_name_only_zone_rules_when_a_remembered_display_shares_the_name() {
+        let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "zoneLayout": "halves",
+            "displays": [
+                {"name": "Studio", "layout": "zones", "zoneLayout": "thirds"},
+                {"id": "b", "layout": "zones", "zoneLayout": "main-and-sides"}
+            ]
+        })))
+        .unwrap();
+        let screens = crate::tiling::screens(&json!([
+            {"id":"a","name":"Studio","primary":true,
+             "workArea":{"x":0,"y":0,"width":1600,"height":900}}
+        ]));
+        let known = [
+            crate::runtime::known_displays::KnownDisplay {
+                id: "a".into(),
+                name: "Studio".into(),
+            },
+            crate::runtime::known_displays::KnownDisplay {
+                id: "b".into(),
+                name: "Studio".into(),
+            },
+        ];
+        let resolved = effective(&config, "", &screens, &known);
+        assert_eq!(
+            resolved.layout_for("a", "Studio"),
+            crate::tiling::tree::Mode::Tiles
+        );
+        assert_eq!(resolved.zone_layout_id("a", "Studio"), None);
+        assert_eq!(
+            resolved.zone_layout_id("b", "Studio"),
+            Some("main-and-sides")
+        );
+        let single = effective(&config, "", &screens, &known[..1]);
+        assert_eq!(
+            single.layout_for("a", "Studio"),
+            crate::tiling::tree::Mode::Zones
+        );
+        assert_eq!(single.zone_layout_id("a", "Studio"), Some("thirds"));
     }
 
     #[test]

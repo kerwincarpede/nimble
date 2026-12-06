@@ -1,10 +1,12 @@
 import { useId } from "react";
 import type { WorkspaceLayout } from "./api";
 import { LAYOUT_CHOICES } from "./tiling";
+import { layoutTitle } from "./zones/settings";
 
 type Props = {
   label: string;
   disabled?: boolean;
+  onZones?: () => void;
 } & ({
   inherited?: undefined;
   value: WorkspaceLayout;
@@ -22,19 +24,16 @@ export default function LayoutPicker(props: Props) {
     <fieldset className="ws-choices ws-layout-options" role="radiogroup" aria-label={label} disabled={disabled}>
       {inherited && <label className="ws-choice ws-layout-inherit">
         <input type="radio" name={group} checked={value === null} onChange={() => props.onChange(null)} />
-        <strong>{inherited.title} · {inherited.layout === "accordion" ? "Accordion" : "Tiles"}</strong>
+        <strong>{inherited.title} · {layoutTitle(inherited.layout)}</strong>
       </label>}
       {LAYOUT_CHOICES.map((choice) => <label key={choice.value} className="ws-choice ws-layout-tile">
         <span className={`ws-layout-preview ${choice.value}`} aria-hidden="true"><i /><i /><i /></span>
         <input type="radio" name={group} aria-label={choice.title} aria-describedby={`${group}-${choice.value}`}
-          checked={value === choice.value} onChange={() => props.onChange(choice.value)} />
+          disabled={choice.value === "zones" && !props.onZones} checked={value === choice.value}
+          onChange={() => choice.value === "zones" ? props.onZones?.() : props.onChange(choice.value)}
+          onClick={choice.value === "zones" && value === "zones" ? props.onZones : undefined} />
         <strong>{choice.title}</strong><small id={`${group}-${choice.value}`}>{choice.text}</small>
       </label>)}
-      <label className="ws-choice ws-layout-tile">
-        <span className="ws-layout-preview zones" aria-hidden="true"><i /><i /><i /></span>
-        <input type="radio" name={group} disabled checked={false} aria-label="Zones" aria-describedby={`${group}-zones`} />
-        <strong>Zones</strong><small id={`${group}-zones`}>Unavailable</small>
-      </label>
     </fieldset>
   );
 }

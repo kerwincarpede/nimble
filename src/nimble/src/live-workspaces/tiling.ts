@@ -1,3 +1,5 @@
+import type { WorkspaceLayout } from "./api";
+import type { ZoneLayout, ZoneSettings } from "./zones/presets";
 import { displayLabel } from "./presentation";
 
 export type InnerGap = number | { horizontal?: number; vertical?: number };
@@ -9,21 +11,20 @@ export type OuterGap = number | Partial<Record<Side, number>>;
 
 export type ShortcutValue = string | { run: string };
 
-export interface DisplayRule {
+export interface DisplayRule extends ZoneSettings {
   id?: string;
   name?: string;
   inner?: InnerGap;
   outer?: Partial<Record<Side, number>>;
-  layout?: "tiles" | "accordion";
   [field: string]: unknown;
 }
 
 export type Easing = "ease-out" | "ease-in-out" | "linear";
 
-export interface TilingSettings {
+export interface TilingSettings extends ZoneSettings {
+  zoneLayouts?: ZoneLayout[];
   inner?: InnerGap;
   outer?: OuterGap;
-  layout?: "tiles" | "accordion";
   accordionPadding?: number;
   animation?: { retile?: boolean; duration?: number; easing?: Easing; [field: string]: unknown };
   displays?: DisplayRule[];
@@ -54,6 +55,11 @@ export interface DisplayInfo {
   workArea?: { x: number; y: number; width: number; height: number };
   availableArea?: DisplayInfo["workArea"];
   systemBottomInset?: number;
+}
+
+export function allDisplays(connected: DisplayInfo[], known?: { id: string; name: string }[]): DisplayInfo[] {
+  const ids = new Set(connected.map(({ id }) => id));
+  return [...connected, ...(known ?? []).filter(({ id }) => !ids.has(id))];
 }
 
 export function innerAxes(inner: InnerGap | undefined, fallback: Axes = { horizontal: DEFAULT_INNER, vertical: DEFAULT_INNER }): Axes {
@@ -179,7 +185,7 @@ export function newRule(display: DisplayInfo, displays: DisplayInfo[]): DisplayR
 }
 
 /** Gives one display its own layout, or returns it to the default with `null`. A rule left with only its match is removed. */
-export function setDisplayLayout(settings: TilingSettings, display: DisplayInfo, displays: DisplayInfo[], layout: "tiles" | "accordion" | null): TilingSettings {
+export function setDisplayLayout(settings: TilingSettings, display: DisplayInfo, displays: DisplayInfo[], layout: WorkspaceLayout | null): TilingSettings {
   const rules = [...(settings.displays ?? [])];
   const index = ruleFor(rules, display, displays);
   if (index < 0) {
@@ -235,7 +241,8 @@ export function hasOwnGaps(settings: TilingSettings | null, display: DisplayInfo
   return index >= 0 && Object.keys(ownValues(rules[index])).length > 0;
 }
 
-export const LAYOUT_CHOICES: { value: "tiles" | "accordion"; title: string; text: string }[] = [
+export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: string }[] = [
   { value: "tiles", title: "Tiles", text: "Windows share the display side by side, splitting again as more open." },
   { value: "accordion", title: "Accordion", text: "Windows overlap, each offset so its edge stays in reach." },
+  { value: "zones", title: "Zones", text: "Windows fill numbered areas that keep their space when empty." },
 ];

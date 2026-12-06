@@ -1262,19 +1262,13 @@ fn place_window(pid: i32, element: &CFType, frame: Rect) -> Result<Option<String
     Ok(error)
 }
 
-pub(super) fn server_frame(number: u32) -> Option<Rect> {
+fn cg_window_frame(
+    info: &core_foundation::dictionary::CFDictionary<CFString, CFType>,
+    key: &CFString,
+) -> Option<Rect> {
     use core_foundation::dictionary::CFDictionary;
-    use core_graphics::{
-        geometry::CGRect,
-        window::{copy_window_info, kCGWindowBounds, kCGWindowListOptionIncludingWindow},
-    };
-    let list = copy_window_info(kCGWindowListOptionIncludingWindow, number)?;
-    let item = *list.get(0)?;
-    let info: CFDictionary<CFString, CFType> =
-        unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
-    let key = unsafe { CFString::wrap_under_get_rule(kCGWindowBounds) };
-    let value = info.find(&key)?;
-    let bounds = value.downcast::<CFDictionary>()?;
+    use core_graphics::geometry::CGRect;
+    let bounds = info.find(key)?.downcast::<CFDictionary>()?;
     let mut frame = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(0.0, 0.0));
     unsafe { CGRectMakeWithDictionaryRepresentation(bounds.as_concrete_TypeRef(), &raw mut frame) }
         .then(|| Rect {
@@ -1283,6 +1277,70 @@ pub(super) fn server_frame(number: u32) -> Option<Rect> {
             width: frame.size.width.round() as i32,
             height: frame.size.height.round() as i32,
         })
+}
+
+pub(super) fn server_frame(number: u32) -> Option<Rect> {
+    use core_foundation::dictionary::CFDictionary;
+    use core_graphics::window::{
+        copy_window_info, kCGWindowBounds, kCGWindowListOptionIncludingWindow,
+    };
+    let list = copy_window_info(kCGWindowListOptionIncludingWindow, number)?;
+    let item = *list.get(0)?;
+    if item.is_null() {
+        return None;
+    }
+    let info: CFDictionary<CFString, CFType> =
+        unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    let key = unsafe { CFString::wrap_under_get_rule(kCGWindowBounds) };
+    cg_window_frame(&info, &key)
+}
+
+pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::ZoneReferenceWindow> {
+    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+    };
+
+    let apps: HashMap<_, _> = running_apps("")
+        .into_iter()
+        .filter(|app| !app.hidden)
+        .map(|app| (i64::from(app.pid), app.name))
+        .collect();
+    let Some(list) = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
+        return Vec::new();
+    };
+    let (owner, layer, bounds) = unsafe {
+        (
+            CFString::wrap_under_get_rule(kCGWindowOwnerPID),
+            CFString::wrap_under_get_rule(kCGWindowLayer),
+            CFString::wrap_under_get_rule(kCGWindowBounds),
+        )
+    };
+    list.get_all_values()
+        .into_iter()
+        .filter_map(|item| {
+            if item.is_null() {
+                return None;
+            }
+            let info: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+            let int = |key: &CFString| info.find(key)?.downcast::<CFNumber>()?.to_i64();
+            if int(&layer)? != 0 {
+                return None;
+            }
+            let app = apps.get(&int(&owner)?)?.clone();
+            let frame = cg_window_frame(&info, &bounds)?;
+            let overlap = (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x);
+            let height = (frame.y + frame.height).min(area.y + area.height) - frame.y.max(area.y);
+            (overlap >= 32 && height >= 32)
+                .then_some(super::zone_overlay::ZoneReferenceWindow { app, frame })
+        })
+        .take(128)
+        .collect()
 }
 
 pub(crate) fn pointer_position() -> Option<(i32, i32)> {

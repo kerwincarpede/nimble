@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { runtime } from "../runtime/api";
 import type { PendingExclusionRelease, WorkspaceDisplay } from "../workspace/api";
 import type { TilingSettings } from "./tiling";
+import type { ZoneCommit } from "./zones/commit";
+import type { ZoneSettings } from "./zones/presets";
 
 export type ActionTrigger = "enter" | "leave";
 
@@ -17,7 +19,7 @@ export interface ActionResult {
   atMs: number;
 }
 
-export type WorkspaceLayout = "tiles" | "accordion";
+export type WorkspaceLayout = "tiles" | "accordion" | "zones";
 
 export interface KnownDisplay {
   id: string;
@@ -28,6 +30,8 @@ export interface NamedWorkspace {
   name: string;
   color: string | null;
   layout?: WorkspaceLayout | null;
+  zoneLayout?: string | null;
+  displayLayouts?: Record<string, ZoneSettings>;
   /** The display on this computer, by stable ID or name; empty for the main display. */
   display: string;
   enter: WorkspaceAction[];
@@ -46,6 +50,7 @@ export interface WorkspaceState {
   members: number;
   parked: number;
   apps?: string[];
+  zoneWindows?: { zone: string; app: string }[];
 }
 
 export interface HookResult {
@@ -106,7 +111,8 @@ export type WorkspaceEdit =
   | { kind: "addAction"; name: string; trigger: ActionTrigger; action: WorkspaceAction }
   | { kind: "reorderAction"; name: string; trigger: ActionTrigger; from: number; to: number }
   | { kind: "removeAction"; name: string; trigger: ActionTrigger; index: number }
-  | { kind: "overlay"; app: string };
+  | { kind: "overlay"; app: string }
+  | { kind: "zones"; update: ZoneCommit };
 
 export type Management =
   | "enable"

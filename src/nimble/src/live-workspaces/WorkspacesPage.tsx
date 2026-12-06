@@ -33,6 +33,10 @@ import { rememberSelection, rememberedSelection, type Selection as MapSelectionA
 import { barSettings } from "../bar/api";
 import { forgetRule, notConnected, noteDisplays, type NotConnected } from "./map/remembered";
 import { hiddenReadings, type Reading } from "./map/readings";
+import type { ZoneCommit } from "./zones/commit";
+import ZoneEditor, { type ZoneEditorTarget } from "./zones/ZoneEditor";
+import { DEFAULT_LEVEL, layoutTitle, resolveZones } from "./zones/settings";
+import { allDisplays } from "./tiling";
 import "./workspaces.css";
 import "./map/map.css";
 import "./setup.css";
@@ -115,7 +119,7 @@ export default function WorkspacesPage({ start = null }: {
   /** Opens with App rules, the bar (the bar's request or a saved Bar view) or the focus highlight (a saved Focus view) selected. */
   start?: Start;
 } = {}) {
-  const { platform } = useHost();
+  const { platform, wayland } = useHost();
   const { snapshot, loading, error, accept: show, reload } = useWorkspaceSnapshot();
   const installed = useInstalledApps();
   const [selection, setSelection] = useState<Selection>(() => initialSelection(start));
@@ -128,6 +132,7 @@ export default function WorkspacesPage({ start = null }: {
   const [removed, setRemoved] = useState<{ row: NamedWorkspace; index: number; digit: string | null; target: string | null } | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const [dialogue, setDialogue] = useState<{ value: WorkspaceDialogue; base: WorkspaceSnapshot } | null>(null);
+  const [zoneEditor, setZoneEditor] = useState<ZoneEditorTarget | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);
   const saving = pendingEdits > 0;
   const [failure, setFailure] = useState<{ message: string; kind: "save" | "management" } | null>(null);
@@ -270,6 +275,7 @@ export default function WorkspacesPage({ start = null }: {
         setRemoved({ row: gone, index: base.workspaces.indexOf(gone), digit: switchDigit(base.tiling, gone.name), target: edit.target });
         setMoved(null);
       }
+      if (edit.kind === "zones") return;
       if (edit.kind === "overlay") {
         setAnnouncement(edit.app ? "Overlay app saved." : "Overlay app turned off.");
         return;
@@ -306,6 +312,13 @@ export default function WorkspacesPage({ start = null }: {
       ...row.enter.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "enter" as const, action })),
       ...row.leave.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "leave" as const, action })),
     ];
+    if (row.zoneLayout || Object.keys(row.displayLayouts ?? {}).length) steps.push({
+      kind: "zones",
+      update: { layouts: [], levels: [
+        { workspace: row.name, display: null, settings: { layout: row.layout ?? undefined, zoneLayout: row.zoneLayout ?? undefined } },
+        ...Object.entries(row.displayLayouts ?? {}).map(([display, settings]) => ({ workspace: row.name, display, settings })),
+      ] },
+    });
     void queueEdit(async () => {
       for (const step of steps) await saveEdit(step, latest.current);
     }).then(() => {
@@ -337,6 +350,21 @@ export default function WorkspacesPage({ start = null }: {
       setFailure({ message: String(error), kind: "save" });
       return false;
     }
+  });
+  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string) => queue(async () => {
+    const persist = (snapshot: WorkspaceSnapshot, update: ZoneCommit) => liveWorkspaces({
+      kind: "edit", edit: { kind: "zones", update }, folder: snapshot.folder, basedOn: snapshot.revision,
+    });
+    const next = await persist(base, update);
+    accept(next);
+    setAnnouncement("Zones saved to tiling.toml.");
+    toast(`Applied zones for ${place}.`, "ok", {
+      label: "Undo",
+      run: () => void queue(async () => {
+        accept(await persist(next, undo));
+        toast("Zone changes undone.");
+      }).catch((error: unknown) => toast(String(error), "warn")),
+    });
   });
   const reorder = (name: string, position: number) => {
     if (!saving && position >= 0 && position < rows.length && rows[position].name !== name) void save({ kind: "reorder", name, position });
@@ -376,11 +404,15 @@ export default function WorkspacesPage({ start = null }: {
   const away = notConnected(known, snapshot.status, tiling, rows, barKept);
   const forgetDisplay = (display: NotConnected) => {
     void manage({ forgetDisplay: display.id });
-    if (display.layout || display.gaps) void saveSettings((settings) => forgetRule(settings, display, known));
+    if (display.layout || display.gaps || display.zones) void saveSettings((settings) => forgetRule(settings, display, known));
     if (display.bar) {
       setBarKept((kept) => kept.filter((id) => id !== display.id));
       void barSettings({ forget: display.id }).then((settings) => setBarKept(settings.kept ?? [])).catch((error: unknown) => toast(String(error), "warn"));
     }
+    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
+    if (overrides.length) void queueEdit(() => saveEdit({ kind: "zones", update: { layouts: [],
+      levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })),
+    } }, latest.current, false));
     for (const name of display.workspaces) void queueEdit(() => saveEdit({ kind: "display", name, display: "" }, latest.current, false));
     selectInInspector({ kind: "disconnected" });
     toast(`Forgot ${display.name}`);
@@ -394,7 +426,7 @@ export default function WorkspacesPage({ start = null }: {
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : null;
   const setupEntries: RailEntry[] = [
     { page: "keys", icon: "key", title: "Keys", summary: keyCount ? `${keyCount} set` : "None set" },
-    { page: "layout", icon: "config", title: "Layout and spacing", summary: `${tiling?.layout === "accordion" ? "Accordion" : "Tiles"}${tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}` },
+    { page: "layout", icon: "config", title: "Layout and spacing", summary: `${layoutTitle(tiling?.layout ?? "tiles")}${tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}` },
     { page: "focus", icon: "capture", title: "Focus highlight", summary: "Style and visibility" },
     { page: "rules", icon: "exclude", title: "App rules", summary: ruleCount === null ? `${SHORT_RULE_NAMES.float} and ${SHORT_RULE_NAMES.exclude}` : ruleCount === 0 ? "No rules" : `${ruleCount} ${ruleCount === 1 ? "rule" : "rules"}` },
     { page: "events", icon: "play", title: "Events", summary: failedHooks ? `${failedHooks} failed` : hookCount ? `${hookCount} set` : "None set" },
@@ -413,6 +445,7 @@ export default function WorkspacesPage({ start = null }: {
       case "layout":
       case "spacing": return <>
         <LayoutSetup {...setupProps}
+          openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
           openSpacing={() => document.getElementById("ws-accordion-title")?.focus()}
           openAppRules={() => showSetup("rules", "ws-rules-title")}
           openWindowKeys={() => showSetup("keys", "ws-window-keys-title")} />
@@ -541,6 +574,7 @@ export default function WorkspacesPage({ start = null }: {
               macos={platform === "macos"} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
               barOn={barOn} onBarChanged={() => setBarRevision((n) => n + 1)}
               saveTiling={snapshot.problem ? undefined : (update) => void saveSettings(update)}
+              openZones={(display, startOnDisplay) => setZoneEditor({ level: { workspace: null, display }, startOnDisplay })} wayland={wayland}
               away={away} onForget={snapshot.problem || saving ? undefined : forgetDisplay} />
               : selection && "setup" in selection ? setupPage(selection.setup) : rows[selected] ? (
               <WorkspaceInspector key={rows[selected].name} row={rows[selected]} index={selected} total={rows.length} status={snapshot.status}
@@ -550,7 +584,13 @@ export default function WorkspacesPage({ start = null }: {
                 rename={() => openDialog({ kind: "rename", row: rows[selected] })}
                 remove={() => openDialog({ kind: "remove", row: rows[selected] })}
                 switchTo={() => void manage({ switch: rows[selected].name })}
-                displayLayout={displayLayout(tiling, displayState(rows[selected], snapshot.status).display, snapshot.status.displays).layout}
+                openZones={(scope) => {
+                  const row = rows[selected];
+                  const shown = displayState(row, snapshot.status).display?.id;
+                  setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown });
+                }}
+                zoneResolution={resolveZones({ workspace: rows[selected].name, display: displayState(rows[selected], snapshot.status).display?.id ?? null }, tiling, rows, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays))}
+                displayLayout={displayLayout(tiling, displayState(rows[selected], snapshot.status).display, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays)).layout}
                 keyDigit={platform === "macos" ? {
                   value: switchDigit(tiling, rows[selected].name),
                   free: freeDigits(tiling, snapshot.leaderKeys, platform, rows[selected].name),
@@ -568,6 +608,7 @@ export default function WorkspacesPage({ start = null }: {
           </div>
         </article>
       } /></div>} />
+      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
         onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings) => bindDigit(settings, name, digit))} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}

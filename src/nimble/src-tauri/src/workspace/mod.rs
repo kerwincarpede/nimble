@@ -961,6 +961,26 @@ pub fn check_namespace(value: &serde_json::Value) -> Result<(), String> {
     profiles::check_namespace(value)
 }
 
+pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tiling::Rect, String> {
+    let displays = layout::inspect(app);
+    if displays.wayland {
+        return Err("Editing on the display isn’t available on Wayland.".into());
+    }
+    let area = displays
+        .displays
+        .into_iter()
+        .find(|display| display.id == id)
+        .map(|display| display.work_area)
+        .filter(|area| area.width > 0 && area.height > 0)
+        .ok_or("Connect this display to edit zones on it.")?;
+    Ok(crate::tiling::Rect {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+    })
+}
+
 #[cfg(not(unix))]
 pub(crate) fn inspect_displays(app: &AppHandle) -> Value {
     json!(layout::inspect(app))

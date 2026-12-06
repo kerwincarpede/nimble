@@ -71,6 +71,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             background::on_window_event(window, event);
             bar::on_window_event(window, event);
+            tiling::zone_overlay::on_window_event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
@@ -114,6 +115,10 @@ pub fn run() {
             manager::editor::live_workspace_request,
             highlight::highlight_request,
             dropzone::dropzone_state,
+            tiling::zone_overlay::zone_overlay_open,
+            tiling::zone_overlay::zone_overlay_state,
+            tiling::zone_overlay::zone_overlay_finish,
+            tiling::zone_overlay::zone_overlay_cancel,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nimble")

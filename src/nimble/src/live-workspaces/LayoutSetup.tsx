@@ -1,3 +1,6 @@
+import { savedLayoutUsages } from "./zones/commit";
+import { HALVES, PRESETS } from "./zones/presets";
+import ZoneThumbnail from "./zones/ZoneThumbnail";
 import LayoutPicker from "./LayoutPicker";
 import { keyLabel } from "../app/keys";
 import { chordsFor, type WindowCommand } from "./keyBindings";
@@ -5,16 +8,19 @@ import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
-import { DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
+import { allDisplays, DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
 
-export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys }: SetupProps & {
+export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys, openZones }: SetupProps & {
   openSpacing: () => void;
   openAppRules: () => void;
   openWindowKeys: () => void;
+  openZones?: () => void;
 }) {
   const { platform } = useHost();
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
+  const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
+  const displays = allDisplays(snapshot.status.displays, snapshot.status.knownDisplays);
   const key = (command: WindowCommand) => chordsFor(tiling, { kind: "window", command })[0];
   const toggleKey = key("toggle-layout");
   const floatKey = key("toggle-float");
@@ -34,13 +40,31 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
       <section className="ws-card" aria-labelledby="ws-layout-title">
         <h3 id="ws-layout-title">Default Layout</h3>
         <p className="ws-muted">Used unless a display or Workspace has its own layout.</p>
-        <LayoutPicker label="Default Layout" value={layout} disabled={disabled}
+        <LayoutPicker label="Default Layout" value={layout} disabled={disabled} onZones={openZones}
           onChange={(next) => void save((current) => ({ ...current, layout: next }))} />
         {layout === "accordion" && <p className="ws-muted">
           Accordion offset · {tiling.accordionPadding ?? DEFAULT_ACCORDION} pt{" "}
           <button type="button" className="ws-link" onClick={openSpacing}>Edit in Spacing</button>
         </p>}
       </section>
+      {openZones && <section className="ws-card zone-layout-list" aria-labelledby="ws-default-zones-title">
+        <h3 id="ws-default-zones-title">Zones</h3>
+        <div className="zone-layout-summary">
+          <div><strong>{defaultZones.name}</strong><small>{layout === "zones" ? "Used by every display without its own zones" : "Used when a display or Workspace switches to Zones"}</small></div>
+          <button type="button" className="btn" disabled={disabled} onClick={openZones}>Edit zones…</button>
+        </div>
+        <ZoneThumbnail zones={defaultZones.zones} large />
+        {!!tiling.zoneLayouts?.length && <div className="zone-layout-saved">
+          <h4>Your layouts</h4>
+          <ul>{tiling.zoneLayouts.map((saved) => {
+            const levels = savedLayoutUsages(saved.id, snapshot, displays);
+            return <li key={saved.id}>
+              <ZoneThumbnail zones={saved.zones} />
+              <div><strong>{saved.name}</strong><small>{levels.length ? levels.join(" · ") : "Unused"}</small></div>
+            </li>;
+          })}</ul>
+        </div>}
+      </section>}
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">
         <h3 id="ws-layout-keys-title">Using layouts</h3>
         <p>On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward.</p>

@@ -4,6 +4,7 @@ use crate::runtime::action::{AppId, Platform};
 
 use super::animation::AnimationConfig;
 use super::tree::{InnerGaps, Mode, Rect};
+use super::zones::{ZoneLayout, preset};
 
 const DEFAULT_INNER: i32 = 8;
 
@@ -103,8 +104,8 @@ pub struct DisplayRule {
     pub name: Option<String>,
     pub inner: Option<InnerGapInput>,
     pub outer: EdgeOverrides,
-    /// This display's own layout; `None` uses the top-level `layout`. Zones join later as a third value.
     pub layout: Option<Mode>,
+    pub zone_layout: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -359,6 +360,8 @@ pub struct TilingConfig {
     pub inner: InnerGapInput,
     pub outer: Edges,
     pub layout: Mode,
+    pub zone_layout: Option<String>,
+    pub zone_layouts: Vec<ZoneLayout>,
     pub accordion_padding: i32,
     pub animation: AnimationConfig,
     pub displays: Vec<DisplayRule>,
@@ -377,6 +380,8 @@ impl Default for TilingConfig {
             inner: InnerGapInput::All(DEFAULT_INNER),
             outer: Edges::all(10),
             layout: Mode::Tiles,
+            zone_layout: None,
+            zone_layouts: Vec::new(),
             accordion_padding: 30,
             animation: AnimationConfig::default(),
             displays: Vec::new(),
@@ -426,6 +431,7 @@ impl TilingConfig {
         }
         let mut config: Self = serde_json::from_value(value)
             .map_err(|error| format!("The tiling settings are not valid: {error}"))?;
+        ZoneLayout::validate_all(&config.zone_layouts)?;
         config.exclude = tables.pop().unwrap_or_default();
         config.float = tables.pop().unwrap_or_default();
         config.problems = problems;
@@ -539,6 +545,20 @@ impl TilingConfig {
         self.rule(id, name)
             .and_then(|rule| rule.layout)
             .unwrap_or(self.layout)
+    }
+
+    pub fn zone_layout_id(&self, id: &str, name: &str) -> Option<&str> {
+        self.rule(id, name)
+            .and_then(|rule| rule.zone_layout.as_deref())
+    }
+
+    pub fn zones_by_id(&self, id: &str) -> Option<ZoneLayout> {
+        preset(id).or_else(|| {
+            self.zone_layouts
+                .iter()
+                .find(|layout| layout.id == id)
+                .cloned()
+        })
     }
 
     /// The display rules that set a layout, so adding or editing a gap-only rule never retiles.

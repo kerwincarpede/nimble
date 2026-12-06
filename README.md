@@ -2,6 +2,9 @@
 
 Nimble is a cross-platform Bench and leader-key manager for organising applications, window layouts, folders, URLs and startup commands across **macOS**, **Windows** and **Linux**.
 
+On macOS, the **Zones** layout fills numbered areas in order and keeps each area’s space when its window closes. Open **Layout and spacing** in Workspaces and choose **Edit zones…** to set up zones for a display, a Workspace, or both. You can edit and preview zones on Windows and Linux too. Editing directly on a display is available on macOS, Windows and X11.
+
+
 ## Install
 
 See the [Install page](https://kerwincarpede.github.io/nimble/install/) for every way to install Nimble. On macOS (Apple silicon only) and Linux, one command installs the latest release and opens it, with no Gatekeeper prompt on macOS:

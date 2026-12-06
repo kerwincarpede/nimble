@@ -73,6 +73,7 @@ pub enum Mode {
     #[default]
     Tiles,
     Accordion,
+    Zones,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -433,7 +434,7 @@ fn child_areas(
             })
     });
     match container.mode {
-        Mode::Tiles => {
+        Mode::Tiles | Mode::Zones => {
             let weights: Vec<f64> = container.children.iter().map(|c| c.weight).collect();
             match orientation {
                 Orientation::Horizontal => split(area.width, inner.horizontal, &weights)

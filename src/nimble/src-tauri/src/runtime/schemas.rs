@@ -389,6 +389,8 @@ mod tests {
             "inner",
             "outer",
             "layout",
+            "zoneLayout",
+            "zoneLayouts",
             "accordionPadding",
             "animation",
             "displays",

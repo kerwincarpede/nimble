@@ -212,7 +212,7 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     await openWorkspace("Code");
     const layout = screen.getByRole("radiogroup", { name: "Layout for Code" });
-    expect(within(layout).getByRole("radio", { name: "Zones" })).toBeDisabled();
+    expect(within(layout).getByRole("radio", { name: "Zones" })).toBeEnabled();
     expect(within(layout).getByRole("radio", { name: "Display default · Tiles" })).toBeChecked();
     fireEvent.click(within(layout).getByRole("radio", { name: "Accordion" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "layout", name: "Code", layout: "accordion" }));

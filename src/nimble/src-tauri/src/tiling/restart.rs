@@ -28,6 +28,8 @@ pub(crate) struct Snapshot {
     layouts: BTreeMap<String, Mode>,
     fullscreen: BTreeMap<String, WindowId>,
     focus: BTreeMap<String, WindowId>,
+    #[serde(default)]
+    zone_assignments: BTreeMap<String, super::zones::Assignments>,
     pub(crate) selected: BTreeMap<String, String>,
     pub(crate) current: String,
 }
@@ -139,6 +141,7 @@ impl Tiler {
                 .collect(),
             fullscreen: engine.fullscreen.clone(),
             focus: engine.tree_focus.clone(),
+            zone_assignments: engine.zone_assignments.clone(),
             selected: desks.selected,
             current: current.into(),
         };
@@ -248,6 +251,17 @@ impl Snapshot {
                 engine.windows.insert(window.id, tracked);
                 if self.focus.get(&key) == Some(&old) {
                     engine.tree_focus.insert(key.clone(), window.id);
+                }
+                if let Some(zone) = self
+                    .zone_assignments
+                    .get(&key)
+                    .and_then(|ids| ids.get(&old))
+                {
+                    engine
+                        .zone_assignments
+                        .entry(key.clone())
+                        .or_default()
+                        .insert(window.id, zone.clone());
                 }
                 if self.fullscreen.get(&key) == Some(&old) {
                     engine.fullscreen.insert(key.clone(), window.id);
