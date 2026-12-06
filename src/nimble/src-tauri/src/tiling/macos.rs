@@ -1082,6 +1082,11 @@ impl Desktop for AxDesktop {
             .iter()
             .find_map(|number| numbers.get(&*number).copied())
     }
+    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
+        self.window_number(id)
+            .and_then(server_frame)
+            .or_else(|| self.live_frame(id).ok())
+    }
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         let known = self
             .known

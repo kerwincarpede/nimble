@@ -280,27 +280,27 @@ describe("Spacing", () => {
     expect(saves[1].inner).toEqual({ horizontal: 8, vertical: 12 });
 
     fireEvent.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
-    await waitFor(() => expect(saves).toHaveLength(3));
-    expect(saves[2].displays).toEqual([{ name: "SAMSUNG", outer: { top: 680 } }, { name: "HISENSE", inner: { horizontal: 8 } }]);
     const top = await screen.findByLabelText("HISENSE Top");
+    expect(saves).toHaveLength(2);
     expect(top).toHaveAttribute("placeholder", "10");
     fireEvent.change(top, { target: { value: "50" } });
     fireEvent.blur(top);
-    await waitFor(() => expect(saves).toHaveLength(4));
-    expect(saves[3].displays?.[1]).toEqual({ name: "HISENSE", inner: { horizontal: 8 }, outer: { top: 50 } });
+    await waitFor(() => expect(saves).toHaveLength(3));
+    expect(saves[2].displays?.[1]).toEqual({ name: "HISENSE", outer: { top: 50 } });
     expect(await screen.findByRole("img", { name: /HISENSE with gaps: 8 side by side, 12 stacked, 50 top/ })).toBeVisible();
 
     const cleared = screen.getByLabelText("HISENSE Top");
     fireEvent.change(cleared, { target: { value: "" } });
     fireEvent.blur(cleared);
-    await waitFor(() => expect(saves).toHaveLength(5));
-    expect(saves[4].displays?.[1]).toEqual({ name: "HISENSE", inner: { horizontal: 8 } });
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].displays).toEqual([{ name: "SAMSUNG", outer: { top: 680 } }]);
+    expect(screen.getByLabelText("HISENSE Top")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
-    await waitFor(() => expect(saves).toHaveLength(6));
-    expect(saves[5].displays).toEqual([{ name: "HISENSE", inner: { horizontal: 8 } }]);
+    await waitFor(() => expect(saves).toHaveLength(5));
+    expect(saves[4].displays).toBeUndefined();
     fireEvent.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
-    await waitFor(() => expect(saves).toHaveLength(7));
-    expect(saves[6].displays).toBeUndefined();
+    await waitFor(() => expect(screen.queryByLabelText("HISENSE Top")).not.toBeInTheDocument());
+    expect(saves).toHaveLength(5);
   });
 
   it("shows the bar reservation on the chosen display without adding it to the gaps", async () => {
@@ -367,8 +367,13 @@ describe("Spacing", () => {
     const toggle = screen.getByRole("switch", { name: "Own spacing for HISENSE" });
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toBeChecked());
-    expect(saves[0].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion", inner: { horizontal: 11 } });
+    expect(toggle).toBeChecked();
+    const top = screen.getByLabelText("HISENSE Top");
+    expect(saves).toHaveLength(0);
+    fireEvent.change(top, { target: { value: "40" } });
+    fireEvent.blur(top);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion", outer: { top: 40 } });
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(saves[1].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion" });
@@ -550,7 +555,7 @@ describe("Layout", () => {
   });
 
   it("opens window keys from Layout and adds only the suggested window shortcuts", async () => {
-    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
+    const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
     page();
     await open(/^Layout/);
     fireEvent.click(screen.getByRole("button", { name: "Set window keys" }));
@@ -566,6 +571,7 @@ describe("Layout", () => {
     expect(Object.values(direct).filter((command) => typeof command === "string" && command.startsWith("workspace-"))).toEqual(["workspace-switch Code"]);
     expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
     expect(direct).not.toHaveProperty("Alt+Slash");
+    expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 
   it("saves the retile animation", async () => {

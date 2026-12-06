@@ -314,13 +314,15 @@ export default function WorkspacesPage({ start = null }: {
       setFailure({ message: String(error), kind: "management" });
     }
   }, false);
-  const saveSettings: SetupProps["save"] = (update) => queue(async () => {
+  const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
     const base = latest.current;
     if (!base) return false;
-    const next = update(base.tiling ?? {});
+    const current = base.tiling ?? {};
+    const next = update(current, base);
+    if (next === current) return true;
     setFailure(null);
     try {
-      const { revision } = await saveTiling(next, base.revision);
+      const { revision } = await saveTiling(next, base.revision, options?.checkLeaderRevision);
       accept({ ...base, tiling: next, revision });
       setAnnouncement("Saved to tiling.toml.");
       void reload();

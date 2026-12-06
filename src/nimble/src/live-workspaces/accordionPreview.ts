@@ -5,7 +5,7 @@ export type SampleWindow = typeof SAMPLE_WINDOWS[number];
 
 export function accordionPreview(area: Rect, offset: number, front: SampleWindow) {
   const vertical = area.height > area.width;
-  const padding = Math.min(offset, Math.floor((vertical ? area.height : area.width) / 4));
+  const padding = Math.max(0, Math.min(offset, Math.floor((vertical ? area.height : area.width) / 4)));
   const ordered = [...SAMPLE_WINDOWS.filter((window) => window !== front), front];
   return ordered.map((window) => {
     const [before, after] = window === "1" ? [0, padding] : window === "3" ? [padding, 0]

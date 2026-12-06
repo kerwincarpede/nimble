@@ -114,7 +114,7 @@ describe("suggested keys and digits", () => {
       { cell: { kind: "next" }, chord: "Alt+Period" },
       { cell: { kind: "back" }, chord: "Alt+Tab", skipped: "Windows keeps Alt+Tab. Pick another." },
     ]);
-    expect(applyPlan(settings, plan, true).shortcuts?.direct).toEqual({
+    expect(applyPlan(settings, plan, true, [], "windows").shortcuts?.direct).toEqual({
       "Alt+2": "focus right", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code",
       "Alt+Shift+2": "workspace-send-and-follow Web", "Alt+Period": "workspace-next --no-wrap",
     });
@@ -165,7 +165,7 @@ describe("window keys", () => {
     const plan = suggestions(settings, ["Code"], [], "macos", "window");
     expect(plan.find((step) => step.chord === "Alt+J")).toBeUndefined();
     expect(plan[0]).toEqual({ cell: { kind: "window", command: "focus left" }, chord: "Alt+H", skipped: "Already switches to Code." });
-    expect(applyPlan(settings, plan, true).shortcuts?.direct).toMatchObject({ "Alt+L": "focus right", "Alt+Shift+H": "move left", "Alt+Slash": "toggle-layout", "Alt+B": "bar-focus" });
+    expect(applyPlan(settings, plan, true, [], "macos").shortcuts?.direct).toMatchObject({ "Alt+L": "focus right", "Alt+Shift+H": "move left", "Alt+Slash": "toggle-layout", "Alt+B": "bar-focus" });
   });
 
   it("does not replace an Alt+C binding when suggesting display awake", () => {
@@ -174,7 +174,17 @@ describe("window keys", () => {
     expect(plan).toContainEqual({
       cell: { kind: "window", command: "toggle-display-awake" }, chord: "Alt+C", skipped: "Already runs a command.",
     });
-    expect(applyPlan(settings, plan, true).shortcuts?.direct?.["Alt+C"]).toEqual({ run: "open -a Calendar" });
+    expect(applyPlan(settings, plan, true, [], "macos").shortcuts?.direct?.["Alt+C"]).toEqual({ run: "open -a Calendar" });
+  });
+
+  it("preserves shortcuts added while suggested window keys were open", () => {
+    const plan = suggestions(null, ["Code"], [], "macos", "window");
+    const latest = keys({ "Option+H": "workspace-switch Code", "Alt+X": "toggle-layout" });
+    const direct = applyPlan(latest, plan, true, [{ name: "Main", key: "Alt+J" }], "macos").shortcuts?.direct;
+    expect(direct).toMatchObject({ "Option+H": "workspace-switch Code", "Alt+X": "toggle-layout", "Alt+L": "focus right" });
+    expect(direct).not.toHaveProperty("Alt+H");
+    expect(direct).not.toHaveProperty("Alt+Slash");
+    expect(direct).not.toHaveProperty("Alt+J");
   });
 
   it("knows when the built-in Alt+Backquote key shows or hides Nimble", () => {

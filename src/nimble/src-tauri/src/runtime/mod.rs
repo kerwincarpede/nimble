@@ -226,6 +226,8 @@ pub enum RuntimeRequest {
         namespace: String,
         value: Value,
         based_on: String,
+        #[serde(default)]
+        check_leader_revision: bool,
     },
     Revision,
     ChooseFolder,
@@ -306,11 +308,18 @@ pub async fn handle<R: Runtime>(
             namespace,
             value,
             based_on,
+            check_leader_revision,
         } => {
             let store = state.store();
-            let revision = blocking(move || store.save_namespace(&namespace, value, &based_on))
-                .await?
-                .map_err(|e| e.to_string())?;
+            let revision = blocking(move || {
+                if check_leader_revision && namespace == "tiling" {
+                    store.save_tiling_with_leader_revision(value, &based_on)
+                } else {
+                    store.save_namespace(&namespace, value, &based_on)
+                }
+            })
+            .await?
+            .map_err(|e| e.to_string())?;
             Ok(json!({ "revision": revision }))
         }
         RuntimeRequest::Revision => {

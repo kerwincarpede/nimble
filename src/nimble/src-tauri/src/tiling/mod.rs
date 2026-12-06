@@ -1102,6 +1102,10 @@ pub trait Desktop: Send {
     fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
         Err("Window frame is unavailable.".into())
     }
+    #[cfg(unix)]
+    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
+        self.live_frame(id).ok()
+    }
     fn focus(&self, _: WindowId) -> Result<(), String> {
         Err("Focus is unavailable.".into())
     }
@@ -1536,10 +1540,24 @@ impl Tiler {
 
     #[cfg(unix)]
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, Option<u32>)> {
+    pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
+        use dropzone::OverlayOrder;
         let drop = self.drag_at(self.desktop.pointer()?)?;
         let hit = drop.hit?;
-        Some((hit.rect, hit.zone, self.desktop.window_number(drop.id)))
+        let order = match (
+            self.desktop.window_number(drop.id),
+            self.desktop.window_number(hit.target),
+        ) {
+            (Some(_), Some(target))
+                if self.desktop.frontmost(&[drop.id, hit.target]) == Some(hit.target) =>
+            {
+                OverlayOrder::Above(target)
+            }
+            (Some(dragged), _) => OverlayOrder::Below(dragged),
+            (None, Some(target)) => OverlayOrder::Above(target),
+            (None, None) => OverlayOrder::Front,
+        };
+        Some((hit.rect, hit.zone, order))
     }
 
     #[cfg(target_os = "macos")]
@@ -1555,17 +1573,9 @@ impl Tiler {
         };
         self.engine.drag_target(id).is_some()
             && self
+                .desktop
                 .drag_frame(id)
                 .is_some_and(|frame| self.engine.track_drag(id, frame))
-    }
-
-    #[cfg(unix)]
-    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
-        #[cfg(target_os = "macos")]
-        if let Some(frame) = self.desktop.window_number(id).and_then(macos::server_frame) {
-            return Some(frame);
-        }
-        self.desktop.live_frame(id).ok()
     }
 
     #[cfg(unix)]
@@ -1575,7 +1585,7 @@ impl Tiler {
             .held_move
             .or_else(|| self.desktop.focused().ok())?;
         self.engine
-            .drag_at(id, self.drag_frame(id)?, point, |windows| {
+            .drag_at(id, self.desktop.drag_frame(id)?, point, |windows| {
                 self.desktop.frontmost(windows)
             })
     }
@@ -4528,8 +4538,11 @@ mod tests {
                 Some((500, 250))
             }
             fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
-                assert_eq!(candidates, &[1, 2]);
+                assert!(matches!(candidates, [1, 2] | [3, 2]));
                 Some(2)
+            }
+            fn window_number(&self, id: WindowId) -> Option<u32> {
+                u32::try_from(id + 100).ok()
             }
             fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
                 assert_eq!(id, 3);
@@ -4556,7 +4569,11 @@ mod tests {
         tiler.engine = engine;
         assert_eq!(
             tiler.drop_zone_now(),
-            Some((expected, dropzone::Zone::Swap, None))
+            Some((
+                expected,
+                dropzone::Zone::Swap,
+                dropzone::OverlayOrder::Above(102)
+            ))
         );
         tiler.record_drop(Some((500, 250)));
         assert!(tiler.engine.held_move.is_none());

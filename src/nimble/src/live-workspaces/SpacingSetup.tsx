@@ -79,6 +79,13 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
   const displays: DisplayInfo[] = snapshot.status.displays;
   const rules = tiling.displays ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Set<string>>(() => new Set());
+  const editSpacing = (id: string, open: boolean) => setEditing((current) => {
+    const next = new Set(current);
+    if (open) next.add(id);
+    else next.delete(id);
+    return next;
+  });
   const [previewMode, setPreviewMode] = useState<WorkspaceLayout | "default">("default");
   const [front, setFront] = useState<SampleWindow>("2");
   const previewId = useId();
@@ -178,22 +185,27 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
             const rule = rules[index];
             const own = rule ? ownValues(rule) : {};
             const hasGaps = Object.keys(own).length > 0;
+            const expanded = hasGaps || editing.has(display.id);
             const effective = effectiveGaps(tiling, display, displays);
             return (
               <li key={display.id} className="ws-display">
                 <div className="ws-display-head">
                   <span><strong>{display.name}</strong><small className="ws-muted">{display.primary ? "Main · " : ""}{hasGaps ? "Own spacing" : "Shared spacing"}</small></span>
-                  <Switch label={`Own spacing for ${display.name}`} checked={hasGaps} disabled={disabled}
-                    onChange={(on) => void save((current) => on
-                      ? setDisplayGap(current, display, displays, "horizontal", effectiveGaps(current, display, displays).horizontal)
-                      : clearDisplayGaps(current, display, displays))} />
+                  <Switch label={`Own spacing for ${display.name}`} checked={expanded} disabled={disabled}
+                    onChange={(on) => {
+                      editSpacing(display.id, on);
+                      if (!on) void save((current) => clearDisplayGaps(current, display, displays));
+                    }} />
                 </div>
-                {hasGaps
+                {expanded
                   ? <div className="ws-display-fields">
                     {COLUMNS.map(([field, column]) => (
                       <NumberField key={field} label={column} accessibleName={`${display.name} ${column}`} unit="" optional bold={own[field] !== undefined}
                         value={own[field]} placeholder={shared[field]} disabled={disabled}
-                        onCommit={(value) => void save((current) => setDisplayGap(current, display, displays, field, value))} />
+                        onCommit={(value) => {
+                          editSpacing(display.id, true);
+                          void save((current) => setDisplayGap(current, display, displays, field, value));
+                        }} />
                     ))}
                     <small className="ws-muted">Empty fields use the shared value, shown in grey.</small>
                   </div>

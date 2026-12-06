@@ -23,7 +23,7 @@ describe("Accordion preview", () => {
     ]);
   });
 
-  it("fully overlaps the windows at zero offset", () => {
-    expect(accordionPreview(landscape, 0, "3").map(({ frame }) => frame)).toEqual([landscape, landscape, landscape]);
+  it.each([0, -30])("fully overlaps the windows at offset %i", (offset) => {
+    expect(accordionPreview(landscape, offset, "3").map(({ frame }) => frame)).toEqual([landscape, landscape, landscape]);
   });
 });

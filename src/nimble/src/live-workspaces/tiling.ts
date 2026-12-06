@@ -204,7 +204,9 @@ export function setDisplayGap(settings: TilingSettings, display: DisplayInfo, di
     if (value === null) return settings;
     return { ...settings, displays: [...rules, setRuleValue(newRule(display, displays), field, value)] };
   }
-  rules[index] = setRuleValue(rules[index], field, value);
+  const next = setRuleValue(rules[index], field, value);
+  if (value === null && next.inner === undefined && next.outer === undefined) return clearDisplayGapsAt(settings, index);
+  rules[index] = next;
   return { ...settings, displays: rules };
 }
 
@@ -214,8 +216,9 @@ export function clearDisplayGaps(settings: TilingSettings, display: DisplayInfo,
 
 export function clearDisplayGapsAt(settings: TilingSettings, index: number): TilingSettings {
   const rules = [...(settings.displays ?? [])];
-  if (!rules[index]) return settings;
-  const next: DisplayRule = { ...rules[index] };
+  const rule = rules[index];
+  if (!rule || (rule.inner === undefined && rule.outer === undefined)) return settings;
+  const next: DisplayRule = { ...rule };
   delete next.inner;
   delete next.outer;
   if (Object.keys(next).every((field) => field === "id" || field === "name")) rules.splice(index, 1);

@@ -40,6 +40,14 @@ pub struct Hit {
     pub rect: Rect,
 }
 
+#[cfg(any(unix, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverlayOrder {
+    Above(u32),
+    Below(u32),
+    Front,
+}
+
 pub fn zone_in(tile: Rect, x: i32, y: i32) -> Option<Zone> {
     if !tile.contains(x, y) || tile.width <= 0 || tile.height <= 0 {
         return None;

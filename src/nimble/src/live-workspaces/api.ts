@@ -141,6 +141,6 @@ export function liveWorkspaces<R extends LiveWorkspaceRequest>(request: R): Prom
   return invoke("live_workspace_request", { request });
 }
 
-export function saveTiling(value: TilingSettings, basedOn: string): Promise<{ revision: string }> {
-  return runtime({ kind: "saveNamespace", namespace: "tiling", value, basedOn });
+export function saveTiling(value: TilingSettings, basedOn: string, checkLeaderRevision?: boolean): Promise<{ revision: string }> {
+  return runtime({ kind: "saveNamespace", namespace: "tiling", value, basedOn, ...(checkLeaderRevision && { checkLeaderRevision }) });
 }

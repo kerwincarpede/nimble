@@ -284,7 +284,10 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
         footer={<>
           <button type="button" className="btn ghost" onClick={() => setPlan(null)}>Cancel</button>
           {adding > 0 && <button type="button" className="btn ink" disabled={disabled} data-autofocus
-            onClick={() => { void apply((current) => applyPlan(current, plan.steps, stop)); setPlan(null); }}>Add {adding} {adding === 1 ? "key" : "keys"}</button>}
+            onClick={() => {
+              void save((current, latest) => applyPlan(current, plan.steps, stop, latest.leaderKeys, platform), { checkLeaderRevision: true });
+              setPlan(null);
+            }}>Add {adding} {adding === 1 ? "key" : "keys"}</button>}
         </>}>
         <div className="dlg-body">
           <p>{adding > 0 ? "Fills the keys you haven’t set. Keys you’ve set stay as they are." : "There’s nothing to add: every suggested key is set or taken."}</p>

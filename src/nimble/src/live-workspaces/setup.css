@@ -70,7 +70,7 @@
 .ws-preview-tile { fill: var(--surface-2); stroke: var(--ink-3); vector-effect: non-scaling-stroke; }
 .ws-gap-label { fill: var(--ink); stroke: var(--sunk); stroke-width: .3em; stroke-linejoin: round; paint-order: stroke; font-family: var(--mono); font-weight: 600; }
 .ws-preview-tile.back { fill: var(--surface); stroke: var(--ink-3); }
-.ws-preview-tile.front { fill: var(--accent-soft); stroke: var(--accent); }
+.ws-preview-tile.front { fill: color-mix(in oklab, var(--surface-2) 88%, var(--accent)); stroke: var(--accent); }
 .ws-displays { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; }
 .ws-display { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .ws-display.away { background: transparent; border-style: dashed; }

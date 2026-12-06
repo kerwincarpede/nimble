@@ -1184,10 +1184,28 @@ impl ConfigStore {
         self.update_namespace(name, based_on, |_| Ok(value))
     }
 
+    pub fn save_tiling_with_leader_revision(
+        &self,
+        value: Value,
+        based_on: &str,
+    ) -> Result<String, ConfigError> {
+        self.update_namespace_with_related("tiling", based_on, &["leaders"], |_| Ok(value))
+    }
+
     pub fn update_namespace(
         &self,
         name: &str,
         based_on: &str,
+        update: impl FnOnce(Option<Value>) -> Result<Value, ConfigError>,
+    ) -> Result<String, ConfigError> {
+        self.update_namespace_with_related(name, based_on, &[], update)
+    }
+
+    fn update_namespace_with_related(
+        &self,
+        name: &str,
+        based_on: &str,
+        extra: &[&str],
         update: impl FnOnce(Option<Value>) -> Result<Value, ConfigError>,
     ) -> Result<String, ConfigError> {
         check_namespace(name)?;
@@ -1200,11 +1218,12 @@ impl ConfigStore {
             std::slice::from_ref(&file)
         };
         let mut current = based_on.to_owned();
-        for name in related {
+        for name in related.iter().chain(extra) {
             current = with_revision_part(&current, name, &self.file_revision(name)?);
         }
         if related
             .iter()
+            .chain(extra)
             .any(|name| revision_part(&current, name) != revision_part(based_on, name))
         {
             return Err(ConfigError::Conflict { on_disk: current });
@@ -3111,6 +3130,28 @@ vertical = 12 # rows
             json!({"named":[{"name":"1"}]})
         );
         assert_eq!(document.namespaces["tiling"], json!({"inner": 2}));
+    }
+
+    #[test]
+    fn a_suggested_key_save_checks_if_the_leader_file_changed() {
+        let (dir, store) = store();
+        let before = store.load().unwrap().revision;
+        let new_leader = json!({"leaders": [{"id":"main", "name":"Main", "trigger":{"mode":"shortcut", "key":"Alt+H"}}]});
+        store.save_namespace("leader", new_leader, &before).unwrap();
+        let tiling = json!({"shortcuts":{"direct":{"Alt+H":"focus left"}}});
+        assert!(matches!(
+            store.save_tiling_with_leader_revision(tiling, &before),
+            Err(ConfigError::Conflict { .. })
+        ));
+        assert!(!dir.path().join("tiling.toml").exists());
+        let current = store.current_revision().unwrap();
+        store
+            .save_tiling_with_leader_revision(
+                json!({"shortcuts":{"direct":{"Alt+J":"focus down"}}}),
+                &current,
+            )
+            .unwrap();
+        assert!(dir.path().join("tiling.toml").exists());
     }
 
     #[test]
