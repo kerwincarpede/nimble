@@ -161,6 +161,50 @@ fn front_window_number(pid: i32) -> Option<u32> {
     }
 }
 
+pub(crate) fn front_window_visible(pid: i32) -> bool {
+    let focused = if unsafe { AXIsProcessTrusted() } {
+        let app = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateApplication(pid)) };
+        set_timeout(&app)
+            .ok()
+            .and_then(|()| attribute(&app, "AXFocusedWindow").ok().flatten())
+            .and_then(|window| window_number(&window))
+    } else {
+        None
+    };
+    focused
+        .or_else(|| front_window_number(pid))
+        .and_then(|number| server_window_frame(number, Some(pid)))
+        .zip(display_topology().ok())
+        .is_some_and(|(frame, topology)| !super::isolation::hidden(frame, &topology))
+}
+
+pub(crate) fn unhide_app(bundle_id: &str) {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+
+    autoreleasepool(|_| {
+        let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+            &NSString::from_str(bundle_id),
+        );
+        for app in apps.iter().filter(|app| app.isHidden()) {
+            if !app.unhide()
+                && let Some(path) = app.bundleURL().and_then(|url| url.path())
+            {
+                let _ = std::process::Command::new("/usr/bin/open")
+                    .args(["-a", &path.to_string()])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
+            crate::leader::wait_for(
+                || !app.isHidden(),
+                Duration::from_millis(250),
+                Duration::from_millis(10),
+            );
+        }
+    });
+}
+
 fn front_window(pid: i32, element: &CFType) -> bool {
     let (Some(for_pid), Some(get_window), Some(set_front), Some(post)) = (
         symbol::<GetProcessForPid>(c"GetProcessForPID"),
@@ -906,6 +950,11 @@ impl Desktop for AxDesktop {
             .map(|(element, frame)| (self.identify(identity.pid, element), frame)))
     }
 
+    fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
+        server_window_frame(identity.number, Some(identity.pid))
+            .is_some_and(|frame| !super::isolation::hidden(frame, topology))
+    }
+
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
         self.complete_snapshot = false;
         if !unsafe { AXIsProcessTrusted() } {
@@ -1280,9 +1329,14 @@ fn cg_window_frame(
 }
 
 pub(super) fn server_frame(number: u32) -> Option<Rect> {
-    use core_foundation::dictionary::CFDictionary;
+    server_window_frame(number, None)
+}
+
+fn server_window_frame(number: u32, visible_owner: Option<i32>) -> Option<Rect> {
+    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
     use core_graphics::window::{
-        copy_window_info, kCGWindowBounds, kCGWindowListOptionIncludingWindow,
+        copy_window_info, kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowListOptionIncludingWindow,
+        kCGWindowOwnerPID,
     };
     let list = copy_window_info(kCGWindowListOptionIncludingWindow, number)?;
     let item = *list.get(0)?;
@@ -1291,6 +1345,15 @@ pub(super) fn server_frame(number: u32) -> Option<Rect> {
     }
     let info: CFDictionary<CFString, CFType> =
         unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    if let Some(pid) = visible_owner {
+        let owner = unsafe { CFString::wrap_under_get_rule(kCGWindowOwnerPID) };
+        let onscreen = unsafe { CFString::wrap_under_get_rule(kCGWindowIsOnscreen) };
+        if info.find(&owner)?.downcast::<CFNumber>()?.to_i64()? != i64::from(pid)
+            || !bool::from(info.find(&onscreen)?.downcast::<CFBoolean>()?)
+        {
+            return None;
+        }
+    }
     let key = unsafe { CFString::wrap_under_get_rule(kCGWindowBounds) };
     cg_window_frame(&info, &key)
 }

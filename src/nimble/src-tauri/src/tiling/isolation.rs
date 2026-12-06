@@ -322,7 +322,7 @@ fn in_corner(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> boo
             }))
 }
 
-fn hidden(frame: Rect, topology: &Topology) -> bool {
+pub(super) fn hidden(frame: Rect, topology: &Topology) -> bool {
     offscreen(frame, topology)
         || topology
             .iter()
@@ -505,6 +505,71 @@ impl Isolation {
 
     pub(crate) fn parked_ids(&self) -> BTreeSet<WindowId> {
         self.parked.keys().copied().collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn parked_bundle(&self, bundle_id: &str) -> Option<&str> {
+        self.parked
+            .values()
+            .map(|entry| entry.identity.bundle_id.as_str())
+            .find(|id| id.eq_ignore_ascii_case(bundle_id.trim()))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn repark_visible_app(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        bundle_id: &str,
+        topology: &Topology,
+    ) -> Result<(), String> {
+        let mut entries = self
+            .parked
+            .values()
+            .filter(|entry| {
+                entry
+                    .identity
+                    .bundle_id
+                    .eq_ignore_ascii_case(bundle_id.trim())
+            })
+            .peekable();
+        if entries.peek().is_none() {
+            return Ok(());
+        }
+        let topology_changed =
+            || "The display arrangement changed while opening the app.".to_owned();
+        let result = (|| {
+            for entry in entries {
+                let before = match desktop.resolve_isolation(&entry.identity) {
+                    Ok(Some((_, before))) => before,
+                    Err(error) if desktop.isolation_window_visible(&entry.identity, topology) => {
+                        return Err(error.into());
+                    }
+                    _ => continue,
+                };
+                if hidden(before, topology) {
+                    continue;
+                }
+                if desktop.isolation_topology()? != *topology {
+                    return Err(topology_changed());
+                }
+                let change = Transition {
+                    identity: entry.identity.clone(),
+                    before,
+                    after: entry.parked,
+                };
+                if move_verified(desktop, &change, change.after, topology)? != entry.parked {
+                    return Err("The app window could not return to its parked frame.".into());
+                }
+            }
+            if desktop.isolation_topology()? != *topology {
+                return Err(topology_changed());
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            self.require_recovery();
+        }
+        result
     }
 
     pub(crate) fn parked_frame(&self, id: WindowId) -> Option<Rect> {
@@ -1266,6 +1331,7 @@ mod tests {
         permission_lost: bool,
         journal_path: Option<PathBuf>,
         disturb: Option<(WindowId, WindowId, Rect)>,
+        change_topology_on_lookup: Option<Topology>,
         change_topology_after_move: Option<Topology>,
         change_topology_after_undo: Option<Topology>,
         mirrored: bool,
@@ -1339,6 +1405,9 @@ mod tests {
             &mut self,
             key: &Identity,
         ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+            if let Some(topology) = self.change_topology_on_lookup.take() {
+                self.topology = topology;
+            }
             let id = u64::from(key.number);
             if self.permission_lost {
                 return Err(IdentityError::Read(
@@ -1739,6 +1808,48 @@ mod tests {
         assert_eq!(fake.written.len(), 1);
         assert_eq!(read(&path).unwrap().entries.len(), 2);
         assert!(isolation.needs_recovery());
+    }
+
+    #[test]
+    fn reparking_an_app_requires_recovery_if_a_display_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let (mut fake, windows, screens) = window_setup();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        let topology = fake.topology.clone();
+        fake.frames.insert(1, windows[0].frame);
+        fake.change_topology_after_move = Some(vec![topology[1]]);
+
+        assert!(
+            isolation
+                .repark_visible_app(&mut fake, &identity(1).bundle_id, &topology)
+                .is_err()
+        );
+        assert!(isolation.needs_recovery());
+        assert_eq!(read(&path).unwrap().entries.len(), 2);
+    }
+
+    #[test]
+    fn reparking_checks_for_display_changes_even_when_no_window_needs_to_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let (mut fake, windows, screens) = window_setup();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        let topology = fake.topology.clone();
+        fake.written.clear();
+        fake.unavailable.insert(1);
+        fake.change_topology_on_lookup = Some(vec![topology[1]]);
+
+        assert!(
+            isolation
+                .repark_visible_app(&mut fake, &identity(1).bundle_id, &topology)
+                .is_err()
+        );
+        assert!(fake.written.is_empty());
+        assert!(isolation.needs_recovery());
+        assert_eq!(read(&path).unwrap().entries.len(), 2);
     }
 
     #[test]

@@ -79,6 +79,38 @@ mod install;
 mod shortcuts;
 
 use crate::tiling::actions::Action;
+
+#[cfg(unix)]
+enum DeskRequest<'a> {
+    Command {
+        verb: &'a str,
+        target: Option<&'a str>,
+        no_wrap: bool,
+        bench: bool,
+    },
+    #[cfg(any(target_os = "macos", test))]
+    App(&'a str),
+}
+
+#[cfg(unix)]
+impl DeskRequest<'_> {
+    fn unavailable(&self, error: impl Into<String>) -> Result<DeskOutcome, String> {
+        match self {
+            Self::Command { .. } => Err(error.into()),
+            #[cfg(any(target_os = "macos", test))]
+            Self::App(_) => Ok(DeskOutcome::OpenApp),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DeskOutcome {
+    Done,
+    #[cfg(any(target_os = "macos", test))]
+    OpenApp,
+}
+
 #[cfg(unix)]
 enum Event {
     Key(u32, bool),
@@ -1050,7 +1082,16 @@ impl Manager {
         target: Option<&str>,
         no_wrap: bool,
     ) -> Result<(), String> {
-        self.execute_desk_action(command, target, no_wrap, false, |_| Ok(None))
+        self.execute_desk_action(
+            DeskRequest::Command {
+                verb: command,
+                target,
+                no_wrap,
+                bench: false,
+            },
+            |_| Ok(None),
+        )
+        .map(|_| ())
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -1063,38 +1104,78 @@ impl Manager {
             &mut crate::tiling::Tiler,
         ) -> Result<Option<crate::tiling::WindowId>, String>,
     ) -> Result<(), String> {
-        self.execute_desk_action(command, target, false, bench, identify)
+        self.execute_desk_action(
+            DeskRequest::Command {
+                verb: command,
+                target,
+                no_wrap: false,
+                bench,
+            },
+            identify,
+        )
+        .map(|_| ())
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn leader_app(&self, bundle_id: &str) -> Result<DeskOutcome, String> {
+        self.execute_desk_action(DeskRequest::App(bundle_id), |_| Ok(None))
     }
 
     fn execute_desk_action(
         &self,
-        command: &str,
-        target: Option<&str>,
-        no_wrap: bool,
-        bench: bool,
+        request: DeskRequest<'_>,
         identify: impl FnOnce(
             &mut crate::tiling::Tiler,
         ) -> Result<Option<crate::tiling::WindowId>, String>,
-    ) -> Result<(), String> {
+    ) -> Result<DeskOutcome, String> {
         let mut state = self.state.lock().unwrap();
+        let (command, target, no_wrap, bench) = match request {
+            DeskRequest::Command {
+                verb,
+                target,
+                no_wrap,
+                bench,
+            } => (verb, target, no_wrap, bench),
+            #[cfg(any(target_os = "macos", test))]
+            DeskRequest::App(_) if state.ownership() != "manager" || state.paused => {
+                return Ok(DeskOutcome::OpenApp);
+            }
+            #[cfg(any(target_os = "macos", test))]
+            DeskRequest::App(_) => ("desk-switch", None, false, false),
+        };
         if state.ownership() != "manager" {
             return Err(state.ownership().into());
         }
         if state.workspace_edit_pending {
-            return Err(EDIT_PENDING.into());
+            return request.unavailable(EDIT_PENDING);
         }
         if bench && state.paused {
             return Err("Window management is paused.".into());
         }
         let screens = crate::tiling::screens(&state.observation.displays);
         if !self.reread_tiling(&mut state) {
-            return Err(TILING_UNREAD.into());
+            return request.unavailable(TILING_UNREAD);
         }
         let mut tiler = self.tiler.lock().unwrap();
+        #[cfg(target_os = "macos")]
+        if let DeskRequest::App(bundle_id) = request
+            && let Some(parked_bundle) = state.isolation.parked_bundle(bundle_id)
+        {
+            crate::tiling::macos::unhide_app(parked_bundle);
+        }
         state.isolation.retry_hiding();
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
-            return Err("Restore the pending Workspace windows before changing Workspaces.".into());
+            return request
+                .unavailable("Restore the pending Workspace windows before changing Workspaces.");
+        }
+        #[cfg(any(target_os = "macos", test))]
+        if let (DeskRequest::App(bundle_id), Some(topology)) = (&request, &topology) {
+            #[cfg(target_os = "macos")]
+            let _layout_change = tiler.desktop().layout_change();
+            state
+                .isolation
+                .repark_visible_app(tiler.desktop(), bundle_id, topology)?;
         }
         let known = self.known_displays();
         let effective_config = effective(
@@ -1127,7 +1208,7 @@ impl Manager {
                 state.revision += 1;
                 self.notify_changed();
             }
-            return Err(error);
+            return request.unavailable(error);
         }
         desks.prune(tiler.known_ids());
         desks.update_exclusions(&tiler.observed, &effective_config);
@@ -1136,16 +1217,55 @@ impl Manager {
             return Err("Excluded · not positioned".into());
         }
         desks.observe_with_mode(&tiler.observed, focused, &screens, topology.is_some());
-        let Some(switch) = desks.switch(
-            command,
-            target,
-            no_wrap,
-            &tiler.observed,
-            sent.or(focused),
-            &screens,
-        )?
-        else {
-            return Ok(());
+        let switch = match request {
+            DeskRequest::Command { .. } => desks.switch(
+                command,
+                target,
+                no_wrap,
+                &tiler.observed,
+                sent.or(focused),
+                &screens,
+            ),
+            #[cfg(any(target_os = "macos", test))]
+            DeskRequest::App(bundle_id) => {
+                let stale = tiler.desktop().stale();
+                let candidates = tiler
+                    .observed
+                    .iter()
+                    .filter(|window| {
+                        !stale.contains(&window.id)
+                            && window
+                                .bundle_id
+                                .as_deref()
+                                .is_some_and(|id| id.eq_ignore_ascii_case(bundle_id.trim()))
+                    })
+                    .map(|window| {
+                        let (x, y) = window.frame.centre();
+                        let visible = state.isolation.parked_frame(window.id).is_none()
+                            && screens.iter().any(|screen| screen.work_area.contains(x, y));
+                        (window.id, visible)
+                    });
+                let Some((desk, window, visible)) = desks.app_window(candidates, &screens) else {
+                    return Ok(DeskOutcome::OpenApp);
+                };
+                if visible && desks.is_selected(desk, &screens) {
+                    return Ok(if tiler.focus(window).is_ok() {
+                        DeskOutcome::Done
+                    } else {
+                        DeskOutcome::OpenApp
+                    });
+                }
+                if topology.is_none() && state.isolation.parked_frame(window).is_some() {
+                    return Err(state.isolation_reason.clone().unwrap_or_else(|| {
+                        "Nimble couldn't restore the app's Workspace window.".into()
+                    }));
+                }
+                let desk = desk.to_owned();
+                desks.switch_to_window(&desk, window, &tiler.observed, &screens)
+            }
+        }?;
+        let Some(switch) = switch else {
+            return Ok(DeskOutcome::Done);
         };
         #[cfg(target_os = "macos")]
         let _layout_change = tiler.desktop().layout_change();
@@ -1224,12 +1344,12 @@ impl Manager {
                 )),
             };
         }
-        if sent.is_none() {
+        let focus_result = if sent.is_none() {
             tiler.raise(&switch.raise);
-            if let Some(id) = switch.focus {
-                let _ = tiler.focus(id);
-            }
-        }
+            switch.focus.map_or(Ok(()), |id| tiler.focus(id))
+        } else {
+            Ok(())
+        };
         desks.acknowledge_focus(tiler.focused());
         tiler.set_desks(desks.view(&screens));
         if state.tiling() {
@@ -1267,7 +1387,12 @@ impl Manager {
         if !bench && let Some(tx) = self.events.get() {
             let _ = tx.send(Event::Wake);
         }
-        overlay_error.map_or(Ok(()), Err)
+        match request {
+            #[cfg(any(target_os = "macos", test))]
+            DeskRequest::App(_) => focus_result?,
+            DeskRequest::Command { .. } => drop(focus_result),
+        }
+        overlay_error.map_or(Ok(DeskOutcome::Done), Err)
     }
 
     #[cfg(test)]
@@ -2451,6 +2576,13 @@ fn recipe(active: bool) {
 pub(crate) fn reserve_recipe() -> Recipe {
     recipe(true);
     Recipe
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn activate_leader_app(bundle_id: &str) -> Result<DeskOutcome, String> {
+    MANAGER.get().map_or(Ok(DeskOutcome::OpenApp), |manager| {
+        manager.leader_app(bundle_id)
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -4247,6 +4379,24 @@ mod tests {
             }))
         }
 
+        fn isolation_window_visible(
+            &self,
+            identity: &crate::tiling::isolation::Identity,
+            topology: &Topology,
+        ) -> bool {
+            let state = self.0.lock().unwrap();
+            let id = u64::from(identity.number);
+            !state.hidden_or_protected.contains(&id)
+                && state
+                    .windows
+                    .iter()
+                    .find(|window| window.id == id)
+                    .is_some_and(|window| {
+                        let (x, y) = window.frame.centre();
+                        topology.iter().any(|(_, bounds)| bounds.contains(x, y))
+                    })
+        }
+
         fn apply(&mut self, moves: &[crate::tiling::Move]) {
             let mut state = self.0.lock().unwrap();
             for &movement in moves {
@@ -4338,6 +4488,209 @@ mod tests {
         });
         manager.refresh();
         manager
+    }
+
+    #[test]
+    fn leader_app_reveals_and_focuses_the_parked_window_in_one_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.microsoft.edgemac", "Edge", 20, 40, 300, 300),
+                observed_win(3, "com.example.Notes", "Notes", 30, 40, 300, 300),
+                observed_win(5, "com.example.Mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let observation = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(
+            desktop.clone(),
+            observation,
+            dir.path().join("recovery.json"),
+        );
+        let mut config = rider_config(false);
+        let settings = || Ok(rider_config(false));
+        manager.tile(&mut config, settings);
+
+        desktop.lock().unwrap().fresh_snapshot = false;
+        let changes = desktop.lock().unwrap().written.len();
+        assert_eq!(
+            manager.leader_app("com.example.Mail"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(desktop.lock().unwrap().focused, Some(5));
+        assert_eq!(desktop.lock().unwrap().written.len(), changes);
+        desktop.lock().unwrap().fresh_snapshot = true;
+
+        desktop.lock().unwrap().focused = Some(2);
+        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        desktop.lock().unwrap().focused = Some(3);
+        manager
+            .desk_command("desk-send-and-follow", Some("2"), false)
+            .unwrap();
+        assert_eq!(desktop.lock().unwrap().focused, Some(3));
+        manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(2)
+                .is_some()
+        );
+
+        desktop.lock().unwrap().focused = Some(2);
+        assert_eq!(
+            manager.leader_app("com.microsoft.EdgeMac"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(manager.state.lock().unwrap().desks.focus(), ("2", Some(2)));
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(2)
+                .is_none()
+        );
+        assert_eq!(desktop.lock().unwrap().focused, Some(2));
+
+        assert_eq!(
+            manager.leader_app("com.example.Terminal"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(manager.state.lock().unwrap().desks.focus(), ("1", Some(1)));
+
+        let park = {
+            let mut state = desktop.lock().unwrap();
+            let browser = state
+                .windows
+                .iter_mut()
+                .find(|window| window.id == 2)
+                .unwrap();
+            let park = browser.frame;
+            browser.frame.x = 20;
+            browser.frame.y = 60;
+            park
+        };
+        assert_eq!(
+            manager.leader_app("com.microsoft.edgemac"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(manager.state.lock().unwrap().desks.focus(), ("2", Some(2)));
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(2)
+                .is_none()
+        );
+        manager.leader_app("com.example.Terminal").unwrap();
+        assert_eq!(
+            manager.leader_app("com.example.Closed"),
+            Ok(DeskOutcome::OpenApp)
+        );
+        desktop.lock().unwrap().windows.push(observed_win(
+            4,
+            "com.microsoft.edgemac",
+            "Edge",
+            40,
+            40,
+            300,
+            300,
+        ));
+        {
+            let mut state = desktop.lock().unwrap();
+            let browser = state
+                .windows
+                .iter_mut()
+                .find(|window| window.id == 2)
+                .unwrap();
+            browser.frame.x = 20;
+            browser.frame.y = 60;
+        }
+        assert_eq!(
+            manager.leader_app("com.microsoft.edgemac"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(desktop.lock().unwrap().focused, Some(4));
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
+
+        assert_eq!(
+            desktop
+                .lock()
+                .unwrap()
+                .windows
+                .iter()
+                .find(|window| window.id == 2)
+                .unwrap()
+                .frame,
+            park
+        );
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(2)
+                .is_some()
+        );
+        desktop.lock().unwrap().hidden_or_protected.insert(2);
+        assert_eq!(
+            manager.leader_app("com.microsoft.edgemac"),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!(desktop.lock().unwrap().focused, Some(4));
+        assert!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(2)
+                .is_some()
+        );
+
+        {
+            let mut state = desktop.lock().unwrap();
+            state.hidden_or_protected.remove(&2);
+            state.unavailable.insert(2);
+            let browser = state
+                .windows
+                .iter_mut()
+                .find(|window| window.id == 2)
+                .unwrap();
+            browser.frame.x = 20;
+            browser.frame.y = 60;
+        }
+        assert!(manager.leader_app("com.microsoft.edgemac").is_err());
+        assert!(manager.state.lock().unwrap().isolation.needs_recovery());
+
+        manager.state.lock().unwrap().paused = true;
+        assert_eq!(
+            manager.leader_app("com.microsoft.edgemac"),
+            Ok(DeskOutcome::OpenApp)
+        );
     }
 
     #[test]
