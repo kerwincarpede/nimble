@@ -1890,7 +1890,7 @@ mod tests {
         let runtime = test_hyper(super::super::super::hyper::QuickPress::Escape);
         let driver = Driver {
             input: super::super::NativeInput::default(),
-            activate: Arc::new(|_, _| {}),
+            activate: Arc::new(|_, _, _| {}),
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),
         };

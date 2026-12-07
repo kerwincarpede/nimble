@@ -174,6 +174,12 @@ unsafe extern "C" {
 
 fn typed(event: &CGEvent) -> Option<char> {
     use foreign_types::ForeignType;
+    if event
+        .get_flags()
+        .contains(CGEventFlags::CGEventFlagNumericPad)
+    {
+        return None;
+    }
     let mut buffer = [0u16; 4];
     let mut length: std::ffi::c_ulong = 0;
     unsafe {
@@ -454,6 +460,18 @@ fn run(driver: &Driver) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_chord_text_leaves_keypad_keys_to_the_menu_window() {
+        let source = CGEventSource::new(CGEventSourceStateID::Private).unwrap();
+        let digit = CGEvent::new_keyboard_event(source.clone(), KeyCode::ANSI_1, true).unwrap();
+        digit.set_string("1");
+        let keypad = CGEvent::new_keyboard_event(source, KeyCode::ANSI_KEYPAD_1, true).unwrap();
+        keypad.set_string("1");
+        keypad.set_flags(CGEventFlags::CGEventFlagNumericPad);
+        assert_eq!(typed(&digit), Some('1'));
+        assert_eq!(typed(&keypad), None);
+    }
 
     #[test]
     fn maps_supported_keycodes_and_modifier_flags() {

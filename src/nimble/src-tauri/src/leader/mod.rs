@@ -9,7 +9,7 @@ pub mod shortcut;
 mod toggle;
 pub mod workspace_layer;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -64,16 +64,33 @@ impl Snapshot {
         self.find_item(id, keys, None).ok()
     }
 
-    fn chords(&self, triggers: &[LeaderTrigger]) -> HashMap<Vec<String>, HashSet<String>> {
-        triggers
-            .iter()
-            .filter_map(|trigger| {
-                let (id, rest) = trigger.path.split_first()?;
-                let items = model::menu_at(&self.config.leader(id)?.items, rest)?;
-                let keys = items.iter().map(|item| item.key().to_owned()).collect();
-                Some((trigger.path.clone(), keys))
-            })
-            .collect()
+    fn chords(&self, triggers: &[LeaderTrigger]) -> input::ChordMenus {
+        fn add_menu(menus: &mut input::ChordMenus, path: &[String], items: &[MenuItem]) {
+            menus.insert(
+                path.to_vec(),
+                items.iter().map(|item| item.key().to_owned()).collect(),
+            );
+            for item in items {
+                if cfg!(target_os = "macos")
+                    && let MenuItem::Submenu { key, items, .. } = item
+                {
+                    let mut child = path.to_vec();
+                    child.push(key.clone());
+                    add_menu(menus, &child, items);
+                }
+            }
+        }
+
+        let mut menus = input::ChordMenus::new();
+        for trigger in triggers {
+            if let Some((id, rest)) = trigger.path.split_first()
+                && let Some(leader) = self.config.leader(id)
+                && let Some(items) = model::menu_at(&leader.items, rest)
+            {
+                add_menu(&mut menus, &trigger.path, items);
+            }
+        }
+        menus
     }
 
     fn first(&self) -> Option<Vec<String>> {
@@ -253,7 +270,7 @@ impl LeaderState {
     }
 }
 
-fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: u64) {
+fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: u64, held: bool) {
     let state = app.state::<LeaderState>();
     let live = state.with_committed_bindings(|bindings| {
         bindings
@@ -263,11 +280,11 @@ fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: 
             .cloned()
     });
     if let Some(live) = live {
-        present_menu(app, live, path);
+        present_menu_with_hold(app, live, path, held);
     }
 }
 
-fn choose_native(app: &AppHandle, path: Vec<String>, key: String, generation: u64) {
+fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation: u64) {
     let state = app.state::<LeaderState>();
     let live = state.with_committed_bindings(|bindings| {
         bindings
@@ -279,27 +296,20 @@ fn choose_native(app: &AppHandle, path: Vec<String>, key: String, generation: u6
     let Some(live) = live else {
         return;
     };
-    let Some((leader_id, rest)) = path.split_first() else {
+    path.push(key);
+    let Some((leader_id, keys)) = path.split_first() else {
         return;
     };
-    let mut keys = rest.to_vec();
-    keys.push(key);
-    match live.find_item(leader_id, &keys, None) {
-        Ok(MenuItem::Submenu { .. }) => {
-            let mut opening = path.clone();
-            opening.extend(keys.into_iter().skip(rest.len()));
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || present_menu(&handle, live, &opening));
-        }
-        Ok(item) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = run_item(&app, item, false).await {
-                    show_error(&app, &error);
-                }
-            });
-        }
-        Err(_) => {}
+    if let Ok(item) = live.find_item(leader_id, keys, None) {
+        let close_menu = state.native.menu_is_open();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = run_item(&app, item, close_menu).await {
+                show_error(&app, &error);
+            }
+        });
+    } else if cfg!(target_os = "macos") {
+        present_menu_with_hold(app, live, &path, true);
     }
 }
 
@@ -406,6 +416,15 @@ fn present_first<R: Runtime>(app: &AppHandle<R>, live: Snapshot) {
 }
 
 fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String]) {
+    present_menu_with_hold(app, live, path, false);
+}
+
+fn present_menu_with_hold<R: Runtime>(
+    app: &AppHandle<R>,
+    live: Snapshot,
+    path: &[String],
+    held: bool,
+) {
     if let Some(item) = live.shortcut_item(path) {
         if let Some(run) = app.state::<LeaderState>().shortcut_runner.get() {
             run(item);
@@ -415,8 +434,13 @@ fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String])
     if let Some(overlay) = app.get_webview_window(OVERLAY)
         && let Some(activation) = live.opening(path)
     {
-        *lock(&app.state::<LeaderState>().reported) = None;
-        app.state::<LeaderState>().native.menu(true);
+        let state = app.state::<LeaderState>();
+        *lock(&state.reported) = None;
+        if held {
+            state.native.open_held_menu();
+        } else {
+            state.native.menu(true);
+        }
         crate::highlight::report_leader(app, true);
         let _ = overlay.emit(ACTIVATE_EVENT, activation);
         panel::reveal(&overlay, false);
@@ -1192,6 +1216,26 @@ mod tests {
         assert!(live.shortcut_item(&["apps".into(), "h".into()]).is_none());
         assert!(live.shortcut_item(&["gone".into(), "w".into()]).is_none());
         assert!(live.shortcut_item(&[]).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_chords_include_each_submenu_on_the_way_to_an_action() {
+        let mut live = two_leaders();
+        live.config.leaders[0].trigger.mode = model::TriggerMode::Hold;
+        live.config.leaders[0].trigger.key = "MetaRight".into();
+        let menus = live.chords(&live.config.bindings(true));
+        let root = vec!["main".to_owned()];
+        let submenu = vec!["main".to_owned(), "p".to_owned()];
+        let leaf = vec!["main".to_owned(), "p".to_owned(), "w".to_owned()];
+        assert_eq!(menus[&root], ["p".to_owned()].into());
+        assert_eq!(menus[&submenu], ["w".to_owned()].into());
+        assert!(!menus.contains_key(&leaf));
+        assert!(live.opening(&submenu).is_some());
+        assert_eq!(
+            live.find_item(&leaf[0], &leaf[1..], None),
+            Ok(workspace_item("w", "work"))
+        );
     }
 
     #[test]
