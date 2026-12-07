@@ -142,7 +142,7 @@ Two Cargo features make the test build:
 | `simulated-keys` | On Windows, accepts keys pressed by another program, which Nimble otherwise ignores. Everywhere, uses the identifier `com.kerwincarpede.nimble.test`, so app data and the webview profile stay apart from an installed Nimble. A release build with this feature fails |
 | `desktop-tests` | Adds `simulated-keys`, the built frontend and the test connection. With `NIMBLE_DESKTOP_PROBE` set, Nimble hides its main window, answers the page's Bench requests as JSON lines on standard input, and quits when the input closes |
 
-To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at an empty folder. On Windows its app data is in `com.kerwincarpede.nimble.test` under `%APPDATA%` and `%LOCALAPPDATA%`; the next run deletes both.
+To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and webview profile then stay in there, so deleting the folder removes everything.
 
 ## CI
 

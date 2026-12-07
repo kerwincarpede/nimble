@@ -14,6 +14,7 @@ use crate::system::System;
 
 const WAIT: Duration = Duration::from_secs(8);
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
+const REMOVE_WAIT: Duration = Duration::from_secs(20);
 #[cfg(target_os = "linux")]
 const TEST_APP: &str = "nimble-test-windows";
 
@@ -22,7 +23,7 @@ pub const BENCH: &str = "desktop-tests";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 
 static OPEN: Mutex<Vec<Child>> = Mutex::new(Vec::new());
-static HOMES: Mutex<Vec<tempfile::TempDir>> = Mutex::new(Vec::new());
+static HOMES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -106,18 +107,23 @@ fn test_app_id() -> Value {
     json!({ "kind": "desktopId", "id": TEST_APP })
 }
 
-pub fn forget_app_data() {
-    #[cfg(target_os = "windows")]
-    for folder in ["APPDATA", "LOCALAPPDATA"]
+fn remove_homes() -> Vec<String> {
+    let deadline = Instant::now() + REMOVE_WAIT;
+    std::mem::take(&mut *lock(&HOMES))
         .into_iter()
-        .filter_map(std::env::var_os)
-    {
-        let data = Path::new(&folder).join(test_build::IDENTIFIER);
-        let _ = wait_until("the test build's data is removed", || {
-            let _ = fs::remove_dir_all(&data);
-            Ok(!data.exists())
-        });
-    }
+        .filter_map(|home| {
+            while let Err(error) = fs::remove_dir_all(&home) {
+                if !home.exists() {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Some(format!("Could not remove {}. {error}", home.display()));
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            None
+        })
+        .collect()
 }
 
 fn write_configuration(home: &Path) -> std::io::Result<()> {
@@ -135,6 +141,10 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             "[leaders.main]\nname = \"Main\"\nhelpMode = \"always\"\ntrigger = {{ key = \"{LEADER_KEY}\", mode = \"tap\" }}\n\n[leaders.main.keys]\ns = {{ type = \"workspace\", label = \"Test Bench\", profileId = \"{BENCH}\", mode = \"restore\" }}\n"
         ),
     )?;
+    #[cfg(target_os = "windows")]
+    for folder in ["Roaming", "Local"] {
+        fs::create_dir_all(home.join("AppData").join(folder))?;
+    }
     #[cfg(target_os = "linux")]
     {
         let entries = home.join(".local/share/applications");
@@ -186,7 +196,7 @@ fn tell(pid: u32, line: &str) -> Result<(), String> {
         .map_err(str::to_owned)
 }
 
-pub fn close_everything() {
+pub fn close_everything() -> Vec<String> {
     let mut children = std::mem::take(&mut *lock(&OPEN));
     for child in &mut children {
         drop(child.stdin.take());
@@ -199,8 +209,7 @@ pub fn close_everything() {
         let _ = child.kill();
         let _ = child.wait();
     }
-    lock(&HOMES).clear();
-    forget_app_data();
+    remove_homes()
 }
 
 pub struct TestWindows {
@@ -222,9 +231,12 @@ pub struct Nimble {
 
 impl Nimble {
     pub fn start() -> Result<Self, String> {
-        let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let home = folder.path().to_path_buf();
-        lock(&HOMES).push(folder);
+        let home = tempfile::Builder::new()
+            .prefix("nimble-desktop-home-")
+            .tempdir()
+            .map_err(|error| error.to_string())?
+            .keep();
+        lock(&HOMES).push(home.clone());
         write_configuration(&home)
             .map_err(|error| format!("Could not write the configuration. {error}"))?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));

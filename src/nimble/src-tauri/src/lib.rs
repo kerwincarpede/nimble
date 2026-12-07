@@ -1,5 +1,4 @@
 use serde::Serialize;
-use tauri::Manager;
 
 mod app_icon;
 pub mod appearance;
@@ -11,6 +10,7 @@ pub mod leader;
 pub mod main_window;
 pub mod manager;
 pub mod runtime;
+mod startup;
 #[cfg(feature = "simulated-keys")]
 pub mod test_build;
 pub mod tiling;
@@ -49,6 +49,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             background::on_second_launch(app, &args);
         }))
+        .plugin(startup::state_before_windows(startup::open_runtime))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -62,12 +63,6 @@ pub fn run() {
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())
         .setup(|app| {
-            let paths = app.path();
-            app.manage(runtime::RuntimeState::open(
-                paths.app_config_dir()?,
-                paths.app_data_dir()?,
-                paths.app_local_data_dir()?,
-            ));
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
             let args: Vec<String> = std::env::args().collect();

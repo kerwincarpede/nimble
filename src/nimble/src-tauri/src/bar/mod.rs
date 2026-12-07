@@ -184,6 +184,16 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
     macos::connected(app)
 }
 
+pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
+    #[cfg(target_os = "macos")]
+    {
+        macos::prepare(app);
+        device::prepare(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 pub(crate) fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     macos::start(app);

@@ -22,7 +22,7 @@ use reading_types::{BatteryHealth, OutputChoice};
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use macos::deliver_current;
 #[cfg(target_os = "macos")]
-pub(super) use macos::{send_current, set_visible, start};
+pub(super) use macos::{prepare, send_current, set_visible};
 #[cfg(target_os = "macos")]
 pub(super) use reading::{Changes, Interests};
 

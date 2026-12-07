@@ -127,8 +127,12 @@ impl System {
     }
 
     pub fn allow_focus(&self, pid: u32) -> Result<(), String> {
-        claim_last_input()?;
-        unsafe { AllowSetForegroundWindow(pid) }.map_err(text)
+        wait_until("Windows lets Nimble take focus", || {
+            claim_last_input()?;
+            unsafe { AllowSetForegroundWindow(pid) }
+                .map(|()| true)
+                .map_err(text)
+        })
     }
 
     pub fn tap(&self, key: &str) -> Result<(), String> {

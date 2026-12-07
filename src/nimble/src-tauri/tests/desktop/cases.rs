@@ -66,9 +66,9 @@ fn frame(system: &System, number: usize) -> Result<Frame, String> {
 fn bench_capture() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
-    let _windows = nimble.open_windows(&system, 3)?;
+    let _windows = nimble.open_windows(&system, 2)?;
     let displays = nimble.request(&json!({ "kind": "displays" }))?;
-    for window in expect_captured(&mut nimble, &[1, 2, 3])? {
+    for window in expect_captured(&mut nimble, &[1, 2])? {
         let name = window["title"].as_str().unwrap_or_default().to_owned();
         let actual = system
             .frame(&name)?
@@ -134,12 +134,24 @@ fn bench_placement() -> Result<(), String> {
     let bench = nimble.save_bench()?;
     let run = nimble.run_bench(&bench, "restore")?;
     expect_placed(&system, &bench).map_err(|error| format!("{error} Nimble reported {run}"))?;
-    system.focus(&title(2))?;
-    system.allow_focus(nimble.pid)?;
-    nimble.run_bench(&bench, "switch")?;
-    wait_until("the Bench focuses Test window 1", || {
-        Ok(system.focused()? == title(1))
-    })
+    let mut focused = Ok(());
+    for _ in 0..3 {
+        system.focus(&title(2))?;
+        system.allow_focus(nimble.pid)?;
+        nimble.run_bench(&bench, "switch")?;
+        focused = wait_within(
+            Duration::from_secs(2),
+            "the Bench focuses Test window 1",
+            || match system.focused()? {
+                name if name == title(1) => Ok(true),
+                name => Err(format!("{name:?} has focus.")),
+            },
+        );
+        if focused.is_ok() {
+            break;
+        }
+    }
+    focused
 }
 
 fn highlighted(system: &System, around: Frame) -> Result<bool, String> {

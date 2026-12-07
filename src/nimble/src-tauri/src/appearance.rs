@@ -191,14 +191,18 @@ fn windows<R: Runtime>(app: &AppHandle<R>) -> Vec<WebviewWindow<R>> {
         .collect()
 }
 
-pub fn start(app: &AppHandle) {
-    app.manage(Appearance::default());
-    let state = app.state::<Appearance>();
+pub(crate) fn prepare<R: Runtime>(app: &AppHandle<R>) {
+    let state = Appearance::default();
     state.save_theme(saved_theme(app));
-    app.set_theme(state.theme().native());
     if let Some(scale) = saved_scale(app) {
         let _ = state.save(scale);
     }
+    app.manage(state);
+}
+
+pub fn start(app: &AppHandle) {
+    let state = app.state::<Appearance>();
+    app.set_theme(state.theme().native());
     let zoom = state.zoom();
     for window in windows(app) {
         set_zoom_now(&state, &window, zoom);

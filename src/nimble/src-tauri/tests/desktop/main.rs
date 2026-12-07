@@ -52,7 +52,7 @@ mod runner {
         let folder = root.join(".playwright-mcp").join("desktop-tests");
         fs::create_dir_all(&folder).expect("a folder for the report");
 
-        session::forget_app_data();
+        let mut leftovers = Vec::new();
         let mut outcomes = Vec::new();
         let mut stuck = false;
         for (name, case) in CASES.iter().filter(|(name, _)| name.contains(&filter)) {
@@ -68,7 +68,10 @@ mod runner {
                 let (result, timed_out) = limited(*case);
                 let seconds = started.elapsed().as_secs_f32();
                 let screenshot = screenshot(&folder, name);
-                session::close_everything();
+                for leftover in session::close_everything() {
+                    println!("{leftover}");
+                    leftovers.push(leftover);
+                }
                 stuck = timed_out;
                 Outcome {
                     name,
@@ -86,7 +89,8 @@ mod runner {
 
         let passed = !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.result.is_ok());
         let path = folder.join("report.md");
-        fs::write(&path, report(&outcomes, passed, &commit(root))).expect("the report is written");
+        fs::write(&path, report(&outcomes, &leftovers, passed, &commit(root)))
+            .expect("the report is written");
         println!("Report: {}", path.display());
         i32::from(!passed)
     }
@@ -143,7 +147,7 @@ mod runner {
         }
     }
 
-    fn report(outcomes: &[Outcome], passed: bool, commit: &str) -> String {
+    fn report(outcomes: &[Outcome], leftovers: &[String], passed: bool, commit: &str) -> String {
         let mut text = format!(
             "# Desktop tests: {}\n\n- System: {}\n- Commit: {commit}\n\n| Case | Result | Seconds | Screenshot |\n| --- | --- | --- | --- |\n",
             if passed { "pass" } else { "fail" },
@@ -162,6 +166,9 @@ mod runner {
                 "| {} | {result} | {:.1} | {screenshot} |\n",
                 outcome.name, outcome.seconds
             ));
+        }
+        if !leftovers.is_empty() {
+            text.push_str(&format!("\nLeft behind:\n\n- {}\n", leftovers.join("\n- ")));
         }
         text
     }
