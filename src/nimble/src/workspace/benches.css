@@ -34,7 +34,6 @@
 .wsr-go:hover:not(:disabled) { border-color: transparent; background: var(--accent); color: var(--on-accent); }
 .wsr-go:disabled { color: var(--ink-3); cursor: not-allowed; }
 .lp-foot { display: grid; gap: 8px; justify-items: start; margin-top: 22px; padding: 14px 4px 0; border-top: 1px solid var(--line); }
-.lp-foot .btn { margin-left: -8px; }
 .lp-foot p { margin: 0; font-size: 12px; color: var(--ink-3); text-wrap: pretty; }
 .lp-foot code { font-family: var(--mono); }
 
@@ -144,14 +143,14 @@
 .bench-items li:first-child { border-start-start-radius: 10px; border-start-end-radius: 10px; }
 .bench-items li:last-child { border-end-start-radius: 10px; border-end-end-radius: 10px; }
 .bench-items li + li { border-top: 1px solid var(--line); }
+.bench-items li:hover { background: linear-gradient(var(--fill), var(--fill)), var(--bg); }
 .bench-items li:has([aria-pressed="true"]) { background: linear-gradient(var(--accent-soft), var(--accent-soft)), linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg); }
 .bench-items li:has([aria-pressed="true"])::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--accent); }
 .bench-items li.dragging { z-index: 2; background: var(--surface); box-shadow: var(--pop); }
 .bench-items .grip { flex: none; width: 26px; height: auto; border-radius: 0; }
-.bench-items .grip:hover { background: var(--fill); }
+.bench-items .grip:hover { background: none; }
 .bench-items .grip:disabled { opacity: 0.4; }
 .bench-order-item { display: flex; flex: 1; align-items: center; gap: 11px; min-width: 0; min-height: 55px; padding: 8px 12px 8px 4px; border: 0; background: none; text-align: left; }
-.bench-order-item:hover:not([aria-pressed="true"]) { background: var(--fill); }
 .bench-order-item:focus-visible { outline-offset: -3px; }
 .bench-order-item > .i { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
 .bench-item-index { flex: none; width: 14px; font: 500 11px/1 var(--mono); text-align: right; color: var(--ink-3); }
@@ -201,7 +200,6 @@
 .bench-item-head h2:focus { outline: none; }
 .bench-item-head p { margin: 0; font-size: 12px; color: var(--ink-2); }
 .bench-item-head :is(.tile, .bench-kind-tile) { border-radius: 9px; }
-.bench-item-links { gap: 6px; margin-top: 8px; }
 .bench-mini { display: flex; align-items: center; gap: 12px; }
 .bench-mini-monitor { position: relative; flex: none; width: 112px; border: 4px solid var(--disp-bezel); border-radius: 6px; background: var(--screen); overflow: hidden; }
 .bench-mini-monitor > span { position: absolute; padding: 2px; }
@@ -257,22 +255,20 @@
 .bench-run-recovery p { margin: 0; }
 .bench-empty-run { position: sticky; top: 0; z-index: 2; max-width: 640px; margin: 0 auto; padding: 12px 24px 0; background: var(--bg); }
 
-.benches-page.compact .bench-library-row { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .benches-page.compact .bench-details-row { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.benches-page.compact .list-pane { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-.benches-page.compact .wsl { grid-row: 1; grid-column: 1; display: flex; gap: 4px; margin: 0; padding: 2px; overflow: auto hidden; scrollbar-width: none; }
-.benches-page.compact .wsl li { flex: none; }
-.benches-page.compact .wsr { width: max-content; max-width: 190px; padding: 5px 10px 5px 5px; gap: 8px; }
-.benches-page.compact .wsr .plate { width: 26px; height: 26px; border-radius: 7px; }
-.benches-page.compact .wsr-txt { display: flex; align-items: center; gap: 6px; }
-.benches-page.compact .wsr-txt small.warn { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); font-size: 0; }
-.benches-page.compact .list-pane :is(.wsr-txt small:not(.warn), .wsr-end, .wsr-go, .lp-sub, .lp-foot p, .health-sum) { display: none; }
-.benches-page.compact .lp-head { grid-row: 1; grid-column: 2; padding: 0; }
-.benches-page.compact .lp-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.benches-page.compact .lp-foot { grid-row: 1; grid-column: 3; margin: 0; padding: 0; border: 0; }
-.benches-page.compact .lp-foot .btn { width: 28px; margin: 0; padding: 0; gap: 0; font-size: 0; }
 .benches-page.compact .wi-scroll { scrollbar-gutter: auto; }
-.benches-page.compact .list-pane > :is(.notice, .msg) { grid-column: 1 / -1; margin: 0; padding: 4px 6px; }
+.benches-page.slim { display: flex; flex-direction: column; }
+.benches-page.slim > .notice { flex: none; margin: 8px 10px; }
+.benches-page.slim .bench-library-row { flex: 1; height: auto; grid-template-columns: 57px minmax(0, 1fr); }
+.benches-page.slim .list-pane { padding: 10px 6px; border-right: 1px solid var(--line); scrollbar-width: none; }
+.benches-page.slim .lp-head { justify-content: center; padding: 0; }
+.benches-page.slim :is(.lp-head h1, .lp-head .btn span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.benches-page.slim .lp-head .btn { width: 30px; padding: 0; }
+.benches-page.slim .wsl { margin-top: 10px; gap: 4px; }
+.benches-page.slim .wsr { justify-content: center; padding: 6px; }
+.benches-page.slim .wsr-txt { position: absolute; top: 3px; right: 3px; }
+.benches-page.slim .wsr-txt small.warn { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); font-size: 0; }
+.benches-page.slim .list-pane :is(.wsr-txt b, .wsr-txt small:not(.warn), .wsr-end, .wsr-go, .lp-sub, .lp-foot, .health-sum) { display: none; }
 .bench-details[hidden] { display: none; }
 .bench-sheet { position: absolute; z-index: 3; inset: auto 0 0; max-height: min(58dvh, calc(100% - var(--bench-pinned-height) - 6px)); padding: 0 clamp(16px, 4cqi, 32px) 28px; border: 1px solid var(--line-2); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--bg); box-shadow: 0 -12px 32px -12px var(--key-shade), var(--pop); scrollbar-gutter: auto; }
 .bench-sheet.expanded { max-height: calc(100% - var(--bench-pinned-height) - 6px); }
@@ -326,7 +322,6 @@
   .bench-item-title:not(:hover, :focus-within) .bench-edit-app { opacity: 0; }
 }
 .dlg.bench-edit-app-dialog { width: min(460px, 100%); height: auto; max-height: 100%; }
-.bench-edit-app-dialog details[open] > summary { margin-bottom: 8px; }
 
 .dlg.bench-history-dialog { width: min(460px, 100%); height: auto; max-height: 100%; }
 .bench-history-dialog .bench-acts li + li { padding-top: 8px; border-top: 1px solid var(--line); }

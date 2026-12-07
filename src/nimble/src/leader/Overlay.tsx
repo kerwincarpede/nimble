@@ -7,7 +7,7 @@ import { menuKeyOf, keyText } from "./menuKeys";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, type MenuSettings } from "./menuSettings";
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
 import MenuBody, { type MenuView } from "./OverlayStyles";
-import type { Activation, Leader } from "./types";
+import { leaderName, type Activation, type Leader } from "./types";
 import "./overlay.css";
 
 interface Props {
@@ -127,7 +127,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (seen) void request({ kind: "reveal" }).catch(() => {});
   }, [seen]);
   const items = itemsAt(leader.items, path) ?? [];
-  const crumbs = [leader.name, ...breadcrumbs(leader.items, path)];
+  const crumbs = [leaderName(leader), ...breadcrumbs(leader.items, path)];
   const trigger = leader.trigger.key
     ? `${leader.trigger.mode === "tap" ? "Tap " : leader.trigger.mode === "hold" ? "Hold " : ""}${keyLabel(leader.trigger.key, platform)}`
     : "";
@@ -143,7 +143,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
       data-motion={motion}
       data-style={style}
       role="dialog"
-      aria-label={`${leader.name} leader menu`}
+      aria-label={`${leaderName(leader)} leader menu`}
       tabIndex={-1}
       onKeyDown={onKey}
     >

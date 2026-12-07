@@ -64,6 +64,10 @@ export function keyLabel(key: string, platform: Platform): string {
   return [...mods, keyName(main, platform)].join(mods.length ? names.join : "");
 }
 
+export function keycapLabel(key: string, platform: Platform): string {
+  return keyLabel(key, platform).replace("Caps Lock", "Caps");
+}
+
 export function modifierLabel(key: string, platform: Platform): string {
   return key.split("+").map((part) => {
     const alias = ALIASES[part.toLowerCase()];

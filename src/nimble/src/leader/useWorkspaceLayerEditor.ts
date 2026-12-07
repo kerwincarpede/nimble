@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useHost } from "../app/platform";
+import { useToast } from "../app/toast";
+import { saveTiling } from "../live-workspaces/api";
+import { workspaceLayer } from "../live-workspaces/keyBindings";
+import type { ShortcutValue, TilingSettings } from "../live-workspaces/tiling";
+import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
+import { useKeyClipboard } from "./clipboard";
+import { insertAt, itemAt, labelOf, moveTo, newItem, pasted, pasteKey, rekey, removeAt, updateAt, type Kind } from "./keymap";
+import { keyText } from "./menuKeys";
+import type { Drop } from "./MenuTree";
+import { itemsAt, menuProblem } from "./navigation";
+import type { MenuItem } from "./types";
+import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
+import { stable } from "./useLeaders";
+import { deskCommand, directChord, freeKeyProblem, itemKeyProblem, moveWorkspaceKey, rebindWorkspaceShortcut, setShortcut, shortcutName, withWorkspaceLayer, workspaceBindings } from "./workspaceLayerModel";
+
+type LeaderKeys = { name: string; key: string }[];
+
+export interface WorkspaceLayerDraft {
+  settings: TilingSettings;
+  folder: string;
+  revision: string;
+  base: TilingSettings;
+  leaderKeys: LeaderKeys;
+}
+
+export type WorkspaceLayerDraftState = [WorkspaceLayerDraft | null, Dispatch<SetStateAction<WorkspaceLayerDraft | null>>];
+
+type Selected = { chord: string } | { path: string[] } | null;
+
+const FREE_KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
+
+function unfinished(settings: TilingSettings): string | null {
+  if (Object.values(settings.shortcuts?.direct ?? {}).some((value) => typeof value !== "string" && !value.run.trim())) return "Enter a command to run.";
+  return menuProblem(workspaceLayer(settings).items);
+}
+
+export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspaceSnapshot>, [draft, setDraft]: WorkspaceLayerDraftState) {
+  const { platform } = useHost();
+  const toast = useToast();
+  const [autosave] = useAutosave();
+  const { snapshot, error: loadError, accept } = workspaces;
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [path, setPath] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Selected>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [shifted, setShifted] = useState(false);
+  const [direction, setDirection] = useState(0);
+  const [clipboard, setClipboard] = useKeyClipboard();
+  const [copiedShortcut, setCopiedShortcut] = useState<ShortcutValue | null>(null);
+
+  const settings = draft?.settings ?? snapshot?.tiling ?? {};
+  const leaderKeys = snapshot?.leaderKeys ?? [];
+  const layer = workspaceLayer(settings);
+  const bindings = workspaceBindings(settings);
+  const board = path.length ? [] : bindings.filter((binding) => binding.grouped && binding.shifted === shifted);
+  const items = itemsAt(layer.items, path) ?? [];
+  const folderChanged = !!draft && !!snapshot && draft.folder !== snapshot.folder;
+  const problem = loadError ?? snapshot?.problem ?? (folderChanged ? "The configuration folder changed. Discard these edits before changing Workspace shortcuts here." : null);
+  const incomplete = draft ? unfinished(draft.settings) : null;
+  const held = problem ?? saveError ?? incomplete;
+
+  const latest = useRef({ draft, snapshot, accept, saveable: false });
+  const busy = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    latest.current = { draft, snapshot, accept, saveable: autosave && !!snapshot && !held };
+  });
+
+  const save = useCallback(async (): Promise<boolean> => {
+    const { draft: target, snapshot: current } = latest.current;
+    if (!target || !current || busy.current) return false;
+    busy.current = true;
+    setSaving(true);
+    setSaveError(null);
+    let again = false;
+    try {
+      const unchanged = stable(current.tiling ?? {}) === stable(target.base) && stable(current.leaderKeys) === stable(target.leaderKeys);
+      const { revision } = await saveTiling(target.settings, unchanged ? current.revision : target.revision, true);
+      const rebase = (next: WorkspaceLayerDraft | null) => (!next || next === target ? null : { ...next, revision, base: target.settings });
+      const pending = latest.current;
+      setDraft(rebase);
+      if (pending.snapshot) pending.accept({ ...pending.snapshot, revision, tiling: target.settings });
+      if (gone.current) {
+        latest.current = { ...pending, draft: rebase(pending.draft), snapshot: pending.snapshot && { ...pending.snapshot, revision, tiling: target.settings } };
+        again = pending.saveable && !!latest.current.draft;
+      }
+      return true;
+    } catch (failure) {
+      setSaveError(String(failure));
+      return false;
+    } finally {
+      busy.current = false;
+      setSaving(false);
+      if (again) void saveAgain.current();
+    }
+  }, [setDraft]);
+  const saveAgain = useRef(save);
+  useEffect(() => {
+    saveAgain.current = save;
+  }, [save]);
+
+  const ready = autosave && !!snapshot && !!draft && !saving && !held;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => void save(), AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready, draft, save]);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (latest.current.saveable) void saveAgain.current();
+    };
+  }, []);
+
+  const change = (next: TilingSettings) => {
+    if (!snapshot || problem) return;
+    setError(null);
+    setSaveError(null);
+    setDraft((before) => ({
+      settings: next, folder: before?.folder ?? snapshot.folder, revision: before?.revision ?? snapshot.revision,
+      base: before?.base ?? snapshot.tiling ?? {}, leaderKeys: before?.leaderKeys ?? snapshot.leaderKeys,
+    }));
+  };
+  const changeItems = (next: MenuItem[]) => change(withWorkspaceLayer(settings, { ...layer, items: next }));
+  const apply = (result: { settings: TilingSettings } | { problem: string }): boolean => {
+    if ("problem" in result) {
+      setError(result.problem);
+      return false;
+    }
+    change(result.settings);
+    return true;
+  };
+  const reset = () => {
+    setError(null);
+    setAdding(null);
+    setSelected(null);
+  };
+  const goTo = (next: string[]) => {
+    reset();
+    setDirection(Math.sign(next.length - path.length));
+    setPath(next);
+  };
+  const show = (nextShifted: boolean) => {
+    goTo([]);
+    setDirection(0);
+    setShifted(nextShifted);
+  };
+  const selectShortcut = (chord: string) => {
+    const binding = bindings.find((entry) => entry.chord === chord);
+    if (binding?.grouped && (path.length || binding.shifted !== shifted)) show(binding.shifted);
+    reset();
+    setSelected({ chord });
+  };
+  const selectItem = (next: string[]) => {
+    const parent = next.slice(0, -1);
+    if (shifted) show(false);
+    if (parent.join(" ") !== path.join(" ")) goTo(parent);
+    reset();
+    setSelected({ path: next });
+  };
+  const at = (key: string) => {
+    const binding = board.find((entry) => entry.key === key);
+    const item = !binding && !shifted ? items.find((entry) => entry.key === key) : undefined;
+    return { binding, item, name: binding?.name ?? (item ? labelOf(item) : "") };
+  };
+  const without = (key: string): TilingSettings => {
+    const { binding } = at(key);
+    if (binding) return setShortcut(settings, binding.chord, null);
+    return withWorkspaceLayer(settings, { ...layer, items: removeAt(layer.items, [...path, key])[0] });
+  };
+  const keyProblem = (key: string) => (path.length ? null : freeKeyProblem(settings, key, shifted, leaderKeys));
+  const refuse = (reason: string | null) => {
+    if (!reason) return false;
+    setAdding(null);
+    setError(reason);
+    return true;
+  };
+  const place = (base: TilingSettings, key: string, value: ShortcutValue | MenuItem) => {
+    reset();
+    if (typeof value !== "string" && "key" in value) {
+      const current = workspaceLayer(base);
+      change(withWorkspaceLayer(base, { ...current, items: insertAt(current.items, path, value) }));
+      setSelected({ path: [...path, key] });
+    } else {
+      const chord = directChord(layer.modifier, key, shifted);
+      change(setShortcut(base, chord, value));
+      setSelected({ chord });
+    }
+  };
+
+  const remove = (key: string) => {
+    const { name } = at(key);
+    if (!name) return;
+    change(without(key));
+    reset();
+    toast(autosave ? `Deleted ${name}.` : `Deleted ${name}. Save to keep it deleted.`, "info");
+  };
+  const copy = (key: string, cut = false) => {
+    const { binding, item, name } = at(key);
+    if (binding) setCopiedShortcut(binding.value);
+    else if (item) {
+      setCopiedShortcut(null);
+      setClipboard(item);
+    } else return;
+    if (cut) {
+      change(without(key));
+      reset();
+    }
+    toast(cut ? `Cut ${name}. Right-click a key and choose Paste to put it there.` : `Copied ${name}.`, "info");
+  };
+  const canPaste = copiedShortcut !== null ? !path.length : !!clipboard && !shifted;
+  const paste = (wanted: string | null) => {
+    const value = copiedShortcut ?? clipboard;
+    if (!value || !canPaste) return;
+    const replaced = wanted ? at(wanted).name : "";
+    const likely = copiedShortcut === null && clipboard ? clipboard.key : null;
+    const key = wanted ?? (path.length && clipboard ? pasteKey(items, clipboard) : [...(likely ? [likely] : []), ...FREE_KEYS].find((free) => !keyProblem(free)));
+    if (!key) return toast("This menu has no free key. Change a key or add a menu.", "warn");
+    if (!replaced && refuse(keyProblem(key))) return;
+    place(replaced ? without(key) : settings, key, copiedShortcut ?? pasted(value as MenuItem, key));
+    const name = copiedShortcut !== null ? shortcutName(copiedShortcut) : labelOf(value as MenuItem);
+    toast(replaced ? `Replaced ${replaced} with ${name}.` : `Pasted ${name} on ${keyText(key, platform)}.`, "info");
+  };
+  const moveKey = (from: string, to: string) => {
+    const moved = at(from);
+    const target = at(to).name;
+    if (path.length) {
+      const next = rekey(layer.items, path, from, to);
+      if (!next) return;
+      changeItems(next.items);
+    } else if (!apply(moveWorkspaceKey(settings, from, to, shifted, leaderKeys))) return;
+    setSelected(moved.binding ? { chord: directChord(layer.modifier, to, shifted) } : { path: [...path, to] });
+    toast(target ? `Swapped ${moved.name} and ${target}.` : `Moved ${moved.name} to ${keyText(to, platform)}.`, "info");
+  };
+  const moveItem = (from: string[], drop: Drop) => {
+    const moved = moveTo(layer.items, from, drop.menu, drop.index);
+    if (!moved) return;
+    if (!drop.menu.length && from.length > 1) {
+      const reason = itemKeyProblem(settings, moved.path[0], leaderKeys, layer.items);
+      if (refuse(reason)) return;
+    }
+    changeItems(moved.items);
+    if (selected && "path" in selected && selected.path.join(" ") === from.join(" ")) {
+      setDirection(0);
+      setPath(drop.menu);
+      setSelected({ path: moved.path });
+    }
+  };
+  const addItem = (key: string, kind: Kind) => {
+    if (!refuse(keyProblem(key))) place(settings, key, newItem(kind, key, platform));
+  };
+  const addShortcut = (key: string) => {
+    if (refuse(keyProblem(key))) return;
+    const first = snapshot?.workspaces[0]?.name;
+    place(settings, key, deskCommand(settings, first ? "switch" : "next", first ?? ""));
+  };
+  const updateItem = (at: string[], item: MenuItem, next: MenuItem) => {
+    if (next.key !== item.key) {
+      const siblings = (itemsAt(layer.items, at.slice(0, -1)) ?? []).filter((other) => other !== item);
+      const reason = at.length === 1
+        ? itemKeyProblem(settings, next.key, leaderKeys, siblings)
+        : siblings.some(({ key }) => key === next.key) ? "Another item in this menu already uses this key." : null;
+      if (refuse(reason)) return;
+    }
+    changeItems(updateAt(layer.items, at, next));
+    setSelected({ path: [...at.slice(0, -1), next.key] });
+  };
+  const removeItem = (at: string[]) => {
+    changeItems(removeAt(layer.items, at)[0]);
+    reset();
+  };
+  const rebind = (chord: string, next: string) => {
+    if (!apply(rebindWorkspaceShortcut(settings, chord, next, leaderKeys))) return;
+    const binding = workspaceBindings(setShortcut({ shortcuts: { workspaceLayer: layer } }, next, "back")).find((entry) => entry.chord === next);
+    if (binding?.grouped && binding.shifted !== shifted) show(binding.shifted);
+    setSelected({ chord: next });
+  };
+  const convert = (chord: string, key: string, kind: Kind) => {
+    const base = setShortcut(settings, chord, null);
+    const reason = itemKeyProblem(base, key, leaderKeys, layer.items);
+    if (!refuse(reason)) place(base, key, newItem(kind, key, platform));
+  };
+  const replaceItem = (key: string, value: ShortcutValue) => place(without(key), key, value);
+  const discard = () => {
+    goTo([]);
+    setSaveError(null);
+    setDraft(null);
+  };
+
+  const binding = selected && "chord" in selected ? bindings.find(({ chord }) => chord === selected.chord) : undefined;
+  const itemPath = selected && "path" in selected ? selected.path : null;
+  return {
+    snapshot, loadError, settings, layer, leaderKeys, bindings, board, path, shifted, adding, direction, binding, itemPath,
+    item: itemPath ? itemAt(layer.items, itemPath) : undefined,
+    selectedKey: binding?.grouped ? binding.key : itemPath?.[itemPath.length - 1] ?? null,
+    draft, autosave, saving, problem, incomplete, error, saveError, unsaved: !!draft && (!autosave || !!held),
+    clipboard: canPaste ? clipboard : null, copiedShortcut: canPaste ? copiedShortcut : null,
+    setAdding, setError, change, goTo, show, reset, selectShortcut, selectItem, remove, copy, paste, moveKey, moveItem, addItem, addShortcut,
+    updateItem, removeItem, rebind, convert, replaceItem, discard, save,
+    setShortcut: (chord: string, value: ShortcutValue) => change(setShortcut(settings, chord, value)),
+    removeShortcut: (chord: string) => { change(setShortcut(settings, chord, null)); reset(); },
+  };
+}
+
+export type WorkspaceLayerEditor = ReturnType<typeof useWorkspaceLayerEditor>;

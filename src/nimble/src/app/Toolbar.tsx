@@ -6,6 +6,7 @@ import { keyLabel, settingsShortcut } from "./keys";
 import { useHost } from "./platform";
 import { useLeaders } from "../leader/useLeaders";
 import { capsLockTapStatusProblem, conflicts, triggerPhrase } from "../leader/triggers";
+import { leaderName } from "../leader/types";
 import { progressPercent } from "./updates";
 import { channelName, type Updates } from "./useUpdates";
 
@@ -75,9 +76,9 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
                   key={leader.id}
                   type="button"
                   className="tb-lead"
-                  title={problem ?? `${leader.name} · ${phrase}`}
+                  title={problem ?? `${leaderName(leader)} · ${phrase}`}
                   aria-description={problem ?? undefined}
-                  aria-label={`${leader.name} leader, ${phrase}${warn ? ", needs attention" : ""}`}
+                  aria-label={`${leaderName(leader)} leader, ${phrase}${warn ? ", needs attention" : ""}`}
                   onClick={() => onLeader(leader.id)}
                 >
                   <span className={`live${(unbound || problem) ? " off" : warn ? " warn" : ""}`} />

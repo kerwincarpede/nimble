@@ -4,6 +4,7 @@ import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
+import { useNarrowerThan } from "../app/useNarrowerThan";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
 import { workspacePaths } from "../leader/triggers";
@@ -20,9 +21,7 @@ import { duplicateProfile, isOff, metaLine, plural, thingsText } from "./profile
 import RunProgress from "./RunProgress";
 import { isRunning, needsRunPanel, settledCount } from "./run";
 import { useActivation } from "./useActivation";
-import { useWorkspaces, workspacesSettled } from "./useWorkspaces";
-import { openConfigFile } from "../runtime/editor";
-import { runtime } from "../runtime/api";
+import { useWorkspaces } from "./useWorkspaces";
 import FileText from "../app/FileText";
 import "./workspace.css";
 import "../live-workspaces/setup.css";
@@ -34,12 +33,12 @@ interface Props {
   focusBench?: { id: string; request: number } | null;
 }
 
-const WIDE_LAYOUT = 260 + 9 + 520 + 9 + 360;
+const LIBRARY_LAYOUT = 260 + 9 + 520;
+const WIDE_LAYOUT = LIBRARY_LAYOUT + 9 + 360;
 
 export default function WorkspacePage({ onShowLeader, initialStart = null, focusBench = null }: Props) {
   const { platform, wayland } = useHost();
   const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
-  const [codeError, setCodeError] = useState<string | null>(null);
   const { config } = useLeaders();
   const toast = useToast();
   const activation = useActivation();
@@ -47,7 +46,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const [arrived, setArrived] = useState<string | null>(null);
   const [creating, setCreating] = useState<Start | null>(initialStart);
   const [adjusting, setAdjusting] = useState<{ setup?: number } | null>(null);
-  const [compact, setCompact] = useState(() => window.innerWidth < WIDE_LAYOUT);
+  const compact = useNarrowerThan(WIDE_LAYOUT);
+  const slim = useNarrowerThan(LIBRARY_LAYOUT);
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
   const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
@@ -69,12 +69,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
       void stop.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
-  useEffect(() => {
-    const resize = () => setCompact(window.innerWidth < WIDE_LAYOUT);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-
   const allItems = useMemo(() => profiles.flatMap((profile) => profile.items), [profiles]);
   const checks = useHealthChecks(allItems, platform);
   const health = useCallback((item: Profile["items"][number]) => healthOf(item, platform, checks.installed), [platform, checks]);
@@ -137,25 +131,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
     />
   );
 
-  const openCode = async () => {
-    setCodeError(null);
-    try {
-      const files = await runtime({ kind: "files" });
-      const benches = files.filter(({ name }) => name === "benches.toml" || name === "workspaces.toml");
-      if (benches.length !== 1) {
-        setCodeError("Move one of benches.toml or workspaces.toml out of the configuration folder.");
-        return;
-      }
-      await openConfigFile(benches[0].name.replace(/\.toml$/, ""));
-    } catch (reason) {
-      setCodeError(String(reason));
-    }
-  };
-  const editAsCode = (
-    <button type="button" className="btn sm ghost" disabled={!workspacesSettled(save)} title={!workspacesSettled(save) ? "Wait for your changes to save first" : "Open in editor"} onClick={() => void openCode()}><Icon name="code" />Open in editor</button>
-  );
-  const codeNotice = codeError && <p className="msg bad" role="alert"><FileText text={codeError} /></p>;
-
   if (!profiles.length) {
     return (
       <>
@@ -178,27 +153,27 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
           <div className="row">
             <button type="button" className="btn ink" onClick={() => setCreating("capture")}><Icon name="capture" />From what's open now</button>
             <button type="button" className="btn" onClick={() => setCreating("blank")}><Icon name="blank" />Start blank</button>
-            {editAsCode}
           </div>
-          {codeNotice}
         </div>
         {dialog}
       </>
     );
   }
 
+  const recovered = snapshot.recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={snapshot.recoveredFrom} /></span></p>;
+
   return (
     <DeskColors value={deskColors}>
-    <div className={`benches-page${compact ? " compact" : ""}`}>
-      <PanelRow panel="benches-library" compact={compact} minRemaining={520 + 9 + 360} first={(
+    <div className={`benches-page${compact ? " compact" : ""}${slim ? " slim" : ""}`}>
+      {slim && recovered}
+      <PanelRow panel="benches-library" compact={slim} minRemaining={compact ? 520 : 520 + 9 + 360} first={(
       <aside className="list-pane" aria-label="Benches">
         <div className="lp-head">
           <h1>Benches</h1>
           <div className="row">
-            <button type="button" className="btn ink sm" onClick={() => setCreating("start")}><Icon name="plus" />New</button>
+            <button type="button" className="btn ink sm" title="New Bench" onClick={() => setCreating("start")}><Icon name="plus" /><span>New</span></button>
           </div>
         </div>
-        {codeNotice}
         <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")} · recipes you run</p>
         {attention.length > 0 && (
           <button type="button" className="health-sum" onClick={() => setSelected(attention[0].id)}>
@@ -206,7 +181,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
             {plural(attention.length, "Bench", "Benches")} {attention.length === 1 ? "needs" : "need"} attention
           </button>
         )}
-        {snapshot.recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={snapshot.recoveredFrom} /></span></p>}
+        {!slim && recovered}
         <ul className="wsl" aria-label="Bench list">
           {profiles.map((profile) => {
             const keys = workspacePaths(config?.leaders ?? [], profile.id).find((path) => path.mode === "activate");
@@ -215,7 +190,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
             const damaged = snapshot.profileErrors[profile.id];
             return (
               <li key={profile.id} className={profile.id === current?.id ? "on" : undefined}>
-                <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, wayland)}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} onClick={() => setSelected(profile.id)}>
+                <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, wayland)}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} title={slim ? profile.name : undefined} onClick={() => setSelected(profile.id)}>
                   <Plate profile={profile} />
                   <span className="wsr-txt">
                     <b>{profile.name}</b>
@@ -233,7 +208,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
             );
           })}
         </ul>
-        <div className="lp-foot">{editAsCode}<p>Benches live in <code>benches.toml</code>. Selecting one never runs it.</p></div>
+        <div className="lp-foot"><p>Benches live in <code>benches.toml</code>. Selecting one never runs it.</p></div>
       </aside>
       )} second={current && (
             <Inspector

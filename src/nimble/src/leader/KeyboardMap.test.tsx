@@ -44,7 +44,6 @@ function show(props: Partial<Parameters<typeof KeyboardMap>[0]> = {}) {
     onOpen: vi.fn(),
     onFree: vi.fn(),
     onAdd: vi.fn(),
-    onLeader: vi.fn(),
   };
   const view = render(
     <KeyboardMap leader={main} leaders={[main, other]} path={[]} selectedKey={null} adding={null} direction={0} {...handlers} {...props} />,
@@ -146,22 +145,13 @@ describe("KeyboardMap", () => {
     expect(screen.queryByText("Other keys")).not.toBeInTheDocument();
   });
 
-  it("lists every leader's key and switches leaders", () => {
-    const { onLeader } = show();
-    expect(screen.getByRole("button", { name: "Main leader, Tap Right ⌘, this leader" })).toHaveTextContent("This leader");
-    const code = screen.getByRole("button", { name: "Code leader, No key yet" });
-    expect(code).toHaveTextContent("—");
-    fireEvent.click(code);
-    expect(onLeader).toHaveBeenCalledWith("other");
-  });
-
   it("writes keys as this platform does", () => {
     render(
       <HostContext.Provider value={{ platform: "windows", wayland: false }}>
-        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} onLeader={vi.fn()} />
+        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
-    expect(screen.getByRole("button", { name: "Main leader, Tap Right Win, this leader" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /this leader's key: Tap Right Win$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "A, App, Slack" })).toBeInTheDocument();
   });
 
@@ -189,7 +179,7 @@ describe("KeyboardMap", () => {
   it("fits the numpad's Enter legend inside its keycap on Windows and Linux", () => {
     render(
       <HostContext.Provider value={{ platform: "windows", wayland: false }}>
-        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding="NumpadEnter" direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} onLeader={vi.fn()} />
+        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding="NumpadEnter" direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
     const keys = screen.getByRole("group", { name: "Keys in this menu" });
@@ -213,7 +203,7 @@ describe("KeyboardMap", () => {
   it("writes each platform's legends", () => {
     render(
       <HostContext.Provider value={{ platform: "windows", wayland: false }}>
-        <KeyboardMap leader={{ ...main, items: [] }} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} onLeader={vi.fn()} />
+        <KeyboardMap leader={{ ...main, items: [] }} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
     const keys = screen.getByRole("group", { name: "Keys in this menu" });
@@ -227,7 +217,7 @@ describe("KeyboardMap", () => {
   it("marks leader keys in place without hiding the item on them", () => {
     const tab: Leader = { ...main, trigger: { key: "Tab", mode: "tap", holdMs: 300 }, items: [named("Tab", "Switch")] };
     const chord: Leader = { ...other, trigger: { key: "Control+Alt+KeyK", mode: "shortcut", holdMs: 300 } };
-    const { onLeader, onSelect } = show({ leader: tab, leaders: [tab, chord] });
+    const { onSelect } = show({ leader: tab, leaders: [tab, chord] });
     const keys = screen.getByRole("group", { name: "Keys in this menu" });
     const own = within(keys).getByRole("button", { name: "Tab, Launch, Switch, this leader's key: Tap Tab" });
     expect(own).toHaveClass("leadk");
@@ -238,8 +228,7 @@ describe("KeyboardMap", () => {
     const k = within(keys).getByRole("button", { name: "K, free, Code leader's key: ⌃⌥K" });
     expect(k).toHaveClass("oleadk");
     expect(k).toHaveTextContent("⌃⌥ Code");
-    fireEvent.click(screen.getByRole("button", { name: "Code leader, ⌃⌥K" }));
-    expect(onLeader).toHaveBeenCalledWith("other");
+    expect(screen.queryByRole("group", { name: "Leaders" })).not.toBeInTheDocument();
   });
 
   it("marks a leader on a key menus can't use", () => {
@@ -277,7 +266,7 @@ describe("KeyboardMap", () => {
 
   it("stops listening once the add menu closes", () => {
     const { onFree, rerender } = show({ adding: "b" });
-    rerender(<KeyboardMap leader={main} leaders={[main, other]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={onFree} onAdd={vi.fn()} onLeader={vi.fn()} />);
+    rerender(<KeyboardMap leader={main} leaders={[main, other]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={onFree} onAdd={vi.fn()} />);
     fireEvent.pointerDown(document.body);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onFree).not.toHaveBeenCalled();
@@ -385,7 +374,7 @@ describe("KeyboardMap's keyboard picker", () => {
     resetSettings({ keyboard: "macbook" });
     render(
       <HostContext.Provider value={{ platform: "linux", wayland: false }}>
-        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} onLeader={vi.fn()} />
+        <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Keyboard: Full size" }));
@@ -494,7 +483,7 @@ describe("KeyboardMap's keyboard picker", () => {
     expect(onCopy).not.toHaveBeenCalled();
     expect(onPaste).not.toHaveBeenCalled();
 
-    const props = { leader: main, leaders: [main, other], path: [], direction: 0, onPath: vi.fn(), onSelect: vi.fn(), onOpen: vi.fn(), onFree: vi.fn(), onAdd: vi.fn(), onLeader: vi.fn(), onCopy, onCut, onPaste };
+    const props = { leader: main, leaders: [main, other], path: [], direction: 0, onPath: vi.fn(), onSelect: vi.fn(), onOpen: vi.fn(), onFree: vi.fn(), onAdd: vi.fn(), onCopy, onCut, onPaste };
     rerender(<KeyboardMap {...props} selectedKey="a" adding="b" clipboard={notes} />);
     fireEvent.keyDown(window, { key: "c", metaKey: true });
     fireEvent.keyDown(window, { key: "x", metaKey: true });
@@ -536,7 +525,7 @@ describe("KeyboardMap's keyboard picker", () => {
     fireEvent.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledWith("a");
 
-    const props = { leader: main, leaders: [main, other], path: [], selectedKey: null, adding: null, direction: 0, onPath: vi.fn(), onSelect, onOpen, onFree, onAdd: vi.fn(), onLeader: vi.fn(), onCopy, onCut, onPaste, onDelete };
+    const props = { leader: main, leaders: [main, other], path: [], selectedKey: null, adding: null, direction: 0, onPath: vi.fn(), onSelect, onOpen, onFree, onAdd: vi.fn(), onCopy, onCut, onPaste, onDelete };
     rerender(<KeyboardMap {...props} clipboard={notes} />);
     fireEvent.contextMenu(slackKey);
     fireEvent.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Paste Notes" }));

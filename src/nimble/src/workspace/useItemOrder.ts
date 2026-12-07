@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from "react";
 import { useFlip } from "../app/motion";
 import type { Action } from "../runtime/types";
 import { moveItem } from "./profile";
+import { dropIndex, settledRows } from "./rowPositions";
 
 export function useItemOrder<List extends HTMLUListElement | HTMLOListElement>(items: Action[], onChange: (items: Action[]) => void) {
   const list = useRef<List>(null);
@@ -25,14 +26,8 @@ export function useItemOrder<List extends HTMLUListElement | HTMLOListElement>(i
   };
   const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
     if (!drag || !list.current) return;
-    const rows = [...list.current.querySelectorAll<HTMLElement>(":scope > [data-k]")];
     const from = drag.order.findIndex((item) => item.id === drag.id);
-    let to = rows.findIndex((row) => {
-      const box = row.getBoundingClientRect();
-      return event.clientY < box.top + box.height / 2;
-    });
-    if (to < 0) to = rows.length - 1;
-    else if (to > from) to -= 1;
+    const to = dropIndex(settledRows(list.current), from, event.clientY);
     if (to !== from) setDrag({ id: drag.id, order: moveItem(drag.order, from, to) });
   };
   const endDrag = () => {

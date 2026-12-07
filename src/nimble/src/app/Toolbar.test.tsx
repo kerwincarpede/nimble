@@ -85,7 +85,7 @@ describe("Toolbar", () => {
 
   it("gives Hyper a decorative mark without changing its accessible name or action", () => {
     const { onLeader } = toolbar({ saved: { leaders: [leaderOf("hyper", "Hyper shortcuts", "Hyper", "hyper")] }, status: STATUS });
-    const hyper = screen.getByRole("button", { name: "Hyper shortcuts leader, Hyper" });
+    const hyper = screen.getByRole("button", { name: "Hyper Key leader, Hyper" });
     expect(hyper).toHaveTextContent("Hyper");
     expect(hyper.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(within(hyper).queryByRole("img")).not.toBeInTheDocument();

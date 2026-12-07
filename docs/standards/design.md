@@ -45,7 +45,7 @@ Colour is a role, not decoration. Each role has a token, redefined for dark mode
 | Accent (periwinkle) | `--accent`, `--accent-hover`, `--accent-soft`, `--accent-edge`, `--focus` | The main action, selection, focus rings, and the mark's stray tile. |
 | Signal (amber) | `--signal`, `--signal-2`, `--signal-ink`, `--signal-soft` | Leader keys and what belongs to them, and active states toggled by a key, such as keeping the display awake. Not a warning colour. |
 | States | `--ok`, `--warn`, `--bad`, `--info`, each with `-soft` | Readiness and results. |
-| Action kinds | `--ty-app`, `--ty-folder`, `--ty-url`, `--ty-cmd`, `--ty-launch`, `--ty-rearrange`, `--ty-menu` | What a leader key does, on the keyboard map and in the overlay. |
+| Action kinds | `--ty-app`, `--ty-folder`, `--ty-url`, `--ty-cmd`, `--ty-launch`, `--ty-rearrange`, `--ty-menu`, `--ty-workspace` | What a leader key does, on the keyboard map and in the overlay. `--ty-workspace` marks Workspace and window keys on the Workspace shortcuts map. |
 | Tints | `--t1`…`--t6` (`-bg`, `-fg`), `--c1`…`--c6` | `--t*`: an app's initials on a coloured tile. `--c*`: a workspace's colour plate. |
 
 The Hyper mark blends accent into signal through OKLCH, the one place the two meet.

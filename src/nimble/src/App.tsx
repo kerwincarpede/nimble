@@ -15,7 +15,7 @@ import { useUpdates } from "./app/useUpdates";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
-import type { WorkspaceLayerDraft } from "./leader/WorkspaceLayerPage";
+import type { WorkspaceLayerDraft } from "./leader/useWorkspaceLayerEditor";
 import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed } from "./onboarding/dismissed";

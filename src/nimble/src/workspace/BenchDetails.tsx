@@ -40,7 +40,6 @@ interface Props {
   onEnabled: (enabled: boolean) => void;
   onRemove: () => void;
   onAdjust: () => void;
-  onShowMap: (placementId: string) => void;
   orderFiltered: boolean;
   onMove: (to: number) => void;
 }
@@ -174,14 +173,11 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
       <FolderInput id={`${ids}-folder`} label="the folder to open" value={target.folder ?? ""} onChange={(folder) => set({ folder })} onClear={() => set({ folder: null })} />
       {target.folder && <p className="bench-help">Its window is the one with “{folderName(target.folder)}” in the title.</p>}
     </div>}
-    {takesArgs(target.app) && <details open={!!target.args?.length || undefined}>
-      <summary>Advanced</summary>
-      <div className="field">
-        <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
-        <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
-        {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
-      </div>
-    </details>}
+    {takesArgs(target.app) && <div className="field">
+      <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
+      <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
+      {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
+    </div>}
   </>;
 }
 
@@ -259,9 +255,6 @@ export default function BenchDetails({ heading, ...props }: Props) {
         </div>
         <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={props.onEnabled} />
       </header>
-      {placement && !props.wayland && <div className="row bench-item-links">
-        <button type="button" className="btn sm" onClick={() => props.onShowMap(placement.id)}>Show on map</button>
-      </div>}
       {titleProblem && <p className="notice warn"><Icon name="warn" />Give each window of this app a distinct title to place it.</p>}
       {health.kind !== "ok" && !off && <div className={`notice ${health.kind === "off" ? "" : "warn"}`}><Icon name={health.kind === "off" ? "info" : "warn"} /><div>
         {health.text}. Nimble skips this item here.

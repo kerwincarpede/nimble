@@ -1,4 +1,4 @@
-import { assess, bind, chordId, chordsFor, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, workspaceLayer } from "../live-workspaces/keyBindings";
+import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer, WorkspaceModifier } from "../live-workspaces/tiling";
 import { MENU_KEY_NAMES, isReservedKey } from "./menuKeys";
 import type { MenuItem } from "./types";
@@ -6,12 +6,21 @@ import type { MenuItem } from "./types";
 export const WORKSPACE_LAYER_ID = "nimble:workspace-shortcuts";
 export const WORKSPACE_LAYER_NAME = "Workspace shortcuts";
 
+export const WORKSPACE_MODIFIERS: { value: WorkspaceModifier; name: string }[] = [
+  { value: "Alt", name: "Option (⌥)" },
+  { value: "Control", name: "Control (⌃)" },
+  { value: "Super", name: "Command (⌘)" },
+];
+
 export interface WorkspaceBinding {
   chord: string;
   key: string;
   shifted: boolean;
   grouped: boolean;
+  workspace: boolean;
+  value: ShortcutValue;
   label: string;
+  name: string;
 }
 
 type LeaderKeys = { name: string; key: string }[];
@@ -27,15 +36,79 @@ export function withWorkspaceLayer(settings: TilingSettings, layer: WorkspaceLay
   return { ...settings, shortcuts: { ...settings.shortcuts, ...(direct && { direct }), workspaceLayer: layer } };
 }
 
+export const DESK_ACTIONS: { verb: DeskBinding["verb"]; name: string; named: boolean }[] = [
+  { verb: "switch", name: "Switch to a Workspace", named: true },
+  { verb: "send-and-follow", name: "Send window and follow", named: true },
+  { verb: "send", name: "Send window", named: true },
+  { verb: "move-all-then-switch", name: "Move all windows", named: true },
+  { verb: "previous", name: "Previous Workspace", named: false },
+  { verb: "next", name: "Next Workspace", named: false },
+  { verb: "back", name: "Last Workspace", named: false },
+];
+
+export function windowCommandOf(value: ShortcutValue): WindowCommand | null {
+  const text = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  return WINDOW_COMMANDS.find((command) => command === text) ?? null;
+}
+
+export function shortcutName(value: ShortcutValue): string {
+  if (typeof value !== "string") return value.run.trim() ? `Run ${value.run.trim()}` : "Run a command";
+  const desk = parseDesk(value);
+  switch (desk?.verb) {
+    case undefined: break;
+    case "switch": return `Switch to ${desk?.workspace}`;
+    case "send": return `Send window to ${desk?.workspace}`;
+    case "send-and-follow": return `Send window to ${desk?.workspace} and follow`;
+    case "move-all-then-switch": return `Move all windows to ${desk?.workspace}`;
+    default: return DESK_ACTIONS.find(({ verb }) => verb === desk?.verb)?.name ?? value;
+  }
+  const command = windowCommandOf(value);
+  if (command) return WINDOW_NAMES[command];
+  const words = describe(value);
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+function shortcutLabel(value: ShortcutValue): string {
+  if (typeof value !== "string") return value.run.trim() || "Run a command";
+  const desk = parseDesk(value);
+  switch (desk?.verb) {
+    case "switch": return desk.workspace ?? "";
+    case "send":
+    case "send-and-follow": return `Send to ${desk.workspace}`;
+    case "move-all-then-switch": return `All to ${desk.workspace}`;
+    default: return shortcutName(value);
+  }
+}
+
+export function deskCommand(settings: TilingSettings, verb: DeskBinding["verb"], workspace: string, current?: ShortcutValue): string {
+  const desk = typeof current === "string" ? parseDesk(current) : null;
+  const prefix = desk?.prefix ?? commandPrefix(settings);
+  if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${workspace}`;
+  if (verb === "back") return `${prefix}back`;
+  const wraps = (desk?.verb === "next" || desk?.verb === "previous") && !desk.noWrap;
+  return `${prefix}${verb}${wraps ? "" : " --no-wrap"}`;
+}
+
 export function workspaceBindings(settings: TilingSettings): WorkspaceBinding[] {
   const { modifier } = workspaceLayer(settings);
-  return Object.entries(settings.shortcuts?.direct ?? {}).flatMap(([chord, value]) => {
-    if (typeof value !== "string" || !parseDesk(value)) return [];
-    const words = describe(value);
+  return Object.entries(settings.shortcuts?.direct ?? {}).map(([chord, saved]) => {
+    const value = bindingAt(settings, chord) ?? saved;
     const parts = chordId(chord).split("+");
     const main = parts.pop() ?? "";
-    return [{ chord, key: physicalMenuKey(main) ?? main, shifted: parts.includes("shift"), grouped: inWorkspaceLayer(chord, modifier), label: words[0].toUpperCase() + words.slice(1) }];
+    return {
+      chord, key: physicalMenuKey(main) ?? main, shifted: parts.includes("shift"), grouped: inWorkspaceLayer(chord, modifier),
+      workspace: typeof value === "string" && !!parseDesk(value), value, label: shortcutLabel(value), name: shortcutName(value),
+    };
   });
+}
+
+const CHORD_KEYS: Record<string, string> = {
+  ",": "Comma", ".": "Period", "/": "Slash", ";": "Semicolon", "'": "Quote", "-": "Minus", "=": "Equal",
+  "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash", "`": "Backquote",
+};
+
+export function directChord(modifier: WorkspaceModifier, key: string, shifted: boolean): string {
+  return workspaceChord(modifier, CHORD_KEYS[key] ?? (key.length === 1 ? key.toUpperCase() : key), shifted);
 }
 
 export function workspaceChord(modifier: WorkspaceModifier, key: string, shifted = false): string {
@@ -74,6 +147,32 @@ export function rebindWorkspaceShortcut(settings: TilingSettings, original: stri
   return { settings: { ...settings, shortcuts: { ...settings.shortcuts, direct } } };
 }
 
+export function freeKeyProblem(settings: TilingSettings, key: string, shifted: boolean, leaderKeys: LeaderKeys): string | null {
+  const layer = workspaceLayer(settings);
+  if (!shifted) return itemKeyProblem(settings, key, leaderKeys, layer.items);
+  if (physicalMenuKey(key) !== key) return "Choose an unshifted letter, digit or key on the keyboard map.";
+  return chordProblem(settings, directChord(layer.modifier, key, true), leaderKeys);
+}
+
+export function setShortcut(settings: TilingSettings, chord: string, value: ShortcutValue | null): TilingSettings {
+  const direct = { ...settings.shortcuts?.direct };
+  if (value === null) delete direct[chord];
+  else direct[chord] = value;
+  return { ...settings, shortcuts: { ...settings.shortcuts, direct } };
+}
+
+export function moveWorkspaceKey(settings: TilingSettings, from: string, to: string, shifted: boolean, leaderKeys: LeaderKeys): Result {
+  const layer = workspaceLayer(settings);
+  const [source, target] = [from, to].map((key) => directChord(layer.modifier, key, shifted));
+  const direct = settings.shortcuts?.direct ?? {};
+  const taken = Object.keys(direct).some((chord) => chordId(chord) === chordId(target)) || (!shifted && layer.items.some(({ key }) => key === to));
+  const problem = taken ? null : freeKeyProblem(settings, to, shifted, leaderKeys);
+  if (problem) return { problem };
+  const swap = (chord: string) => (chordId(chord) === chordId(source) ? target : chordId(chord) === chordId(target) ? source : chord);
+  const items = shifted ? layer.items : layer.items.map((item) => (item.key === from ? { ...item, key: to } : item.key === to ? { ...item, key: from } : item));
+  return { settings: withWorkspaceLayer(settings, { ...layer, items }, Object.fromEntries(Object.entries(direct).map(([chord, value]) => [swap(chord), value]))) };
+}
+
 function withoutBindings(settings: TilingSettings, bindings: WorkspaceBinding[]): Record<string, ShortcutValue> {
   const direct = { ...settings.shortcuts?.direct };
   bindings.forEach(({ chord }) => { delete direct[chord]; });
@@ -82,7 +181,7 @@ function withoutBindings(settings: TilingSettings, bindings: WorkspaceBinding[])
 
 export function changeWorkspaceModifier(settings: TilingSettings, modifier: WorkspaceModifier, leaderKeys: LeaderKeys): Result {
   const layer = workspaceLayer(settings);
-  const moving = workspaceBindings(settings).filter(({ grouped }) => grouped);
+  const moving = workspaceBindings(settings).filter(({ grouped, workspace }) => grouped && workspace);
   const original = settings.shortcuts?.direct ?? {};
   const direct = withoutBindings(settings, moving);
   const next = withWorkspaceLayer(settings, { ...layer, modifier }, direct);

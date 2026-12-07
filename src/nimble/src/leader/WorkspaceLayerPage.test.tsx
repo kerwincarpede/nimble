@@ -1,12 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { HostContext } from "../app/platform";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { HostContext, useHost } from "../app/platform";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
-import WorkspaceLayerPage, { type WorkspaceLayerDraft } from "./WorkspaceLayerPage";
+import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
+import { resetSettings } from "../runtime/settingStore";
+import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
+import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
+import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
 function backend(saveError?: string) {
   const snapshot: WorkspaceSnapshot = {
@@ -40,79 +44,231 @@ function backend(saveError?: string) {
   return { saves, calls, recording };
 }
 
-function Editor({ platform }: { platform: Platform }) {
+function Parts() {
   const draft = useState<WorkspaceLayerDraft | null>(null);
-  return <HostContext.Provider value={{ platform, wayland: platform === "linux" }}>
-    <WorkspaceLayerPage leaders={[]} onLeader={() => {}} draftState={draft} />
-  </HostContext.Provider>;
+  const { platform } = useHost();
+  const editor = useWorkspaceLayerEditor(useWorkspaceSnapshot(platform === "macos"), draft);
+  const [editing, setEditing] = useState(false);
+  return <>
+    <WorkspaceMap editor={editor} leaders={[]} onEditKey={() => setEditing(true)} />
+    {editor.snapshot && <>
+      <WorkspaceTree editor={editor} onEditKey={() => setEditing(true)} />
+      <aside aria-label="Inspector"><WorkspaceInspector editor={editor} /></aside>
+    </>}
+    {editing && <WorkspaceKeyDialog editor={editor} onApplied={() => {}} onClose={() => setEditing(false)} />}
+  </>;
+}
+
+function Editor({ platform }: { platform: Platform }) {
+  return <HostContext.Provider value={{ platform, wayland: platform === "linux" }}><Parts /></HostContext.Provider>;
 }
 
 async function open() {
-  render(<Editor platform="macos" />);
-  await screen.findByRole("heading", { name: "Workspace shortcuts" });
+  const view = render(<Editor platform="macos" />);
+  await screen.findByRole("heading", { name: "Keyboard map" });
+  return view;
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const key = (name: RegExp) => within(screen.getByRole("group", { name: "Keys in this menu" })).getByRole("button", { name });
+const inspector = () => within(screen.getByRole("complementary", { name: "Inspector" }));
 const save = () => fireEvent.click(button("Save Workspace shortcuts"));
-
-async function capture(use: () => void) {
-  await act(async () => { use(); });
-}
-
-afterEach(() => localStorage.clear());
+const menuItem = (name: string | RegExp) => fireEvent.click(screen.getByRole("menuitem", { name }));
+const does = (group: string, action: string) => {
+  fireEvent.click(inspector().getByLabelText("Does"));
+  const picker = within(screen.getByRole("dialog", { name: "Choose an action" }));
+  fireEvent.click(picker.getByRole("tab", { name: group }));
+  fireEvent.click(picker.getByRole("button", { name: action }));
+};
 
 describe("Workspace shortcuts in Leader Cuts", () => {
-  it("shows the live keyboard and records and saves an existing Workspace binding from it", async () => {
+  beforeEach(() => resetSettings({ autosave: false }));
+  afterEach(() => {
+    resetSettings();
+    localStorage.clear();
+  });
+
+  it("records and saves an existing Workspace binding", async () => {
     const { recording, saves } = backend();
     await open();
-    expect(button(/Goes back to the last Workspace/)).toBeVisible();
-    fireEvent.click(button(/^4, Switches to Mail/));
-    const dialog = within(screen.getByRole("dialog", { name: "Switches to Mail" }));
-    await capture(() => fireEvent.click(dialog.getByRole("button", { name: /^Change shortcut/ })));
-    fireEvent.keyDown(dialog.getByRole("button", { name: "Press keys…" }), { code: "Digit2", key: "™", altKey: true });
+    expect(button("Last Workspace")).toBeVisible();
+    expect(key(/^4, Switch to Mail/)).toHaveClass("ty-workspace");
+    fireEvent.click(key(/^4, Switch to Mail/));
+    await act(async () => { fireEvent.click(inspector().getByRole("button", { name: /^Change shortcut/ })); });
+    fireEvent.keyDown(inspector().getByRole("button", { name: "Press keys…" }), { code: "Digit2", key: "™", altKey: true });
     await waitFor(() => expect(recording).toEqual(["workspace:true", "leader:true", "workspace:false", "leader:false"]));
-    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
-    expect(button(/^2, Switches to Mail/)).toBeVisible();
+    expect(key(/^2, Switch to Mail/)).toBeVisible();
     save();
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
     }));
   });
 
-  it("turns off the built-in layer, records a replacement modifier, and previews reset", async () => {
+  it("changes, turns off and restores the Workspace key", async () => {
     const { saves } = backend();
     await open();
-    expect(screen.getByRole("checkbox", { name: "Enable Workspace shortcuts" })).toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Enable Workspace shortcuts" }));
-    await capture(() => fireEvent.click(button(/^Change modifier/)));
-    fireEvent.keyDown(button(/^Press Option/), { key: "Control", code: "ControlRight", ctrlKey: true });
-    await waitFor(() => expect(button(/^Change modifier/)).toHaveTextContent("⌃"));
+    const edit = () => {
+      fireEvent.click(button("Workspace key"));
+      return within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
+    };
+    let dialog = edit();
+    fireEvent.change(dialog.getByLabelText("Workspace key"), { target: { value: "Control" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Done" }));
+    dialog = edit();
+    fireEvent.change(dialog.getByLabelText("Workspace key"), { target: { value: "disabled" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Done" }));
+    expect(screen.getByText(/The Workspace key is off/)).toBeVisible();
     save();
     await waitFor(() => expect(saves[0]?.shortcuts).toMatchObject({
       direct: { "Control+4": "workspace-switch Mail", "Control+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back" },
       workspaceLayer: { modifier: "Control", enabled: false },
     }));
-    fireEvent.click(button("Restore Workspace defaults…"));
+    fireEvent.click(edit().getByRole("button", { name: "Restore Workspace defaults…" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Restore Workspace defaults?" })).getByRole("button", { name: "Restore defaults" }));
-    expect(button(/^1, Switches to Mail/)).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Enable Workspace shortcuts" })).toBeChecked();
-    expect(screen.queryByRole("button", { name: /Remove leader/ })).not.toBeInTheDocument();
+    expect(key(/^1, Switch to Mail/)).toBeVisible();
+    expect(screen.queryByText(/The Workspace key is off/)).not.toBeInTheDocument();
   });
 
-  it("adds ordinary Leader Cuts actions and refuses an occupied key", async () => {
+  it("highlights the held keys on the map while the Workspace key is on", async () => {
+    backend();
+    await open();
+    const lit = () => [...document.querySelectorAll(".kk.leadk .kk-l")].map((cap) => cap.textContent);
+    expect(lit()).toEqual(["⌥", "⌥"]);
+    fireEvent.click(screen.getByRole("radio", { name: /⇧/ }));
+    expect(lit()).toEqual(["⇧", "⇧", "⌥", "⌥"]);
+    fireEvent.click(button("Workspace key"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace key" }), { target: { value: "disabled" } });
+    fireEvent.click(button("Done"));
+    expect(lit()).toEqual([]);
+  });
+
+  it("changes what a Workspace key does, up to an ordinary action", async () => {
     const { saves } = backend();
     await open();
-    fireEvent.click(button("L, free"));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Open website" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Launcher");
-    fireEvent.click(button("T, free"));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Previous Bench" }));
-    const editor = within(screen.getByRole("dialog", { name: "Edit shortcut" }));
-    fireEvent.change(editor.getByLabelText("Label"), { target: { value: "Last Bench" } });
-    fireEvent.click(editor.getByRole("button", { name: "Close" }));
-    expect(button(/T,.*Last Bench/)).toBeVisible();
+    fireEvent.click(key(/^4, Switch to Mail/));
+    does("Workspaces", "Send window");
+    expect(key(/^4, Send window to Mail$/)).toBeVisible();
+    fireEvent.change(inspector().getByLabelText("Workspace"), { target: { value: "Mail" } });
+    does("Focus and move", "Focus left");
+    expect(key(/^4, Focus left/)).toBeVisible();
+    does("Benches", "Previous Bench");
+    expect(key(/^4, Previous, Previous Bench/)).toBeVisible();
+    does("Layout", "Even out sizes");
+    expect(key(/^4, Even out sizes/)).toBeVisible();
+    does("Benches", "Launch Bench");
+    does("Benches", "Previous Bench");
     save();
-    await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([{ key: "t", type: "bench", label: "Last Bench", run: "back" }]));
+    await waitFor(() => expect(saves[0]?.shortcuts).toMatchObject({ workspaceLayer: { items: [{ key: "4", type: "bench" }] } }));
+    expect(saves[0]?.shortcuts?.direct).not.toHaveProperty("Alt+4");
+  });
+
+  it("adds Workspace actions on free keys, including shifted ones that run a command", async () => {
+    const { saves } = backend();
+    await open();
+    fireEvent.click(key(/^J, free/));
+    menuItem("Workspace or window action");
+    expect(key(/^J, Switch to Mail/)).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: /⇧/ }));
+    fireEvent.click(key(/^K, free/));
+    expect(screen.queryByRole("menuitem", { name: "Open app" })).not.toBeInTheDocument();
+    menuItem("Workspace or window action");
+    does("Open or run", "Run shell command");
+    expect(button("Save Workspace shortcuts")).toBeDisabled();
+    fireEvent.change(inspector().getByLabelText("Command"), { target: { value: "date" } });
+    save();
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toMatchObject({ "Alt+J": "workspace-switch Mail", "Alt+Shift+K": { run: "date" } }));
+  });
+
+  it("copies, pastes, cuts and deletes Workspace keys from the map", async () => {
+    backend();
+    await open();
+    fireEvent.contextMenu(key(/^4, Switch to Mail/));
+    menuItem(/^Copy/);
+    fireEvent.contextMenu(key(/^J, free/));
+    menuItem("Paste Switch to Mail");
+    expect(key(/^J, Switch to Mail/)).toBeVisible();
+    fireEvent.contextMenu(key(/^4, Switch to Mail/));
+    menuItem(/^Delete/);
+    expect(key(/^4, free/)).toBeVisible();
+    fireEvent.contextMenu(key(/^J, Switch to Mail/));
+    menuItem(/^Cut/);
+    expect(key(/^J, free/)).toBeVisible();
+    fireEvent.keyDown(window, { key: "v", metaKey: true });
+    expect(key(/^A, Switch to Mail/)).toBeVisible();
+    fireEvent.click(button("Discard changes"));
+    expect(key(/^4, Switch to Mail/)).toBeVisible();
+  });
+
+  it("drags a Workspace key to another key and refuses a leader's key", async () => {
+    backend();
+    await open();
+    const original = document.elementFromPoint;
+    const drag = (from: RegExp, to: RegExp) => {
+      const target = key(to);
+      document.elementFromPoint = () => target;
+      fireEvent.pointerDown(key(from), { isPrimary: true, pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 40, clientY: 0 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 40, clientY: 0 });
+    };
+    try {
+      drag(/^4, Switch to Mail/, /^J, free/);
+      expect(key(/^J, Switch to Mail/)).toBeVisible();
+      drag(/^J, Switch to Mail/, /^L, free/);
+      expect(screen.getByRole("alert")).toHaveTextContent("Launcher");
+      expect(key(/^J, Switch to Mail/)).toBeVisible();
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
+  it("adds ordinary Leader Cuts actions and menus, and refuses an occupied key", async () => {
+    const { saves } = backend();
+    await open();
+    fireEvent.click(key(/^L, free/));
+    menuItem("Open website");
+    expect(screen.getByRole("alert")).toHaveTextContent("Launcher");
+    fireEvent.click(key(/^T, free/));
+    menuItem("Previous Bench");
+    fireEvent.change(inspector().getByLabelText("Label"), { target: { value: "Last Bench" } });
+    expect(key(/^T,.*Last Bench/)).toBeVisible();
+    fireEvent.click(key(/^M, free/));
+    menuItem("Open menu");
+    fireEvent.click(inspector().getByRole("button", { name: /Open menu/ }));
+    fireEvent.click(key(/^4, free/));
+    expect(screen.queryByRole("menuitem", { name: "Workspace or window action" })).not.toBeInTheDocument();
+    menuItem("Reapply Bench");
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(key(/^4, Switch to Mail/)).toBeVisible();
+    save();
+    await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([
+      { key: "t", type: "bench", label: "Last Bench", run: "back" }, { key: "m", type: "submenu", items: [{ key: "4", run: "reapply" }] },
+    ]));
+  });
+
+  it("saves by itself with autosave on, and straight away when the page closes", async () => {
+    const { saves } = backend();
+    resetSettings();
+    const view = await open();
+    fireEvent.click(key(/^4, Switch to Mail/));
+    does("Workspaces", "Last Workspace");
+    expect(screen.queryByRole("button", { name: "Save Workspace shortcuts" })).not.toBeInTheDocument();
+    expect(saves).toHaveLength(0);
+    view.unmount();
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toMatchObject({ "Alt+4": "workspace-back" }));
+  });
+
+  it("saves after a pause and keeps a failed edit until it is discarded", async () => {
+    const { saves } = backend("The configuration changed outside Nimble.");
+    resetSettings();
+    await open();
+    fireEvent.click(key(/^4, Switch to Mail/));
+    does("Workspaces", "Last Workspace");
+    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("changed outside Nimble");
+    expect(saves).toHaveLength(0);
+    expect(key(/^4, Last Workspace/)).toBeVisible();
+    fireEvent.click(button("Discard changes"));
+    expect(key(/^4, Switch to Mail/)).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("does not offer live Workspace bindings on an unsupported desktop", () => {

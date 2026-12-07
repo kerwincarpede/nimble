@@ -3,6 +3,7 @@ import type { Action } from "../runtime/types";
 import type { RelativeRect } from "./api";
 import { dropPosition } from "./benchMapGeometry";
 import { moveItem } from "./profile";
+import { dropIndex, settledRows } from "./rowPositions";
 
 const START_DISTANCE = 5;
 const LIST_MARGIN = 24;
@@ -55,15 +56,10 @@ function targetAt(area: HTMLElement, x: number, y: number): DropTarget | null {
 }
 
 function orderAt(area: HTMLElement, order: Action[], id: string, x: number, y: number): Action[] | null {
-  const rows = [...area.querySelectorAll<HTMLElement>(".bench-items > [data-k]")];
-  const boxes = rows.map((row) => row.getBoundingClientRect());
-  const first = boxes[0];
-  const last = boxes[boxes.length - 1];
-  if (!first || !inside(new DOMRect(first.left, first.top, first.width, last.bottom - first.top), x, y, LIST_MARGIN)) return null;
+  const list = area.querySelector<HTMLElement>(".bench-items");
+  if (!list || !inside(list.getBoundingClientRect(), x, y, LIST_MARGIN)) return null;
   const from = order.findIndex((item) => item.id === id);
-  let to = boxes.findIndex((box) => y < box.top + box.height / 2);
-  if (to < 0) to = boxes.length - 1;
-  else if (to > from) to -= 1;
+  const to = dropIndex(settledRows(list), from, y);
   return moveItem(order, from, to);
 }
 

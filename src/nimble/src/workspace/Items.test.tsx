@@ -113,8 +113,8 @@ describe("Items", () => {
     const onChange = vi.fn();
     render(<Harness initial={[figma, notes, docs]} onChange={onChange} />);
     const rows = screen.getByRole("list", { name: "Things to open" }).querySelectorAll<HTMLElement>(":scope > [data-k]");
-    rows.forEach((row, index) => {
-      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 40, 300, 40));
+    rows.forEach((row) => {
+      Object.defineProperties(row, { offsetTop: { get: () => [...row.parentElement!.children].indexOf(row) * 40 }, offsetHeight: { value: 40 } });
     });
     const grip = screen.getByRole("button", { name: "Move Figma. Use the arrow keys." });
 
@@ -133,8 +133,8 @@ describe("Items", () => {
     const onChange = vi.fn();
     render(<Harness initial={[figma, notes]} onChange={onChange} />);
     const rows = screen.getByRole("list", { name: "Things to open" }).querySelectorAll<HTMLElement>(":scope > [data-k]");
-    rows.forEach((row, index) => {
-      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 40, 300, 40));
+    rows.forEach((row) => {
+      Object.defineProperties(row, { offsetTop: { get: () => [...row.parentElement!.children].indexOf(row) * 40 }, offsetHeight: { value: 40 } });
     });
     const grip = screen.getByRole("button", { name: "Move Figma. Use the arrow keys." });
 

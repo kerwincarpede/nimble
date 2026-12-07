@@ -371,7 +371,7 @@ export default function Inspector(props: Props) {
           onEnabled={(enabled) => props.onEdit((current) => setItemEnabled(current, selectedItem.id, enabled))}
           onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
           onRemove={() => removeItem(selectedItem)} onAdjust={adjust}
-          onShowMap={showWindow} orderFiltered={!!query.trim()}
+          orderFiltered={!!query.trim()}
           onMove={(to) => props.onEdit((current) => {
             const from = current.items.findIndex(({ id }) => id === selectedItem.id);
             return { ...current, items: moveItem(current.items, from, to) };

@@ -12,6 +12,7 @@ export interface DropdownOption {
 
 const TYPING_PAUSE_MS = 700;
 const EDGE = 8;
+const WIDEST = 440;
 
 export default function Dropdown({ id, label, value, options, onChange, className = "", disabled }: {
   id?: string;
@@ -38,7 +39,10 @@ export default function Dropdown({ id, label, value, options, onChange, classNam
     const below = window.innerHeight - box.bottom - EDGE;
     const above = box.top - EDGE;
     const up = below < Math.min(240, list.current?.scrollHeight ?? 0) && above > below;
-    const width = Math.min(Math.max(box.width, 180), window.innerWidth - 2 * EDGE);
+    const room = window.innerWidth - 2 * EDGE;
+    const minWidth = Math.min(Math.max(box.width, 180), room);
+    const maxWidth = Math.min(Math.max(minWidth, WIDEST), room);
+    const width = Math.max(minWidth, Math.min(maxWidth, (list.current?.offsetWidth ?? 0) + 1));
     setPlace({
       left: Math.max(EDGE, Math.min(box.left, window.innerWidth - width - EDGE)),
       width,

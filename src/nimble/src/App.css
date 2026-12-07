@@ -82,6 +82,7 @@
   --ty-launch: #5f7337;
   --ty-rearrange: #685887;
   --ty-menu: #5d6a6a;
+  --ty-workspace: #99486f;
   --ui: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -176,6 +177,7 @@
     --ty-launch: #a9c27a;
     --ty-rearrange: #b3a3d8;
     --ty-menu: #9aa7a7;
+    --ty-workspace: #dd9dbf;
     color-scheme: dark;
   }
 }
@@ -263,6 +265,7 @@
   --ty-launch: #a9c27a;
   --ty-rearrange: #b3a3d8;
   --ty-menu: #9aa7a7;
+  --ty-workspace: #dd9dbf;
   color-scheme: dark;
 }
 

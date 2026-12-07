@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../app/icons";
 import { keyLabel, keyName } from "../app/keys";
@@ -14,8 +14,26 @@ import { keyboardBoard, triggerCode, type Slot } from "./layout";
 import { isNamedKey, keyCap, keySpoken, keyText } from "./menuKeys";
 import { breadcrumbs, itemsAt } from "./navigation";
 import { triggerPhrase } from "./triggers";
-import type { HyperKey, Leader, MenuItem } from "./types";
+import { leaderName, type HyperKey, type Leader, type MenuItem } from "./types";
 import { useKeyboard } from "./useKeyboard";
+
+export interface DirectKey {
+  label: string;
+  name: string;
+}
+
+type MapKind = Kind | "workspace";
+
+export interface Copied {
+  label: string;
+  kind: MapKind;
+}
+
+const DIRECT_KIND = { kind: "workspace", name: "Workspace", does: "Workspace or window action" } as const;
+
+function iconOf(kind: MapKind) {
+  return kind === "workspace" ? "tiles" : KIND_ICONS[kind];
+}
 
 interface Props {
   leader: Leader;
@@ -29,7 +47,6 @@ interface Props {
   onOpen: (key: string) => void;
   onFree: (key: string | null) => void;
   onAdd: (key: string, kind: Kind) => void;
-  onLeader: (leaderId: string) => void;
   hyper?: boolean | HyperKey;
   hyperIncludeShift?: boolean;
   onHyper?: () => void;
@@ -39,8 +56,13 @@ interface Props {
   onPaste?: (key: string | null) => void;
   onDelete?: (key: string) => void;
   onMoveKey?: (from: string, to: string) => void;
-  direct?: ReadonlyMap<string, string>;
+  direct?: ReadonlyMap<string, DirectKey>;
+  onAddDirect?: (key: string) => void;
+  directOnly?: boolean;
+  copied?: Copied | null;
   allowAdd?: boolean;
+  tools?: ReactNode;
+  heldCodes?: readonly string[];
 }
 
 const DRAG_START = 6;
@@ -49,7 +71,7 @@ interface Dragging {
   from: string;
   label: string;
   cap: string;
-  kind: Kind;
+  kind: MapKind;
   over: string | null;
   x: number;
   y: number;
@@ -78,12 +100,12 @@ function sized(slot: Slot | undefined, cap: string): string {
   return `${slot.w > 1.5 ? " wide" : ""}${slot.h < 1 ? " short" : ""}${tight(cap, slot.w)}`;
 }
 
-export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, onLeader, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, allowAdd = true }: Props) {
+export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, onAddDirect, directOnly = false, copied, allowAdd = true, tools, heldCodes = [] }: Props) {
   const { platform } = useHost();
   const level = itemsAt(leader.items, path) ?? [];
   const hyperRoot = leader.trigger.mode === "hyper" && !path.length;
   const dup = duplicateKeys(level);
-  const crumbs = [leader.name, ...breadcrumbs(leader.items, path)];
+  const crumbs = [leaderName(leader), ...breadcrumbs(leader.items, path)];
   const [keyboard, setKeyboard] = useKeyboard(platform);
   const board = keyboardBoard(platform, keyboard);
   const slots = board.slots;
@@ -98,7 +120,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
     const text = `${mods ? `${mods} ` : ""}${me ? "Leader" : other.name}`;
     marks.set(code, [...(marks.get(code) ?? []), { leader: other, me, text }]);
   }
-  const [only, setOnly] = useState<Kind | null>(null);
+  for (const code of heldCodes) marks.set(code, [{ leader, me: true, text: "Leader" }, ...(marks.get(code) ?? [])]);
+  const held: Copied | null = copied ?? (clipboard && { label: labelOf(clipboard), kind: kindOf(clipboard, platform) });
+  const kinds = [...(direct ? [DIRECT_KIND] : []), ...KINDS];
+  const [only, setOnly] = useState<MapKind | null>(null);
   const popover = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -138,8 +163,8 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
     const onKey = (event: KeyboardEvent) => {
       const command = clipboardCommand(event, platform === "macos");
       if (!command || event.defaultPrevented || typingAt(event.target) || window.getSelection()?.toString()) return;
-      const key = selectedItem?.key;
-      const run = command === "paste" ? (clipboard && onPaste ? () => onPaste(adding) : null) : key ? () => (command === "cut" ? onCut : onCopy)?.(key) : null;
+      const key = selectedItem?.key ?? (selectedKey && direct?.has(selectedKey) ? selectedKey : undefined);
+      const run = command === "paste" ? (held && onPaste ? () => onPaste(adding) : null) : key ? () => (command === "cut" ? onCut : onCopy)?.(key) : null;
       if (!run) return;
       event.preventDefault();
       run();
@@ -196,7 +221,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
     };
   }, [adding, onFree]);
 
-  const pressKey = (event: ReactPointerEvent<HTMLButtonElement>, ch: string, item: MenuItem, cap: string) => {
+  const pressKey = (event: ReactPointerEvent<HTMLButtonElement>, ch: string, { label, kind }: Copied, cap: string) => {
     if (!onMoveKey || !event.isPrimary || event.button !== 0) return;
     const start = { x: event.clientX, y: event.clientY, id: event.pointerId };
     let active = false;
@@ -209,7 +234,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       if (!active && Math.hypot(next.clientX - start.x, next.clientY - start.y) < DRAG_START) return;
       active = true;
       onFree(null);
-      setDragging({ from: ch, label: labelOf(item), cap, kind: kindOf(item, platform), over: keyAt(next.clientX, next.clientY), x: next.clientX, y: next.clientY });
+      setDragging({ from: ch, label, cap, kind, over: keyAt(next.clientX, next.clientY), x: next.clientX, y: next.clientY });
     };
     const finish = (next: PointerEvent, drop: boolean) => {
       if (next.pointerId !== start.id) return;
@@ -258,14 +283,15 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
 
   const key = (ch: string, item: MenuItem | undefined, slot?: Slot) => {
     const i = index++;
-    const directLabel = direct?.get(ch);
-    const kind = item ? kindOf(item, platform) : directLabel ? "switch" : null;
-    const name = item ? `${KINDS.find((k) => k.kind === kind)?.name}, ${labelOf(item)}` : directLabel ?? "free";
-    const assigned = !!item || !!directLabel;
+    const bound = direct?.get(ch);
+    const kind = item ? kindOf(item, platform) : bound ? "workspace" : null;
+    const label = item ? labelOf(item) : bound?.label ?? "";
+    const name = item ? `${KINDS.find((k) => k.kind === kind)?.name}, ${labelOf(item)}` : bound?.name ?? "free";
+    const assigned = !!item || !!bound;
     const selected = assigned ? selectedKey === ch : adding === ch;
     const found = slot ? marks.get(slot.code) : undefined;
     const cap = slot?.cap ?? keyCap(ch, platform);
-    const drag = dragging?.from === ch ? " lifted" : dragging?.over === ch ? (item ? " swap-to" : " drop-to") : "";
+    const drag = dragging?.from === ch ? " lifted" : dragging?.over === ch ? (assigned ? " swap-to" : " drop-to") : "";
     return (
       <button
         key={slot?.code ?? `other-${ch}`}
@@ -274,10 +300,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         style={{ "--i": i, ...(slot ? place(slot) : {}) } as CSSProperties}
         aria-label={`${hyperRoot ? "Hyper + " : ""}${slot?.name ?? keySpoken(ch, platform)}, ${name}${leaderWords(found)}`}
         aria-pressed={selected || undefined}
-        title={item ? labelOf(item) : directLabel}
+        title={item ? label : bound?.name}
         disabled={!allowAdd && !assigned}
         data-key={ch}
-        onPointerDown={item ? (event) => pressKey(event, ch, item, cap) : undefined}
+        onPointerDown={kind ? (event) => pressKey(event, ch, { label, kind }, cap) : undefined}
         onClick={() => {
           if (dropped.current) return;
           if (assigned) onSelect(ch);
@@ -285,10 +311,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         }}
         onDoubleClick={() => item?.type === "submenu" && onOpen(ch)}
         onContextMenu={(event) => {
-          if (directLabel || !allowAdd || (!onCopy && !onPaste && !onDelete)) return;
+          if (!allowAdd || (!onCopy && !onPaste && !onDelete)) return;
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
-          if (item) {
+          if (assigned) {
             onSelect(ch);
             onFree(null);
             setContext({ key: ch, x: event.clientX, y: event.clientY });
@@ -299,7 +325,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         }}
       >
         <span className="kk-l">{cap}</span>
-        {assigned && <span className="kk-n">{item ? labelOf(item) : directLabel}</span>}
+        {assigned && <span className="kk-n">{label}</span>}
         {item?.type === "submenu" && <span className="kk-sub">▸</span>}
         {leaderBadges(found)}
       </button>
@@ -353,9 +379,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
             ))}
           </nav>
         </div>
+        {tools}
         <div className="map-tools">
           <div className="kind-tags" role="group" aria-label="Show only">
-            {KINDS.map(({ kind, name }) => (
+            {kinds.map(({ kind, name }) => (
               <button key={kind} type="button" className={`kind-tag ty-${kind}`} aria-pressed={only === kind} onClick={() => setOnly(only === kind ? null : kind)}>
                 {name}
               </button>
@@ -375,18 +402,6 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
               {others.map((ch) => key(ch, level.find((item) => item.key === ch)))}
             </div>
           )}
-          <div className="kbrow spec" role="group" aria-label="Leaders">
-            <span className="kbside-h" aria-hidden="true">Leaders</span>
-            {leaders.map((other) => {
-              const me = other.id === leader.id;
-              return (
-                <button key={other.id} type="button" className={`kk wide ${me ? "lead" : "olead"}${other.trigger.mode === "hyper" ? " hyper-leader" : ""}`} title={`${other.name} leader · ${triggerPhrase(other.trigger, platform)}`} aria-label={`${other.name} leader, ${triggerPhrase(other.trigger, platform)}${me ? ", this leader" : ""}`} onClick={() => onLeader(other.id)}>
-                  <span className="kk-l">{other.trigger.mode === "hyper" && <HyperMark size={16} />}{other.trigger.key ? keyLabel(other.trigger.key, platform) : "—"}</span>
-                  <span className="kk-n">{me ? "This leader" : other.name}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
         {dragging && createPortal(
           <div className={`kk-ghost ty-${dragging.kind}`} style={{ left: dragging.x, top: dragging.y } as CSSProperties} aria-hidden="true">
@@ -411,8 +426,8 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
             <button type="button" role="menuitem" className="kt" disabled={!onCut} onClick={() => { setContext(null); onCut?.(context.key); }}>
               <Icon name="cut" /><span>Cut</span><kbd className="kc xs">{modifier}X</kbd>
             </button>
-            <button type="button" role="menuitem" className="kt" disabled={!clipboard || !onPaste} title={clipboard ? `Replace this key with ${labelOf(clipboard)}` : "Copy a key first"} onClick={() => { setContext(null); onPaste?.(context.key); }}>
-              <Icon name="paste" /><span>{clipboard ? <>Paste <b>{labelOf(clipboard)}</b></> : "Paste"}</span><span />
+            <button type="button" role="menuitem" className="kt" disabled={!held || !onPaste} title={held ? `Replace this key with ${held.label}` : "Copy a key first"} onClick={() => { setContext(null); onPaste?.(context.key); }}>
+              <Icon name="paste" /><span>{held ? <>Paste <b>{held.label}</b></> : "Paste"}</span><span />
             </button>
             <hr className="kctx-sep" />
             <button type="button" role="menuitem" className="kt danger" disabled={!onDelete} onClick={() => { setContext(null); onDelete?.(context.key); }}>
@@ -424,13 +439,19 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         {adding && createPortal(
           <div className="kpop" ref={popover} role="menu" aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
             <div className="kp-h"><kbd className="kc sm">{keyText(adding, platform)}</kbd><span>What should <b>{keyText(adding, platform)}</b> do?</span></div>
-            {clipboard && onPaste && (
+            {held && onPaste && (
               <button type="button" role="menuitem" className="kt" onClick={() => onPaste(adding)}>
-                <span className={`tyb ty-${kindOf(clipboard, platform)}`}><Icon name={KIND_ICONS[kindOf(clipboard, platform)]} /></span>
-                <span>Paste <b>{labelOf(clipboard)}</b></span>
+                <span className={`tyb ty-${held.kind}`}><Icon name={iconOf(held.kind)} /></span>
+                <span>Paste <b>{held.label}</b></span>
               </button>
             )}
-            {KINDS.map(({ kind, does }) => (
+            {onAddDirect && (
+              <button type="button" role="menuitem" className="kt" onClick={() => onAddDirect(adding)}>
+                <span className="tyb ty-workspace"><Icon name={iconOf("workspace")} /></span>
+                <span>{DIRECT_KIND.does}</span>
+              </button>
+            )}
+            {!directOnly && KINDS.map(({ kind, does }) => (
               <button key={kind} type="button" role="menuitem" className="kt" onClick={() => onAdd(adding, kind)}>
                 <span className={`tyb ty-${kind}`}><Icon name={KIND_ICONS[kind]} /></span>
                 <span>{does}</span>
@@ -445,7 +466,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         )}
       </div>
       <p className="kbhint">
-        {direct ? "Choose a key to edit it. A dashed key adds an action in the unshifted view. Double-click a menu to open it." : "Click a key to edit it, or a dashed key to add one. Drag a key to move it, or right-click it to copy, paste or delete. A kind's tag shows only its keys. Double-click a menu to open it. Striped keys are kept for every menu, and a tagged key opens a leader."}
+        {"Click a key to edit it, or a dashed key to add one. Drag a key to move it, or right-click it to copy, paste or delete. A kind's tag shows only its keys. Double-click a menu to open it. Striped keys are kept for every menu, and a tagged key opens a leader."}
         {path.length > 0 && <> <kbd className="kc xs">⌫</kbd> or a breadcrumb goes up.</>}
       </p>
     </>
