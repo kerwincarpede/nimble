@@ -1,14 +1,10 @@
 use serde::Serialize;
 
-use super::AiUsageDisplay;
-use super::model::Readings;
+use super::model::{Provider, Readings};
+use super::providers::{Error, Reading};
 use super::view::{self, ProviderView, Summary, View};
-#[cfg(any(target_os = "macos", test))]
-use super::{
-    AiUsageSettings, ProviderId,
-    model::Provider,
-    providers::{Error, Reading},
-};
+use super::{AiUsageDisplay, AiUsageSettings, ProviderId};
+use crate::runtime::action::Platform;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,7 +51,6 @@ pub(super) struct State {
 }
 
 impl State {
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn configure(&mut self, settings: &AiUsageSettings, now: i64) -> Changes {
         self.interval_minutes = settings.interval_minutes;
         self.readings.retain(|id, _| {
@@ -82,7 +77,6 @@ impl State {
         changes
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn checked(
         &mut self,
         id: ProviderId,
@@ -100,7 +94,7 @@ impl State {
                 provider.checked_at = Some(now);
                 provider.error = None;
             }
-            Err(error) => provider.error = Some(error.message(id)),
+            Err(error) => provider.error = Some(error.message(id, Platform::current())),
         }
         self.recompute(now)
     }
@@ -125,7 +119,6 @@ impl State {
         self.readings.get(id)?.checked_at
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn set_retry(&mut self, id: ProviderId, at: Option<i64>, now: i64) -> Changes {
         let Some(provider) = self.readings.get_mut(id.id()) else {
             return Changes::default();
@@ -271,7 +264,13 @@ mod tests {
         assert_eq!(last.summary.percent, Some(50));
         assert_eq!(
             last.providers.unwrap()[0].message.as_deref(),
-            Some("Sign in with Claude Code to check limits.")
+            Some(if cfg!(windows) {
+                "Sign in with Claude Code on Windows to check limits."
+            } else if cfg!(target_os = "linux") {
+                "Sign in with Claude Code on this computer to check limits."
+            } else {
+                "Sign in with Claude Code to check limits."
+            })
         );
         state.checked(Claude, Err(Error::RateLimited), 1020);
         assert_eq!(

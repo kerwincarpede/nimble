@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
@@ -8,27 +8,87 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::Error;
-use crate::runtime::executor::command_search_path;
+use super::process_tree::ProcessTree;
 
 const MAX_RESPONSE: u64 = 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub(super) fn command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    command
-        .env(
-            "PATH",
-            tool_path(
-                std::env::var_os("PATH").as_deref(),
-                std::env::var_os("HOME").as_deref(),
-            ),
-        )
-        .current_dir("/private/tmp");
-    command
+type Fetch = fn(&str, &str, &[(&str, &str)]) -> Result<Value, Error>;
+
+pub(super) struct Machine {
+    pub home: Option<PathBuf>,
+    pub path: OsString,
+    pub fetch: Fetch,
+    pub longest_wait: Duration,
 }
 
+impl Machine {
+    pub(super) fn current() -> Self {
+        let home = crate::runtime::config::home_folder();
+        Self {
+            path: tool_path(
+                std::env::var_os("PATH").as_deref(),
+                home.as_deref().map(|home| home.as_os_str()),
+            ),
+            home,
+            fetch: get,
+            longest_wait: Duration::MAX,
+        }
+    }
+
+    pub(super) fn command(&self, program: &str) -> Result<Command, Error> {
+        #[cfg(windows)]
+        let program = find_program(&self.path, program).ok_or(Error::Missing)?;
+        let mut command = Command::new(program);
+        command.env("PATH", &self.path).current_dir(work_folder());
+        #[cfg(windows)]
+        command.env("NoDefaultCurrentDirectoryInExePath", "1");
+        Ok(command)
+    }
+
+    pub(super) fn wait(&self, usual: Duration) -> Duration {
+        usual.min(self.longest_wait)
+    }
+}
+
+fn work_folder() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        "/private/tmp".into()
+    } else {
+        std::env::temp_dir()
+    }
+}
+
+#[cfg(any(windows, test))]
+fn find_program(path: &OsStr, name: &str) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .flat_map(|folder| ["exe", "cmd"].map(|kind| folder.join(format!("{name}.{kind}"))))
+        .find(|file| std::fs::symlink_metadata(file).is_ok_and(|found| !found.is_dir()))
+}
+
+#[cfg(target_os = "linux")]
+const NPM_FOLDERS: [&str; 4] = [
+    ".npm-global/bin",
+    ".volta/bin",
+    ".bun/bin",
+    ".local/share/pnpm",
+];
+
 fn tool_path(inherited: Option<&OsStr>, home: Option<&OsStr>) -> OsString {
-    let search = command_search_path(inherited, home);
+    #[cfg(unix)]
+    let search = crate::runtime::executor::command_search_path(inherited, home);
+    #[cfg(windows)]
+    let search = {
+        let _ = home;
+        inherited.unwrap_or_default().to_owned()
+    };
+    #[cfg(target_os = "linux")]
+    let search = {
+        let extra = home
+            .into_iter()
+            .flat_map(|home| NPM_FOLDERS.map(|folder| PathBuf::from(home).join(folder)));
+        std::env::join_paths(std::env::split_paths(&search).chain(extra)).unwrap_or(search)
+    };
     std::env::join_paths(std::env::split_paths(&search).filter(|path| path.is_absolute()))
         .expect("joining a subset of PATH entries")
 }
@@ -80,17 +140,21 @@ pub(super) fn get(url: &str, token: &str, headers: &[(&str, &str)]) -> Result<Va
     })
 }
 
-pub(super) struct Process(Child);
+pub(super) struct Process {
+    child: Child,
+    tree: ProcessTree,
+    finished: bool,
+}
 
 impl Process {
     fn start(command: &mut Command, stdin: Stdio, stderr: Stdio) -> Result<Self, Error> {
-        command
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(stderr)
-            .process_group(0)
-            .spawn()
-            .map(Self)
+        command.stdin(stdin).stdout(Stdio::piped()).stderr(stderr);
+        ProcessTree::spawn(command)
+            .map(|(child, tree)| Self {
+                child,
+                tree,
+                finished: false,
+            })
             .map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     Error::Missing
@@ -102,7 +166,7 @@ impl Process {
 
     pub(super) fn rpc(command: &mut Command) -> Result<(Self, Receiver<Vec<u8>>), Error> {
         let mut process = Self::start(command, Stdio::piped(), Stdio::null())?;
-        let output = process.0.stdout.take().ok_or(Error::Unavailable)?;
+        let output = process.child.stdout.take().ok_or(Error::Unavailable)?;
         let (send, receive) = sync_channel(16);
         std::thread::spawn(move || {
             let mut output = BufReader::new(output);
@@ -125,7 +189,7 @@ impl Process {
     }
 
     pub(super) fn send(&mut self, message: &Value) -> Result<(), Error> {
-        let input = self.0.stdin.as_mut().ok_or(Error::Unavailable)?;
+        let input = self.child.stdin.as_mut().ok_or(Error::Unavailable)?;
         serde_json::to_writer(&mut *input, message).map_err(|_| Error::Unavailable)?;
         input.write_all(b"\n").map_err(|_| Error::Unavailable)
     }
@@ -133,10 +197,10 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            unsafe { libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL) };
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+        if !self.finished {
+            self.tree.kill(&self.child);
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
     }
 }
@@ -190,13 +254,14 @@ fn cli_error(stdout: &[u8], stderr: &[u8]) -> Error {
 pub(super) fn capture(command: &mut Command, timeout: Duration) -> Result<Vec<u8>, Error> {
     let deadline = Instant::now() + timeout;
     let mut process = Process::start(command, Stdio::null(), Stdio::piped())?;
-    let output = capture_pipe(process.0.stdout.take().ok_or(Error::Unavailable)?);
-    let error = capture_pipe(process.0.stderr.take().ok_or(Error::Unavailable)?);
+    let output = capture_pipe(process.child.stdout.take().ok_or(Error::Unavailable)?);
+    let error = capture_pipe(process.child.stderr.take().ok_or(Error::Unavailable)?);
     let bytes = receive(&output, deadline)??;
     let diagnostics = receive(&error, deadline)??;
     loop {
-        match process.0.try_wait().map_err(|_| Error::Unavailable)? {
+        match process.child.try_wait().map_err(|_| Error::Unavailable)? {
             Some(status) => {
+                process.finished = true;
                 return if status.success() {
                     Ok(bytes)
                 } else {
@@ -213,6 +278,36 @@ pub(super) fn capture(command: &mut Command, timeout: Duration) -> Result<Vec<u8
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    fn command(program: &str) -> Command {
+        Machine::current().command(program).unwrap()
+    }
+
+    #[test]
+    fn windows_tools_are_exe_or_cmd_files_in_path_order() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        std::fs::write(first.path().join("codex"), "").unwrap();
+        std::fs::write(first.path().join("codex.ps1"), "").unwrap();
+        std::fs::create_dir(first.path().join("codex.exe")).unwrap();
+        assert_eq!(find_program(&path, "codex"), None);
+        let exe = second.path().join("codex.exe");
+        std::fs::write(&exe, "").unwrap();
+        std::fs::write(second.path().join("codex.cmd"), "").unwrap();
+        assert_eq!(find_program(&path, "codex"), Some(exe));
+        let cmd = first.path().join("codex.cmd");
+        std::fs::write(&cmd, "").unwrap();
+        assert_eq!(find_program(&path, "codex"), Some(cmd));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_absolute_windows_folders_are_searched() {
+        let path = tool_path(Some(OsStr::new(r"C:\Tools;.;relative;D:\npm")), None);
+        assert_eq!(path, OsStr::new(r"C:\Tools;D:\npm"));
+    }
+
     #[test]
     fn maps_statuses_without_echoing_requests_or_body() {
         assert_eq!(http_status(401), Error::SignIn);
@@ -221,6 +316,7 @@ mod tests {
         assert_eq!(http_status(307), Error::Http(307));
     }
 
+    #[cfg(unix)]
     #[test]
     fn uses_absolute_search_paths_from_finder_and_the_terminal() {
         let home = Some(OsStr::new("/Users/test"));
@@ -234,6 +330,7 @@ mod tests {
         assert!(directories.contains(&"/Users/test/.local/bin".into()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn classifies_cli_failures_without_showing_diagnostics() {
         assert_eq!(
@@ -253,6 +350,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn captures_a_command_and_times_out_if_stdout_never_closes() {
         assert_eq!(

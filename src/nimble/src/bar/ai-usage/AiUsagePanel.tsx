@@ -1,8 +1,9 @@
 import { useContext, useState, type CSSProperties } from "react";
+import { useHost } from "../../app/platform";
 import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
-import { checkedText, limitName, nextCheckText, providerRank, resetsInText } from "./format";
+import { checkedText, limitName, nextCheckText, providerRank, resetsInText, signInPlace } from "./format";
 import { AiUsagePanelContext } from "./useAiUsage";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage-panel.css";
@@ -78,6 +79,7 @@ function useRefresh() {
 
 export function AiUsagePanel() {
   const usage = useContext(AiUsagePanelContext);
+  const { platform } = useHost();
   const { failure, refresh, openPage } = useRefresh();
   if (!usage) return null;
   const { configured, running }: AiRefresh = usage.refresh;
@@ -104,7 +106,7 @@ export function AiUsagePanel() {
       </div>
       {!configured && (
         <p className="bar-ai-note">Add providers to check on the{" "}
-          <button type="button" className="bar-ai-link" onClick={openPage}>Bar page</button>.</p>
+          <button type="button" className="bar-ai-link" onClick={openPage}>Bar page</button>.{signInPlace(platform)}</p>
       )}
       {failure && <p className="bar-ai-error" role="alert">{failure}</p>}
     </>
