@@ -12,9 +12,11 @@ import {
   chooseSetupDisplay,
   closestSetup,
   connectedSetup,
+  currentSetupMatches,
   layoutTopologyLabel,
   previewWindows,
-  sameTopology,
+  sameSavedSetup,
+  setupGeometryLabel,
 } from "./layouts";
 import { PlacementDestination, WorkspacePicker } from "./Destinations";
 import { ExactPosition, PlacementPresets } from "./PlacementFields";
@@ -98,7 +100,6 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const layouts = profile.layouts ?? [];
   const mine = layouts.map((layout, index) => ({ layout, index })).filter(({ layout }) => layout.platform === platform);
   const live = displays?.platform === platform ? displays.displays : [];
-  const connectedIds = live.map(({ id }) => id);
   const runSetup = live.length && !displays?.unavailable ? closestSetup(mine.map(({ layout }) => layout), live) : null;
   const [selectedSetup, setSetup] = useState(initialSetup);
   const setup = selectedSetup ?? runSetup ?? 0;
@@ -136,13 +137,14 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
     onChange({ ...profile, layouts: layouts.map((layout, index) => (index === current.index ? next : layout)) }, { quiet });
   };
   const useConnected = () => {
-    if (!displays?.displays.length) return;
-    const existing = mine.findIndex(({ layout }) => sameTopology(layout.displays, connectedIds));
+    if (!live.length) return;
+    const connected = connectedSetup(platform, live);
+    const existing = mine.findIndex(({ layout }) => sameSavedSetup(layout, connected));
     if (existing >= 0) {
       setSetup(existing);
       return;
     }
-    onChange({ ...profile, layouts: [...layouts, connectedSetup(platform, displays.displays)] });
+    onChange({ ...profile, layouts: [...layouts, connected] });
     setSetup(mine.length);
   };
   const pickApp = (itemId: string) => {
@@ -162,6 +164,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
     setLayout({ ...current.layout, placements: current.layout.placements.map((p) => (p.id === placement.id ? { ...p, ...patch } : p)) }, quiet);
   };
 
+  const setupLabels = mine.map(({ layout }) => layoutTopologyLabel(layout, live));
   const removePlacement = () => {
     if (!current || !placement) return;
     setLayout({ ...current.layout, placements: current.layout.placements.filter((p) => p.id !== placement.id) });
@@ -183,11 +186,13 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
             setSetup(index);
             setSelected(null);
           }}>
-            {layoutTopologyLabel(layout, displays?.displays ?? [])}
-            <small>{sameTopology(layout.displays, connectedIds) ? "connected now" : index === runSetup ? "used for runs" : plural(layout.displays.length, "display")}</small>
+            {setupLabels[index]}
+            <small>{index === runSetup ? (currentSetupMatches(layout, live) ? "connected now" : "used for runs") : plural(layout.displays.length, "display")}
+              {setupLabels.some((label, row) => index !== row && setupLabels[index] === label) && ` · ${setupGeometryLabel(layout)}`}
+            </small>
           </button>
         ))}
-        <button type="button" className="btn sm" disabled={!displays?.displays.length} onClick={useConnected}>
+        <button type="button" className="btn sm" disabled={!live.length} onClick={useConnected}>
           <Icon name="plus" />
           Use connected displays
         </button>

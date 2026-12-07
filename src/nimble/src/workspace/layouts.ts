@@ -1,5 +1,5 @@
 import { targetProblem, type Action, type AppId, type Platform } from "../runtime/types";
-import type { OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
+import type { DisplayRect, OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
 import { EXCLUDED_LABEL } from "./rules";
 
 export interface LayoutPreset {
@@ -109,15 +109,76 @@ export function matchSetupDisplays(layout: Pick<SavedLayout, "displays" | "displ
   return result;
 }
 
+type SetupDisplays = Pick<SavedLayout, "displays" | "displayNames" | "displayWorkAreas">;
+
+enum SetupGeometry {
+  Same,
+  Unknown,
+  Different,
+}
+
+function validWorkArea(area: DisplayRect | undefined): area is DisplayRect {
+  return !!area && area.width > 0 && area.height > 0
+    && [area.x, area.y, area.width, area.height].every((value) => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647);
+}
+
+export function savedWorkArea(layout: SetupDisplays, id: string): DisplayRect | undefined {
+  const areas = layout.displayWorkAreas;
+  const area = areas && Object.prototype.hasOwnProperty.call(areas, id) ? areas[id] : undefined;
+  return validWorkArea(area) ? area : undefined;
+}
+
+function compareGeometry(left: (DisplayRect | undefined)[], right: (DisplayRect | undefined)[]): SetupGeometry {
+  if (!left.length || left.length !== right.length || !left.every(validWorkArea) || !right.every(validWorkArea)) return SetupGeometry.Unknown;
+  const dx = left[0].x - right[0].x;
+  const dy = left[0].y - right[0].y;
+  return left.every((area, index) => {
+    const other = right[index];
+    return area.width === other.width && area.height === other.height
+      && area.x - other.x === dx && area.y - other.y === dy;
+  }) ? SetupGeometry.Same : SetupGeometry.Different;
+}
+
+function setupGeometry(layout: SetupDisplays, matched: Map<string, WorkspaceDisplay>, connected: number): SetupGeometry {
+  if (matched.size !== connected || layout.displays.length !== connected) return SetupGeometry.Unknown;
+  return compareGeometry(
+    layout.displays.map((id) => savedWorkArea(layout, id)),
+    layout.displays.map((id) => matched.get(id)?.workArea),
+  );
+}
+
+export function sameSavedSetup(left: SavedLayout, right: SavedLayout): boolean {
+  if (left.platform !== right.platform || !sameTopology(left.displays, right.displays)) return false;
+  if (!Object.keys(left.displayWorkAreas ?? {}).length && !Object.keys(right.displayWorkAreas ?? {}).length) return true;
+  return compareGeometry(left.displays.map((id) => savedWorkArea(left, id)), left.displays.map((id) => savedWorkArea(right, id))) === SetupGeometry.Same;
+}
+
+export function currentSetupMatches(layout: SavedLayout, connected: WorkspaceDisplay[]): boolean {
+  return sameTopology(layout.displays, connected.map(({ id }) => id))
+    && setupGeometry(layout, matchSetupDisplays(layout, connected), connected.length) !== SetupGeometry.Different;
+}
+
+export function setupGeometryLabel(layout: SavedLayout): string {
+  const areas = layout.displays.map((id) => savedWorkArea(layout, id));
+  if (!areas.length || !areas.every(validWorkArea)) return "Display positions not saved";
+  const left = Math.min(...areas.map(({ x }) => x));
+  const top = Math.min(...areas.map(({ y }) => y));
+  return areas.map(({ x, y, width, height }) => `${width} × ${height} at ${x - left}, ${y - top}`).join(" · ");
+}
+
 export function closestSetup(layouts: SavedLayout[], connected: WorkspaceDisplay[]): number | null {
   const liveIds = new Set(connected.map(({ id }) => id));
-  const ranked = layouts.map((layout, index) => ({
-    index,
-    distance: liveIds.size + new Set(layout.displays).size - 2 * matchSetupDisplays(layout, connected).size,
-    exactIds: layout.displays.filter((id) => liveIds.has(id)).length,
-  })).sort((left, right) => left.distance - right.distance || right.exactIds - left.exactIds);
+  const ranked = layouts.map((layout, index) => {
+    const matched = matchSetupDisplays(layout, connected);
+    return {
+      index,
+      distance: liveIds.size + new Set(layout.displays).size - 2 * matched.size,
+      exactIds: layout.displays.filter((id) => liveIds.has(id)).length,
+      geometry: setupGeometry(layout, matched, liveIds.size),
+    };
+  }).sort((left, right) => left.distance - right.distance || right.exactIds - left.exactIds || left.geometry - right.geometry);
   const [first, second] = ranked;
-  return first && (first.distance !== second?.distance || first.exactIds !== second?.exactIds) ? first.index : null;
+  return first && (first.distance !== second?.distance || first.exactIds !== second?.exactIds || first.geometry !== second?.geometry) ? first.index : null;
 }
 
 export function preferredDisplays(placement: Placement | undefined): PreferredDisplay[] {
@@ -188,9 +249,14 @@ export function chooseSetupDisplay(layout: SavedLayout, live: WorkspaceDisplay[]
 }
 
 function captureSetupIndex(layouts: SavedLayout[], platform: Platform, displays: WorkspaceDisplay[]): number {
-  const candidates = layouts.map((layout, index) => ({ layout, index }))
-    .filter(({ layout }) => layout.platform === platform && layout.displays.length === displays.length
-      && matchSetupDisplays(layout, displays).size === displays.length);
+  const liveIds = displays.map(({ id }) => id);
+  const complete = displays.length > 0 && displays.every(({ workArea }) => validWorkArea(workArea));
+  const available = layouts.map((layout, index) => ({ layout, index }))
+    .filter(({ layout }) => layout.platform === platform && layout.displays.length === displays.length);
+  const exact = available.filter(({ layout }) => sameTopology(layout.displays, liveIds));
+  const candidates = complete ? (exact.length ? exact : available).filter(({ layout }) =>
+    setupGeometry(layout, matchSetupDisplays(layout, displays), displays.length) === SetupGeometry.Same,
+  ) : exact;
   const selected = closestSetup(candidates.map(({ layout }) => layout), displays);
   return selected === null ? -1 : candidates[selected].index;
 }
@@ -290,8 +356,12 @@ export function layoutProblem(profile: Profile): string | null {
     if (unique.size === 0 || unique.size !== layout.displays.length) {
       return "Each display setup needs a distinct set of displays.";
     }
-    if (seenTopologies.some((other) => other.platform === layout.platform && sameTopology(other.displays, layout.displays))) {
-      return "Each display setup needs a distinct set of displays.";
+    const areas = Object.keys(layout.displayWorkAreas ?? {});
+    if (areas.length && (areas.length !== unique.size || areas.some((id) => !unique.has(id) || !savedWorkArea(layout, id)))) {
+      return "Save a valid work area for each display in the setup.";
+    }
+    if (seenTopologies.some((other) => sameSavedSetup(other, layout))) {
+      return "Each display setup needs a distinct set of displays or work areas.";
     }
     seenTopologies.push(layout);
 
@@ -422,16 +492,11 @@ export interface CanvasDisplay {
 
 const CANVAS = { width: 1600, height: 700 };
 
-export function canvasDisplays(layout: Pick<SavedLayout, "displays" | "displayNames">, live: WorkspaceDisplay[]): CanvasDisplay[] {
+export function canvasDisplays(layout: SetupDisplays, live: WorkspaceDisplay[]): CanvasDisplay[] {
   const byId = matchSetupDisplays(layout, live);
-  const allLive = layout.displays.length > 0 && layout.displays.every((id) => {
-    const display = byId.get(id);
-    return !!display && display.workArea.width > 0 && display.workArea.height > 0;
-  });
-  const rects = layout.displays.map((id, index) => {
-    const display = byId.get(id);
-    return allLive && display ? display.workArea : { x: index * 1800, y: 0, width: 1600, height: 1000 };
-  });
+  const workAreas = layout.displays.map((id) => savedWorkArea(layout, id) ?? byId.get(id)?.workArea);
+  const rects = workAreas.every(validWorkArea) ? workAreas
+    : layout.displays.map((_, index) => ({ x: index * 1800, y: 0, width: 1600, height: 1000 }));
   if (!rects.length) return [];
   const minX = Math.min(...rects.map((r) => r.x));
   const minY = Math.min(...rects.map((r) => r.y));
@@ -459,6 +524,8 @@ export function connectedSetup(platform: SavedLayout["platform"], displays: Work
     platform,
     displays: displays.map((display) => display.id),
     displayNames: Object.fromEntries(displays.map((display) => [display.id, display.name])),
+    ...(displays.length && displays.every(({ workArea }) => validWorkArea(workArea))
+      ? { displayWorkAreas: Object.fromEntries(displays.map(({ id, workArea }) => [id, workArea])) } : {}),
     placements: [],
   };
 }

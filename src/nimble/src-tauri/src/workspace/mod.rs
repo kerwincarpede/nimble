@@ -7,6 +7,7 @@ mod late;
 #[cfg(test)]
 mod late_tests;
 mod layout;
+pub(crate) use layout::{Rect as DisplayWorkArea, same_display_areas};
 #[cfg(target_os = "macos")]
 pub(crate) use layout::{display_uuid, screen_number};
 mod profiles;

@@ -462,6 +462,7 @@ fn applies_each_mode_only_to_enabled_destinations_in_the_selected_setup_and_land
         platform: Platform::Macos,
         displays: vec![id.into()],
         display_names: Default::default(),
+        display_work_areas: Default::default(),
         placements,
     };
     profile.layouts = vec![

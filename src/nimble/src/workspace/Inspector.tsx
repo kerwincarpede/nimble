@@ -28,12 +28,10 @@ import {
 import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
-import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameTopology } from "./layouts";
+import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
 import { useBenchDrag } from "./useBenchDrag";
 import type { SaveState } from "./useWorkspaces";
-
-const DOUBLE_CLICK_MS = 500;
 
 const ADD_TITLES: Record<AddKind, string> = { app: "Choose apps", folder: "Add a folder", url: "Add a website", command: "Add a command" };
 
@@ -77,7 +75,6 @@ export default function Inspector(props: Props) {
   const [name, setName] = useState(profile.name);
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<BenchSelection | null>(null);
-  const [pendingSelection, setPendingSelection] = useState<string | null>(null);
   const [editingApp, setEditingApp] = useState<{ id: string; chooseApp: boolean } | null>(null);
   const [query, setQuery] = useState("");
   const [mapLayer, setMapLayer] = useState<string | null>(null);
@@ -85,23 +82,22 @@ export default function Inspector(props: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [pinnedHeight, setPinnedHeight] = useState(0);
-  const [chosenSetup, setChosenSetup] = useState<string[] | null>(null);
+  const [chosenSetup, setChosenSetup] = useState<SavedLayout | null>(null);
   const layouts = (profile.layouts ?? []).filter((layout) => layout.platform === platform);
   const live = displays?.platform === platform ? displays.displays : [];
   const runSetup = live.length && !displays?.unavailable ? closestSetup(layouts, live) : null;
-  const explicitSetup = chosenSetup && layouts.find((layout) => sameTopology(layout.displays, chosenSetup));
+  const explicitSetup = chosenSetup && layouts.find((layout) => sameSavedSetup(layout, chosenSetup));
   const layout = explicitSetup || layouts[runSetup ?? 0];
   const adjust = () => props.onAdjust(layout ? layouts.indexOf(layout) : undefined);
   const selectedItem = profile.items.find(({ id }) => id === selected?.itemId);
   const editItem = profile.items.find(({ id }) => id === editingApp?.id);
   const editTarget = editItem?.targets[platform];
-  const sheetVisible = props.compact && (!!selectedItem || sheetOpen);
+  const sheetVisible = props.compact && sheetOpen;
   const itemWindows = layout?.placements.filter(({ itemId }) => itemId === selectedItem?.id) ?? [];
   const placement = itemWindows.find(({ id }) => id === selected?.placementId) ?? itemWindows[0];
   const excluded = useExcludedApps(platform, profile.items);
   const [adding, setAdding] = useState<AddKind | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const selectionTimer = useRef<number | undefined>(undefined);
   const nameInput = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
@@ -166,18 +162,10 @@ export default function Inspector(props: Props) {
     return () => observer.disconnect();
   }, [props.compact]);
 
-  useEffect(() => () => window.clearTimeout(selectionTimer.current), []);
-
-  const cancelPendingSelection = () => {
-    window.clearTimeout(selectionTimer.current);
-    setPendingSelection(null);
-  };
   const editApp = (id: string, chooseApp = false) => {
-    cancelPendingSelection();
     setEditingApp({ id, chooseApp });
   };
   const startRename = () => {
-    cancelPendingSelection();
     setName(profile.name);
     setRenaming(true);
   };
@@ -203,27 +191,24 @@ export default function Inspector(props: Props) {
     });
   };
   const revealDetails = (next: BenchSelection) => {
-    cancelPendingSelection();
     if (document.activeElement instanceof HTMLElement && !document.activeElement.closest(".bench-details")) {
       source.current = document.activeElement;
     }
     setMapFocus(null);
     setSelected(next);
+    if (props.compact) setSheetOpen(true);
     focusDetailsHeading(() => detailsHeading.current);
   };
-  const selectItem = (itemId: string, pointerClick = false) => {
-    cancelPendingSelection();
-    const open = () => {
-      setMapLayer(null);
+  const selectItem = (itemId: string, pointerAppClick = false) => {
+    setMapLayer(null);
+    if (props.compact && pointerAppClick) {
+      setMapFocus(null);
+      setSelected({ itemId });
+    } else {
       revealDetails({ itemId });
-    };
-    if (props.compact && pointerClick) {
-      setPendingSelection(itemId);
-      selectionTimer.current = window.setTimeout(open, DOUBLE_CLICK_MS);
-    } else open();
+    }
   };
   const openSettings = () => {
-    cancelPendingSelection();
     source.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMapFocus(null);
     setSelected(null);
@@ -231,7 +216,6 @@ export default function Inspector(props: Props) {
     focusDetailsHeading(() => settingsHeading.current);
   };
   const closeDetails = () => {
-    cancelPendingSelection();
     setMapFocus(null);
     setSelected(null);
     setSheetOpen(false);
@@ -253,7 +237,6 @@ export default function Inspector(props: Props) {
   const showWindow = (placementId: string) => {
     const window = layout?.placements.find(({ id }) => id === placementId);
     if (!window) return;
-    cancelPendingSelection();
     if (mapLayer !== null && (window.desk ?? "") !== mapLayer) setMapLayer(null);
     setMapFocus({ itemId: window.itemId, placementId });
     if (props.compact) {
@@ -307,7 +290,6 @@ export default function Inspector(props: Props) {
     updateItem({ ...item, label, targets: { ...item.targets, [targetPlatform]: target } }, targetPlatform);
   };
   const removeItem = (item: Action) => {
-    cancelPendingSelection();
     props.onEdit((current) => removeProfileItem(current, item.id));
     const row = profile.items.findIndex(({ id }) => id === item.id);
     const next = profile.items[row + 1] ?? profile.items[row - 1];
@@ -325,8 +307,8 @@ export default function Inspector(props: Props) {
   const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
-        itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays}
-        excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={pendingSelection ?? selected?.itemId} onSelect={selectItem} onEdit={editApp} onRemove={removeItem} onShowMap={showWindow}
+        itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays} compact={props.compact}
+        excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem} onEdit={editApp} onRemove={removeItem} onShowMap={showWindow}
         onReorder={(items) => props.onChange({ ...profile, items })} order={drag?.order ?? null} dragging={drag?.source.from === "list" ? drag.source.itemId : undefined}
         onEnabled={(itemId, enabled) => props.onEdit((current) => setItemEnabled(current, itemId, enabled))}
         onDrag={(event, item) => startDrag(event, { ...dragSource(item), from: "list", reorders: !query.trim() && profile.items.length > 1 })} add={<AddMenu onChoose={setAdding} />}
@@ -353,7 +335,7 @@ export default function Inspector(props: Props) {
         windowRef={(id, element) => { if (element) mapButtons.current.set(id, element); else mapButtons.current.delete(id); }}
         onSetup={(index) => {
           setMapFocus(null);
-          setChosenSetup(index === null ? null : layouts[index]?.displays ?? null);
+          setChosenSetup(index === null ? null : layouts[index] ?? null);
           setSelected((before) => before && { itemId: before.itemId });
         }} onAdjust={adjust} onShowOrder={() => {
           orderHeading.current?.focus({ preventScroll: true });
@@ -488,7 +470,7 @@ export default function Inspector(props: Props) {
           { label: "Rename", icon: "edit", onSelect: startRename },
           ...(props.compact ? [{ label: "Bench settings", icon: "config" as const, onSelect: openSettings }] : []),
           { label: wayland ? "Compositor command…" : "Arrange windows…", icon: "tiles", onSelect: adjust },
-          { label: "Recent runs", icon: "history", onSelect: () => { cancelPendingSelection(); setHistoryOpen(true); } },
+          { label: "Recent runs", icon: "history", onSelect: () => setHistoryOpen(true) },
           { label: "Duplicate", icon: "copy", onSelect: props.onDuplicate },
           { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: remove },
         ]}><Icon name="more" /></Menu>

@@ -28,6 +28,7 @@ export interface SavedLayout {
   platform: Platform;
   displays: string[];
   displayNames?: Record<string, string>;
+  displayWorkAreas?: Record<string, DisplayRect>;
   placements: Placement[];
 }
 
@@ -146,6 +147,7 @@ export interface ActivityEntry {
   total: number;
   done: number;
   note: string | null;
+  displayFallback?: string;
 }
 
 export interface WorkspaceConfig {

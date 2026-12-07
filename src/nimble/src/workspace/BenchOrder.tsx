@@ -28,6 +28,7 @@ interface Props {
   profile: Profile;
   platform: Platform;
   wayland: boolean;
+  compact: boolean;
   layout?: SavedLayout;
   displays: Displays | null;
   excluded: ExcludedApps;
@@ -51,7 +52,7 @@ interface Props {
   onQuery: (query: string) => void;
 }
 
-export default function BenchOrder({ profile, platform, wayland, layout, displays, excluded, health, failed, selected, onSelect, onEdit, onRemove, onShowMap, onReorder, onEnabled, order, dragging, onDrag, add, editor, heading, itemRef, query, onQuery }: Props) {
+export default function BenchOrder({ profile, platform, wayland, compact, layout, displays, excluded, health, failed, selected, onSelect, onEdit, onRemove, onShowMap, onReorder, onEnabled, order, dragging, onDrag, add, editor, heading, itemRef, query, onQuery }: Props) {
   const id = useId();
   const filter = query.trim().toLowerCase();
   const live = displays?.platform === platform ? displays.displays : [];
@@ -158,6 +159,7 @@ export default function BenchOrder({ profile, platform, wayland, layout, display
                   {saved[0] && <button type="button" className="icon-btn" title="Show on map" aria-label={`Show ${item.label} on map`} onClick={() => onShowMap(saved[0].id)}><Icon name="display" /></button>}
                   <Menu label={`More for ${item.label}`} className="icon-btn" align="end" floating items={[
                     { label: "Edit", icon: "edit", onSelect: () => onEdit(item.id) },
+                    ...(compact ? [{ label: "App details", icon: "config" as const, onSelect: () => onSelect(item.id, false) }] : []),
                     { label: "Remove from Bench", icon: "trash", danger: true, onSelect: () => onRemove(item) },
                   ]}><Icon name="more" /></Menu>
                 </div> : <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={(enabled) => onEnabled(item.id, enabled)} />}

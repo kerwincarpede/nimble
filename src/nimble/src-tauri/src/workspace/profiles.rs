@@ -9,7 +9,7 @@ use crate::runtime::{
 
 use crate::tiling::tree::Mode;
 
-use super::layout::{self, SavedLayout};
+use super::layout::{self, Rect, SavedLayout, same_display_areas};
 
 const NAMESPACE: &str = "workspace";
 
@@ -375,10 +375,19 @@ fn same_entry(entry: &serde_json::Value, old: &serde_json::Value) -> bool {
             .map(serde_json::Value::as_str)
             .collect()
     }
+    let areas = |value: &serde_json::Value| {
+        value.get("displayWorkAreas").map_or_else(
+            || Some(BTreeMap::new()),
+            |value| serde_json::from_value::<BTreeMap<String, Rect>>(value.clone()).ok(),
+        )
+    };
     entry
         .get("platform")
         .is_some_and(|platform| old.get("platform") == Some(platform))
         && topology(entry).is_some_and(|displays| topology(old).as_ref() == Some(&displays))
+        && areas(entry)
+            .zip(areas(old))
+            .is_some_and(|(left, right)| same_display_areas(&left, &right))
 }
 
 #[cfg(test)]
@@ -498,6 +507,64 @@ mod tests {
                 .unwrap()
                 .contains("displayId")
         );
+    }
+
+    #[test]
+    fn reordering_same_id_setups_keeps_each_geometrys_aliases_comments_and_unknown_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let path = dir.path().join("benches.toml");
+        let source = include_str!("../../tests/fixtures/workspace-names/v1/workspaces.toml").replace(
+            "displays = [\"main\"]",
+            "displays = [\"main\"]\ndisplayWorkAreas = { main = { x = 0, y = 0, width = 1440, height = 900 } }",
+        );
+        let landscape = r#"
+# Wider setup
+[[profiles.layouts]]
+platform = "macos"
+displays = ["main"]
+
+[profiles.layouts.displayWorkAreas]
+main = { x = 80, y = -30, width = 2560, height = 1440 } # Keep the wider area.
+
+[[profiles.layouts.placements]]
+id = "slot-editor"
+itemId = "editor"
+title = "Editor"
+displayId = "main"
+rect = { x = 0, y = 0, width = 50, height = 100 }
+workspace = "External" # Keep the wider target.
+futureSlot = false
+"#;
+        std::fs::write(&path, source + landscape).unwrap();
+        let mut snapshot = load(&store).unwrap();
+        assert!(
+            snapshot.profile_errors.is_empty(),
+            "{:?}",
+            snapshot.profile_errors
+        );
+        let layouts = &mut snapshot.config.profiles[0].layouts;
+        layouts.swap(0, 1);
+        layouts[0].placements[0].desk = Some("Review".into());
+        save(&store, snapshot.config, snapshot.folder, &snapshot.revision).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        let wider = text.find("# Wider setup").unwrap();
+        let laptop = text.find("width = 1440").unwrap();
+        assert!(wider < laptop, "{text}");
+        assert!(
+            text[wider..laptop].contains("# Keep the wider area."),
+            "{text}"
+        );
+        assert!(
+            text[wider..laptop].contains("workspace = \"Review\" # Keep the wider target."),
+            "{text}"
+        );
+        assert!(text[wider..laptop].contains("futureSlot = false"), "{text}");
+        assert!(
+            text[laptop..].contains("desk = \"Code\" # Keep this slot target."),
+            "{text}"
+        );
+        assert!(text[laptop..].contains("futureSlot = true"), "{text}");
     }
 
     #[test]

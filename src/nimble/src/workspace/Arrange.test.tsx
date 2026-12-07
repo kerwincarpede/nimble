@@ -26,7 +26,7 @@ function connected(list: WorkspaceDisplay[], patch: Partial<Displays> = {}): Dis
   return { platform: "macos", displays: list, wayland: false, unavailable: null, ...patch };
 }
 
-const laptopOnly: SavedLayout = { platform: "macos", displays: ["d1"], displayNames: { d1: "Built-in" }, placements: [] };
+const laptopOnly: SavedLayout = { platform: "macos", displays: ["d1"], displayNames: { d1: "Built-in" }, displayWorkAreas: { d1: builtIn.workArea }, placements: [] };
 const desk: SavedLayout = {
   platform: "macos",
   displays: ["d1", "d2"],
@@ -74,7 +74,8 @@ describe("Arrange", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(lastProfile(onChange).layouts).toEqual([
-      { platform: "macos", displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" }, placements: [] },
+      { platform: "macos", displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" },
+        displayWorkAreas: { d1: builtIn.workArea, d2: studio.workArea }, placements: [] },
     ]);
     const tab = screen.getByRole("tab", { name: /Built-in \+ Studio/ });
     expect(tab).toHaveAttribute("aria-selected", "true");
@@ -94,6 +95,16 @@ describe("Arrange", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(screen.getByRole("tab", { name: /^Built-in(?! \+)/ })).toHaveAttribute("aria-selected", "true");
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a second setup for the same display IDs when their geometry changes", () => {
+    const onChange = vi.fn();
+    const old = { ...laptopOnly, displayWorkAreas: { d1: { ...builtIn.workArea, width: 1200 } } };
+    render(<Harness initial={profile({ layouts: [old] })} displays={connected([builtIn])} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    expect(lastProfile(onChange).layouts).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: /Built-in.*1200/ })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: /Built-in.*1512/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("cannot use connected displays before they are known, and shows why displays are unavailable", () => {

@@ -10,7 +10,7 @@ import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
-import { ambiguousPlacements, connectedSetup, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, sameTopology } from "./layouts";
+import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, setupGeometryLabel } from "./layouts";
 import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import type { DropTarget } from "./useBenchDrag";
@@ -145,7 +145,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   const runLayout = runSetup === null ? undefined : layouts[runSetup];
   const layoutUse = (setup: SavedLayout, index: number) => {
     if (index !== runSetup) return "Saved preview";
-    return sameTopology(setup.displays, connected) ? "Connected now" : "Closest setup for runs";
+    return currentSetupMatches(setup, live) ? "Connected now" : "Closest setup for runs";
   };
   const apps = profile.items.filter((item) => item.targets[platform].type === "app");
   const byId = new Map(apps.map((item) => [item.id, item]));
@@ -164,8 +164,15 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   const shownSetup = layout ?? (live.length ? connectedSetup(platform, live) : null);
   const geometry = shownSetup ? displayGeometry(shownSetup, live) : null;
   const unsaved = apps.filter((item) => !allWindows.some(({ placement }) => placement.itemId === item.id));
-  const setupOptions = layouts.map((setup, index) => ({ value: String(index), label: layoutTopologyLabel(setup, live), detail: layoutUse(setup, index) }));
-  const chooseSetup = layouts.length > 1 || (!!layout && !sameTopology(layout.displays, connected));
+  const setupLabels = layouts.map((setup) => layoutTopologyLabel(setup, live));
+  const repeatedLabel = (index: number) => setupLabels.some((label, row) => row !== index && label === setupLabels[index]);
+  const setupOptions = layouts.map((setup, index) => {
+    const status = layoutUse(setup, index);
+    return { value: String(index), label: setupLabels[index], detail: repeatedLabel(index) ? `${status} · ${setupGeometryLabel(setup)}` : status };
+  });
+  const runLabel = runSetup === null || !runLayout ? "" : repeatedLabel(runSetup)
+    ? `${setupLabels[runSetup]} (${setupGeometryLabel(runLayout)})` : setupLabels[runSetup];
+  const chooseSetup = layouts.length > 1 || (!!layout && !currentSetupMatches(layout, live));
 
   const pick = (selection: BenchSelection) => {
     const placement = allWindows.find((window) => window.placement.id === selection.placementId)?.placement;
@@ -238,7 +245,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
         {displays?.unavailable && <p className="bench-help"><FileText text={displays.unavailable} /></p>}
         {layouts.length > 0 && connected.length > 0 && !displays?.unavailable && !runLayout &&
           <p className="bench-help">Multiple saved setups match these displays equally. Save a setup for the connected displays to use it in a run.</p>}
-        {runLayout && layout !== runLayout && <p className="bench-help">Runs use {layoutTopologyLabel(runLayout, live)} with these displays connected.</p>}
+        {runLayout && layout !== runLayout && <p className="bench-help">Runs use {runLabel} with these displays connected.</p>}
         {geometry && (
           <div className="bench-map-board" role="group" aria-label="Display layout" style={{ "--display-span": geometry.span, "--display-gaps": geometry.screens.length - 1, "--window-title": `${WINDOW_TITLE_HEIGHT}px` } as CSSProperties}>
             {geometry.screens.map((screen) => {

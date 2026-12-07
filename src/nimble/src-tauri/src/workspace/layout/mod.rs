@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -108,6 +108,8 @@ pub struct SavedLayout {
     pub(super) displays: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) display_names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) display_work_areas: BTreeMap<String, Rect>,
     pub(super) placements: Vec<Placement>,
 }
 
@@ -143,12 +145,12 @@ pub(super) struct RelativeRect {
     pub(super) height: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub(super) struct Rect {
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) width: i32,
-    pub(super) height: i32,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+pub(crate) struct Rect {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -563,7 +565,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
         .validate(Platform::Linux)
         .map_err(|error| format!("Wayland command. {error}"))?;
     }
-    let mut topologies = Vec::new();
+    let mut topologies: Vec<(&SavedLayout, HashSet<&str>)> = Vec::new();
     for layout in &profile.layouts {
         if layout
             .displays
@@ -573,13 +575,28 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
             return Err("Each display setup needs a distinct set of displays.".into());
         }
         let topology = display_set(layout.displays.iter().map(String::as_str));
-        if topology.is_empty()
-            || topology.len() != layout.displays.len()
-            || topologies.contains(&(layout.platform, topology.clone()))
-        {
+        if topology.is_empty() || topology.len() != layout.displays.len() {
             return Err("Each display setup needs a distinct set of displays.".into());
         }
-        topologies.push((layout.platform, topology));
+        let areas = &layout.display_work_areas;
+        if !areas.is_empty()
+            && (areas.len() != topology.len()
+                || areas
+                    .iter()
+                    .any(|(id, area)| !topology.contains(id.as_str()) || !area.usable()))
+        {
+            return Err("Save a valid work area for each display in the setup.".into());
+        }
+        if topologies.iter().any(|(other, saved)| {
+            other.platform == layout.platform
+                && *saved == topology
+                && same_display_areas(&other.display_work_areas, areas)
+        }) {
+            return Err(
+                "Each display setup needs a distinct set of displays or work areas.".into(),
+            );
+        }
+        topologies.push((layout, topology));
         let mut ids = HashSet::new();
         for placement in &layout.placements {
             if placement.id.trim().is_empty() || !ids.insert(&placement.id) {
@@ -633,6 +650,97 @@ fn display_set<'a>(ids: impl Iterator<Item = &'a str>) -> HashSet<&'a str> {
     ids.collect()
 }
 
+fn match_setup_displays<'saved, 'live>(
+    saved: &HashSet<&'saved str>,
+    names: &BTreeMap<String, String>,
+    displays: &'live [Display],
+) -> HashMap<&'saved str, &'live Display> {
+    saved
+        .iter()
+        .copied()
+        .filter_map(|id| {
+            if let Some(display) = displays.iter().find(|display| display.id == id) {
+                return Some((id, display));
+            }
+            let name = real_display_name(names.get(id)?)?;
+            let same_name = |candidate: &str| {
+                real_display_name(candidate)
+                    .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+            };
+            if saved
+                .iter()
+                .filter(|other| names.get(**other).is_some_and(|label| same_name(label)))
+                .count()
+                != 1
+            {
+                return None;
+            }
+            let mut matching = displays.iter().filter(|display| same_name(&display.name));
+            let display = matching.next()?;
+            (!saved.contains(display.id.as_str()) && matching.next().is_none())
+                .then_some((id, display))
+        })
+        .collect()
+}
+
+fn same_mapped_geometry(mut areas: impl Iterator<Item = (Rect, Rect)>) -> bool {
+    let Some((left, right)) = areas.next() else {
+        return true;
+    };
+    let shift = (
+        i64::from(left.x) - i64::from(right.x),
+        i64::from(left.y) - i64::from(right.y),
+    );
+    std::iter::once((left, right))
+        .chain(areas)
+        .all(|(left, right)| {
+            left.width == right.width
+                && left.height == right.height
+                && (
+                    i64::from(left.x) - i64::from(right.x),
+                    i64::from(left.y) - i64::from(right.y),
+                ) == shift
+        })
+}
+
+pub(crate) fn same_display_areas(
+    left: &BTreeMap<String, Rect>,
+    right: &BTreeMap<String, Rect>,
+) -> bool {
+    left.keys().eq(right.keys())
+        && same_mapped_geometry(left.values().copied().zip(right.values().copied()))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SetupGeometry {
+    Same,
+    Unknown,
+    Different,
+}
+
+fn setup_geometry(
+    layout: &SavedLayout,
+    matched: &HashMap<&str, &Display>,
+    connected: usize,
+) -> SetupGeometry {
+    if matched.len() != connected || layout.display_work_areas.len() != connected || connected == 0
+    {
+        return SetupGeometry::Unknown;
+    }
+    let areas = matched
+        .iter()
+        .map(|(id, display)| {
+            let saved = *layout.display_work_areas.get(*id)?;
+            (saved.usable() && display.work_area.usable()).then_some((saved, display.work_area))
+        })
+        .collect::<Option<Vec<_>>>();
+    match areas {
+        Some(areas) if same_mapped_geometry(areas.iter().copied()) => SetupGeometry::Same,
+        Some(_) => SetupGeometry::Different,
+        None => SetupGeometry::Unknown,
+    }
+}
+
 pub(super) fn select<'a>(
     layouts: &'a [SavedLayout],
     platform: Platform,
@@ -645,42 +753,10 @@ pub(super) fn select<'a>(
         .map(|layout| {
             let saved = display_set(layout.displays.iter().map(String::as_str));
             let exact_ids = saved.intersection(&current).count();
-            let recovered = saved
-                .difference(&current)
-                .filter(|id| {
-                    let Some(name) = layout
-                        .display_names
-                        .get(**id)
-                        .and_then(|name| real_display_name(name))
-                    else {
-                        return false;
-                    };
-                    let same_name = |candidate: &str| {
-                        real_display_name(candidate)
-                            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
-                    };
-                    if saved
-                        .iter()
-                        .filter(|other| {
-                            layout
-                                .display_names
-                                .get(**other)
-                                .is_some_and(|label| same_name(label))
-                        })
-                        .count()
-                        != 1
-                    {
-                        return false;
-                    }
-                    let mut matches = displays.iter().filter(|display| same_name(&display.name));
-                    matches
-                        .next()
-                        .is_some_and(|display| !saved.contains(display.id.as_str()))
-                        && matches.next().is_none()
-                })
-                .count();
-            let distance = current.len() + saved.len() - 2 * (exact_ids + recovered);
-            ((distance, std::cmp::Reverse(exact_ids)), layout)
+            let matched = match_setup_displays(&saved, &layout.display_names, displays);
+            let distance = current.len() + saved.len() - 2 * matched.len();
+            let geometry = setup_geometry(layout, &matched, current.len());
+            ((distance, std::cmp::Reverse(exact_ids), geometry), layout)
         })
         .collect::<Vec<_>>();
     ranked.sort_by_key(|(rank, _)| *rank);
@@ -689,12 +765,16 @@ pub(super) fn select<'a>(
             "Multiple saved layouts match this display setup equally. Add a layout for the connected displays."
                 .into(),
         ),
-        [((distance, _), layout), ..] => Ok(Some((*layout, *distance == 0))),
+        [((distance, _, geometry), layout), ..] => Ok(Some((*layout, *distance == 0 && *geometry != SetupGeometry::Different))),
         [] => Ok(None),
     }
 }
 
 impl Rect {
+    fn usable(self) -> bool {
+        self.width > 0 && self.height > 0
+    }
+
     #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
     pub(super) fn from_edges(left: i32, top: i32, right: i32, bottom: i32) -> Self {
         Self {
@@ -888,9 +968,7 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
 }
 
 fn usable_displays(displays: &[Display]) -> impl Iterator<Item = &Display> {
-    displays
-        .iter()
-        .filter(|display| display.work_area.width > 0 && display.work_area.height > 0)
+    displays.iter().filter(|display| display.work_area.usable())
 }
 
 fn preferred_display<'a>(
@@ -1499,6 +1577,7 @@ mod tests {
                     ("DP-1".into(), "Desk Monitor".into()),
                     ("HDMI-1".into(), "Side Monitor".into()),
                 ]),
+                display_work_areas: Default::default(),
                 placements: vec![placement("p1", "editor", "", "DP-1", rect(0, 0, 50, 100))],
             }],
             wayland_command: None,
@@ -1567,6 +1646,7 @@ mod tests {
             platform: Platform::Linux,
             displays: vec!["HDMI-1".into(), "DP-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: Vec::new(),
         });
         assert!(
@@ -1580,6 +1660,7 @@ mod tests {
             platform: Platform::Macos,
             displays: vec!["DP-1".into(), "HDMI-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: vec![placement("p1", "editor", "", "DP-1", rect(0, 0, 100, 100))],
         });
         assert!(validate(&other_platform).is_ok());
@@ -1660,18 +1741,21 @@ mod tests {
             platform: Platform::Linux,
             displays: vec!["eDP-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: Vec::new(),
         };
         let dual = SavedLayout {
             platform: Platform::Linux,
             displays: vec!["eDP-1".into(), "DP-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: Vec::new(),
         };
         let triple = SavedLayout {
             platform: Platform::Linux,
             displays: vec!["eDP-1".into(), "DP-1".into(), "HDMI-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: Vec::new(),
         };
         let layouts = vec![single, dual, triple];
@@ -1737,6 +1821,7 @@ mod tests {
                 .iter()
                 .map(|(id, name)| ((*id).into(), (*name).into()))
                 .collect(),
+            display_work_areas: Default::default(),
             placements: Vec::new(),
         };
         let live = [
@@ -1814,6 +1899,88 @@ mod tests {
             .unwrap(),
             Some((&distant_exact, false))
         );
+    }
+
+    #[test]
+    fn setup_ranking_uses_relative_geometry_after_display_ids() {
+        let live = [
+            display("left", "Laptop", -1440, 20, 1440, 900, false),
+            display("right", "Desk Monitor", 0, 0, 2560, 1440, true),
+        ];
+        let layout = SavedLayout {
+            platform: Platform::Linux,
+            displays: ["left".into(), "right".into()].into(),
+            display_names: BTreeMap::from([
+                ("left".into(), "Laptop".into()),
+                ("right".into(), "Desk Monitor".into()),
+            ]),
+            display_work_areas: live
+                .iter()
+                .map(|display| {
+                    (
+                        display.id.clone(),
+                        Rect {
+                            x: display.work_area.x + 300,
+                            y: display.work_area.y - 90,
+                            ..display.work_area
+                        },
+                    )
+                })
+                .collect(),
+            placements: Vec::new(),
+        };
+        let mut different = layout.clone();
+        different.display_work_areas.get_mut("left").unwrap().y += 200;
+        let legacy = SavedLayout {
+            display_work_areas: BTreeMap::new(),
+            ..layout.clone()
+        };
+        let mut renamed = layout.clone();
+        renamed.displays[0] = "old-left".into();
+        let name = renamed.display_names.remove("left").unwrap();
+        renamed.display_names.insert("old-left".into(), name);
+        let area = renamed.display_work_areas.remove("left").unwrap();
+        renamed.display_work_areas.insert("old-left".into(), area);
+
+        assert_eq!(
+            select(
+                &[different.clone(), legacy.clone(), layout.clone()],
+                Platform::Linux,
+                &live
+            )
+            .unwrap(),
+            Some((&layout, true))
+        );
+        assert_eq!(
+            select(&[different.clone(), legacy.clone()], Platform::Linux, &live).unwrap(),
+            Some((&legacy, true))
+        );
+        assert_eq!(
+            select(&[renamed, different.clone()], Platform::Linux, &live).unwrap(),
+            Some((&different, false))
+        );
+
+        let mut profile = sample_profile();
+        profile.layouts = vec![layout.clone(), different, legacy];
+        assert!(validate(&profile).is_ok());
+        profile.layouts.push(layout.clone());
+        for area in profile
+            .layouts
+            .last_mut()
+            .unwrap()
+            .display_work_areas
+            .values_mut()
+        {
+            area.x += 1000;
+        }
+        assert!(validate(&profile).unwrap_err().contains("distinct set"));
+        profile
+            .layouts
+            .last_mut()
+            .unwrap()
+            .display_work_areas
+            .remove("left");
+        assert!(validate(&profile).unwrap_err().contains("valid work area"));
     }
 
     #[test]

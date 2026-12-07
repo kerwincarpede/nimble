@@ -60,6 +60,7 @@ export function isFastCleanRun(bench: BenchProgress, wasExpanded: boolean): bool
   return !wasExpanded
     && bench.state === "finished"
     && !hasProblem(bench)
+    && !bench.detail
     && bench.durationMs < FAST_RUN_MS;
 }
 
@@ -187,7 +188,7 @@ export function benchCopy(bench: BenchProgress): BenchCopy {
     modeLabel,
     ratio,
     title,
-    subtitle: `${bench.settled} of ${bench.total} settled${desk}`,
+    subtitle: bench.detail ?? `${bench.settled} of ${bench.total} settled${desk}`,
     dotKind: "ok",
   };
 }

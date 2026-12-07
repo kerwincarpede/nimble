@@ -65,14 +65,18 @@ fn edid_name(data: &[u8]) -> Option<&str> {
     {
         return None;
     }
-    block[54..126].chunks_exact(18).find_map(|record| {
-        let label = record.strip_prefix(&[0, 0, 0, 0xfc, 0])?;
-        let label = label.split(|byte| matches!(*byte, 0 | b'\n')).next()?;
-        if !label.iter().all(|byte| (b' '..=b'~').contains(byte)) {
-            return None;
-        }
-        real_display_name(std::str::from_utf8(label).ok()?)
-    })
+    block[54..126]
+        .as_chunks::<18>()
+        .0
+        .iter()
+        .find_map(|record| {
+            let label = record.strip_prefix(&[0, 0, 0, 0xfc, 0])?;
+            let label = label.split(|byte| matches!(*byte, 0 | b'\n')).next()?;
+            if !label.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+                return None;
+            }
+            real_display_name(std::str::from_utf8(label).ok()?)
+        })
 }
 
 impl Desktop {

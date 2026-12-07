@@ -13,7 +13,7 @@ import { BenchItemTile } from "./BenchOrder";
 import { displayGeometry, placementLabel, positionName, rectStyle } from "./benchMapGeometry";
 import { DisplayPreferences, WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
-import { ambiguousPlacements, connectedSetup, displayPreference, folderName, LAYOUT_PRESETS, presetOf, previewWindows, savedDisplayName } from "./layouts";
+import { ambiguousPlacements, chooseSetupDisplay, connectedSetup, folderName, LAYOUT_PRESETS, matchSetupDisplays, presetOf, previewWindows } from "./layouts";
 import { ExactPosition } from "./PlacementFields";
 import { addKinds, appIdText, canRerunOnSwitch, isOff, KIND_NAMES, nth } from "./profile";
 import { EXCLUDED_LABEL } from "./rules";
@@ -90,13 +90,14 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
     if (placement) onLayout({ ...setup, placements: setup.placements.filter((row) => row.id !== placement.id) });
   };
   const add = (patch: Partial<Placement>) => {
-    const primary = live.find(({ id, primary }) => primary && setup.displays.includes(id))?.id ?? setup.displays[0];
-    if (!primary) return;
+    const connected = [...matchSetupDisplays(setup, live)];
     const id = patch.preferredDisplays?.[0]?.id;
-    const displayId = id && setup.displays.includes(id) ? id : primary;
-    const name = savedDisplayName(setup, displayId) ?? live.find((display) => display.id === displayId)?.name;
-    const entry = { id: crypto.randomUUID(), itemId: item.id, title: "", displayId,
-      preferredDisplays: [displayPreference(displayId, name)], rect: LAYOUT_PRESETS[0].rect, ...patch };
+    const displayId = (id && (connected.find(([, display]) => display.id === id)?.[0]
+      ?? setup.displays.find((saved) => saved === id)))
+      || connected.find(([, display]) => display.primary)?.[0] || connected[0]?.[0] || setup.displays[0];
+    if (!displayId) return;
+    const entry = { id: crypto.randomUUID(), itemId: item.id, title: "", ...chooseSetupDisplay(setup, live, displayId),
+      rect: LAYOUT_PRESETS[0].rect, ...patch };
     onLayout({ ...setup, placements: [...setup.placements, entry] });
     onChoose(entry.id);
   };

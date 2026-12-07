@@ -516,11 +516,16 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
                 table.as_ref().is_some_and(|t| {
                     let old_platform = t.get("platform").and_then(item_value);
                     let old_displays = t.get("displays").and_then(item_value);
+                    let old_areas = t.get("displayWorkAreas").and_then(table_item_value);
                     old_platform.as_ref() == Some(platform)
                         && old_displays
                             .as_ref()
                             .and_then(super::workspace_names::display_set)
                             == super::workspace_names::display_set(displays)
+                        && super::workspace_names::same_layout_areas(
+                            old_areas.as_ref(),
+                            fields.get("displayWorkAreas"),
+                        )
                 })
             })
         } else if let Some(name) = fields.get("name").filter(|name| {
@@ -629,6 +634,17 @@ fn new_value(value: &toml::Value) -> toml_edit::Value {
 
 fn item_value(item: &Item) -> Option<toml::Value> {
     plain_value(item.as_value()?)
+}
+
+fn table_item_value(item: &Item) -> Option<toml::Value> {
+    let Some(table) = item.as_table_like() else {
+        return item_value(item);
+    };
+    table
+        .iter()
+        .map(|(key, value)| Some((key.to_owned(), table_item_value(value)?)))
+        .collect::<Option<toml::Table>>()
+        .map(toml::Value::Table)
 }
 
 fn plain_value(value: &toml_edit::Value) -> Option<toml::Value> {

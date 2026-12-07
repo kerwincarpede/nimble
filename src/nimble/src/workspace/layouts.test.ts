@@ -25,6 +25,7 @@ import {
   pruneLayoutsForRemovedItem,
   sameAppIdentity,
   sameTopology,
+  sameSavedSetup,
   updateRectField,
   namesFolder,
 } from "./layouts";
@@ -426,6 +427,7 @@ describe("connectedSetup", () => {
       platform: "linux",
       displays: ["eDP-1", "DP-1"],
       displayNames: { "eDP-1": "Laptop", "DP-1": "Desk Monitor" },
+      displayWorkAreas: { "eDP-1": liveDisplays[0].workArea, "DP-1": liveDisplays[1].workArea },
       placements: [],
     });
   });
@@ -489,7 +491,7 @@ describe("named display preferences", () => {
 
   it("recaptures into a uniquely recovered setup and keeps the other preferences in order", () => {
     const profile = { ...profileWithApp(), layouts: [{
-      ...saved, placements: [
+      ...saved, displayWorkAreas: { [laptop.id]: laptop.workArea, old: desk.workArea }, placements: [
         { id: "keep-id", itemId: "editor", title: "Notes", displayId: laptop.id, rect, preferredDisplays: [
           { name: "Away" }, { name: desk.name, id: "old" }, { id: laptop.id },
         ] },
@@ -497,13 +499,57 @@ describe("named display preferences", () => {
       ],
     }] };
     const windows = [openWindow("w1", { title: "Notes", displayId: current.id })];
-    const next = mergeCapturedWindows(profile, { available: true, reason: null, displays: [laptop, current], windows }, new Set(["w1"]), "linux", false);
+    const translated = [laptop, current].map((display) => ({
+      ...display, workArea: { ...display.workArea, x: display.workArea.x - 80, y: display.workArea.y + 20 },
+    }));
+    const next = mergeCapturedWindows(profile, { available: true, reason: null, displays: translated, windows }, new Set(["w1"]), "linux", false);
     expect(next.layouts).toHaveLength(1);
     expect(next.layouts?.[0].displays).toEqual(saved.displays);
     expect(next.layouts?.[0].placements[0]).toMatchObject({
       id: "keep-id", displayId: "old", preferredDisplays: [{ name: desk.name, id: current.id }, { name: "Away" }, { id: laptop.id }],
     });
     expect(next.layouts?.[0].placements[1]).toEqual(profile.layouts[0].placements[1]);
+    expect(placeFromWindows(profile, "linux", translated, windows).layouts).toHaveLength(1);
+  });
+
+  it("ranks measured geometry after topology and prefers legacy geometry over a known mismatch", () => {
+    const full = connectedSetup("linux", [laptop, current]);
+    const changed = { ...full, displayWorkAreas: { ...full.displayWorkAreas, [current.id]: { ...current.workArea, y: 500 } } };
+    const legacy = { ...full, displayWorkAreas: undefined };
+    const recovered = { ...saved, displayWorkAreas: { [laptop.id]: laptop.workArea, old: desk.workArea } };
+    expect(closestSetup([changed, legacy, full], [laptop, current])).toBe(2);
+    expect(closestSetup([changed, legacy], [laptop, current])).toBe(1);
+    expect(closestSetup([recovered, changed], [laptop, current])).toBe(1);
+    expect(sameSavedSetup(full, changed)).toBe(false);
+    expect(sameSavedSetup(full, legacy)).toBe(false);
+  });
+
+  it.each([
+    { savedId: "old", reverse: true, resized: false, measured: true },
+    { savedId: "old", reverse: false, resized: true, measured: true },
+    { savedId: "HDMI-1", reverse: true, resized: false, measured: true },
+    { savedId: "HDMI-1", reverse: false, resized: false, measured: false },
+  ])("keeps the original setup when capture cannot prove the same geometry ($savedId, $reverse, $resized, $measured)", ({ savedId, reverse, resized, measured }) => {
+    const before: SavedLayout = {
+      ...saved, displays: [laptop.id, savedId], displayNames: { [savedId]: current.name },
+      displayWorkAreas: measured ? { [laptop.id]: laptop.workArea, [savedId]: desk.workArea } : undefined,
+      placements: [{ id: "keep", itemId: "editor", title: "Notes", displayId: savedId, rect }],
+    };
+    const profile = { ...profileWithApp(), layouts: [before] };
+    const displays = [laptop, { ...current, workArea: {
+      ...current.workArea, x: reverse ? -current.workArea.width : current.workArea.x,
+      width: resized ? current.workArea.height : current.workArea.width,
+      height: resized ? current.workArea.width : current.workArea.height,
+    } }];
+    const windows = [openWindow("w1", { title: "Notes", displayId: current.id })];
+    const captured = mergeCapturedWindows(profile, { available: true, reason: null, displays, windows }, new Set(["w1"]), "linux", false);
+    for (const layouts of [captured.layouts!, placeFromWindows(profile, "linux", displays, windows).layouts]) {
+      expect(layouts).toHaveLength(2);
+      expect(layouts[0]).toBe(before);
+      expect(layouts[1]).toMatchObject({ displays: [laptop.id, current.id], displayWorkAreas: { [current.id]: displays[1].workArea } });
+      expect(layoutProblem({ ...profile, layouts })).toBeNull();
+      expect(closestSetup(layouts, displays)).toBe(1);
+    }
   });
 });
 
@@ -524,6 +570,7 @@ describe("placeFromWindows", () => {
       platform: "linux",
       displays: ["DP-1", "eDP-1"],
       displayNames: { old: "Old screen" },
+      displayWorkAreas: connectedSetup("linux", liveDisplays).displayWorkAreas,
       placements: [
         { id: "p1", itemId: "editor", title: "Notes", displayId: "eDP-1", rect },
         { id: "p2", itemId: "editor", title: "Missing", displayId: "eDP-1", rect },
@@ -545,8 +592,7 @@ describe("placeFromWindows", () => {
 
   it("uses each window once", () => {
     const existing: SavedLayout = {
-      platform: "linux",
-      displays: ["eDP-1", "DP-1"],
+      ...connectedSetup("linux", liveDisplays),
       placements: [
         { id: "p1", itemId: "editor", title: "", displayId: "eDP-1", rect },
         { id: "p2", itemId: "editor", title: "", displayId: "eDP-1", rect },
@@ -715,7 +761,8 @@ describe("folder windows", () => {
   it("match editor titles, clash only when they can't be told apart, and update by folder", () => {
     for (const title of ["mod.rs — nimble", "nimble", "● mod.rs — nimble"]) expect(namesFolder(title, "/dev/nimble")).toBe(true);
     expect(namesFolder("mod.rs — nimble-docs", "/dev/nimble")).toBe(false);
-    const layout = { platform: "macos" as const, displays: ["d1"], placements: [place("one"), place("two")] };
+    const layout = { platform: "macos" as const, displays: ["d1"], displayWorkAreas: { d1: { x: 0, y: 0, width: 100, height: 100 } },
+      placements: [place("one"), place("two")] };
     const bench = { id: "b", name: "B", items: [item("one", "/dev/one"), item("two", "/dev/two")], layouts: [layout] };
     expect(ambiguousPlacements(bench, layout).size).toBe(0);
     expect(ambiguousPlacements({ ...bench, items: [item("one", "/dev/one"), item("two", "/x/one")] }, layout).size).toBe(2);
