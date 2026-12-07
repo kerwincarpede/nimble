@@ -25,9 +25,7 @@
   padding-inline: 0;
   border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
   background: #000;
-  box-shadow:
-    0 20px 44px -10px rgb(0 0 0 / 0.9),
-    0 0 0 0.5px rgb(255 255 255 / 0.1);
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1);
   z-index: 8;
   transform-origin: top center;
   animation: bar-bench-open var(--bench-base) var(--bench-spring) both;
@@ -129,9 +127,7 @@
   height: var(--bench-notch-h);
   border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
   background: #000;
-  box-shadow:
-    0 20px 44px -10px rgb(0 0 0 / 0.9),
-    0 0 0 0.5px rgb(255 255 255 / 0.1);
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1);
   z-index: 12;
   clip-path: inset(0 0 0 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
   transition:
