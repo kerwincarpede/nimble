@@ -1,4 +1,5 @@
 import { MODIFIER_ORDER } from "../../live-workspaces/keyBindings";
+import type { Platform } from "../../runtime/types";
 import type { DeviceBattery, DeviceClock } from "./api";
 
 const timeZone = "UTC";
@@ -27,7 +28,12 @@ export function awakeDuration(sinceMs: number, minuteMs: number) {
   return minutes < 1 ? "less than 1 min" : duration(minutes);
 }
 
-export function batteryStatus({ power }: DeviceBattery) {
+export function batteryStatus({ power }: DeviceBattery, platform: Platform = "macos") {
+  if (platform !== "macos") {
+    if (power.kind === "pluggedIn") return "Plugged in · not charging";
+    if (power.kind === "charging" && power.minutes === null) return "Charging";
+    if (power.kind === "discharging" && power.minutes === null) return "On battery";
+  }
   switch (power.kind) {
     case "charging": return power.minutes === null ? "Charging · estimating time" : `Charging · about ${duration(power.minutes)} until full`;
     case "discharging": return power.minutes === null ? "On battery · estimating time" : `On battery · about ${duration(power.minutes)} left`;

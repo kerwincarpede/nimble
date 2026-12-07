@@ -1,3 +1,4 @@
+import { useHost } from "../../app/platform";
 import { batteryPower } from "./batteryPower";
 import { batteryStatus, clockDate } from "./format";
 import { useDeviceReading } from "./useDeviceReading";
@@ -32,6 +33,7 @@ export function DeviceWidget({ kind, showDate, expanded, onOpen }: {
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
   const reading = useDeviceReading();
+  const { platform } = useHost();
   if (!reading) return null;
   const { clock, battery, audio } = reading;
   let title: string;
@@ -47,12 +49,13 @@ export function DeviceWidget({ kind, showDate, expanded, onOpen }: {
     }
     case "battery": {
       if (!battery) return null;
-      title = `Battery: ${battery.percent}%. ${batteryStatus(battery)}`;
+      title = `Battery: ${battery.percent}%. ${batteryStatus(battery, platform)}`;
       power = batteryPower(battery);
       content = <><BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} /><span>{battery.percent}<span className="bar-device-unit">%</span></span></>;
       break;
     }
     case "volume": {
+      if (!audio && platform !== "macos") return null;
       const volume = audio?.volume;
       title = `${volume == null ? "Volume unavailable" : `Volume: ${volume}%`}${audio?.muted ? ", muted" : ""}`;
       content = <><SpeakerIcon muted={audio?.muted === true} /><span>{volume == null ? "—" : <>{volume}<span className="bar-device-unit">%</span></>}</span></>;

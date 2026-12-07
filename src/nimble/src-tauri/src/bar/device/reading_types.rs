@@ -41,7 +41,6 @@ pub(super) struct Battery {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub(super) enum Power {
     Discharging { minutes: Option<u32> },
@@ -62,7 +61,6 @@ pub(super) struct Audio {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OutputChoice {
     pub id: u32,
@@ -70,7 +68,6 @@ pub(crate) struct OutputChoice {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BatteryHealth {
     pub cycle_count: Option<u32>,
@@ -80,15 +77,14 @@ pub(crate) struct BatteryHealth {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Condition {
     Normal,
     ServiceRecommended,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl BatteryHealth {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn from_registry(
         top: impl Fn(&str) -> Option<i64>,
         nested: impl Fn(&str) -> Option<i64>,

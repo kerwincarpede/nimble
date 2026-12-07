@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { HostContext } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
 import { BAR_FOCUS_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState } from "../api";
 import BarWindow from "../BarWindow";
@@ -631,4 +632,48 @@ it("hides the output picker with a single output", async () => {
   await screen.findByRole("slider", { name: "Volume" });
   await act(async () => {});
   expect(screen.queryByRole("region", { name: "Output devices" })).not.toBeInTheDocument();
+});
+
+it.each([
+  { platform: "windows", stop: "Alt+Shift+C", name: "Speakers (Realtek(R) Audio)" },
+  { platform: "linux", stop: "Alt+Shift+C", name: "Built-in Audio Analog Stereo" },
+] as const)("uses $platform words and keys in the battery and sound panels", async ({ platform, stop, name }) => {
+  const initial = { ...state("full"), panel: panelFor("battery") };
+  mockCommands({
+    bar_state: () => initial,
+    battery_health: () => ({ cycleCount: null, maxCapacity: 91, condition: null, temperature: null }),
+    battery_history: () => [],
+    audio_outputs: () => [{ id: 12, name }, { id: 13, name: "HDMI" }],
+    device_reading: () => ({
+      ...reading, audio: { ...audio, name }, battery: { percent: 80, power: { kind: "pluggedIn" } },
+      displayAwake: { sinceMs: minuteMs, stopChord: "shift+alt+KeyC" },
+    }),
+  });
+  render(<HostContext.Provider value={{ platform, wayland: false }}><BarWindow /></HostContext.Provider>);
+  const battery = await screen.findByRole("dialog", { name: "Battery" });
+  expect(await within(battery).findByText("Plugged in · not charging")).toBeVisible();
+  expect(battery).not.toHaveTextContent("On power");
+  expect(within(battery).getByText(stop)).toHaveClass("kc");
+  expect(await within(battery).findByText("Maximum capacity")).toBeVisible();
+  expect(battery).not.toHaveTextContent("Cycle count");
+  await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel: panelFor("volume") }));
+  const sound = await screen.findByRole("dialog", { name: "Sound" });
+  expect(await within(sound).findByRole("button", { name, pressed: true })).toBeVisible();
+  expect(within(sound).getByRole("button", { name: "HDMI", pressed: false })).toBeVisible();
+});
+
+it.each(["windows", "linux", "macos"] as const)("leaves out missing sound only off macOS (%s)", async (platform) => {
+  mockCommands({ bar_state: () => state("full"), device_reading: () => ({ ...reading, battery: null, audio: null }) });
+  render(<HostContext.Provider value={{ platform, wayland: false }}><BarWindow /></HostContext.Provider>);
+  await screen.findByRole("button", { name: /^Clock:/ });
+  expect(screen.queryByRole("button", { name: /^Battery:/ })).not.toBeInTheDocument();
+  expect(screen.queryAllByRole("button", { name: "Volume unavailable" })).toHaveLength(platform === "macos" ? 1 : 0);
+});
+
+it("does not promise a time estimate that Windows and Linux may never give", () => {
+  const waiting = (kind: "charging" | "discharging") => ({ percent: 50, power: { kind, minutes: null } });
+  expect(batteryStatus(waiting("charging"))).toBe("Charging · estimating time");
+  expect(batteryStatus(waiting("charging"), "windows")).toBe("Charging");
+  expect(batteryStatus(waiting("discharging"), "linux")).toBe("On battery");
+  expect(batteryStatus({ percent: 50, power: { kind: "charging", minutes: 25 } }, "linux")).toBe("Charging · about 25 min until full");
 });

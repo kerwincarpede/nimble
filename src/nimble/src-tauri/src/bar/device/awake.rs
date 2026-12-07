@@ -3,9 +3,12 @@ pub(super) trait Assertion {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(super) enum AwakeError {
     Acquire(i32),
     Release(i32),
+    #[cfg(target_os = "linux")]
+    NoService,
     Quitting,
 }
 
@@ -17,6 +20,10 @@ impl std::fmt::Display for AwakeError {
             }
             Self::Release(code) => {
                 write!(formatter, "Could not let the display sleep ({code:#x}).")
+            }
+            #[cfg(target_os = "linux")]
+            Self::NoService => {
+                formatter.write_str("This desktop has no service for keeping the display awake.")
             }
             Self::Quitting => formatter.write_str("Nimble is quitting."),
         }

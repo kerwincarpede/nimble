@@ -1,0 +1,350 @@
+use std::{
+    convert::Infallible,
+    sync::{
+        Mutex,
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+use super::{
+    awake::{Awake, AwakeError},
+    history::{BatteryHistory, BatterySample},
+    native::{self, DisplayAssertion, Output},
+    reading::{self, Changes, DeviceError, Refresh, require_output},
+    reading_types::{Audio, Battery, Clock, DisplayAwake, Power, Snapshot},
+};
+
+const BAR_LABEL: &str = "bar-";
+const SETTLE: Duration = Duration::from_millis(30);
+const LONGEST_WAIT: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Event {
+    Battery,
+    Audio,
+    Stop,
+}
+
+#[derive(Default)]
+struct State(Mutex<DeviceState>);
+
+#[derive(Default)]
+struct DeviceState {
+    reading: Snapshot,
+    awake: Awake<DisplayAssertion>,
+    history: BatteryHistory,
+    watcher: Option<Sender<Event>>,
+}
+
+impl DeviceState {
+    fn sample(&self) -> Option<BatterySample> {
+        let battery = self.reading.sample.battery.as_ref()?;
+        Some(BatterySample {
+            at: since_epoch().as_secs() as i64,
+            percent: battery.percent,
+            charging: matches!(battery.power, Power::Charging { .. }),
+        })
+    }
+
+    fn record_battery(&mut self) {
+        if let Some(sample) = self.sample() {
+            self.history.record(sample);
+        }
+    }
+}
+
+pub(in crate::bar) fn start(app: &AppHandle) {
+    app.manage(State::default());
+}
+
+pub(in crate::bar) fn bar_closed(app: &AppHandle, closed: &str) {
+    if !closed.starts_with(BAR_LABEL) || bar_labels(app).any(|label| label != closed) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if bar_labels(&app).next().is_some() {
+            return;
+        }
+        let watcher = app.state::<State>().0.lock().unwrap().watcher.take();
+        if let Some(watcher) = watcher {
+            let _ = watcher.send(Event::Stop);
+        }
+    });
+}
+
+fn bar_labels(app: &AppHandle) -> impl Iterator<Item = String> {
+    app.webview_windows()
+        .into_keys()
+        .filter(|label| label.starts_with(BAR_LABEL))
+}
+
+pub(super) fn with_bar<T>(
+    window: &WebviewWindow,
+    task: impl FnOnce(&AppHandle) -> Result<T, String>,
+) -> Result<T, String> {
+    if !window.label().starts_with(BAR_LABEL) {
+        return Err("This window has no Workspace bar.".into());
+    }
+    task(window.app_handle())
+}
+
+pub(super) fn current(app: &AppHandle) -> Snapshot {
+    let events = {
+        let state = app.state::<State>();
+        let mut state = state.0.lock().unwrap();
+        if state.watcher.is_some() {
+            return state.reading.clone();
+        }
+        let (sender, events) = mpsc::channel();
+        state.watcher = Some(sender.clone());
+        (sender, events)
+    };
+    let reading = refresh(app, Refresh::All);
+    let app = app.clone();
+    thread::spawn(move || watch(&app, events.0, &events.1));
+    reading
+}
+
+fn watch(app: &AppHandle, sender: Sender<Event>, events: &Receiver<Event>) {
+    let mut native = native::Watch::start(sender);
+    refresh(app, Refresh::All);
+    let mut minute = since_epoch().as_secs() / 60;
+    while let Some(pending) = next_events(events, until_next_minute(since_epoch())) {
+        let now = since_epoch().as_secs() / 60;
+        if now != minute {
+            refresh(app, Refresh::Clock);
+        }
+        if pending.battery || now != minute {
+            refresh(app, Refresh::Battery);
+        }
+        if pending.audio {
+            native.follow_output();
+            refresh(app, Refresh::Audio);
+        }
+        minute = now;
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Pending {
+    battery: bool,
+    audio: bool,
+}
+
+fn next_events(events: &Receiver<Event>, wait: Duration) -> Option<Pending> {
+    let mut pending = Pending::default();
+    let mut next = match events.recv_timeout(wait) {
+        Ok(event) => event,
+        Err(RecvTimeoutError::Timeout) => return Some(pending),
+        Err(RecvTimeoutError::Disconnected) => return None,
+    };
+    thread::sleep(SETTLE);
+    loop {
+        match next {
+            Event::Battery => pending.battery = true,
+            Event::Audio => pending.audio = true,
+            Event::Stop => return None,
+        }
+        match events.try_recv() {
+            Ok(event) => next = event,
+            Err(_) => return Some(pending),
+        }
+    }
+}
+
+fn until_next_minute(now: Duration) -> Duration {
+    (Duration::from_secs((now.as_secs() / 60 + 1) * 60) - now).min(LONGEST_WAIT)
+}
+
+fn since_epoch() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub(super) fn toggle_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+    change_display_awake(app, |awake| {
+        awake.toggle(
+            since_epoch().as_millis().try_into().unwrap_or(u64::MAX),
+            DisplayAssertion::acquire,
+        )
+    })
+}
+
+pub(super) fn stop_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+    change_display_awake(app, Awake::stop)
+}
+
+pub(super) fn shutdown(app: &AppHandle) {
+    if let Err(error) = change_display_awake(app, Awake::shutdown) {
+        eprintln!("{error}");
+    }
+}
+
+fn change_display_awake(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Awake<DisplayAssertion>) -> Result<(), AwakeError>,
+) -> Result<(), AwakeError> {
+    update(app, |state| {
+        change(&mut state.awake)?;
+        let awake = state.awake.since_ms().map(|since_ms| DisplayAwake {
+            since_ms,
+            stop_chord: None,
+        });
+        Ok(state.reading.set_display_awake(awake))
+    })
+    .map(drop)
+}
+
+pub(super) async fn change_audio(
+    window: &WebviewWindow,
+    output_id: u32,
+    change: impl FnOnce(&Reader) -> Result<(), DeviceError> + Send + 'static,
+) -> Result<Snapshot, String> {
+    let app = with_bar(window, |app| Ok(app.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        change_output(Output::current(), output_id, change).map_err(|error| error.to_string())?;
+        Ok(refresh(&app, Refresh::Audio))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(super) fn change_output(
+    current: Option<Output>,
+    output_id: u32,
+    change: impl FnOnce(&Reader) -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    let output = current.ok_or(DeviceError::NoOutput)?;
+    require_output(output.id(), output_id)?;
+    change(&Reader(Some(output)))
+}
+
+fn refresh(app: &AppHandle, change: Refresh) -> Snapshot {
+    let Ok(reading) = update::<Infallible>(app, |state| {
+        Ok(state.reading.refresh(&Reader(None), change))
+    });
+    reading
+}
+
+fn update<E>(
+    app: &AppHandle,
+    change: impl FnOnce(&mut DeviceState) -> Result<Changes, E>,
+) -> Result<Snapshot, E> {
+    let (changes, reading) = {
+        let state = app.state::<State>();
+        let mut state = state.0.lock().unwrap();
+        let changes = change(&mut state)?;
+        state.record_battery();
+        (changes, state.reading.clone())
+    };
+    if changes.any() {
+        for label in bar_labels(app) {
+            let _ = app.emit_to(&label, &format!("bar://device-reading/{label}"), &reading);
+        }
+    }
+    Ok(reading)
+}
+
+pub(super) fn battery_history(app: &AppHandle) -> Vec<BatterySample> {
+    let state = app.state::<State>();
+    let mut state = state.0.lock().unwrap();
+    state.record_battery();
+    state.history.with_current(state.sample())
+}
+
+pub(super) struct Reader(pub Option<Output>);
+
+impl Reader {
+    fn output(&self) -> Result<&Output, DeviceError> {
+        self.0.as_ref().ok_or(DeviceError::NoOutput)
+    }
+}
+
+impl reading::Reader for Reader {
+    fn clock(&self) -> Option<Clock> {
+        native::clock((since_epoch().as_secs() / 60 * 60) as i64)
+    }
+
+    fn battery(&self) -> Option<Battery> {
+        native::battery()
+    }
+
+    fn audio(&self) -> Option<Audio> {
+        match &self.0 {
+            Some(output) => Some(output.read()),
+            None => Some(Output::current()?.read()),
+        }
+    }
+
+    fn write_volume(&self, scalar: f32) -> Result<(), DeviceError> {
+        self.output()?.set_volume(scalar)
+    }
+
+    fn set_muted(&self, muted: bool) -> Result<(), DeviceError> {
+        self.output()?.set_muted(muted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_burst_of_system_events_becomes_one_refresh_of_each_kind() {
+        let (sender, events) = mpsc::channel();
+        for event in [Event::Audio, Event::Audio, Event::Battery, Event::Audio] {
+            sender.send(event).unwrap();
+        }
+        assert_eq!(
+            next_events(&events, Duration::ZERO),
+            Some(Pending {
+                battery: true,
+                audio: true
+            })
+        );
+        assert_eq!(
+            next_events(&events, Duration::ZERO),
+            Some(Pending::default())
+        );
+    }
+
+    #[test]
+    fn closing_the_last_bar_ends_the_watch_even_behind_other_events() {
+        let (sender, events) = mpsc::channel();
+        sender.send(Event::Audio).unwrap();
+        sender.send(Event::Stop).unwrap();
+        assert_eq!(next_events(&events, Duration::ZERO), None);
+        drop(sender);
+        assert_eq!(next_events(&events, Duration::ZERO), None);
+    }
+
+    #[test]
+    fn wakes_on_the_minute_and_soon_after_sleep() {
+        assert_eq!(
+            until_next_minute(Duration::from_millis(119_250)),
+            Duration::from_millis(750)
+        );
+        assert_eq!(until_next_minute(Duration::from_secs(60)), LONGEST_WAIT);
+    }
+
+    #[test]
+    fn a_missing_output_refuses_every_change() {
+        assert_eq!(
+            change_output(None, 1, |_| unreachable!()),
+            Err(DeviceError::NoOutput)
+        );
+        let reader = Reader(None);
+        assert_eq!(reading::set_volume(&reader, 10), Err(DeviceError::NoOutput));
+        assert_eq!(
+            reading::Reader::set_muted(&reader, true),
+            Err(DeviceError::NoOutput)
+        );
+    }
+}

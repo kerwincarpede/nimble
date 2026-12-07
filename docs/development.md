@@ -144,6 +144,17 @@ Two Cargo features make the test build:
 
 To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and webview profile then stay in there, so deleting the folder removes everything.
 
+### Live device test
+
+Plain `cargo test` skips this test. On Windows or Linux, it prints the clock, battery, sound and keep-awake readings from your computer, then changes the volume, mute and output and puts them back:
+
+```sh
+cd src/nimble
+cargo test --manifest-path src-tauri/Cargo.toml device_readings_live -- --ignored --nocapture
+```
+
+Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long enough to see it in the system's own controls. The output changes only when there are at least two. The keep-awake tests on Linux need `dbus-daemon`. The Windows one skips itself without administrator rights.
+
 ## CI
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every pull request except those that change only the docs site in `src/nimble-docs/`, `docs/` or Markdown, and never publishes anything. Release builds call it through `workflow_call` with a `version` and a draft `release_id` (see [Releases](#releases)); those builds are main's CI.
