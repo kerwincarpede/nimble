@@ -3,6 +3,7 @@ import "../app/settings.css";
 import { Segmented, Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
+import type { Platform } from "../runtime/types";
 import { useToast } from "../app/toast";
 import { remember, remembered } from "../leader/storage";
 import { highlight } from "./api";
@@ -304,6 +305,12 @@ function SupportNote({ support, settings }: { support: HighlightSupport | null; 
   return <p className="msg warn">The focus highlight isn't available on this system.</p>;
 }
 
+const IGNORE_HELP: Record<Platform, string> = {
+  macos: "One per line: a bundle ID, program name or window class. Dialogs and system prompts are always skipped.",
+  windows: "One per line: a program name, such as Code.exe. Dialogs and system prompts are always skipped.",
+  linux: "One per line: a window class. Dialogs and system prompts are always skipped.",
+};
+
 type Part = "presets" | "shape" | "colour" | "effects" | "when";
 
 const PARTS: Part[] = ["presets", "shape", "colour", "effects", "when"];
@@ -525,7 +532,7 @@ export default function FocusSettings() {
           </Toggle>
           <div className="focus-toggle focus-wide">
             <b>Skip these apps</b>
-            <p>One per line: a bundle ID, program name or window class. Dialogs and system prompts are always skipped.</p>
+            <p>{IGNORE_HELP[platform]}</p>
             <textarea
               aria-label="Skip these apps"
               rows={2}

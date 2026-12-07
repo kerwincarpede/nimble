@@ -1,13 +1,10 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 mod model;
-#[cfg(any(target_os = "macos", test))]
 mod providers;
-#[cfg(any(target_os = "macos", test))]
 mod schedule;
 mod state;
 mod view;
-#[cfg(target_os = "macos")]
 mod worker;
 
 use serde::{Deserialize, Serialize};
@@ -94,7 +91,6 @@ pub enum AiUsageDisplay {
     ByProvider,
 }
 
-#[cfg(target_os = "macos")]
 const WIDGET: &str = "ai";
 
 #[tauri::command]
