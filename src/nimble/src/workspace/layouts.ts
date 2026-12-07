@@ -226,26 +226,21 @@ export function previewWindows(layout: SavedLayout, live: WorkspaceDisplay[]) {
   };
 }
 
-export function promoteDisplay(placement: Placement | undefined, anchor: string, display: { id: string; name: string }, known: { id: string; name: string }[]): Pick<Placement, "displayId" | "preferredDisplays"> {
+function promoteDisplay(placement: Placement | undefined, anchor: string, display: { id: string; name: string }): Pick<Placement, "displayId" | "preferredDisplays"> {
   const chosen = displayPreference(display.id, display.name);
-  return {
-    displayId: anchor,
-    preferredDisplays: [
-      chosen,
-      ...preferredDisplays(placement).filter((preference) => {
-        if (sameDisplayPreference(chosen, preference)) return false;
-        return resolvePreferredDisplay(preference, known)?.id !== display.id;
-      }),
-    ],
-  };
+  const nameKey = chosen.name && monitorNameKey(chosen.name);
+  const alternatives = preferredDisplays(placement).filter(({ id, name }) => {
+    const sameName = (name && monitorNameKey(name)) === nameKey;
+    if (id === chosen.id && (sameName || !placement?.preferredDisplays?.length)) return false;
+    return !(anchor !== chosen.id && id === anchor && nameKey && sameName);
+  });
+  return { displayId: anchor, preferredDisplays: [chosen, ...alternatives] };
 }
 
 export function chooseSetupDisplay(layout: SavedLayout, live: WorkspaceDisplay[], id: string, placement?: Placement): Pick<Placement, "displayId" | "preferredDisplays"> {
   const matched = matchSetupDisplays(layout, live);
-  const savedDisplay = (id: string) => ({ id, name: savedDisplayName(layout, id) ?? id });
-  const display = matched.get(id) ?? savedDisplay(id);
-  const known = [...live, ...layout.displays.filter((id) => !matched.has(id)).map(savedDisplay)];
-  return promoteDisplay(placement, id, display, known);
+  const display = matched.get(id) ?? { id, name: savedDisplayName(layout, id) ?? id };
+  return promoteDisplay(placement, id, display);
 }
 
 function captureSetupIndex(layouts: SavedLayout[], platform: Platform, displays: WorkspaceDisplay[]): number {
@@ -253,10 +248,9 @@ function captureSetupIndex(layouts: SavedLayout[], platform: Platform, displays:
   const complete = displays.length > 0 && displays.every(({ workArea }) => validWorkArea(workArea));
   const available = layouts.map((layout, index) => ({ layout, index }))
     .filter(({ layout }) => layout.platform === platform && layout.displays.length === displays.length);
-  const exact = available.filter(({ layout }) => sameTopology(layout.displays, liveIds));
-  const candidates = complete ? (exact.length ? exact : available).filter(({ layout }) =>
-    setupGeometry(layout, matchSetupDisplays(layout, displays), displays.length) === SetupGeometry.Same,
-  ) : exact;
+  const candidates = available.filter(({ layout }) => complete
+    ? setupGeometry(layout, matchSetupDisplays(layout, displays), displays.length) === SetupGeometry.Same
+    : sameTopology(layout.displays, liveIds));
   const selected = closestSetup(candidates.map(({ layout }) => layout), displays);
   return selected === null ? -1 : candidates[selected].index;
 }
@@ -605,7 +599,7 @@ function captureDestination(layout: SavedLayout, displays: WorkspaceDisplay[]) {
   const savedIds = new Map([...matched].map(([saved, display]) => [display.id, saved]));
   const byId = new Map(displays.map((display) => [display.id, display]));
   return (id: string, placement?: Placement) => promoteDisplay(
-    placement, savedIds.get(id) ?? id, byId.get(id) ?? { id, name: id }, displays,
+    placement, savedIds.get(id) ?? id, byId.get(id) ?? { id, name: id },
   );
 }
 

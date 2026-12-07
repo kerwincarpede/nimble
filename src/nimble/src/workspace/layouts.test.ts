@@ -12,6 +12,7 @@ import {
   clampRect,
   connectedSetup,
   closestSetup,
+  chooseSetupDisplay,
   matchSetupDisplays,
   previewWindows,
   resolvePreferredDisplay,
@@ -510,6 +511,45 @@ describe("named display preferences", () => {
     });
     expect(next.layouts?.[0].placements[1]).toEqual(profile.layouts[0].placements[1]);
     expect(placeFromWindows(profile, "linux", translated, windows).layouts).toHaveLength(1);
+  });
+
+  it("preserves an unplugged same-model alternative when promoting the connected display", () => {
+    const right = { ...desk, id: "right" };
+    const setup = connectedSetup("linux", [desk, right]);
+    const first = { name: desk.name, id: desk.id };
+    const second = { name: right.name, id: right.id };
+    const spare = { id: "HDMI-2" };
+    const slot = { id: "keep", itemId: "editor", title: "Notes", displayId: desk.id, rect,
+      preferredDisplays: [second, spare, first] };
+    expect(chooseSetupDisplay(setup, [desk], desk.id, slot).preferredDisplays).toEqual([first, second, spare]);
+
+    const laptopSetup = connectedSetup("linux", [desk]);
+    const profile = { ...profileWithApp(), layouts: [{ ...laptopSetup, placements: [slot] }] };
+    const windows = [openWindow("w1", { title: "Notes", displayId: desk.id })];
+    const captured = mergeCapturedWindows(profile, { available: true, reason: null, displays: [desk], windows }, new Set(["w1"]), "linux", false);
+    for (const layouts of [captured.layouts!, placeFromWindows(profile, "linux", [desk], windows).layouts]) {
+      expect(layouts[0].placements[0].preferredDisplays).toEqual([first, second, spare]);
+    }
+  });
+
+  it("recaptures into the matching recovered geometry instead of a mismatched exact topology", () => {
+    const slot = { id: "keep", itemId: "editor", title: "Notes", displayId: "old", rect,
+      preferredDisplays: [{ name: desk.name, id: "old" }, { id: laptop.id }] };
+    const landscape = { ...saved, displayWorkAreas: { [laptop.id]: laptop.workArea, old: desk.workArea }, placements: [slot] };
+    const portrait = connectedSetup("linux", [laptop, { ...current, workArea: {
+      ...current.workArea, width: current.workArea.height, height: current.workArea.width,
+    } }]);
+    const profile = { ...profileWithApp(), layouts: [portrait, landscape] };
+    const displays = [laptop, current];
+    const windows = [openWindow("w1", { title: "Notes", displayId: current.id })];
+    expect(closestSetup(profile.layouts, displays)).toBe(0);
+    const captured = mergeCapturedWindows(profile, { available: true, reason: null, displays, windows }, new Set(["w1"]), "linux", false);
+    for (const layouts of [captured.layouts!, placeFromWindows(profile, "linux", displays, windows).layouts]) {
+      expect(layouts).toHaveLength(2);
+      expect(layouts[0]).toBe(portrait);
+      expect(layouts[1].placements[0]).toMatchObject({ id: "keep", displayId: "old",
+        preferredDisplays: [{ name: desk.name, id: current.id }, { id: laptop.id }] });
+    }
   });
 
   it("ranks measured geometry after topology and prefers legacy geometry over a known mismatch", () => {
