@@ -489,7 +489,7 @@ function Bar() {
     );
 
     const floatingBench = (workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent) && benchNotch.shown ? (
-      <div className="bar-bench-floating" data-open={String(benchNotch.open)}>
+      <div className="bar-bench-floating">
         <NotchBenchProgress
           bench={benchNotch.shown}
           open={benchNotch.open}
