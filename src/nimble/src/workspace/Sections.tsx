@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
@@ -10,7 +12,7 @@ import { keyText } from "../leader/menuKeys";
 import { activityText, when } from "./activity";
 import { workspace, type ActivityEntry, type Profile } from "./api";
 
-export function Activity({ profileId, version }: { profileId: string; version: number }) {
+export function Activity({ profileId, profileName, version, onClose }: { profileId: string; profileName: string; version: number; onClose: () => void }) {
   const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
   useEffect(() => {
     let current = true;
@@ -21,26 +23,29 @@ export function Activity({ profileId, version }: { profileId: string; version: n
       current = false;
     };
   }, [profileId, version]);
-  return (
-    <section aria-label="Recent runs">
-      <h3>Recent runs</h3>
-      {entries?.length ? (
-        <ul className="bench-acts">
-          {entries.slice(0, 4).map((entry) => {
-            const { text, tone } = activityText(entry);
-            return (
-              <li key={entry.at}>
-                <span className={`d ${tone}`} />
-                <b>{when(entry.at)}</b>
-                <span>{text}</span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="bench-help">Not run yet. Launches, switches and rearranges show up here.</p>
-      )}
-    </section>
+  return createPortal(
+    <Dialog title="Recent runs" eyebrow={profileName} className="bench-history-dialog" onClose={onClose}>
+      <div className="dlg-body" aria-live="polite">
+        {entries?.length ? (
+          <ol className="bench-acts">
+            {entries.map((entry, index) => {
+              const { text, tone } = activityText(entry);
+              return (
+                <li key={`${entry.at}-${index}`}>
+                  <span className={`d ${tone}`} />
+                  <b>{when(entry.at)}</b>
+                  <span>{text}</span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : entries === null ? (
+          <p className="bench-help">Loading recent runs…</p>
+        ) : (
+          <p className="bench-help">Not run yet. Launches, switches and rearranges show up here.</p>
+        )}
+      </div>
+    </Dialog>, document.body,
   );
 }
 

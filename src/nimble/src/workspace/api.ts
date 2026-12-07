@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { WorkspaceLayout } from "../live-workspaces/api";
 import type { Action, AppId, CommandSpec, Platform } from "../runtime/types";
 
 export interface RelativeRect {
@@ -8,11 +9,17 @@ export interface RelativeRect {
   height: number;
 }
 
+export interface PreferredDisplay {
+  name?: string;
+  id?: string;
+}
+
 export interface Placement {
   id: string;
   itemId: string;
   title: string;
-  displayId: string;
+  displayId?: string;
+  preferredDisplays?: PreferredDisplay[];
   rect: RelativeRect;
   desk?: string | null;
 }
@@ -21,6 +28,7 @@ export interface SavedLayout {
   platform: Platform;
   displays: string[];
   displayNames?: Record<string, string>;
+  displayWorkAreas?: Record<string, DisplayRect>;
   placements: Placement[];
 }
 
@@ -50,6 +58,8 @@ export interface Displays {
 
 export type GlyphShape = "ring" | "square" | "tri" | "diamond" | "bars" | "cross";
 
+export type WorkspaceLayoutChoice = WorkspaceLayout | "unchanged";
+
 export interface Profile {
   id: string;
   name: string;
@@ -61,7 +71,8 @@ export interface Profile {
   landingDesk?: string | null;
   rerunOnSwitch?: string[];
   disabledItems?: string[];
-  workspaceLayout?: "tiles" | "accordion" | "zones" | null;
+  workspaceLayout?: WorkspaceLayout | null;
+  workspaceLayouts?: Record<string, WorkspaceLayoutChoice>;
 }
 
 export interface InstalledApp {
@@ -136,6 +147,7 @@ export interface ActivityEntry {
   total: number;
   done: number;
   note: string | null;
+  displayFallback?: string;
 }
 
 export interface WorkspaceConfig {

@@ -68,7 +68,7 @@ function wrap(children: ReactNode, { host = { platform: "macos", wayland: false 
 }
 
 describe("Activity", () => {
-  it("shows the last four runs with their outcome", async () => {
+  it("shows all retained runs with their outcome", async () => {
     const at = new Date(2026, 10, 3, 9, 12).getTime();
     const entries: ActivityEntry[] = [
       { at, mode: "activate", state: "finished", total: 3, done: 2, note: "Slack is not installed" },
@@ -78,14 +78,16 @@ describe("Activity", () => {
       { at: at - 4, mode: "activate", state: "finished", total: 1, done: 1, note: null },
     ];
     const calls = mockCommands({ workspace_request: () => entries });
-    render(<Activity profileId="work" version={3} />);
-    const section = screen.getByRole("region", { name: "Recent runs" });
+    render(<Activity profileId="work" profileName="Client work" version={3} onClose={() => {}} />);
+    const section = screen.getByRole("dialog", { name: "Recent runs" });
     expect(await within(section).findByText("Launched · 2 of 3 ready · Slack is not installed")).toBeInTheDocument();
     expect(within(section).getByText("Cancelled · 1 of 3 done")).toBeInTheDocument();
     expect(within(section).getByText("Windows rearranged")).toBeInTheDocument();
     expect(within(section).getByText("1 window stayed put")).toBeInTheDocument();
-    expect(within(section).queryByText("Launched · 1 of 1 ready")).not.toBeInTheDocument();
-    expect(within(section).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(section).getAllByRole("listitem").map((row) => row.lastElementChild?.textContent)).toEqual([
+      "Launched · 2 of 3 ready · Slack is not installed", "Cancelled · 1 of 3 done", "Windows rearranged",
+      "1 window stayed put", "Launched · 1 of 1 ready",
+    ]);
     expect(calls[0].payload).toEqual({ request: { kind: "activity", profileId: "work" } });
   });
 
@@ -95,7 +97,7 @@ describe("Activity", () => {
         throw new Error("no history");
       },
     });
-    render(<Activity profileId="work" version={0} />);
+    render(<Activity profileId="work" profileName="Client work" version={0} onClose={() => {}} />);
     expect(await screen.findByText("Not run yet. Launches, switches and rearranges show up here.")).toBeInTheDocument();
   });
 });

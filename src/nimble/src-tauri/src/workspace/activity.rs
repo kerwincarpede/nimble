@@ -33,6 +33,12 @@ pub(super) struct ActivityEntry {
     pub(super) total: usize,
     pub(super) done: usize,
     pub(super) note: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "displayFallback"
+    )]
+    pub(super) display_fallback: Option<String>,
 }
 
 pub(super) fn now() -> u64 {
@@ -88,6 +94,7 @@ mod tests {
             total: 3,
             done: 3,
             note: None,
+            display_fallback: None,
         }
     }
 

@@ -60,6 +60,14 @@ describe("activityText", () => {
     expect(activityText(entry({}))).toEqual({ text: "Launched · 4 of 4 ready", tone: "" });
   });
 
+  it("keeps successful display fallback information on Launch and Rearrange", () => {
+    const displayFallback = "Placed 1 window. 1 went to another display because the first preference was unavailable.";
+    expect(activityText(entry({ mode: "restore", displayFallback }))).toEqual({ text: displayFallback, tone: "info" });
+    expect(activityText(entry({ displayFallback, note: "Slack was already running." }))).toEqual({
+      text: `Launched · 4 of 4 ready · Slack was already running. · ${displayFallback}`, tone: "info",
+    });
+  });
+
   it("warns about a shortfall and informs about reused apps", () => {
     expect(activityText(entry({ done: 3, note: "Figma failed." }))).toEqual({ text: "Launched · 3 of 4 ready · Figma failed.", tone: "warn" });
     expect(activityText(entry({ note: "Slack was already running." }))).toEqual({

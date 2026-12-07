@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { choose } from "../test/choose";
-import { PlacementDestination, WorkspacePicker } from "./Destinations";
+import { DisplayPreferences, PlacementDestination, WorkspacePicker } from "./Destinations";
 import type { Placement, SavedLayout } from "./api";
 
 const placement: Placement = { id: "p", itemId: "app", title: "Code", displayId: "gone", desk: "old", rect: { x: 0, y: 0, width: 50, height: 100 } };
@@ -25,24 +25,49 @@ describe("workspace destinations", () => {
     expect(picker).toHaveTextContent("Stay where you are");
   });
 
-  it("reports disconnected displays and changes only the chosen destination", () => {
+  it("keeps the legacy ID until preferences are edited and only patches the chosen destination", () => {
     const change = vi.fn();
-    render(<PlacementDestination placement={placement} layout={layout} displays={{ platform: "macos", wayland: false, unavailable: null, displays: [{ id: "live", name: "Laptop", primary: true, workArea: { x: 0, y: 0, width: 1000, height: 800 } }] }} names={["Code"]} onChange={change} />);
-    expect(screen.getByText("Display “Office” is disconnected.")).toBeInTheDocument();
+    render(<PlacementDestination placement={placement} layout={layout} displays={{ platform: "macos", wayland: false, unavailable: null, displays: [{ id: "live", name: "Laptop", primary: true, workArea: { x: 0, y: 0, width: 1000, height: 800 } }] }} names={["Code"]} onChange={change} onRemove={() => {}} />);
+    expect(within(screen.getByRole("group", { name: "Preferred displays" })).getByText("Office")).toBeInTheDocument();
     choose(screen.getByLabelText("Workspace"), "Code");
     expect(change).toHaveBeenLastCalledWith({ desk: "Code" });
     choose(screen.getByLabelText("Workspace"), "No Workspace");
     expect(change).toHaveBeenLastCalledWith({ desk: null });
-    choose(screen.getByLabelText("Display"), "Laptop");
-    expect(change).toHaveBeenLastCalledWith({ displayId: "live" });
+    choose(screen.getByLabelText("Add preferred display"), "Laptop");
+    expect(change).toHaveBeenLastCalledWith({ preferredDisplays: [{ id: "gone" }, { name: "Laptop", id: "live" }] });
+  });
+
+  it("adds an offline name, moves it ahead of the legacy ID and removes each preference", () => {
+    const change = vi.fn();
+    function Harness() {
+      const [saved, setSaved] = useState<Placement | undefined>(placement);
+      return <DisplayPreferences layout={layout} displays={null} placement={saved} onChange={(preferredDisplays) => {
+        change(preferredDisplays);
+        setSaved(preferredDisplays.length ? { ...placement, preferredDisplays } : undefined);
+      }} />;
+    }
+    render(<Harness />);
+    const preferences = screen.getByRole("group", { name: "Preferred displays" });
+    choose(within(preferences).getByLabelText("Add preferred display"), "Enter a display name…");
+    const name = within(preferences).getByRole("textbox", { name: "Display name" });
+    expect(name).toHaveFocus();
+    fireEvent.change(name, { target: { value: "  HISENSE  " } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(change).toHaveBeenLastCalledWith([{ id: "gone" }, { name: "HISENSE" }]);
+    fireEvent.click(within(preferences).getByRole("button", { name: "Move HISENSE up" }));
+    expect(change).toHaveBeenLastCalledWith([{ name: "HISENSE" }, { id: "gone" }]);
+    fireEvent.click(within(preferences).getByRole("button", { name: "Remove Office" }));
+    fireEvent.click(within(preferences).getByRole("button", { name: "Remove HISENSE" }));
+    expect(change).toHaveBeenLastCalledWith([]);
+    expect(within(preferences).getByText("Wherever the app opens it")).toBeInTheDocument();
   });
 
   it("keeps targets when names or displays are unavailable and does not diagnose another platform", () => {
-    const { rerender } = render(<PlacementDestination placement={placement} layout={layout} displays={null} names={null} onChange={() => {}} />);
+    const { rerender } = render(<PlacementDestination placement={placement} layout={layout} displays={null} names={null} onChange={() => {}} onRemove={() => {}} />);
     expect(screen.getByText(/Workspace names are unavailable/)).toBeInTheDocument();
     expect(screen.queryByText(/disconnected/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Workspace")).toHaveTextContent("old");
-    rerender(<PlacementDestination placement={{ ...placement, desk: null }} layout={layout} displays={{ platform: "windows", displays: [], wayland: false, unavailable: null }} names={[]} onChange={() => {}} />);
+    rerender(<PlacementDestination placement={{ ...placement, desk: null }} layout={layout} displays={{ platform: "windows", displays: [], wayland: false, unavailable: null }} names={[]} onChange={() => {}} onRemove={() => {}} />);
     expect(screen.queryByText(/disconnected/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Workspace")).toHaveTextContent("No Workspace");
   });

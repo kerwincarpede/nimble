@@ -57,7 +57,9 @@
 .sysbar { position: absolute; left: 0; right: 0; top: 0; height: 6%; background: var(--screen-bar); }
 .canvas[data-platform="windows"] .sysbar { top: auto; bottom: 0; height: 8%; }
 .wa { position: absolute; left: 0; right: 0; top: 6%; bottom: 0; }
-.wa[role="button"] { cursor: crosshair; }
+.arrange-display-button { position: absolute; inset: 0; width: 100%; border: 0; background: none; cursor: crosshair; }
+.arrange-display-button:disabled { cursor: default; }
+.arrange-display-button:focus-visible { outline-offset: -3px; }
 .canvas[data-platform="windows"] .wa { top: 0; bottom: 8%; }
 .dname { position: absolute; left: 6px; bottom: 5px; font-family: var(--mono); font-size: 10px; color: var(--ink-2); background: var(--surface); padding: 1px 5px; border-radius: 4px; pointer-events: none; opacity: 0.9; }
 .canvas[data-platform="windows"] .dname { bottom: calc(8% + 5px); }
@@ -149,3 +151,9 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: .75rem;
 }
+
+.display-preferences { display: grid; gap: 4px; margin: 0; padding-inline-start: 22px; }
+.display-preferences li { padding-inline: 2px 4px; min-width: 0; }
+.display-preferences li > span { overflow-wrap: anywhere; }
+.display-preference-actions { display: inline-flex; gap: 2px; margin-inline-start: 4px; vertical-align: middle; }
+.display-preference-actions .icon-btn { width: 26px; height: 26px; }

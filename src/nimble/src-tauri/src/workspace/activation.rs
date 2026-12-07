@@ -125,8 +125,7 @@ impl Activation {
             let mut seen = Vec::new();
             for placement in &item.placements {
                 let message = match placement {
-                    PlacementResult::Fallback { message }
-                    | PlacementResult::Unjoined { message, .. }
+                    PlacementResult::Unjoined { message, .. }
                         if self.mode != ActivationMode::Activate =>
                     {
                         Some(message)
@@ -190,6 +189,17 @@ impl Activation {
 }
 
 impl Activation {
+    fn display_fallback(&self) -> Option<&str> {
+        let Some(LayoutOutcome::Restored { message }) = &self.layout else {
+            return None;
+        };
+        self.items
+            .iter()
+            .flat_map(|item| &item.placements)
+            .any(|placement| matches!(placement, PlacementResult::Fallback { .. }))
+            .then_some(message)
+    }
+
     pub(super) fn activity(&self, at: u64) -> Option<ActivityEntry> {
         let state = match self.state {
             ActivationState::Finished => ActivityState::Finished,
@@ -217,6 +227,7 @@ impl Activation {
             total: self.items.len(),
             done,
             note: self.shortfall().or_else(|| self.reused()),
+            display_fallback: self.display_fallback().map(str::to_owned),
         })
     }
 
@@ -404,7 +415,8 @@ fn build_bench_progress(
                     })
             })
         })
-        .or(layout_message);
+        .or(layout_message)
+        .or_else(|| activation.display_fallback().map(str::to_owned));
     (
         BenchProgress {
             id: activation.id,
@@ -1464,6 +1476,7 @@ mod tests {
             id: id.into(),
             item_id: "editor".into(),
             title: "".into(),
+            preferred_displays: Vec::new(),
             display_id: "A".into(),
             rect: RelativeRect {
                 x: 0,
@@ -1563,6 +1576,7 @@ mod tests {
             color: None,
             glyph: None,
             workspace_layout: None,
+            workspace_layouts: Default::default(),
             landing_desk: None,
             rerun_on_switch: Vec::new(),
             disabled_items: Vec::new(),
@@ -2007,10 +2021,12 @@ mod tests {
             platform: Platform::Linux,
             displays: vec!["DP-1".into()],
             display_names: BTreeMap::new(),
+            display_work_areas: Default::default(),
             placements: vec![Placement {
                 id: "p1".into(),
                 item_id: "Browser".into(),
                 title: String::new(),
+                preferred_displays: Vec::new(),
                 display_id: "DP-1".into(),
                 rect: RelativeRect {
                     x: 0,
@@ -2167,6 +2183,7 @@ mod tests {
             id: format!("{item_id}-{display_id}"),
             item_id: item_id.into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: display_id.into(),
             rect: RelativeRect {
                 x: 0,
@@ -2182,12 +2199,14 @@ mod tests {
                 platform: Platform::Linux,
                 displays: vec!["eDP-1".into()],
                 display_names: BTreeMap::new(),
+                display_work_areas: Default::default(),
                 placements: vec![placement("Editor", "eDP-1")],
             },
             SavedLayout {
                 platform: Platform::Linux,
                 displays: vec!["DP-1".into()],
                 display_names: BTreeMap::new(),
+                display_work_areas: Default::default(),
                 placements: vec![placement("Browser", "DP-1")],
             },
         ];
@@ -2321,6 +2340,7 @@ mod tests {
             id: "editor-desk".into(),
             item_id: "Editor".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "DP-1".into(),
             rect: RelativeRect {
                 x: 0,
@@ -2584,6 +2604,7 @@ mod tests {
             id: "p1".into(),
             item_id: "Editor".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "DP-1".into(),
             rect: RelativeRect {
                 x: 0,
@@ -2836,6 +2857,50 @@ mod tests {
         assert_eq!(
             snap.detail.as_deref(),
             Some("WinOnly: unavailable on this platform")
+        );
+    }
+
+    #[test]
+    fn bench_snapshot_and_history_include_a_successful_display_fallback() {
+        let activations = Activations::default();
+        let mut bench = profile();
+        bench.items.truncate(1);
+        let (run, generation) = activations.start_restore_run(&bench, &bench.items).unwrap();
+        let outcome = "Placed 1 window. 1 went to another display because the first preference was unavailable.";
+        let finished = activations
+            .execute_run_with_progress(
+                run.id,
+                generation,
+                &bench.items,
+                |_| {
+                    (
+                        ItemResult::Completed,
+                        vec![PlacementResult::Fallback {
+                            message: "Preferred display unavailable. Window restored on Laptop."
+                                .into(),
+                        }],
+                    )
+                },
+                |_, _| {
+                    Some(LayoutOutcome::Restored {
+                        message: outcome.into(),
+                    })
+                },
+                || {},
+            )
+            .unwrap();
+        let (snapshot, _) = activations.bench_snapshot().unwrap();
+        assert_eq!(snapshot.state, BenchState::Finished);
+        assert_eq!(snapshot.unplaced, 0);
+        assert!(!snapshot.layout_issue);
+        assert_eq!(snapshot.detail.as_deref(), Some(outcome));
+        assert_eq!(finished.shortfall(), None);
+        let history = finished.activity(42).unwrap();
+        assert_eq!(history.note, None);
+        assert_eq!(history.display_fallback.as_deref(), Some(outcome));
+        assert_eq!(
+            serde_json::to_value(history).unwrap()["displayFallback"],
+            outcome
         );
     }
 
