@@ -9,7 +9,7 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, WINDOW_NAMES, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -19,18 +19,6 @@ function cellId(cell: KeyCell): string {
   if (cell.kind === "window") return `window:${cell.command}`;
   return "workspace" in cell ? `${cell.kind}:${cell.workspace}` : cell.kind;
 }
-
-const WINDOW_NAMES: Record<WindowCommand, string> = {
-  "focus left": "Focus left", "focus down": "Focus down", "focus up": "Focus up", "focus right": "Focus right",
-  "move left": "Move left", "move down": "Move down", "move up": "Move up", "move right": "Move right",
-  "join left": "Join left", "join down": "Join down", "join up": "Join up", "join right": "Join right",
-  previous: "Previous window", next: "Next window", "resize shrink": "Shrink", "resize grow": "Grow",
-  "choose-layout": "Choose Workspace layout", "cycle-layout": "Cycle Workspace layout",
-  balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
-  "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
-  "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
-  "toggle-nimble": "Show or hide Nimble",
-};
 
 const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   previous: "In layout order", next: "In layout order", "resize shrink": "By 50 points", "resize grow": "By 50 points",

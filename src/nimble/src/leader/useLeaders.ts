@@ -4,7 +4,7 @@ import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
 import { leader, TRIGGER_STATUS_EVENT } from "./api";
 import type { LeaderConfig, LeaderStatus } from "./types";
 
-function stable(value: unknown): string {
+export function stable(value: unknown): string {
   return JSON.stringify(value, (_, inner: unknown) =>
     inner && typeof inner === "object" && !Array.isArray(inner)
       ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))

@@ -1,61 +1,177 @@
-import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Segmented } from "../app/controls";
-import Dialog from "../app/Dialog";
+import { Icon } from "../app/icons";
 import { keyLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
-import { useToast } from "../app/toast";
-import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
-import { shortChord, workspaceLayer } from "../live-workspaces/keyBindings";
-import type { TilingSettings, WorkspaceModifier } from "../live-workspaces/tiling";
-import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
+import { liveWorkspaces } from "../live-workspaces/api";
+import { parseDesk, shortChord, WINDOW_COMMANDS, WINDOW_NAMES, type DeskBinding } from "../live-workspaces/keyBindings";
+import type { ShortcutValue } from "../live-workspaces/tiling";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import { leader as request } from "./api";
 import { ItemSettings } from "./Inspector";
 import KeyboardMap from "./KeyboardMap";
-import { insertAt, itemAt, newItem, removeAt, updateAt, type Kind } from "./keymap";
+import { KINDS, type Kind } from "./keymap";
+import MenuTree from "./MenuTree";
 import { itemsAt } from "./navigation";
 import { recordedKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader } from "./types";
-import { changeWorkspaceModifier, itemKeyProblem, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, withWorkspaceLayer, workspaceBindings, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME } from "./workspaceLayerModel";
+import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
+import { deskCommand, DESK_ACTIONS, physicalMenuKey, shortcutName, windowCommandOf, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, type WorkspaceBinding } from "./workspaceLayerModel";
 
-export interface WorkspaceLayerDraft {
-  settings: TilingSettings;
-  folder: string;
-  revision: string;
+function editorLeader({ layer }: WorkspaceLayerEditor): Leader {
+  return {
+    id: WORKSPACE_LAYER_ID, name: WORKSPACE_LAYER_NAME, items: layer.items,
+    trigger: { key: layer.modifier, mode: "shortcut", holdMs: DEFAULT_HOLD_MS },
+    helpMode: "delayed", helpDelayMs: DEFAULT_HELP_DELAY_MS,
+  };
 }
-
-export type WorkspaceLayerDraftState = [WorkspaceLayerDraft | null, Dispatch<SetStateAction<WorkspaceLayerDraft | null>>];
-
-const MODIFIER_CODES: Record<string, WorkspaceModifier> = {
-  AltLeft: "Alt", AltRight: "Alt", ControlLeft: "Control", ControlRight: "Control", MetaLeft: "Super", MetaRight: "Super",
-};
 
 function stopRecording() {
   void liveWorkspaces({ kind: "recordKeys", recording: false }).catch(() => {});
   void request({ kind: "recordTrigger", enabled: false }).catch(() => {});
 }
 
-export default function WorkspaceLayerPage({ leaders, workspaces, draftState }: {
-  leaders: Leader[];
-  workspaces: ReturnType<typeof useWorkspaceSnapshot>;
-  draftState: WorkspaceLayerDraftState;
-}) {
+export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: WorkspaceLayerEditor; leaders: Leader[]; onEditKey: () => void }) {
+  const { platform } = useHost();
+  const { snapshot, layer, path, shifted, problem, error, saveError, incomplete, goTo } = editor;
+
+  useEffect(() => {
+    if (!path.length) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.key !== "Backspace" || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      event.preventDefault();
+      goTo(path.slice(0, -1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (platform !== "macos") return <p className="sub">Workspace shortcuts run on macOS. Other Leader Cuts work here as usual.</p>;
+  if (!snapshot) return <p role={editor.loadError ? "alert" : "status"}>{editor.loadError ?? "Loading Workspace shortcuts…"}</p>;
+  const leader = editorLeader(editor);
+  const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete ? `Not saved: ${incomplete}` : null);
+  return (
+    <>
+      {warning && <p role="alert" className="msg bad">{warning}</p>}
+      {snapshot.status.shortcutError && <p role="status" className="msg">{snapshot.status.shortcutError}</p>}
+      <KeyboardMap
+        leader={shifted ? { ...leader, items: [] } : leader}
+        leaders={leaders}
+        path={path}
+        selectedKey={editor.selectedKey}
+        adding={editor.adding}
+        direction={editor.direction}
+        direct={new Map(editor.board.map(({ key, label, name }) => [key, { label, name }]))}
+        directOnly={shifted}
+        allowAdd={!problem}
+        tools={
+          <div className="row layer-controls">
+            <Segmented<"primary" | "shift"> label="Show Workspace shortcuts" value={shifted ? "shift" : "primary"} size="sm" onChange={(next) => editor.show(next === "shift")}
+              options={[{ value: "primary", label: modifierLabel(layer.modifier, platform) }, { value: "shift", label: modifierLabel(`${layer.modifier}+Shift`, platform) }]} />
+            {editor.unsaved && <>
+              {!editor.autosave && <button type="button" className="btn ink sm" disabled={!!problem || !!incomplete || editor.saving} title={incomplete ?? undefined} onClick={() => void editor.save()}>Save Workspace shortcuts</button>}
+              <button type="button" className="btn ghost sm" disabled={editor.saving} onClick={editor.discard}>Discard changes</button>
+            </>}
+            {!layer.enabled && <span className="small">The Workspace key is off. <button type="button" className="link-btn" onClick={onEditKey}>Edit Workspace key</button></span>}
+          </div>
+        }
+        onPath={goTo}
+        onOpen={(key) => goTo([...path, key])}
+        onSelect={(key) => {
+          const binding = editor.board.find((entry) => entry.key === key);
+          if (binding) editor.selectShortcut(binding.chord);
+          else editor.selectItem([...path, key]);
+        }}
+        onFree={editor.setAdding}
+        onAdd={editor.addItem}
+        onAddDirect={path.length ? undefined : editor.addShortcut}
+        clipboard={editor.clipboard}
+        copied={editor.copiedShortcut === null ? null : { label: shortcutName(editor.copiedShortcut), kind: "workspace" }}
+        onCopy={(key) => editor.copy(key)}
+        onCut={(key) => editor.copy(key, true)}
+        onPaste={editor.paste}
+        onDelete={editor.remove}
+        onMoveKey={problem ? undefined : editor.moveKey}
+      />
+    </>
+  );
+}
+
+function ShortcutList({ title, bindings, editor }: { title: string; bindings: WorkspaceBinding[]; editor: WorkspaceLayerEditor }) {
+  const { platform } = useHost();
+  if (!bindings.length) return null;
+  return (
+    <ul aria-label={title}>
+      {bindings.map(({ chord, name }) => (
+        <li key={chord}>
+          <div className={`node layer-node${editor.binding?.chord === chord ? " sel" : ""}`} onClick={() => editor.selectShortcut(chord)}>
+            <kbd className="kc sm">{keyLabel(chord, platform)}</kbd>
+            <span className="node-ic ty-workspace"><Icon name="tiles" /></span>
+            <button type="button" className="node-label" aria-current={editor.binding?.chord === chord || undefined}>{name}</button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function WorkspaceTree({ editor, onEditKey }: { editor: WorkspaceLayerEditor; onEditKey: () => void }) {
   const { platform } = useHost();
   const { profiles } = useWorkspaces();
-  const toast = useToast();
-  const mac = platform === "macos";
-  const { snapshot, error: loadError, accept } = workspaces;
-  const [draft, setDraft] = draftState;
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [path, setPath] = useState<string[]>([]);
-  const [itemPath, setItemPath] = useState<string[] | null>(null);
-  const [adding, setAdding] = useState<string | null>(null);
-  const [mapping, setMapping] = useState<"primary" | "shift">("primary");
-  const [directKey, setDirectKey] = useState<string | null>(null);
-  const [recording, setRecording] = useState<"modifier" | "chord" | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const { layer, bindings } = editor;
+  const others = bindings.filter(({ grouped }) => !grouped);
+  return (
+    <>
+      <div className="tree-head"><p className="engrave">{WORKSPACE_LAYER_NAME}<span className="count">{bindings.length + layer.items.length}</span></p></div>
+      <MenuTree
+        leader={editorLeader(editor)}
+        profiles={profiles}
+        selected={editor.itemPath}
+        collapsed={collapsed}
+        root={{
+          cap: modifierLabel(layer.modifier, platform), name: "Workspace key",
+          help: layer.enabled ? `Hold ${modifierLabel(layer.modifier, platform)} and press a key below.` : "Off. Choose it to turn it back on.",
+        }}
+        onSelect={(next) => (next === "root" ? onEditKey() : editor.selectItem(next))}
+        onMove={editor.moveItem}
+        onToggle={(next) => setCollapsed((before) => {
+          const after = new Set(before);
+          const id = JSON.stringify(next);
+          if (!after.delete(id)) after.add(id);
+          return after;
+        })}
+      >
+        <ShortcutList title="Keys on this map" bindings={bindings.filter(({ grouped }) => grouped)} editor={editor} />
+      </MenuTree>
+      {others.length > 0 && <div className="tree">
+        <p className="engrave">Other shortcuts</p>
+        <ShortcutList title="Other shortcuts" bindings={others} editor={editor} />
+      </div>}
+    </>
+  );
+}
+
+function actionValue(value: ShortcutValue): string {
+  if (typeof value !== "string") return "run";
+  const desk = parseDesk(value);
+  if (desk) return `desk:${desk.verb}`;
+  const command = windowCommandOf(value);
+  return command ? `window:${command}` : "other";
+}
+
+function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; editor: WorkspaceLayerEditor }) {
+  const { platform } = useHost();
+  const ids = useId();
+  const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const { setError, settings, snapshot } = editor;
+  const { chord, value } = binding;
+  const desk = typeof value === "string" ? parseDesk(value) : null;
+  const action = actionValue(value);
+  const names = snapshot?.workspaces.map(({ name }) => name) ?? [];
+  const known = !desk?.workspace || names.includes(desk.workspace);
 
   useEffect(() => {
     if (!recording) return;
@@ -67,195 +183,120 @@ export default function WorkspaceLayerPage({ leaders, workspaces, draftState }: 
       if (gone) return;
       if (results.some(({ status }) => status === "rejected")) {
         setError("Could not pause shortcuts for recording. Try again.");
-        setRecording(null);
+        setRecording(false);
       } else setReady(true);
     });
-    const timer = window.setTimeout(() => setRecording(null), 14_000);
+    const timer = window.setTimeout(() => setRecording(false), 14_000);
     return () => {
       gone = true;
       window.clearTimeout(timer);
       void started.then(stopRecording);
     };
-  }, [recording]);
+  }, [recording, setError]);
 
-  if (!mac) return <p className="sub">Workspace shortcuts run on macOS. Other Leader Cuts work here as usual.</p>;
-  if (!snapshot) return <p role={loadError ? "alert" : "status"}>{loadError ?? "Loading Workspace shortcuts…"}</p>;
-  const settings = draft?.settings ?? snapshot.tiling ?? {};
-  const layer = workspaceLayer(settings);
-  const allBindings = workspaceBindings(settings);
-  const boardBindings = allBindings.filter(({ grouped, shifted }) => grouped && shifted === (mapping === "shift"));
-  const otherBindings = allBindings.filter(({ grouped }) => !grouped);
-  const direct = allBindings.find(({ chord }) => chord === directKey);
-  const item = itemPath && itemAt(layer.items, itemPath);
-  const editor: Leader = {
-    id: WORKSPACE_LAYER_ID, name: WORKSPACE_LAYER_NAME, items: mapping === "shift" ? [] : layer.items,
-    trigger: { key: layer.modifier, mode: "shortcut", holdMs: DEFAULT_HOLD_MS },
-    helpMode: "delayed", helpDelayMs: DEFAULT_HELP_DELAY_MS,
-  };
-  const folderChanged = !!draft && draft.folder !== snapshot.folder;
-  const problem = loadError ?? snapshot.problem ?? (folderChanged ? "The configuration folder changed. Discard these edits before changing Workspace shortcuts here." : null);
-  const blocked = !!problem || saving;
-  const reset = resetting ? restoreWorkspaceDefaults(settings, snapshot.workspaces.map(({ name }) => name), snapshot.leaderKeys) : null;
-
-  const change = (next: TilingSettings) => {
-    setError(null);
-    setDraft({ settings: next, folder: snapshot.folder, revision: draft?.revision ?? snapshot.revision });
-  };
-  const changeItems = (items: Leader["items"]) => change(withWorkspaceLayer(settings, { ...layer, items }));
-  const updateDirect = (original: string, chord: string | null) => {
-    const result = rebindWorkspaceShortcut(settings, original, chord, snapshot.leaderKeys);
-    if ("problem" in result) setError(result.problem);
-    else {
-      change(result.settings);
-      setDirectKey(chord);
-    }
-  };
-  const startRecording = (kind: "modifier" | "chord") => {
-    setError(null);
-    setReady(false);
-    setRecording(kind);
-  };
-  const record = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const record = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!recording) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    if (event.key === "Escape") return setRecording(null);
-    if (!ready) return;
-    if (recording === "modifier") {
-      const modifier = MODIFIER_CODES[event.code];
-      if (!modifier) return setError("Press Option, Control or Command. Esc cancels.");
-      setRecording(null);
-      if (modifier === layer.modifier) return;
-      const result = changeWorkspaceModifier(settings, modifier, snapshot.leaderKeys);
-      if ("problem" in result) setError(result.problem);
-      else change(result.settings);
-    } else if (direct) {
-      const chord = recordedKey(event, "shortcut");
-      if (!chord) return;
-      setRecording(null);
-      updateDirect(direct.chord, shortChord(chord));
-    }
+    if (event.key === "Escape") return setRecording(false);
+    const recorded = ready && recordedKey(event, "shortcut");
+    if (!recorded) return;
+    setRecording(false);
+    editor.rebind(chord, shortChord(recorded));
   };
-  const choosePath = (next: string[]) => {
-    setPath(next);
-    setAdding(null);
-    setItemPath(null);
-  };
-  const save = async () => {
-    if (!draft) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const { revision } = await saveTiling(draft.settings, draft.revision, true);
-      accept({ ...snapshot, revision, tiling: draft.settings });
-      setDraft(null);
-      toast("Workspace shortcuts saved.");
-    } catch (failure) {
-      setError(String(failure));
-    } finally {
-      setSaving(false);
-    }
+  const choose = (next: string) => {
+    const [type, rest] = [next.split(":")[0], next.slice(next.indexOf(":") + 1)];
+    if (type === "desk") {
+      const verb = rest as DeskBinding["verb"];
+      editor.setShortcut(chord, deskCommand(settings, verb, desk?.workspace ?? names[0] ?? "", value));
+    } else if (type === "window") editor.setShortcut(chord, rest);
+    else if (type === "run") editor.setShortcut(chord, { run: "" });
+    else if (type === "kind") editor.convert(chord, binding.key, rest as Kind);
   };
 
   return (
     <>
-      <div className="map-head">
-        <div className="map-title">
-          <h2>{WORKSPACE_LAYER_NAME}</h2>
-          <p className="sub">Hold {modifierLabel(layer.modifier, platform)} and press a key. Workspace actions need window management; other actions can run while it’s paused.</p>
-        </div>
-        <label className="row tight"><input type="checkbox" checked={layer.enabled} disabled={blocked} onChange={(event) => change(withWorkspaceLayer(settings, { ...layer, enabled: event.target.checked }))} /> Enable Workspace shortcuts</label>
-      </div>
-      <div className="row layer-controls">
-        <button type="button" className={`btn${recording === "modifier" ? " listening" : ""}`} disabled={blocked} onClick={() => startRecording("modifier")} onKeyDown={record} onBlur={() => setRecording(null)}>
-          {recording === "modifier" ? "Press Option, Control or Command…" : <>Change modifier <kbd className="kc xs">{modifierLabel(layer.modifier, platform)}</kbd></>}
+      <div className="insp-key">
+        <button type="button" className={`kc lg${recording ? " listening" : ""}`} aria-label={recording ? "Press keys…" : `Change shortcut ${keyLabel(chord, platform)}`}
+          onClick={() => {
+            setError(null);
+            setReady(false);
+            setRecording(true);
+          }} onKeyDown={record} onBlur={() => setRecording(false)}>
+          {recording ? "…" : keyLabel(chord, platform)}
         </button>
-        <button type="button" className="btn" disabled={blocked || !!recording} onClick={() => setResetting(true)}>Restore Workspace defaults…</button>
-        {draft && <>
-          <button type="button" className="btn ink" disabled={blocked || !!recording} onClick={() => void save()}>Save Workspace shortcuts</button>
-          <button type="button" className="btn ghost" disabled={saving || !!recording} onClick={() => { setDraft(null); setError(null); choosePath([]); }}>Discard changes</button>
-        </>}
+        <div>
+          <b>Shortcut</b>
+          <small>{recording ? "Press the new shortcut. Esc to stop." : "Click it, then press a new shortcut"}</small>
+        </div>
       </div>
-      {problem && <p role="alert" className="msg bad">{problem}</p>}
-      {error && !direct && !item && <p role="alert" className="msg bad">{error}</p>}
-      {snapshot.status.shortcutError && <p role="status" className="msg">{snapshot.status.shortcutError}</p>}
-      <Segmented<"primary" | "shift"> label="Show Workspace shortcuts" value={mapping} size="sm" onChange={(next) => { setMapping(next); choosePath([]); }}
-        options={[{ value: "primary", label: modifierLabel(layer.modifier, platform) }, { value: "shift", label: modifierLabel(`${layer.modifier}+Shift`, platform) }]} />
-      <KeyboardMap leader={editor} leaders={leaders} path={path} selectedKey={itemPath?.[itemPath.length - 1] ?? direct?.key ?? null} adding={adding} direction={0}
-        direct={new Map(path.length ? [] : boardBindings.map(({ key, label }) => [key, label]))}
-        allowAdd={mapping === "primary" && !blocked} onPath={choosePath} onOpen={(key) => choosePath([...path, key])}
-        onSelect={(key) => {
-          setError(null);
-          setAdding(null);
-          const binding = !path.length && boardBindings.find((entry) => entry.key === key);
-          if (binding) setDirectKey(binding.chord);
-          else setItemPath([...path, key]);
-        }}
-        onFree={setAdding}
-        onAdd={(key: string, kind: Kind) => {
-          if (!path.length) {
-            const problem = itemKeyProblem(settings, key, snapshot.leaderKeys, layer.items);
-            if (problem) { setAdding(null); return setError(problem); }
-          }
-          changeItems(insertAt(layer.items, path, newItem(kind, key, platform)));
-          setAdding(null);
-          setItemPath([...path, key]);
-        }} />
-      {otherBindings.length > 0 && <div className="layer-other">
-        <h3>Other Workspace shortcuts</h3>
-        <p className="sub">These use other modifiers, so changing or turning off this layer leaves them alone.</p>
-        <div className="row layer-controls">{otherBindings.map(({ chord, label }) => (
-          <button key={chord} type="button" className="btn" onClick={() => { setError(null); setDirectKey(chord); }}>
-            <kbd className="kc xs">{keyLabel(chord, platform)}</kbd> {label}
-          </button>
-        ))}</div>
-      </div>}
-      {direct && <Dialog title={direct.label} eyebrow={WORKSPACE_LAYER_NAME} onClose={() => { setDirectKey(null); setRecording(null); setError(null); }}>
-        <div className="dlg-body">
-          <button type="button" aria-label={recording ? "Press keys…" : `Change shortcut ${keyLabel(direct.chord, platform)}`} data-autofocus className={`kc lg${recording ? " listening" : ""}`} disabled={blocked} onClick={() => startRecording("chord")} onKeyDown={record} onBlur={() => setRecording(null)}>
-            {recording ? "Press keys…" : keyLabel(direct.chord, platform)}
-          </button>
-          <p className="sub">Choose the key, then press the new shortcut. Esc cancels.</p>
-          {error && <p role="alert" className="msg bad">{error}</p>}
-          <button type="button" className="btn ghost danger" disabled={blocked} onClick={() => updateDirect(direct.chord, null)}>Clear shortcut</button>
+      <div className="field">
+        <label htmlFor={`${ids}-does`}>Does</label>
+        <select id={`${ids}-does`} value={action} onChange={(event) => choose(event.target.value)}>
+          {action === "other" && <option value="other">{binding.name}</option>}
+          <optgroup label="Workspaces">
+            {DESK_ACTIONS.map(({ verb, name, named }) => <option key={verb} value={`desk:${verb}`} disabled={named && !names.length && !desk?.workspace}>{name}</option>)}
+          </optgroup>
+          <optgroup label="Windows">
+            {WINDOW_COMMANDS.map((command) => <option key={command} value={`window:${command}`}>{WINDOW_NAMES[command]}</option>)}
+          </optgroup>
+          {binding.grouped && !binding.shifted ? (
+            <optgroup label="Actions">
+              {action === "run" && <option value="run">Run shell command</option>}
+              {KINDS.map(({ kind, does }) => <option key={kind} value={`kind:${kind}`}>{does}</option>)}
+            </optgroup>
+          ) : <optgroup label="Actions"><option value="run">Run shell command</option></optgroup>}
+        </select>
+      </div>
+      {desk?.workspace && (
+        <div className="field">
+          <label htmlFor={`${ids}-workspace`}>Workspace</label>
+          <select id={`${ids}-workspace`} value={desk.workspace} onChange={(event) => editor.setShortcut(chord, deskCommand(settings, desk.verb, event.target.value, value))}>
+            {!known && <option value={desk.workspace}>{desk.workspace} (missing)</option>}
+            {names.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
         </div>
-      </Dialog>}
-      {item && itemPath && <Dialog title="Edit shortcut" eyebrow={WORKSPACE_LAYER_NAME} onClose={() => { setError(null); setItemPath(null); }}>
-        <div className="dlg-body layer-item">
-          {error && <p role="alert" className="msg bad">{error}</p>}
-          <fieldset disabled={blocked}>
-            <ItemSettings key={itemPath.join(" ")} item={item} path={itemPath} leader={editor} profiles={profiles} siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
-              physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
-              onChange={(next) => {
-                if (next.key !== item.key) {
-                  const problem = itemPath.length === 1
-                    ? itemKeyProblem(settings, next.key, snapshot.leaderKeys, layer.items.filter((other) => other !== item))
-                    : (itemsAt(layer.items, itemPath.slice(0, -1)) ?? []).some(({ key }) => key === next.key) ? "Another item in this menu already uses this key." : null;
-                  if (problem) return setError(problem);
-                }
-                changeItems(updateAt(layer.items, itemPath, next));
-                setItemPath([...itemPath.slice(0, -1), next.key]);
-              }}
-              onDelete={() => { changeItems(removeAt(layer.items, itemPath)[0]); setItemPath(null); }}
-              onOpen={() => choosePath(itemPath)} />
-          </fieldset>
+      )}
+      {typeof value !== "string" && (
+        <div className="field">
+          <label htmlFor={`${ids}-run`}>Command</label>
+          <input id={`${ids}-run`} type="text" className="mono" value={value.run} autoComplete="off" spellCheck={false} aria-invalid={!value.run.trim()} onChange={(event) => editor.setShortcut(chord, { run: event.target.value })} />
         </div>
-      </Dialog>}
-      {reset && <Dialog title="Restore Workspace defaults?" onClose={() => setResetting(false)} footer={
-        <>
-          <button type="button" className="btn ghost" onClick={() => setResetting(false)}>Cancel</button>
-          {"settings" in reset && <button type="button" className="btn ink" onClick={() => { change(reset.settings); choosePath([]); setResetting(false); }}>Restore defaults</button>}
-        </>
-      }>
-        <div className="dlg-body">
-          <p>This turns the layer on with Option and restores the suggested Workspace keys. Custom actions and other direct shortcuts stay.</p>
-          {"problem" in reset ? <p role="alert">{reset.problem}</p> : !!reset.skipped?.length && <>
-            <p>These keys are already taken and won’t change:</p>
-            <ul>{reset.skipped.map((reason) => <li key={reason}>{reason}</li>)}</ul>
-          </>}
-        </div>
-      </Dialog>}
+      )}
+      <div className="insp-foot">
+        <span />
+        <button type="button" className="btn sm ghost danger" onClick={() => editor.removeShortcut(chord)}><Icon name="trash" />Delete</button>
+      </div>
     </>
+  );
+}
+
+export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor }) {
+  const { profiles } = useWorkspaces();
+  const { binding, item, itemPath, layer } = editor;
+  return (
+    <fieldset className="layer-fields" disabled={!!editor.problem}>
+      {binding ? <ShortcutSettings key={binding.chord} binding={binding} editor={editor} /> : item && itemPath ? (
+        <ItemSettings
+          key={itemPath.join(" ")}
+          item={item}
+          path={itemPath}
+          leader={editorLeader(editor)}
+          profiles={profiles}
+          siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
+          physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
+          onChange={(next) => editor.updateItem(itemPath, item, next)}
+          onDelete={() => editor.removeItem(itemPath)}
+          onOpen={() => editor.goTo(itemPath)}
+        />
+      ) : (
+        <div className="insp-ph">
+          <Icon name="key" />
+          <b>Pick a key</b>
+          <span>Choose a coloured key on the map or in the list to change it. A dashed key adds something new.</span>
+        </div>
+      )}
+    </fieldset>
   );
 }

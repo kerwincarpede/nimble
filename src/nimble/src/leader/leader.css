@@ -8,8 +8,9 @@
 .lc-centre { padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lc-centre > * { flex: none; }
 .layer-controls { flex-wrap: wrap; }
-.layer-other h3 { margin: 0; }
-.layer-item fieldset { display: grid; gap: 12px; margin: 0; padding: 0; min-width: 0; border: 0; }
+.node.layer-node { grid-template-columns: auto 18px minmax(0, 1fr); }
+.layer-node .kc { min-width: 54px; }
+.layer-fields { display: grid; gap: 14px; margin: 0; padding: 0; min-width: 0; border: 0; }
 .lc-bottom { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 9px var(--panel-width, minmax(0, 1fr)); }
 .lc-bottom.folded { grid-template-columns: minmax(0, 1fr) 44px; }
 .lc-tree { overflow: auto; padding: 16px 20px 28px; min-width: 0; display: flex; flex-direction: column; gap: 10px; transition: padding-bottom var(--d3) var(--ease); }
@@ -81,6 +82,7 @@
 .ty-launch, .ty-switch, .ty-back { --tc: var(--ty-launch); }
 .ty-rearrange, .ty-reapply { --tc: var(--ty-rearrange); }
 .ty-menu { --tc: var(--ty-menu); }
+.ty-workspace { --tc: var(--ty-workspace); }
 .kbwrap { container-type: inline-size; position: relative; }
 .lc { --map-chrome: 215px; }
 .kbmap { --fit-w: calc((100cqw - 38px) / var(--cols)); --fit-h: calc((var(--map-room, 100000px) - var(--map-chrome)) / var(--rows)); --p: max(24px, min(76px, var(--fit-h), max(38px, var(--fit-w)))); overflow-x: auto; overscroll-behavior-x: contain; min-width: 0; --gap: max(3px, calc(var(--p) * 0.1)); --u: calc(var(--p) - var(--gap)); display: grid; gap: 7px; padding: 24px 18px 18px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); transition: border-color var(--d2) var(--ease); }
@@ -99,7 +101,8 @@
 .kbmap:has(.kk.lifted) .kk { cursor: grabbing; }
 .kk-ghost { --u: 52px; position: fixed; z-index: 30; width: var(--u); height: var(--u); margin: calc(var(--u) / -2) 0 0 calc(var(--u) / -2); pointer-events: none; border-radius: 10px; border: 1px solid color-mix(in oklab, var(--tc) 45%, var(--key-line)); background: color-mix(in oklab, var(--tc) 17%, var(--key-top)); box-shadow: var(--pop); transform: rotate(-3deg); }
 .kbrow.other { padding-top: 6px; border-top: 1px dashed var(--line-2); align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); flex-wrap: wrap; }
-.kk { --tc: var(--ink-3); width: var(--u); height: var(--u); flex: none; position: relative; border-radius: calc(var(--u) * 0.2); border: 1px solid var(--key-line); background: var(--key-top); box-shadow: 0 3px 0 var(--key-edge), 0 4px 6px -4px var(--key-shade); padding: 0; transition: transform var(--d1) var(--ease), box-shadow var(--d1) var(--ease), background var(--d2), opacity 200ms var(--ease); }
+:where(.kk) { --tc: var(--ink-3); }
+.kk { width: var(--u); height: var(--u); flex: none; position: relative; border-radius: calc(var(--u) * 0.2); border: 1px solid var(--key-line); background: var(--key-top); box-shadow: 0 3px 0 var(--key-edge), 0 4px 6px -4px var(--key-shade); padding: 0; transition: transform var(--d1) var(--ease), box-shadow var(--d1) var(--ease), background var(--d2), opacity 200ms var(--ease); }
 .kbmap.enter .kk { animation: tile-in var(--d3) var(--ease) both; animation-delay: calc(var(--i, 0) * 5ms); }
 
 .kk.wide { width: calc(var(--u) * 1.7); }

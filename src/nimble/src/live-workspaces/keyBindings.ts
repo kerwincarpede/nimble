@@ -16,6 +16,18 @@ export const WINDOW_COMMANDS = [
 ] as const;
 export type WindowCommand = typeof WINDOW_COMMANDS[number];
 
+export const WINDOW_NAMES: Record<WindowCommand, string> = {
+  "focus left": "Focus left", "focus down": "Focus down", "focus up": "Focus up", "focus right": "Focus right",
+  "move left": "Move left", "move down": "Move down", "move up": "Move up", "move right": "Move right",
+  "join left": "Join left", "join down": "Join down", "join up": "Join up", "join right": "Join right",
+  previous: "Previous window", next: "Next window", "resize shrink": "Shrink", "resize grow": "Grow",
+  "choose-layout": "Choose Workspace layout", "cycle-layout": "Cycle Workspace layout",
+  balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
+  "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
+  "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
+  "toggle-nimble": "Show or hide Nimble",
+};
+
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";
   verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "move-all-then-switch";

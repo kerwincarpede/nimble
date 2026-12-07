@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assess, workspaceLayer } from "../live-workspaces/keyBindings";
 import type { TilingSettings } from "../live-workspaces/tiling";
-import { changeWorkspaceModifier, itemKeyProblem, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, workspaceBindings } from "./workspaceLayerModel";
+import { changeWorkspaceModifier, deskCommand, freeKeyProblem, itemKeyProblem, moveWorkspaceKey, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, setShortcut, shortcutName, workspaceBindings } from "./workspaceLayerModel";
 
 const configured: TilingSettings = { shortcuts: {
   direct: {
@@ -24,6 +24,7 @@ describe("Workspace shortcut layer", () => {
     expect(workspaceBindings(configured)).toMatchObject([
       { key: "2", grouped: true, shifted: false },
       { key: "2", grouped: true, shifted: true },
+      { key: "j", grouped: true, workspace: false, name: "Focus down" },
       { key: "9", grouped: false },
       { key: ".", grouped: true },
     ]);
@@ -92,5 +93,32 @@ describe("Workspace shortcut layer", () => {
     });
     expect(result).toMatchObject({ skipped: [expect.stringContaining("Main")] });
     expect(workspaceLayer(settings(result))).toEqual({ enabled: true, modifier: "Alt", items: workspaceLayer(configured).items });
+  });
+
+  it("moves keys to free places and swaps shortcuts with actions", () => {
+    const moved = settings(moveWorkspaceKey(configured, "2", ",", false, []));
+    expect(direct(moved)).toMatchObject({ "Alt+Comma": "workspace-switch Mail", "Alt+Shift+2": "workspace-send-and-follow Mail" });
+    const swapped = settings(moveWorkspaceKey(configured, "t", "j", false, []));
+    expect(direct(swapped)).toMatchObject({ "Alt+T": "focus down" });
+    expect(workspaceLayer(swapped).items).toMatchObject([{ key: "j", label: "Tools" }]);
+    const shifted = settings(moveWorkspaceKey(configured, "2", "t", true, []));
+    expect(direct(shifted)).toMatchObject({ "Alt+Shift+T": "workspace-send-and-follow Mail", "Option+Digit2": "workspace-switch Mail" });
+    expect(workspaceLayer(shifted).items).toMatchObject([{ key: "t" }]);
+    expect(moveWorkspaceKey(configured, "2", "l", false, [{ name: "Launcher", key: "Alt+L" }])).toEqual({ problem: "Launcher in Leader Cuts already uses this key." });
+    expect(freeKeyProblem(configured, "2", true, [])).toBe("Another direct shortcut already uses this key.");
+    expect(freeKeyProblem(configured, "Escape", true, [])).toMatch("Choose an unshifted letter");
+  });
+
+  it("names every action and keeps a command's prefix and wrapping", () => {
+    expect(["workspace-switch Mail", "desk-send Mail", "workspace-send-and-follow Mail", "workspace-move-all-then-switch Mail", "workspace-back", "resize grow", "reload", { run: "date" }, { run: "" }].map(shortcutName)).toEqual([
+      "Switch to Mail", "Send window to Mail", "Send window to Mail and follow", "Move all windows to Mail", "Last Workspace", "Grow", "Reloads tiling.toml", "Run date", "Run a command",
+    ]);
+    const labels = workspaceBindings({ shortcuts: { direct: { "Alt+1": "desk-send Mail", "Alt+2": "workspace-move-all-then-switch Mail", "Alt+3": { run: "date" }, "Alt+4": "workspace-switch Mail" } } }).map(({ label }) => label);
+    expect(labels).toEqual(["Send to Mail", "All to Mail", "date", "Mail"]);
+    expect(deskCommand({}, "next", "")).toBe("workspace-next --no-wrap");
+    expect(deskCommand({}, "next", "", "desk-previous")).toBe("desk-next");
+    expect(deskCommand({}, "back", "")).toBe("workspace-back");
+    expect(deskCommand({}, "send", "Mail", "desk-switch Code")).toBe("desk-send Mail");
+    expect(direct(setShortcut(configured, "Alt+J", null))).not.toHaveProperty("Alt+J");
   });
 });

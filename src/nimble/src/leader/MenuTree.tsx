@@ -25,6 +25,8 @@ interface Props {
   onToggle: (path: string[]) => void;
   onMove: (from: string[], to: Drop) => void;
   hyperKey?: string;
+  root?: { cap: string; name: string; help: string };
+  children?: ReactNode;
 }
 
 function meta(item: MenuItem, platform: Parameters<typeof kindOf>[1], profiles: Profile[]): string {
@@ -37,7 +39,7 @@ function meta(item: MenuItem, platform: Parameters<typeof kindOf>[1], profiles: 
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((key, i) => b[i] === key);
 
-export default function MenuTree({ leader, profiles, selected, collapsed, onSelect, onToggle, onMove, hyperKey }: Props) {
+export default function MenuTree({ leader, profiles, selected, collapsed, onSelect, onToggle, onMove, hyperKey, root: rootNode, children }: Props) {
   const { platform } = useHost();
   const root = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string[]; drop: Drop | null } | null>(null);
@@ -139,18 +141,19 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
         {leader.trigger.mode === "hyper" ? (
           <kbd className="kc sm hyper-keycap root-key"><HyperMark size={14} />{hyperKey ?? "Hyper"}</kbd>
         ) : (
-          <kbd className={`kc sm root-key${leader.trigger.key ? "" : " empty"}`}>{leader.trigger.key ? keyLabel(leader.trigger.key, platform) : "—"}</kbd>
+          <kbd className={`kc sm root-key${leader.trigger.key ? "" : " empty"}`}>{rootNode?.cap ?? (leader.trigger.key ? keyLabel(leader.trigger.key, platform) : "—")}</kbd>
         )}
         <span className="root-txt">
           <button type="button" className="node-label" aria-current={selected === "root" || undefined} onClick={(e) => {
             e.stopPropagation();
             onSelect("root");
           }}>
-            {leader.trigger.mode === "hyper" ? "Hyper key" : "Leader key"}
+            {rootNode?.name ?? (leader.trigger.mode === "hyper" ? "Hyper key" : "Leader key")}
           </button>
-          <small>{triggerHelp(leader.trigger, platform, hyperKey)}</small>
+          <small>{rootNode?.help ?? triggerHelp(leader.trigger, platform, hyperKey)}</small>
         </span>
       </div>
+      {children}
       <Branch items={leader.items} parent={[]} render={rows} />
     </div>
   );

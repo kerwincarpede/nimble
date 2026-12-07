@@ -22,12 +22,14 @@ import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
 import { itemsAt } from "./navigation";
 import { capsLockTapStatusProblem, conflicts, countItems, leaderSummary, triggerPhrase } from "./triggers";
-import { canonicalLeader, newLeader, type Leader, type MenuItem } from "./types";
+import { canonicalLeader, HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
 import SaveStatus from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
 import FileText from "../app/FileText";
-import WorkspaceLayerPage, { type WorkspaceLayerDraft, type WorkspaceLayerDraftState } from "./WorkspaceLayerPage";
+import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
+import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
+import { useWorkspaceLayerEditor, type WorkspaceLayerDraft, type WorkspaceLayerDraftState } from "./useWorkspaceLayerEditor";
 import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME } from "./workspaceLayerModel";
 import "./leader.css";
 
@@ -54,7 +56,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const localWorkspaceDraft = useState<WorkspaceLayerDraft | null>(null);
   const workspaceDraft = workspaceLayerDraft ?? localWorkspaceDraft;
   const workspaces = useWorkspaceSnapshot(platform === "macos");
-  const layer = workspaceLayer(workspaceDraft[0]?.settings ?? workspaces.snapshot?.tiling ?? {});
+  const layerEditor = useWorkspaceLayerEditor(workspaces, workspaceDraft);
+  const layer = layerEditor.layer;
   const layerActive = !!workspaces.snapshot && workspaceLayer(workspaces.snapshot.tiling ?? {}).enabled && !workspaces.snapshot.status.shortcutError;
   const showingWorkspaceLayer = leaderId === WORKSPACE_LAYER_ID;
   const [selected, setSelected] = useState<string[] | "root">(focus?.keys ?? "root");
@@ -65,6 +68,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ mode: "add" | "edit"; leader: Leader; focus: "name" | "key" } | null>(null);
   const [hyperOpen, setHyperOpen] = useState(false);
+  const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
   const addRoot = useRef<HTMLDivElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
@@ -136,7 +140,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (hyperLeader) {
       chooseLeader(hyperLeader.id);
     } else {
-      const next = newLeader("Hyper shortcuts", { key: "Hyper", mode: "hyper" });
+      const next = newLeader(HYPER_LEADER_NAME, { key: "Hyper", mode: "hyper" });
       edit({ leaders: [...leaders, next] });
       chooseLeader(next.id);
     }
@@ -302,9 +306,12 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
             <li className={`ldr-row${showingWorkspaceLayer ? " on" : ""}`}>
               <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
                 <kbd className="kc sm">{platform === "macos" ? `${modifierLabel(layer.modifier, platform)}${layer.modifier === "Alt" ? " (opt)" : ""}` : <Icon name="key" />}</kbd>
-                <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{workspaceDraft[0] ? "Unsaved changes" : "Built in"}</small></span>
+                <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{layerEditor.unsaved ? "Unsaved changes" : layer.enabled ? "Built in" : "Off"}</small></span>
                 <span className={`live${layerActive ? "" : " off"}`} />
               </button>
+              {workspaces.snapshot && <button type="button" className="icon-btn ldr-edit" aria-label="Edit Workspace key" title="Edit Workspace key" onClick={() => setWorkspaceKeyOpen(true)}>
+                <Icon name="gear" />
+              </button>}
             </li>
             {leaders.map((other, i) => {
               const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status);
@@ -314,7 +321,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                   <button type="button" className={`ldr${!showingWorkspaceLayer && other.id === leader?.id ? " sel" : ""}`} aria-current={!showingWorkspaceLayer && other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
                     <kbd className={`kc sm${other.trigger.mode === "hyper" ? " hyper-keycap" : other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? <><HyperMark size={14} />{hyperCap}</> : other.trigger.key ? keycapLabel(other.trigger.key, platform) : "—"}</kbd>
                     <span className="ldr-txt">
-                      <b>{other.name || "Unnamed"}</b>
+                      <b>{leaderName(other) || "Unnamed"}</b>
                       {other.description?.trim() && (
                         <span className="ldr-desc" title={other.description.trim()}>{other.description.trim()}</span>
                       )}
@@ -353,10 +360,10 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
             })}
             {hyperConfigured && !hyperLeader && (
               <li className="ldr-row">
-                <button type="button" className="ldr" aria-label="Hyper shortcuts, no shortcuts yet. Click to assign keys." onClick={chooseHyper}>
+                <button type="button" className="ldr" aria-label="Hyper Key, no shortcuts yet. Click to assign keys." onClick={chooseHyper}>
                   <kbd className="kc sm hyper-keycap"><HyperMark size={14} />{hyperCap}</kbd>
                   <span className="ldr-txt">
-                    <b>Hyper shortcuts</b>
+                    <b>{HYPER_LEADER_NAME}</b>
                     <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(0)}</small>
                     {hyperKey?.attention && <span className="ldr-desc ldr-warn">{hyperKey.attention}</span>}
                   </span>
@@ -380,7 +387,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
         </aside>
       } second={
         <section className="lc-centre" aria-label="Keyboard map">
-          {showingWorkspaceLayer ? <WorkspaceLayerPage leaders={leaders} workspaces={workspaces} draftState={workspaceDraft} /> : leader ? (
+          {showingWorkspaceLayer ? <WorkspaceMap editor={layerEditor} leaders={leaders} onEditKey={() => setWorkspaceKeyOpen(true)} /> : leader ? (
             <KeyboardMap
               leader={leader}
               leaders={leaders}
@@ -412,12 +419,19 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           )}
         </section>
       } />
-      {leader && !showingWorkspaceLayer && <BandSplit band={band} />}
+      {(showingWorkspaceLayer ? workspaces.snapshot : leader) && <BandSplit band={band} />}
+      {showingWorkspaceLayer && workspaces.snapshot && (
+        <PanelRow panel="inspector" first={
+          <section className="lc-tree" aria-label="Menu tree"><WorkspaceTree editor={layerEditor} onEditKey={() => setWorkspaceKeyOpen(true)} /></section>
+        } second={
+          <aside className="lc-insp" aria-label="Inspector"><WorkspaceInspector editor={layerEditor} /></aside>
+        } />
+      )}
       {leader && !showingWorkspaceLayer && (
         <PanelRow panel="inspector" first={
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">
-              <p className="engrave">{leader.name}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
+              <p className="engrave">{leaderName(leader)}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
               <div className="add-menu" ref={addRoot}>
                 <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
                   <Icon name="plus" />
@@ -504,6 +518,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           </aside>
         } />
       )}
+      {workspaceKeyOpen && <WorkspaceKeyDialog editor={layerEditor} onApplied={() => { if (!autosave) chooseLeader(WORKSPACE_LAYER_ID); }} onClose={() => setWorkspaceKeyOpen(false)} />}
       {hyperOpen && hyperSupported && status?.hyper && <HyperDialog hyper={status.hyper} nativeInput={status.nativeInput} leaders={leaders} onClose={() => setHyperOpen(false)} />}
       {dialog && (
         <LeaderDialog

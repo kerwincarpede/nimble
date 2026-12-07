@@ -123,3 +123,9 @@ export function newLeader(name: string, trigger: Partial<Trigger> = {}): Leader 
     items: [],
   };
 }
+
+export const HYPER_LEADER_NAME = "Hyper Key";
+
+export function leaderName({ name, trigger }: Pick<Leader, "name" | "trigger">): string {
+  return trigger.mode === "hyper" && name === "Hyper shortcuts" ? HYPER_LEADER_NAME : name;
+}

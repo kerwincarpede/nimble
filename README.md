@@ -27,7 +27,7 @@ Or download the installer for your platform from the [latest release](https://gi
 
 Installed copies check for updates at startup and every six hours, and ask before installing one. Every merge to `main` is also published as an Edge pre-release on the [releases page](https://github.com/kerwincarpede/nimble/releases); to get those as updates, choose **Edge** under **Update channel** in **Settings → Updates**. The toolbar shows the version you're running and its channel.
 
-On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys, reset them to Option, or add other actions to the same keyboard.
+On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys or add other actions to the same keyboard. The gear beside it changes or turns off the Workspace key.
 
 ## Development
 
