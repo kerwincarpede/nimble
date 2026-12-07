@@ -5,6 +5,7 @@ use super::{BusyApp, MemoryApp};
 
 pub(super) type Pid = i32;
 
+#[cfg(any(test, target_os = "macos"))]
 pub(super) struct Process {
     pub parent: Pid,
     pub started: (u64, u64),
@@ -12,14 +13,58 @@ pub(super) struct Process {
     pub memory_bytes: u64,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 pub(super) struct ProcessSample {
     pub time: u64,
     pub processes: HashMap<Pid, Process>,
     pub apps: HashMap<Pid, String>,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(super) struct NamedProcess {
+    pub group_key: String,
+    pub display_name: String,
+    pub started: u64,
+    pub cpu_time: u64,
+    pub memory_bytes: u64,
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(super) struct NamedProcessSample {
+    pub time: u64,
+    pub processes: HashMap<Pid, NamedProcess>,
+}
+
+pub(super) enum ProcessSnapshot {
+    #[cfg(any(test, target_os = "macos"))]
+    Tree(ProcessSample),
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Grouped(NamedProcessSample),
+}
+
+impl ProcessSnapshot {
+    pub(super) fn busiest(&self, before: &Self, cores: usize) -> Option<Vec<BusyApp>> {
+        match (self, before) {
+            #[cfg(any(test, target_os = "macos"))]
+            (Self::Tree(after), Self::Tree(before)) => after.busiest(before, cores),
+            (Self::Grouped(after), Self::Grouped(before)) => after.busiest(before, cores),
+            #[cfg(any(test, target_os = "macos"))]
+            _ => None,
+        }
+    }
+
+    pub(super) fn largest(&self) -> Vec<MemoryApp> {
+        match self {
+            #[cfg(any(test, target_os = "macos"))]
+            Self::Tree(sample) => sample.largest(),
+            Self::Grouped(sample) => sample.largest(),
+        }
+    }
+}
+
 const TOP_APPS: usize = 10;
 
+#[cfg(any(test, target_os = "macos"))]
 impl ProcessSample {
     pub(super) fn busiest(&self, before: &Self, cores: usize) -> Option<Vec<BusyApp>> {
         let capacity = u128::from(self.time.checked_sub(before.time)?) * cores as u128;
@@ -91,6 +136,82 @@ impl ProcessSample {
             pid = process.parent;
         }
         None
+    }
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+impl NamedProcessSample {
+    pub(super) fn busiest(&self, before: &Self, cores: usize) -> Option<Vec<BusyApp>> {
+        let capacity = u128::from(self.time.checked_sub(before.time)?) * cores as u128;
+        if capacity == 0 {
+            return None;
+        }
+
+        let mut groups = HashMap::<&str, (u128, Pid, &str)>::new();
+        for (&pid, process) in &self.processes {
+            let delta = before
+                .processes
+                .get(&pid)
+                .filter(|old| old.started == process.started)
+                .and_then(|old| process.cpu_time.checked_sub(old.cpu_time));
+            if let Some(delta) = delta
+                && delta > 0
+                && !process.display_name.is_empty()
+            {
+                groups
+                    .entry(process.group_key.as_str())
+                    .and_modify(|(total, rep_pid, rep_name)| {
+                        *total += u128::from(delta);
+                        if pid < *rep_pid {
+                            *rep_pid = pid;
+                            *rep_name = process.display_name.as_str();
+                        }
+                    })
+                    .or_insert((u128::from(delta), pid, process.display_name.as_str()));
+            }
+        }
+        let mut ranked: Vec<_> = groups.into_values().collect();
+        ranked.sort_unstable_by_key(|&(time, pid, _)| (Reverse(time), pid));
+        Some(
+            ranked
+                .into_iter()
+                .take(TOP_APPS)
+                .map(|(time, pid, name)| BusyApp {
+                    pid,
+                    name: name.to_owned(),
+                    cpu_tenths: ((1000 * time.min(capacity) + capacity / 2) / capacity) as u16,
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn largest(&self) -> Vec<MemoryApp> {
+        let mut groups = HashMap::<&str, (u64, Pid, &str)>::new();
+        for (&pid, process) in &self.processes {
+            if process.memory_bytes > 0 && !process.display_name.is_empty() {
+                groups
+                    .entry(process.group_key.as_str())
+                    .and_modify(|(total, rep_pid, rep_name)| {
+                        *total = total.saturating_add(process.memory_bytes);
+                        if pid < *rep_pid {
+                            *rep_pid = pid;
+                            *rep_name = process.display_name.as_str();
+                        }
+                    })
+                    .or_insert((process.memory_bytes, pid, process.display_name.as_str()));
+            }
+        }
+        let mut ranked: Vec<_> = groups.into_values().collect();
+        ranked.sort_unstable_by_key(|&(bytes, pid, _)| (Reverse(bytes), pid));
+        ranked
+            .into_iter()
+            .take(TOP_APPS)
+            .map(|(bytes, pid, name)| MemoryApp {
+                pid,
+                name: name.to_owned(),
+                bytes,
+            })
+            .collect()
     }
 }
 
@@ -224,5 +345,89 @@ mod tests {
                 },
             ]
         );
+    }
+
+    fn named(name: &str, started: u64, cpu_time: u64, memory_bytes: u64) -> NamedProcess {
+        NamedProcess {
+            group_key: name.to_ascii_lowercase(),
+            display_name: name.to_owned(),
+            started,
+            cpu_time,
+            memory_bytes,
+        }
+    }
+
+    #[test]
+    fn groups_named_processes_for_cpu_and_ignores_pid_reuse_and_idle() {
+        let before = NamedProcessSample {
+            time: 100,
+            processes: [
+                (10, named("Code", 1, 100, 100)),
+                (20, named("code", 1, 200, 100)),
+                (30, named("firefox", 1, 100, 100)),
+                (40, named("reused", 1, 100, 100)),
+                (50, named("idle", 1, 100, 100)),
+                (60, named("vanished", 1, 100, 100)),
+            ]
+            .into(),
+        };
+        let after = NamedProcessSample {
+            time: 1100,
+            processes: [
+                (10, named("Code", 1, 400, 300)),
+                (20, named("code", 1, 800, 400)),
+                (30, named("firefox", 1, 500, 900)),
+                (40, named("reused", 2, 900, 200)),
+                (50, named("idle", 1, 100, 100)),
+                (70, named("newproc", 5, 900, 200)),
+            ]
+            .into(),
+        };
+
+        let busiest = after.busiest(&before, 10).unwrap();
+        assert_eq!(
+            busiest,
+            [
+                BusyApp {
+                    pid: 10,
+                    name: "Code".into(),
+                    cpu_tenths: 90,
+                },
+                BusyApp {
+                    pid: 30,
+                    name: "firefox".into(),
+                    cpu_tenths: 40,
+                },
+            ]
+        );
+        assert!(after.busiest(&before, 0).is_none());
+        assert!(before.busiest(&after, 10).is_none());
+    }
+
+    #[test]
+    fn groups_named_processes_by_memory_and_caps_at_top_ten() {
+        let mut processes = HashMap::new();
+        processes.insert(2, named("Browser", 1, 0, 300));
+        processes.insert(5, named("browser", 1, 0, 500));
+        processes.insert(9, named("Zero", 1, 0, 0));
+        for index in 0..12 {
+            processes.insert(
+                100 + index,
+                named(&format!("App{index}"), 1, 0, (index as u64 + 1) * 10),
+            );
+        }
+        let sample = NamedProcessSample { time: 0, processes };
+        let largest = sample.largest();
+        assert_eq!(largest.len(), TOP_APPS);
+        assert_eq!(
+            largest[0],
+            MemoryApp {
+                pid: 2,
+                name: "Browser".into(),
+                bytes: 800,
+            }
+        );
+        assert_eq!(largest[1].name, "App11");
+        assert!(largest.iter().all(|app| app.name != "Zero"));
     }
 }

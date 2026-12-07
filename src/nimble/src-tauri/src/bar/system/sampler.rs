@@ -2,7 +2,9 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+#[cfg(any(test, target_os = "macos"))]
 use super::processes::ProcessSample;
+use super::processes::ProcessSnapshot;
 use super::{CoreCounts, Detail, MemoryBreakdown, MemoryReading, Pressure, Reading, Swap};
 
 const HISTORY_LENGTH: usize = 30;
@@ -10,12 +12,47 @@ const INTERVAL: Duration = Duration::from_secs(2);
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const HEADLINE_LIFETIME: Duration = INTERVAL.saturating_mul(2);
 
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Clone, Copy)]
 pub(super) struct CpuTicks {
     pub busy: u32,
     pub idle: u32,
 }
 
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CpuTicks64 {
+    pub id: u32,
+    pub busy: u64,
+    pub idle: u64,
+}
+
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CpuLoads {
+    pub total: Option<u8>,
+    pub cores: Vec<Option<u8>>,
+}
+
+pub(super) enum CpuSample {
+    #[cfg(any(test, target_os = "macos"))]
+    Ticks32(Vec<CpuTicks>),
+    #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+    Ticks64(Vec<CpuTicks64>),
+    #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+    Loads(CpuLoads),
+}
+
+enum CpuBaseline {
+    #[cfg(any(test, target_os = "macos"))]
+    Ticks32(Vec<CpuTicks>),
+    #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+    Ticks64(Vec<CpuTicks64>),
+    #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+    External,
+}
+
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Clone, Copy)]
 pub(super) struct MemoryPages {
     pub internal: u32,
@@ -27,6 +64,14 @@ pub(super) struct MemoryPages {
     pub total_bytes: u64,
 }
 
+pub(super) enum MemorySample {
+    #[cfg(any(test, target_os = "macos"))]
+    Pages(MemoryPages),
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Reading(MemoryReading),
+}
+
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Default)]
 pub(super) struct Sample {
     pub cpu: Option<Vec<CpuTicks>>,
@@ -34,12 +79,46 @@ pub(super) struct Sample {
     pub detail: Option<DetailSample>,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Default)]
 pub(super) struct DetailSample {
     pub core_counts: Option<CoreCounts>,
     pub pressure: Option<Pressure>,
     pub processes: Option<ProcessSample>,
     pub swap: Option<Swap>,
+}
+
+#[derive(Default)]
+pub(super) struct Measurement {
+    pub cpu: Option<CpuSample>,
+    pub memory: Option<MemorySample>,
+    pub detail: Option<DetailMeasurement>,
+}
+
+#[derive(Default)]
+pub(super) struct DetailMeasurement {
+    pub core_counts: Option<CoreCounts>,
+    pub pressure: Option<Pressure>,
+    pub processes: Option<ProcessSnapshot>,
+    pub swap: Option<Swap>,
+    pub system_monitor: Option<String>,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+impl From<Sample> for Measurement {
+    fn from(sample: Sample) -> Self {
+        Self {
+            cpu: sample.cpu.map(CpuSample::Ticks32),
+            memory: sample.memory.map(MemorySample::Pages),
+            detail: sample.detail.map(|detail| DetailMeasurement {
+                core_counts: detail.core_counts,
+                pressure: detail.pressure,
+                processes: detail.processes.map(ProcessSnapshot::Tree),
+                swap: detail.swap,
+                system_monitor: None,
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,8 +135,8 @@ struct State {
     next_sample: Duration,
     detail_open: bool,
     detail_session: u64,
-    previous_cpu: Option<Vec<CpuTicks>>,
-    previous_processes: Option<ProcessSample>,
+    previous_cpu: Option<CpuBaseline>,
+    previous_processes: Option<ProcessSnapshot>,
     revision: u64,
     cpu_percent: Option<u8>,
     memory: Option<(Duration, MemoryReading)>,
@@ -113,46 +192,37 @@ impl State {
         self.cpu_history.iter().map(|(_, percent)| *percent)
     }
 
-    fn record(&mut self, at: Duration, sample: Sample) -> Changes {
+    fn record(&mut self, at: Duration, sample: Measurement) -> Changes {
         let before = self.percentages();
         let memory_before = self.memory.map(|(_, reading)| reading);
         let history_before = self.detail_open.then(|| self.history().collect::<Vec<_>>());
         self.expire(at);
-        let comparable_ticks = self.previous_cpu.as_deref().zip(sample.cpu.as_deref());
-        let cpu_percent = comparable_ticks.and_then(|(before, after)| cpu_load(before, after));
+        let (cpu_percent, core_load, cores, next_baseline) =
+            resolve_cpu(self.previous_cpu.as_ref(), sample.cpu);
         let detail = sample.detail.map(|extra| {
-            let cores = sample.cpu.as_ref().map_or(0, Vec::len);
             let busiest_apps = extra
                 .processes
                 .as_ref()
                 .zip(self.previous_processes.as_ref())
                 .and_then(|(after, before)| after.busiest(before, cores));
-            let largest_apps = extra.processes.as_ref().map(ProcessSample::largest);
+            let largest_apps = extra.processes.as_ref().map(ProcessSnapshot::largest);
             self.previous_processes = extra.processes;
             Detail {
-                core_load: comparable_ticks
-                    .filter(|(before, after)| before.len() == after.len())
-                    .map(|(before, after)| {
-                        before
-                            .iter()
-                            .zip(after)
-                            .map(|(old, new)| old.load(*new))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                core_load,
                 core_counts: extra.core_counts,
-                memory: sample.memory.map(MemoryPages::breakdown),
+                memory: sample.memory.as_ref().and_then(MemorySample::breakdown),
                 pressure: extra.pressure,
                 busiest_apps,
                 largest_apps,
                 swap: extra.swap,
+                system_monitor: extra.system_monitor,
             }
         });
-        self.previous_cpu = sample.cpu;
+        self.previous_cpu = next_baseline;
 
         self.memory = sample
             .memory
-            .and_then(MemoryPages::reading)
+            .and_then(MemorySample::reading)
             .map(|reading| (at, reading));
         if let Some((_, reading)) = self.memory {
             if self.memory_history.len() == HISTORY_LENGTH {
@@ -186,15 +256,86 @@ impl State {
     }
 }
 
+fn resolve_cpu(
+    previous: Option<&CpuBaseline>,
+    sample: Option<CpuSample>,
+) -> (Option<u8>, Vec<Option<u8>>, usize, Option<CpuBaseline>) {
+    match sample {
+        None => (None, Vec::new(), 0, None),
+        #[cfg(any(test, target_os = "macos"))]
+        Some(CpuSample::Ticks32(after)) => {
+            let comparable = match previous {
+                Some(CpuBaseline::Ticks32(before)) => Some((before.as_slice(), after.as_slice())),
+                _ => None,
+            };
+            let cpu_percent = comparable.and_then(|(before, after)| cpu_load(before, after));
+            let core_load = comparable
+                .filter(|(before, after)| before.len() == after.len())
+                .map(|(before, after)| {
+                    before
+                        .iter()
+                        .zip(after)
+                        .map(|(old, new)| old.load(*new))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cores = after.len();
+            (
+                cpu_percent,
+                core_load,
+                cores,
+                Some(CpuBaseline::Ticks32(after)),
+            )
+        }
+        Some(CpuSample::Ticks64(after)) => {
+            let (cpu_percent, core_load) = match previous {
+                Some(CpuBaseline::Ticks64(before)) => cpu_load64(before, &after),
+                _ => (None, Vec::new()),
+            };
+            let cores = after.len();
+            (
+                cpu_percent,
+                core_load,
+                cores,
+                Some(CpuBaseline::Ticks64(after)),
+            )
+        }
+        Some(CpuSample::Loads(loads)) => {
+            let cores = loads.cores.len();
+            let (cpu_percent, core_load) = if matches!(previous, Some(CpuBaseline::External)) {
+                (loads.total, loads.cores)
+            } else {
+                (None, Vec::new())
+            };
+            (cpu_percent, core_load, cores, Some(CpuBaseline::External))
+        }
+    }
+}
+
+impl MemorySample {
+    fn reading(self) -> Option<MemoryReading> {
+        match self {
+            #[cfg(any(test, target_os = "macos"))]
+            Self::Pages(pages) => pages.reading(),
+            Self::Reading(reading) => Some(reading),
+        }
+    }
+
+    fn breakdown(&self) -> Option<MemoryBreakdown> {
+        match self {
+            #[cfg(any(test, target_os = "macos"))]
+            Self::Pages(pages) => Some(pages.breakdown()),
+            Self::Reading(_) => None,
+        }
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
 impl MemoryPages {
     fn reading(self) -> Option<MemoryReading> {
         let used_pages = self.app_pages() + u64::from(self.wired) + u64::from(self.compressed);
         let used_bytes = used_pages * self.page_size;
-        Some(MemoryReading {
-            used_bytes,
-            total_bytes: self.total_bytes,
-            used_percent: rounded_percent(used_bytes, self.total_bytes)?,
-        })
+        memory_reading(used_bytes, self.total_bytes)
     }
 
     fn app_pages(self) -> u64 {
@@ -211,6 +352,15 @@ impl MemoryPages {
     }
 }
 
+pub(super) fn memory_reading(used_bytes: u64, total_bytes: u64) -> Option<MemoryReading> {
+    Some(MemoryReading {
+        used_bytes,
+        total_bytes,
+        used_percent: rounded_percent(used_bytes, total_bytes)?,
+    })
+}
+
+#[cfg(any(test, target_os = "macos"))]
 fn cpu_load(before: &[CpuTicks], after: &[CpuTicks]) -> Option<u8> {
     if before.len() != after.len() {
         return None;
@@ -225,6 +375,7 @@ fn cpu_load(before: &[CpuTicks], after: &[CpuTicks]) -> Option<u8> {
     rounded_percent(busy, busy + idle)
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl CpuTicks {
     fn delta(self, next: Self) -> (u64, u64) {
         (
@@ -239,6 +390,39 @@ impl CpuTicks {
     }
 }
 
+fn cpu_load64(before: &[CpuTicks64], after: &[CpuTicks64]) -> (Option<u8>, Vec<Option<u8>>) {
+    let mut busy = 0u64;
+    let mut idle = 0u64;
+    let mut cores = Vec::with_capacity(after.len());
+    for next in after {
+        let delta = before
+            .binary_search_by_key(&next.id, |core| core.id)
+            .ok()
+            .and_then(|index| before[index].delta(*next));
+        if let Some((core_busy, core_idle)) = delta {
+            busy = busy.saturating_add(core_busy);
+            idle = idle.saturating_add(core_idle);
+            cores.push(rounded_percent(
+                core_busy,
+                core_busy.saturating_add(core_idle),
+            ));
+        } else {
+            cores.push(None);
+        }
+    }
+    (rounded_percent(busy, busy.saturating_add(idle)), cores)
+}
+
+impl CpuTicks64 {
+    fn delta(self, next: Self) -> Option<(u64, u64)> {
+        Some((
+            next.busy.checked_sub(self.busy)?,
+            next.idle.checked_sub(self.idle)?,
+        ))
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
 pub(super) fn pressure_level(level: u32) -> Option<Pressure> {
     match level {
         1 => Some(Pressure::Normal),
@@ -313,7 +497,16 @@ impl Sampler {
         }
     }
 
+    #[cfg(test)]
     fn sample(&self, now: Duration, read: impl FnOnce(bool) -> Sample) -> Option<Changes> {
+        self.sample_measurement(now, |open| read(open).into())
+    }
+
+    pub(super) fn sample_measurement(
+        &self,
+        now: Duration,
+        read: impl FnOnce(bool) -> Measurement,
+    ) -> Option<Changes> {
         let (session, detail_session, detail_open) = {
             let mut state = self.state.lock().unwrap();
             if !state.sample_delay(now)?.is_zero() {
@@ -334,11 +527,10 @@ impl Sampler {
         (changes.cpu || changes.memory || changes.detail).then_some(changes)
     }
 
-    #[cfg(target_os = "macos")]
     fn wait_until_due(&self) {
         let mut state = self.state.lock().unwrap();
         loop {
-            state = match state.sample_delay(super::macos::now()) {
+            state = match state.sample_delay(super::now()) {
                 None => self.wake.wait(state).unwrap(),
                 Some(delay) if delay.is_zero() => return,
                 Some(delay) => self.wake.wait_timeout(state, delay).unwrap().0,
@@ -346,11 +538,10 @@ impl Sampler {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    pub(super) fn run(&self, mut read: impl FnMut(bool) -> Sample, publish: impl Fn(Changes)) {
+    pub(super) fn run(&self, mut read: impl FnMut(bool) -> Measurement, publish: impl Fn(Changes)) {
         loop {
             self.wait_until_due();
-            if let Some(changes) = self.sample(super::macos::now(), &mut read) {
+            if let Some(changes) = self.sample_measurement(super::now(), &mut read) {
                 publish(changes);
             }
         }
@@ -796,5 +987,94 @@ mod tests {
         assert_eq!(reading.detail.unwrap().swap, Some(swap));
         assert_eq!(sampler.current(at(61)).memory_history, [55]);
         assert!(sampler.current(at(63)).memory_history.is_empty());
+    }
+
+    #[test]
+    fn ticks64_computes_total_and_per_core_load_without_breakdown_or_core_counts() {
+        let sampler = Sampler::default();
+        sampler.set_visible(true);
+        sampler.set_detail_open(true);
+        let tick = |id, busy, idle| CpuTicks64 { id, busy, idle };
+        let memory = memory_reading(4_000, 10_000).unwrap();
+        sampler.sample_measurement(at(0), |_| Measurement {
+            cpu: Some(CpuSample::Ticks64(vec![
+                tick(0, 100, 100),
+                tick(1, 50, 150),
+            ])),
+            memory: Some(MemorySample::Reading(memory)),
+            detail: Some(DetailMeasurement {
+                system_monitor: Some("System Monitor".into()),
+                ..DetailMeasurement::default()
+            }),
+        });
+        assert_eq!(sampler.current(at(0)).cpu_percent, None);
+
+        sampler.sample_measurement(at(2), |_| Measurement {
+            cpu: Some(CpuSample::Ticks64(vec![
+                tick(0, 180, 120),
+                tick(1, 70, 230),
+            ])),
+            memory: Some(MemorySample::Reading(memory)),
+            detail: Some(DetailMeasurement {
+                system_monitor: Some("System Monitor".into()),
+                ..DetailMeasurement::default()
+            }),
+        });
+        let reading = sampler.current(at(2));
+        assert_eq!(reading.cpu_percent, Some(50));
+        assert_eq!(reading.memory, Some(memory));
+        let detail = reading.detail.unwrap();
+        assert_eq!(detail.core_load, [Some(80), Some(20)]);
+        assert_eq!(detail.core_counts, None);
+        assert_eq!(detail.memory, None);
+        assert_eq!(detail.pressure, None);
+        assert_eq!(detail.system_monitor.as_deref(), Some("System Monitor"));
+    }
+
+    #[test]
+    fn ticks64_skips_decreasing_counters_and_matches_cores_by_id() {
+        let tick = |id, busy, idle| CpuTicks64 { id, busy, idle };
+        let before = [tick(0, 100, 200), tick(1, 50, 150), tick(2, 100, 100)];
+        let after = [tick(0, 150, 250), tick(1, 60, 149), tick(3, 80, 120)];
+        let (total, cores) = cpu_load64(&before, &after);
+        assert_eq!(total, Some(50));
+        assert_eq!(cores, [Some(50), None, None]);
+
+        let all_decreased = [tick(0, 99, 200), tick(1, 50, 149)];
+        let (total, cores) = cpu_load64(&before, &all_decreased);
+        assert_eq!(total, None);
+        assert_eq!(cores, [None, None]);
+    }
+
+    #[test]
+    fn external_cpu_loads_skip_initial_and_post_hide_samples() {
+        let sampler = Sampler::default();
+        sampler.set_visible(true);
+        sampler.set_detail_open(true);
+        let loads = |total, cores| Measurement {
+            cpu: Some(CpuSample::Loads(CpuLoads { total, cores })),
+            detail: Some(DetailMeasurement::default()),
+            ..Measurement::default()
+        };
+
+        sampler.sample_measurement(at(0), |_| loads(Some(99), vec![Some(99), Some(99)]));
+        assert_eq!(sampler.current(at(0)).cpu_percent, None);
+        assert!(sampler.current(at(0)).detail.unwrap().core_load.is_empty());
+
+        sampler.sample_measurement(at(2), |_| loads(Some(35), vec![Some(50), Some(20)]));
+        let reading = sampler.current(at(2));
+        assert_eq!(reading.cpu_percent, Some(35));
+        assert_eq!(reading.detail.unwrap().core_load, [Some(50), Some(20)]);
+
+        sampler.set_visible(false);
+        sampler.set_visible(true);
+        sampler.sample_measurement(at(4), |_| loads(Some(88), vec![Some(88), Some(88)]));
+        assert_eq!(sampler.current(at(4)).cpu_percent, Some(35));
+        assert!(sampler.current(at(4)).detail.unwrap().core_load.is_empty());
+
+        sampler.sample_measurement(at(6), |_| loads(Some(15), vec![Some(10), Some(20)]));
+        let reading = sampler.current(at(6));
+        assert_eq!(reading.cpu_percent, Some(15));
+        assert_eq!(reading.detail.unwrap().core_load, [Some(10), Some(20)]);
     }
 }

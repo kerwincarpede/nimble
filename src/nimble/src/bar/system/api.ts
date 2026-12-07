@@ -45,6 +45,7 @@ export interface SystemDetail {
   busiestApps: SystemBusyApp[] | null;
   largestApps?: SystemMemoryApp[] | null;
   swap?: SystemSwap | null;
+  systemMonitor?: string | null;
 }
 
 export interface SystemReading {
