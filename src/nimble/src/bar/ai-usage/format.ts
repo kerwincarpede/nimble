@@ -1,3 +1,4 @@
+import type { Platform } from "../../runtime/types";
 import type { AiBalance, AiSummary, AiWarning } from "./api";
 
 export function ageText(minutes: number): string {
@@ -60,6 +61,14 @@ export function nextCheckText(at: number): string {
 export function warningText(warning: AiWarning, now: Date = new Date()): string {
   const head = `${warning.limit} is ${warning.behind}% behind pace.`;
   return warning.runsOutAt === null ? head : `${head} At this rate it runs out ${runsOutText(warning.runsOutAt, now)}.`;
+}
+
+export function signInPlace(platform: Platform): string {
+  return {
+    macos: "",
+    windows: " Nimble uses your sign-ins on Windows, not in WSL.",
+    linux: " Nimble uses your sign-ins on this computer.",
+  }[platform];
 }
 
 export function summaryText(summary: AiSummary): string {
