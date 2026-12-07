@@ -796,12 +796,14 @@ define_class!(
     }
 );
 
+pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
+    app.manage(State::default());
+}
+
 pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
-    app.manage(State::default());
     system::start(app);
     ai_usage::start(app);
-    device::start(app);
     observe(app);
     let first = app.clone();
     let _ = app.run_on_main_thread(move || update_front_app(&first));

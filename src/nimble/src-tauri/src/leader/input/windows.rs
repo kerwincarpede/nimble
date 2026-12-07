@@ -533,6 +533,11 @@ impl Hook {
     }
 }
 
+fn accepts(event: &KBDLLHOOKSTRUCT) -> bool {
+    event.dwExtraInfo != REPLAY_TAG
+        && (cfg!(feature = "simulated-keys") || !event.flags.contains(LLKHF_INJECTED))
+}
+
 unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const KBDLLHOOKSTRUCT) };
@@ -544,7 +549,7 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
             }) {
                 return LRESULT(1);
             }
-        } else if !event.flags.contains(LLKHF_INJECTED) && event.dwExtraInfo != REPLAY_TAG {
+        } else if accepts(&event) {
             let (_, releases) =
                 HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::sync).unwrap_or_default());
             release_chords(&releases);
@@ -645,6 +650,22 @@ mod tests {
 
     fn assert_swallowed(output: Output) {
         assert!(matches!(output, Output::Consume(replay) if replay.is_empty()));
+    }
+
+    #[test]
+    fn only_a_test_build_accepts_simulated_keys() {
+        let key = |flags, extra| KBDLLHOOKSTRUCT {
+            flags,
+            dwExtraInfo: extra,
+            ..KBDLLHOOKSTRUCT::default()
+        };
+        let pressed = KBDLLHOOKSTRUCT_FLAGS::default();
+        assert!(accepts(&key(pressed, 0)));
+        assert_eq!(
+            accepts(&key(LLKHF_INJECTED, 0)),
+            cfg!(feature = "simulated-keys")
+        );
+        assert!(!accepts(&key(LLKHF_INJECTED, REPLAY_TAG)));
     }
 
     #[test]
