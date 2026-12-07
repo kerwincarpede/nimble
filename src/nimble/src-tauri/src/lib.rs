@@ -80,6 +80,7 @@ pub fn run() {
             bar::bar_state,
             bar::bar_wing_update,
             bar::bar_bench_expand,
+            bar::bar_pointer_position,
             bar::glass::bar_glass_update,
             bar::system::system_reading,
             bar::system::open_activity_monitor,
