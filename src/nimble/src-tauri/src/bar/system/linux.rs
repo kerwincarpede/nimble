@@ -91,13 +91,17 @@ fn parse_proc_stat(contents: &str) -> Option<Vec<CpuTicks64>> {
             .saturating_add(softirq)
             .saturating_add(steal);
         let idle = idle.saturating_add(iowait);
-        cores.push((index, CpuTicks64 { busy, idle }));
+        cores.push(CpuTicks64 {
+            id: index,
+            busy,
+            idle,
+        });
     }
     if cores.is_empty() {
         return None;
     }
-    cores.sort_unstable_by_key(|&(index, _)| index);
-    Some(cores.into_iter().map(|(_, ticks)| ticks).collect())
+    cores.sort_unstable_by_key(|core| core.id);
+    Some(cores)
 }
 
 fn read_meminfo(proc_root: &Path) -> (Option<MemoryReading>, Option<Swap>) {
@@ -132,10 +136,13 @@ fn parse_meminfo(contents: &str) -> (Option<MemoryReading>, Option<Swap>) {
     let memory = mem_total
         .zip(mem_available)
         .and_then(|(total, available)| memory_reading(total.saturating_sub(available), total));
-    let swap = swap_total.zip(swap_free).map(|(total, free)| Swap {
-        used_bytes: total.saturating_sub(free),
-        total_bytes: total,
-    });
+    let swap = swap_total
+        .zip(swap_free)
+        .filter(|&(total, _)| total > 0)
+        .map(|(total, free)| Swap {
+            used_bytes: total.saturating_sub(free),
+            total_bytes: total,
+        });
     (memory, swap)
 }
 
@@ -144,7 +151,6 @@ struct ProcStatEntry {
     utime: u64,
     stime: u64,
     starttime: u64,
-    rss_pages: u64,
 }
 
 fn parse_proc_pid_stat(contents: &str) -> Option<ProcStatEntry> {
@@ -165,18 +171,20 @@ fn parse_proc_pid_stat(contents: &str) -> Option<ProcStatEntry> {
     let utime: u64 = fields[11].parse().ok()?;
     let stime: u64 = fields[12].parse().ok()?;
     let starttime: u64 = fields[19].parse().ok()?;
-    let rss_pages = fields[21]
-        .parse::<i64>()
-        .ok()
-        .and_then(|pages| u64::try_from(pages).ok())
-        .unwrap_or(0);
     Some(ProcStatEntry {
         comm,
         utime,
         stime,
         starttime,
-        rss_pages,
     })
+}
+
+fn parse_proc_pid_statm(contents: &str) -> Option<u64> {
+    let mut parts = contents.split_whitespace();
+    let _size: u64 = parts.next()?.parse().ok()?;
+    let resident: u64 = parts.next()?.parse().ok()?;
+    let shared: u64 = parts.next()?.parse().ok()?;
+    Some(resident.saturating_sub(shared))
 }
 
 fn program_name(comm: &str, cmdline: Option<&[u8]>) -> String {
@@ -186,9 +194,14 @@ fn program_name(comm: &str, cmdline: Option<&[u8]>) -> String {
     {
         let argv0 = String::from_utf8_lossy(first);
         let argv0 = argv0.trim();
-        if !argv0.is_empty() && argv0 != "/proc/self/exe" && !argv0.contains('\n') {
+        if !argv0.is_empty()
+            && argv0 != "/proc/self/exe"
+            && !argv0.contains('\n')
+            && !argv0.contains(": ")
+            && !argv0.contains(" -")
+        {
             let base = argv0.rsplit('/').next().unwrap_or(argv0);
-            let base = base.trim_start_matches('-');
+            let base = base.trim_start_matches(['-', '@']);
             if !base.is_empty() && !base.contains(char::is_whitespace) && !base.contains(':') {
                 return base.to_owned();
             }
@@ -216,9 +229,10 @@ fn read_processes(
             continue;
         }
         let dir = entry.path();
-        let Ok(stat) = fs::read_to_string(dir.join("stat")) else {
+        let Ok(stat_bytes) = fs::read(dir.join("stat")) else {
             continue;
         };
+        let stat = String::from_utf8_lossy(&stat_bytes);
         let Some(parsed) = parse_proc_pid_stat(&stat) else {
             continue;
         };
@@ -227,6 +241,10 @@ fn read_processes(
         if display_name.is_empty() {
             continue;
         }
+        let private_pages = fs::read_to_string(dir.join("statm"))
+            .ok()
+            .and_then(|contents| parse_proc_pid_statm(&contents))
+            .unwrap_or(0);
         let total_ticks = parsed.utime.saturating_add(parsed.stime);
         let cpu_time = ((u128::from(total_ticks) * 1_000_000_000) / u128::from(clk_tck)) as u64;
         processes.insert(
@@ -236,7 +254,7 @@ fn read_processes(
                 display_name,
                 started: parsed.starttime,
                 cpu_time,
-                memory_bytes: parsed.rss_pages.saturating_mul(page_size),
+                memory_bytes: private_pages.saturating_mul(page_size),
             },
         );
     }
@@ -349,8 +367,11 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn has_binary(binary: &str, path_dirs: &[PathBuf]) -> bool {
-    path_dirs.iter().any(|dir| is_executable(&dir.join(binary)))
+fn find_binary(binary: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
+    path_dirs
+        .iter()
+        .map(|dir| dir.join(binary))
+        .find(|path| is_executable(path))
 }
 
 fn has_desktop_entry(id: &str, data_dirs: &[PathBuf]) -> bool {
@@ -365,16 +386,16 @@ fn find_system_monitor(
     path_dirs: &[PathBuf],
     data_dirs: &[PathBuf],
 ) -> Option<SystemMonitor> {
-    let can_gtk_launch = has_binary("gtk-launch", path_dirs);
+    let gtk_launch = find_binary("gtk-launch", path_dirs);
     for candidate in desktop_candidates(desktop) {
-        if has_binary(candidate.binary, path_dirs) {
+        if let Some(program) = find_binary(candidate.binary, path_dirs) {
             return Some(SystemMonitor {
                 label: candidate.label,
-                program: candidate.binary.to_owned(),
+                program: program.to_string_lossy().into_owned(),
                 args: Vec::new(),
             });
         }
-        if can_gtk_launch
+        if let Some(gtk_launch) = &gtk_launch
             && let Some(desktop_id) = candidate
                 .desktop_ids
                 .iter()
@@ -382,7 +403,7 @@ fn find_system_monitor(
         {
             return Some(SystemMonitor {
                 label: candidate.label,
-                program: "gtk-launch".to_owned(),
+                program: gtk_launch.to_string_lossy().into_owned(),
                 args: vec![(*desktop_id).to_owned()],
             });
         }
@@ -464,8 +485,13 @@ intr 12345
         assert_eq!(
             ticks,
             [
-                CpuTicks64 { busy: 18, idle: 45 },
                 CpuTicks64 {
+                    id: 3,
+                    busy: 18,
+                    idle: 45,
+                },
+                CpuTicks64 {
+                    id: 8,
                     busy: 156,
                     idle: 450,
                 },
@@ -510,6 +536,10 @@ SwapFree:        3072000 kB
         let (memory, swap) = parse_meminfo(missing_swap_free);
         assert_eq!(memory.unwrap().used_percent, 75);
         assert_eq!(swap, None);
+
+        let no_swap = "MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n";
+        let (_, swap) = parse_meminfo(no_swap);
+        assert_eq!(swap, None);
     }
 
     #[test]
@@ -520,11 +550,14 @@ SwapFree:        3072000 kB
         assert_eq!(parsed.utime, 15);
         assert_eq!(parsed.stime, 5);
         assert_eq!(parsed.starttime, 9001);
-        assert_eq!(parsed.rss_pages, 128);
 
         let kthread = stat_line(2, "kworker/u16:2", 50, 50, 1, 0, 0);
         assert!(parse_proc_pid_stat(&kthread).is_none());
         assert!(parse_proc_pid_stat("malformed").is_none());
+
+        assert_eq!(parse_proc_pid_statm("5000 1200 900 10 0 20 0"), Some(300));
+        assert_eq!(parse_proc_pid_statm("5000 100 200"), Some(0));
+        assert_eq!(parse_proc_pid_statm("5000 100"), None);
     }
 
     #[test]
@@ -545,8 +578,26 @@ SwapFree:        3072000 kB
         );
         assert_eq!(program_name("bash", Some(b"-bash\0")), "bash");
         assert_eq!(
+            program_name("dbus-daemon", Some(b"@dbus-daemon\0")),
+            "dbus-daemon"
+        );
+        assert_eq!(
             program_name("sshd", Some(b"sshd: /usr/sbin/sshd -D [listener]\0")),
             "sshd"
+        );
+        assert_eq!(program_name("sshd", Some(b"sshd: user@pts/0\0")), "sshd");
+        assert_eq!(
+            program_name("sshd-session", Some(b"sshd-session: user@pts/0\0")),
+            "sshd-session"
+        );
+        assert_eq!(
+            program_name(
+                "chrome",
+                Some(
+                    b"/opt/google/chrome/chrome --type=renderer --user-data-dir=/home/a/profile\0"
+                )
+            ),
+            "chrome"
         );
         assert_eq!(
             program_name(
@@ -568,10 +619,13 @@ SwapFree:        3072000 kB
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
 
-        let write_proc = |pid: Pid, stat: &str, cmdline: Option<&[u8]>| {
+        let write_proc = |pid: Pid, stat: &str, statm: Option<&str>, cmdline: Option<&[u8]>| {
             let pdir = root.join(pid.to_string());
             fs::create_dir_all(&pdir).unwrap();
             fs::write(pdir.join("stat"), stat).unwrap();
+            if let Some(m) = statm {
+                fs::write(pdir.join("statm"), m).unwrap();
+            }
             if let Some(cmd) = cmdline {
                 fs::write(pdir.join("cmdline"), cmd).unwrap();
             }
@@ -580,17 +634,57 @@ SwapFree:        3072000 kB
         write_proc(
             10,
             &stat_line(10, "firefox", 100, 20, 10, 8192, 500),
+            Some("4000 500 200 0 0 0 0"),
             Some(b"/usr/lib/firefox/firefox\0"),
         );
         write_proc(
             11,
             &stat_line(11, "Isolated Web Co", 50, 10, 10, 8192, 700),
+            Some("4000 700 200 0 0 0 0"),
             Some(b"/usr/lib/firefox/firefox\0-contentproc\0"),
         );
-        write_proc(20, &stat_line(20, "foo (bar)", 10, 0, 20, 4096, 300), None);
-        write_proc(2, &stat_line(2, "kworker/0:1", 500, 500, 1, 0, 0), None);
+        write_proc(
+            20,
+            &stat_line(20, "foo (bar)", 10, 0, 20, 4096, 300),
+            Some("2000 300 50 0 0 0 0"),
+            None,
+        );
+        write_proc(
+            25,
+            &stat_line(25, "postgres", 0, 0, 25, 8192, 100_050),
+            Some("200000 100050 100000 0 0 0 0"),
+            Some(b"/usr/lib/postgresql/bin/postgres\0"),
+        );
+        write_proc(
+            26,
+            &stat_line(26, "postgres", 0, 0, 26, 8192, 100_050),
+            Some("200000 100050 100000 0 0 0 0"),
+            Some(b"/usr/lib/postgresql/bin/postgres\0"),
+        );
+        write_proc(
+            27,
+            &stat_line(27, "no-statm", 0, 0, 27, 4096, 999),
+            None,
+            None,
+        );
+        write_proc(
+            2,
+            &stat_line(2, "kworker/0:1", 500, 500, 1, 0, 0),
+            Some("0 0 0 0 0 0 0"),
+            None,
+        );
         fs::create_dir_all(root.join("999")).unwrap();
         fs::create_dir_all(root.join("self")).unwrap();
+
+        let cyrillic_dir = root.join("55");
+        fs::create_dir_all(&cyrillic_dir).unwrap();
+        let mut cyrillic_stat = Vec::from(
+            b"55 (\xd0\xbf\xd1\x80\xd0\xbe\xd1\x86\xd0\xb5\xd1\x81\xd1\x81\xd0) ".as_slice(),
+        );
+        cyrillic_stat
+            .extend_from_slice(b"S 1 1 1 0 -1 4194304 0 0 0 0 20 10 0 0 20 0 1 0 55 4096 100 0");
+        fs::write(cyrillic_dir.join("stat"), &cyrillic_stat).unwrap();
+        fs::write(cyrillic_dir.join("statm"), "1000 100 20 0 0 0 0").unwrap();
 
         let denied_dir = root.join("30");
         fs::create_dir_all(&denied_dir).unwrap();
@@ -621,14 +715,21 @@ SwapFree:        3072000 kB
         write_proc(
             10,
             &stat_line(10, "firefox", 140, 30, 10, 8192, 500),
+            Some("4000 500 200 0 0 0 0"),
             Some(b"/usr/lib/firefox/firefox\0"),
         );
         write_proc(
             11,
             &stat_line(11, "Isolated Web Co", 100, 10, 10, 8192, 700),
+            Some("4000 700 200 0 0 0 0"),
             Some(b"/usr/lib/firefox/firefox\0-contentproc\0"),
         );
-        write_proc(20, &stat_line(20, "foo (bar)", 60, 0, 20, 4096, 300), None);
+        write_proc(
+            20,
+            &stat_line(20, "foo (bar)", 60, 0, 20, 4096, 300),
+            Some("2000 300 50 0 0 0 0"),
+            None,
+        );
 
         let after = read_processes(root, 4096, 100, 2_000_000_000).unwrap();
 
@@ -639,6 +740,9 @@ SwapFree:        3072000 kB
 
         assert!(!after.processes.contains_key(&2));
         assert!(!after.processes.contains_key(&999));
+        assert!(after.processes.contains_key(&55));
+        assert_eq!(after.processes[&55].memory_bytes, 80 * 4096);
+        assert_eq!(after.processes[&27].memory_bytes, 0);
         if non_root {
             assert!(!after.processes.contains_key(&30));
             assert_eq!(after.processes[&31].display_name, "protected");
@@ -653,9 +757,12 @@ SwapFree:        3072000 kB
 
         let largest = after.largest();
         assert_eq!(largest[0].name, "firefox");
-        assert_eq!(largest[0].bytes, 1200 * 4096);
+        assert_eq!(largest[0].bytes, 800 * 4096);
         assert_eq!(largest[1].name, "foo (bar)");
-        assert_eq!(largest[1].bytes, 300 * 4096);
+        assert_eq!(largest[1].bytes, 250 * 4096);
+        let postgres = largest.iter().find(|app| app.name == "postgres").unwrap();
+        assert_eq!(postgres.bytes, 100 * 4096);
+        assert!(largest.iter().all(|app| app.name != "no-statm"));
     }
 
     #[test]
@@ -678,7 +785,7 @@ SwapFree:        3072000 kB
             find_system_monitor(Some("KDE"), &path_dirs, &data_dirs),
             Some(SystemMonitor {
                 label: "Resources",
-                program: "resources".into(),
+                program: bin.join("resources").to_string_lossy().into_owned(),
                 args: Vec::new(),
             })
         );
@@ -693,7 +800,7 @@ SwapFree:        3072000 kB
             find_system_monitor(Some("KDE"), &path_dirs, &data_dirs),
             Some(SystemMonitor {
                 label: "Mission Center",
-                program: "gtk-launch".into(),
+                program: bin.join("gtk-launch").to_string_lossy().into_owned(),
                 args: vec!["io.missioncenter.MissionCenter".into()],
             })
         );
@@ -703,7 +810,10 @@ SwapFree:        3072000 kB
             find_system_monitor(Some("KDE"), &path_dirs, &data_dirs),
             Some(SystemMonitor {
                 label: "System Monitor",
-                program: "plasma-systemmonitor".into(),
+                program: bin
+                    .join("plasma-systemmonitor")
+                    .to_string_lossy()
+                    .into_owned(),
                 args: Vec::new(),
             })
         );
@@ -713,7 +823,7 @@ SwapFree:        3072000 kB
             find_system_monitor(Some("ubuntu:GNOME"), &path_dirs, &data_dirs)
                 .unwrap()
                 .program,
-            "gnome-system-monitor"
+            bin.join("gnome-system-monitor").to_string_lossy()
         );
 
         write_executable(&bin, "xfce4-taskmanager");

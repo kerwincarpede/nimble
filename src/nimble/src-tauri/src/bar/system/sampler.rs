@@ -22,6 +22,7 @@ pub(super) struct CpuTicks {
 #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CpuTicks64 {
+    pub id: u32,
     pub busy: u64,
     pub idle: u64,
 }
@@ -287,21 +288,10 @@ fn resolve_cpu(
             )
         }
         Some(CpuSample::Ticks64(after)) => {
-            let comparable = match previous {
-                Some(CpuBaseline::Ticks64(before)) => Some((before.as_slice(), after.as_slice())),
-                _ => None,
+            let (cpu_percent, core_load) = match previous {
+                Some(CpuBaseline::Ticks64(before)) => cpu_load64(before, &after),
+                _ => (None, Vec::new()),
             };
-            let cpu_percent = comparable.and_then(|(before, after)| cpu_load64(before, after));
-            let core_load = comparable
-                .filter(|(before, after)| before.len() == after.len())
-                .map(|(before, after)| {
-                    before
-                        .iter()
-                        .zip(after)
-                        .map(|(old, new)| old.load(*new))
-                        .collect()
-                })
-                .unwrap_or_default();
             let cores = after.len();
             (
                 cpu_percent,
@@ -400,34 +390,35 @@ impl CpuTicks {
     }
 }
 
-fn cpu_load64(before: &[CpuTicks64], after: &[CpuTicks64]) -> Option<u8> {
-    if before.len() != after.len() {
-        return None;
+fn cpu_load64(before: &[CpuTicks64], after: &[CpuTicks64]) -> (Option<u8>, Vec<Option<u8>>) {
+    let mut busy = 0u64;
+    let mut idle = 0u64;
+    let mut cores = Vec::with_capacity(after.len());
+    for next in after {
+        let delta = before
+            .binary_search_by_key(&next.id, |core| core.id)
+            .ok()
+            .and_then(|index| before[index].delta(*next));
+        if let Some((core_busy, core_idle)) = delta {
+            busy = busy.saturating_add(core_busy);
+            idle = idle.saturating_add(core_idle);
+            cores.push(rounded_percent(
+                core_busy,
+                core_busy.saturating_add(core_idle),
+            ));
+        } else {
+            cores.push(None);
+        }
     }
-    let (busy, idle) = before
-        .iter()
-        .zip(after)
-        .fold((0u64, 0u64), |(busy, idle), (old, new)| {
-            let (core_busy, core_idle) = old.delta(*new);
-            (
-                busy.saturating_add(core_busy),
-                idle.saturating_add(core_idle),
-            )
-        });
-    rounded_percent(busy, busy.saturating_add(idle))
+    (rounded_percent(busy, busy.saturating_add(idle)), cores)
 }
 
 impl CpuTicks64 {
-    fn delta(self, next: Self) -> (u64, u64) {
-        (
-            next.busy.wrapping_sub(self.busy),
-            next.idle.wrapping_sub(self.idle),
-        )
-    }
-
-    fn load(self, next: Self) -> Option<u8> {
-        let (busy, idle) = self.delta(next);
-        rounded_percent(busy, busy.saturating_add(idle))
+    fn delta(self, next: Self) -> Option<(u64, u64)> {
+        Some((
+            next.busy.checked_sub(self.busy)?,
+            next.idle.checked_sub(self.idle)?,
+        ))
     }
 }
 
@@ -1003,10 +994,13 @@ mod tests {
         let sampler = Sampler::default();
         sampler.set_visible(true);
         sampler.set_detail_open(true);
-        let tick = |busy, idle| CpuTicks64 { busy, idle };
+        let tick = |id, busy, idle| CpuTicks64 { id, busy, idle };
         let memory = memory_reading(4_000, 10_000).unwrap();
         sampler.sample_measurement(at(0), |_| Measurement {
-            cpu: Some(CpuSample::Ticks64(vec![tick(100, 100), tick(50, 150)])),
+            cpu: Some(CpuSample::Ticks64(vec![
+                tick(0, 100, 100),
+                tick(1, 50, 150),
+            ])),
             memory: Some(MemorySample::Reading(memory)),
             detail: Some(DetailMeasurement {
                 system_monitor: Some("System Monitor".into()),
@@ -1016,7 +1010,10 @@ mod tests {
         assert_eq!(sampler.current(at(0)).cpu_percent, None);
 
         sampler.sample_measurement(at(2), |_| Measurement {
-            cpu: Some(CpuSample::Ticks64(vec![tick(180, 120), tick(70, 230)])),
+            cpu: Some(CpuSample::Ticks64(vec![
+                tick(0, 180, 120),
+                tick(1, 70, 230),
+            ])),
             memory: Some(MemorySample::Reading(memory)),
             detail: Some(DetailMeasurement {
                 system_monitor: Some("System Monitor".into()),
@@ -1032,6 +1029,21 @@ mod tests {
         assert_eq!(detail.memory, None);
         assert_eq!(detail.pressure, None);
         assert_eq!(detail.system_monitor.as_deref(), Some("System Monitor"));
+    }
+
+    #[test]
+    fn ticks64_skips_decreasing_counters_and_matches_cores_by_id() {
+        let tick = |id, busy, idle| CpuTicks64 { id, busy, idle };
+        let before = [tick(0, 100, 200), tick(1, 50, 150), tick(2, 100, 100)];
+        let after = [tick(0, 150, 250), tick(1, 60, 149), tick(3, 80, 120)];
+        let (total, cores) = cpu_load64(&before, &after);
+        assert_eq!(total, Some(50));
+        assert_eq!(cores, [Some(50), None, None]);
+
+        let all_decreased = [tick(0, 99, 200), tick(1, 50, 149)];
+        let (total, cores) = cpu_load64(&before, &all_decreased);
+        assert_eq!(total, None);
+        assert_eq!(cores, [None, None]);
     }
 
     #[test]

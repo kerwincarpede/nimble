@@ -261,9 +261,10 @@ fn page_file(page_size: u64) -> Option<Swap> {
         )
     }
     .ok()?;
-    Some(Swap {
+    let total_bytes = totals.total_pages.saturating_mul(page_size);
+    (total_bytes > 0).then(|| Swap {
         used_bytes: totals.used_pages.saturating_mul(page_size),
-        total_bytes: totals.total_pages.saturating_mul(page_size),
+        total_bytes,
     })
 }
 
@@ -277,6 +278,14 @@ impl Drop for OwnedHandle {
 
 fn filetime_u64(time: FILETIME) -> u64 {
     (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+}
+
+fn choose_working_set(private_working_set: u64, working_set: u64) -> u64 {
+    if private_working_set > 0 {
+        private_working_set
+    } else {
+        working_set
+    }
 }
 
 fn process_memory(handle: HANDLE) -> u64 {
@@ -293,7 +302,7 @@ fn process_memory(handle: HANDLE) -> u64 {
     }
     .is_ok()
     {
-        return ex2.PrivateWorkingSetSize as u64;
+        return choose_working_set(ex2.PrivateWorkingSetSize as u64, ex2.WorkingSetSize as u64);
     }
     let mut ex = PROCESS_MEMORY_COUNTERS_EX {
         cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
@@ -443,5 +452,12 @@ mod tests {
         assert_eq!(strip_exe_suffix("アプリ名"), "アプリ名");
         assert_eq!(strip_exe_suffix(".exe"), ".exe");
         assert_eq!(strip_exe_suffix("System"), "System");
+    }
+
+    #[test]
+    fn prefers_private_working_set_and_falls_back_to_working_set() {
+        assert_eq!(choose_working_set(120, 400), 120);
+        assert_eq!(choose_working_set(0, 400), 400);
+        assert_eq!(choose_working_set(0, 0), 0);
     }
 }
