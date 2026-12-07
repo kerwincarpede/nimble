@@ -20,6 +20,7 @@ pub const CASES: &[(&str, Case)] = &[
 ];
 
 const LEADER_MENU: &str = "Nimble leader";
+const LEADER_RELOAD: Duration = Duration::from_secs(1);
 const TOLERANCE: u32 = 3;
 
 fn captured(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
@@ -132,13 +133,13 @@ fn bench_placement() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let _windows = nimble.open_windows(&system, 2)?;
     let bench = nimble.save_bench()?;
-    let run = nimble.run_bench(&bench, "restore")?;
+    let run = nimble.run_bench("restore")?;
     expect_placed(&system, &bench).map_err(|error| format!("{error} Nimble reported {run}"))?;
     let mut focused = Ok(());
     for _ in 0..3 {
         system.focus(&title(2))?;
         system.allow_focus(nimble.pid)?;
-        nimble.run_bench(&bench, "switch")?;
+        nimble.run_bench("switch")?;
         focused = wait_within(
             Duration::from_secs(2),
             "the Bench focuses Test window 1",
@@ -190,37 +191,55 @@ fn focus_highlight() -> Result<(), String> {
     })
 }
 
-fn press_until(
-    system: &System,
-    key: &str,
-    what: &str,
-    mut check: impl FnMut() -> Result<bool, String>,
-) -> Result<(), String> {
-    let mut result = Ok(());
+fn open_leader_menu(system: &System) -> Result<(), String> {
+    system.focus(&title(2))?;
+    wait_until("the earlier leader menu closes", || {
+        system.shown(LEADER_MENU).map(|shown| !shown)
+    })?;
+    let mut opened = Ok(());
     for _ in 0..4 {
-        system.tap(key)?;
-        result = wait_within(Duration::from_secs(2), what, &mut check);
-        if result.is_ok() {
+        system.tap(LEADER_KEY)?;
+        opened = wait_within(
+            Duration::from_secs(2),
+            "the leader menu opens with focus",
+            || match system.focused()? {
+                name if name == LEADER_MENU => system.shown(LEADER_MENU),
+                name => Err(format!("{name:?} has focus.")),
+            },
+        );
+        if opened.is_ok() {
             break;
         }
     }
-    result
+    opened
 }
 
 fn tap_leader() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
     let _windows = nimble.open_windows(&system, 2)?;
-    let bench = nimble.save_bench()?;
-    system.focus(&title(2))?;
-    press_until(&system, LEADER_KEY, "the leader menu opens", || {
-        system.shown(LEADER_MENU)
-    })?;
-    wait_until("the leader menu has focus", || {
-        Ok(system.focused()? == LEADER_MENU)
-    })?;
-    press_until(&system, "S", "the leader menu closes", || {
-        system.shown(LEADER_MENU).map(|shown| !shown)
-    })?;
-    expect_placed(&system, &bench)
+    let mut closed = Ok(());
+    for _ in 0..3 {
+        let bench = nimble.save_bench()?;
+        std::thread::sleep(LEADER_RELOAD);
+        open_leader_menu(&system)?;
+        let mut stale = false;
+        for _ in 0..4 {
+            system.tap("S")?;
+            closed = wait_within(Duration::from_secs(2), "the leader menu closes", || {
+                system.shown(LEADER_MENU).map(|shown| !shown)
+            });
+            if closed.is_ok() {
+                return expect_placed(&system, &bench);
+            }
+            stale = nimble.revision()? != bench.revision;
+            if stale {
+                break;
+            }
+        }
+        if !stale {
+            break;
+        }
+    }
+    closed
 }

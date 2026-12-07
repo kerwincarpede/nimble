@@ -15,6 +15,11 @@ use crate::system::System;
 const WAIT: Duration = Duration::from_secs(8);
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
+const STAYS_REMOVED: Duration = Duration::from_millis(500);
+const STALE_ATTEMPTS: usize = 5;
+const STALE_RUN: &str = "The configuration changed. Reload the benches before activating.";
+const STALE_SAVE: &str = "The configuration changed outside Nimble. Reload it before saving.";
+const REFUSED: &str = "Nimble answered: ";
 #[cfg(target_os = "linux")]
 const TEST_APP: &str = "nimble-test-windows";
 
@@ -112,16 +117,24 @@ fn remove_homes() -> Vec<String> {
     std::mem::take(&mut *lock(&HOMES))
         .into_iter()
         .filter_map(|home| {
-            while let Err(error) = fs::remove_dir_all(&home) {
+            loop {
+                let removed = fs::remove_dir_all(&home);
                 if !home.exists() {
-                    break;
+                    std::thread::sleep(STAYS_REMOVED);
+                    if !home.exists() {
+                        return None;
+                    }
                 }
                 if Instant::now() >= deadline {
-                    return Some(format!("Could not remove {}. {error}", home.display()));
+                    let detail = removed.err().map(|error| format!(" {error}"));
+                    return Some(format!(
+                        "Could not remove {}.{}",
+                        home.display(),
+                        detail.unwrap_or_default()
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
-            None
         })
         .collect()
 }
@@ -300,19 +313,32 @@ impl Nimble {
             };
             let mut reply: Value = serde_json::from_str(reply).map_err(|e| e.to_string())?;
             return match reply.get("error").and_then(Value::as_str) {
-                Some(error) => Err(format!("Nimble answered: {error}")),
+                Some(error) => Err(format!("{REFUSED}{error}")),
                 None => Ok(reply["ok"].take()),
             };
         }
     }
 
-    pub fn run_bench(&mut self, bench: &SavedBench, kind: &str) -> Result<Value, String> {
-        self.request(&json!({
-            "kind": kind,
-            "profileId": BENCH,
-            "folder": bench.folder,
-            "basedOn": bench.revision,
-        }))?;
+    pub fn revision(&mut self) -> Result<Value, String> {
+        Ok(self.request(&json!({ "kind": "load" }))?["revision"].take())
+    }
+
+    fn request_with_revision(&mut self, mut request: Value, stale: &str) -> Result<Value, String> {
+        let refusal = format!("{REFUSED}{stale}");
+        let mut attempt = 1;
+        loop {
+            let mut loaded = self.request(&json!({ "kind": "load" }))?;
+            request["folder"] = loaded["folder"].take();
+            request["basedOn"] = loaded["revision"].take();
+            match self.request(&request) {
+                Err(error) if error == refusal && attempt < STALE_ATTEMPTS => attempt += 1,
+                result => return result,
+            }
+        }
+    }
+
+    pub fn run_bench(&mut self, kind: &str) -> Result<Value, String> {
+        self.request_with_revision(json!({ "kind": kind, "profileId": BENCH }), STALE_RUN)?;
         let mut run = Value::Null;
         wait_until("the Bench finishes", || {
             run = self.request(&json!({ "kind": "activation" }))?;
@@ -357,17 +383,13 @@ impl Nimble {
                 "placements": [placement(1, 0, 100), placement(2, 50, 50)],
             }],
         });
-        let loaded = self.request(&json!({ "kind": "load" }))?;
-        let saved = self.request(&json!({
-            "kind": "save",
-            "config": { "profiles": [bench] },
-            "folder": loaded["folder"],
-            "basedOn": loaded["revision"],
-        }))?;
+        let mut saved = self.request_with_revision(
+            json!({ "kind": "save", "config": { "profiles": [bench] } }),
+            STALE_SAVE,
+        )?;
         let half = area.width / 2;
         Ok(SavedBench {
-            folder: saved["folder"].clone(),
-            revision: saved["revision"].clone(),
+            revision: saved["revision"].take(),
             frames: [
                 Frame {
                     width: half,
@@ -385,8 +407,7 @@ impl Nimble {
 }
 
 pub struct SavedBench {
-    folder: Value,
-    revision: Value,
+    pub revision: Value,
     pub frames: [Frame; 2],
 }
 
