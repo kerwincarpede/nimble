@@ -704,6 +704,30 @@ describe("WorkspacePage", () => {
     expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]);
   });
 
+  it("leaves progress to the Workspace bar but keeps Stop on the page", async () => {
+    let now: Activation = running("running", { inBar: true });
+    const calls = backend({ activation: () => now, cancel: () => { now = running("cancelling", { inBar: true }); return now; } });
+    renderPage();
+    await loaded();
+    const stop = await within(inspector()).findByRole("button", { name: "Stop" });
+    expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
+    fireEvent.click(stop);
+    await waitFor(() => expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]));
+    await waitFor(() => expect(stop).toBeDisabled());
+
+    now = running("finished", { inBar: true });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(), { timeout: 2000 });
+    expect(screen.queryByText(/Client work is ready/)).not.toBeInTheDocument();
+  });
+
+  it("shows the step results for a problem the Workspace bar links to", async () => {
+    backend({ activation: () => running("finished", { inBar: true, items: [{ id: "figma", label: "Figma", result: { state: "failed", reason: "Not found" } }] }) });
+    renderPage();
+    const progress = await screen.findByRole("region", { name: "Launch progress" });
+    expect(within(progress).getByText("Step results (1)")).toBeInTheDocument();
+    expect(within(progress).getByRole("button", { name: "Show Figma" })).toBeInTheDocument();
+  });
+
   it("shows a launch that fails to start", async () => {
     backend({
       activate: () => {

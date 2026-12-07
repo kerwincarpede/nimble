@@ -281,6 +281,7 @@
 
 @container bench-centre (min-width: 700px) {
   .wi-title { grid-template-columns: minmax(0, 1fr) auto; }
+  .wi-actions > .bench-stop { order: -1; }
 }
 @container bench-centre (max-width: 560px) {
   .bench-section-head { flex-wrap: wrap; align-items: flex-start; }
@@ -291,6 +292,7 @@
   .wi-head .plate.lg { width: 38px; height: 38px; }
   .wi-name, .bench-name-form .wi-name-in { font-size: 22px; }
   .wi-actions > .btn { flex: 1 1 0; padding: 0 8px; }
+  .wi-actions > .bench-stop { flex: none; }
   .bench-map-board { --gap: 16px; --pad: 10px; }
   .bench-window-body small, .bench-window-dots { display: none; }
   .bench-window-title strong { font-size: 10px; }

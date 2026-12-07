@@ -28,6 +28,7 @@ import Plate from "./Plate";
 import {
   appsOf, canRearrange, canRerunOnSwitch, duplicateName, enabledProfile, isOff, moveItem, plural, removeProfileItem, restoreProfileItem, setItemEnabled, thingsText, toggleProfileRerun, type AddKind,
 } from "./profile";
+import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
 import { connectedSetup, displayLabel, sameTopology } from "./layouts";
@@ -110,7 +111,8 @@ export default function Inspector(props: Props) {
   const duplicate = duplicateName(profiles, name, profile.id);
   const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
   const mine = activation?.profileId === profile.id;
-  const visibleRun = activation && (mine || activation.state === "running" || activation.state === "cancelling") ? activation : null;
+  const visibleRun = activation && (mine || isRunning(activation)) ? activation : null;
+  const panelRun = visibleRun && needsRunPanel(visibleRun) ? visibleRun : null;
   const keys = workspacePaths(config?.leaders ?? [], profile.id);
   const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || save.state !== "saved" || !!props.damaged;
   const runnable = enabledProfile(profile);
@@ -462,11 +464,14 @@ export default function Inspector(props: Props) {
           { label: "Duplicate", icon: "copy", onSelect: props.onDuplicate },
           { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: remove },
         ]}><Icon name="more" /></Menu>
+        {visibleRun && !panelRun && isRunning(visibleRun) && (
+          <button type="button" className="btn bench-stop" disabled={busy || visibleRun.state === "cancelling"} title={`Stop ${visibleRun.profileName}`} onClick={props.onCancel}>Stop</button>
+        )}
       </div>
       </header>
-      {(props.runError || visibleRun) && <div className="bench-run-area">
+      {(props.runError || panelRun) && <div className="bench-run-area">
         {props.runError && <p className="notice bad bench-run-error" role="alert"><Icon name="warn" /><FileText text={props.runError} /></p>}
-        {visibleRun && <RunProgress key={visibleRun.id} activation={visibleRun} profile={mine ? profile : undefined}
+        {panelRun && <RunProgress key={panelRun.id} activation={panelRun} profile={mine ? profile : undefined}
           busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} />}
       </div>}
       </div>

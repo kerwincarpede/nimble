@@ -18,7 +18,7 @@ import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
 import { duplicateProfile, isOff, metaLine, plural, thingsText } from "./profile";
 import RunProgress from "./RunProgress";
-import { settledCount } from "./run";
+import { isRunning, needsRunPanel, settledCount } from "./run";
 import { useActivation } from "./useActivation";
 import { useWorkspaces, workspacesSettled } from "./useWorkspaces";
 import { openConfigFile } from "../runtime/editor";
@@ -98,7 +98,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
-  const runInProgress = run && (run.state === "running" || run.state === "cancelling");
+  const runInProgress = run && isRunning(run);
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
   const lastRun = activation.activation;
@@ -159,7 +159,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   if (!profiles.length) {
     return (
       <>
-        {run && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
+        {run && (runInProgress || needsRunPanel(run)) && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
         <div className="emptyws">
           {save.state !== "saved" && <>
             <p className="wi-meta" role="status"><BenchSaveStatus save={save} /></p>

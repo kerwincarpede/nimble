@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Activation, ItemProgress, ItemResult, LayoutOutcome } from "./api";
-import { itemState, runSummary, settledCount } from "./run";
+import { itemState, needsRunPanel, runSummary, settledCount } from "./run";
 
 const item = (result: ItemResult, placements?: ItemProgress["placements"]): ItemProgress => ({ id: "a", label: "Figma", result, placements });
 
@@ -60,6 +60,27 @@ const activation = (results: ItemResult[], overrides: Partial<Activation> = {}):
   state: "finished",
   items: results.map((result, index) => ({ id: `i${index}`, label: `Item ${index}`, result })),
   ...overrides,
+});
+
+describe("needsRunPanel", () => {
+  const finished = (result: Activation["items"][number]["result"], patch: Partial<Activation> = {}): Activation => ({
+    id: 1, profileId: "dev", profileName: "Dev", state: "finished", items: [{ id: "a", label: "A", result }], inBar: true, ...patch,
+  });
+
+  it("shows every run when the Workspace bar does not", () => {
+    expect(needsRunPanel(finished({ state: "completed" }, { inBar: false }))).toBe(true);
+  });
+
+  it("shows only finished runs with a problem when the Workspace bar has the rest", () => {
+    const skipped = [{ id: "a", label: "A", result: { state: "handedOff" as const }, placements: [{ state: "skipped" as const, message: "No window appeared." }] }];
+    expect(needsRunPanel(finished({ state: "completed" }))).toBe(false);
+    expect(needsRunPanel(finished({ state: "cancelled" }, { state: "cancelled" }))).toBe(false);
+    expect(needsRunPanel(finished({ state: "failed", reason: "x" }, { state: "running" }))).toBe(false);
+    expect(needsRunPanel(finished({ state: "failed", reason: "x" }))).toBe(true);
+    expect(needsRunPanel(finished({ state: "unavailable" }))).toBe(true);
+    expect(needsRunPanel(finished({ state: "handedOff" }, { items: skipped }))).toBe(true);
+    expect(needsRunPanel(finished({ state: "completed" }, { layout: { state: "partial", message: "x" } }))).toBe(true);
+  });
 });
 
 describe("settledCount", () => {

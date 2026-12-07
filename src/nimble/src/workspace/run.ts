@@ -54,6 +54,20 @@ export function settledCount(activation: Activation): number {
   return activation.items.filter(({ result }) => result.state !== "pending" && result.state !== "running").length;
 }
 
+export function isRunning({ state }: Activation): boolean {
+  return state === "running" || state === "cancelling";
+}
+
+function hasProblem({ items, layout }: Activation): boolean {
+  return (!!layout && layout.state !== "restored") || items.some(({ result, placements }) =>
+    result.state === "failed" || result.state === "unavailable"
+    || (result.state !== "cancelled" && placements?.some(({ state }) => state === "skipped")));
+}
+
+export function needsRunPanel(activation: Activation): boolean {
+  return !activation.inBar || (!isRunning(activation) && hasProblem(activation));
+}
+
 function unplaced(activation: Activation): string | null {
   const reasons = activation.items.flatMap((item) => {
     const skipped = item.placements?.find((placement) => placement.state === "skipped");

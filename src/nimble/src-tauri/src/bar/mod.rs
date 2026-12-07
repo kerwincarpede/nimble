@@ -175,6 +175,7 @@ pub(crate) struct Snapshot {
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
     has_visible_panels, open_sessions, publish, publish_bench, publish_overview,
+    showing_bench_progress,
 };
 
 #[cfg(target_os = "macos")]
