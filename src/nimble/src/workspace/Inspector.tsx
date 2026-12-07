@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
-import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
@@ -10,17 +9,15 @@ import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
 import { useLeaders } from "../leader/useLeaders";
-import { LAYOUT_CHOICES } from "../live-workspaces/tiling";
 import { workspacePaths } from "../leader/triggers";
 import type { Action, Platform, Target } from "../runtime/types";
 import { PLATFORMS } from "../runtime/types";
 import type { Activation, Displays, Profile, SavedLayout } from "./api";
 import { Adder, AddMenu } from "./AddItem";
-import BenchDetails from "./BenchDetails";
+import BenchDetails, { EditAppDialog } from "./BenchDetails";
 import BenchMap, { type BenchSelection } from "./BenchMap";
-import { closestSetup } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
-import { WorkspacePicker } from "./Destinations";
+import { WorkspaceLayouts, WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
 import BenchOrder, { BenchItemTile } from "./BenchOrder";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
@@ -31,7 +28,7 @@ import {
 import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
-import { connectedSetup, displayLabel, sameTopology } from "./layouts";
+import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
 import { useBenchDrag } from "./useBenchDrag";
 import type { SaveState } from "./useWorkspaces";
@@ -78,24 +75,29 @@ export default function Inspector(props: Props) {
   const [name, setName] = useState(profile.name);
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<BenchSelection | null>(null);
+  const [editingApp, setEditingApp] = useState<{ id: string; chooseApp: boolean } | null>(null);
   const [query, setQuery] = useState("");
   const [mapLayer, setMapLayer] = useState<string | null>(null);
+  const [mapFocus, setMapFocus] = useState<BenchSelection | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [pinnedHeight, setPinnedHeight] = useState(0);
-  const [chosenSetup, setChosenSetup] = useState<string[] | null>(null);
+  const [chosenSetup, setChosenSetup] = useState<SavedLayout | null>(null);
   const layouts = (profile.layouts ?? []).filter((layout) => layout.platform === platform);
   const live = displays?.platform === platform ? displays.displays : [];
-  const runSetup = live.length && !displays?.unavailable ? closestSetup(layouts, live.map(({ id }) => id)) : null;
-  const explicitSetup = chosenSetup && layouts.find((layout) => sameTopology(layout.displays, chosenSetup));
+  const runSetup = live.length && !displays?.unavailable ? closestSetup(layouts, live) : null;
+  const explicitSetup = chosenSetup && layouts.find((layout) => sameSavedSetup(layout, chosenSetup));
   const layout = explicitSetup || layouts[runSetup ?? 0];
   const adjust = () => props.onAdjust(layout ? layouts.indexOf(layout) : undefined);
   const selectedItem = profile.items.find(({ id }) => id === selected?.itemId);
-  const sheetVisible = props.compact && (!!selectedItem || sheetOpen);
+  const editItem = profile.items.find(({ id }) => id === editingApp?.id);
+  const editTarget = editItem?.targets[platform];
+  const sheetVisible = props.compact && sheetOpen;
   const itemWindows = layout?.placements.filter(({ itemId }) => itemId === selectedItem?.id) ?? [];
   const placement = itemWindows.find(({ id }) => id === selected?.placementId) ?? itemWindows[0];
   const excluded = useExcludedApps(platform, profile.items);
   const [adding, setAdding] = useState<AddKind | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
@@ -107,7 +109,6 @@ export default function Inspector(props: Props) {
   const orderHeading = useRef<HTMLHeadingElement>(null);
   const restoreNameFocus = useRef(false);
   const nameHintId = useId();
-  const layoutId = useId();
   const duplicate = duplicateName(profiles, name, profile.id);
   const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
   const mine = activation?.profileId === profile.id;
@@ -119,7 +120,9 @@ export default function Inspector(props: Props) {
   const allOff = profile.items.length > 0 && !runnable.items.length;
   const managed = platform === "macos" && displays?.managesWorkspaces !== false;
   const rearrange = canRearrange(runnable, platform, wayland);
-  const namesWorkspace = !!profile.landingDesk || !!enabledProfile(profile).layouts?.some((other) => other.platform === platform && other.placements.some(({ desk }) => desk));
+  const runningSetup = runSetup === null ? [] : (runnable.layouts ?? []).filter((setup) => setup.platform === "macos").slice(runSetup, runSetup + 1);
+  const changesWorkspaceLayout = managed && benchWorkspaces({ ...runnable, layouts: runningSetup })
+    .some((name) => benchWorkspaceLayout(runnable, name) !== "unchanged");
   const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state !== "saved" ? "Save your changes before running the Bench." : null);
   const apps = runnable.items.some((item) => item.targets[platform].type === "app");
   const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => runnable.items.some(({ id }) => id === itemId)));
@@ -128,7 +131,7 @@ export default function Inspector(props: Props) {
     : !wayland && savedPlaces ? "Opens everything in order, then puts each window in its saved place."
     : "Opens everything in order. Windows open wherever their apps put them.";
   const launchHint = runBlocked ?? (profile.items.length ? windowsHint : "Add something to open first.");
-  const switchHint = runBlocked ?? (apps ? profile.workspaceLayout && managed ? "Opens only what isn't running, then sets the layout of this Bench's Workspaces." : "Opens only what isn't running. Open windows stay where they are." : "Runs only the items set to run again on Switch.");
+  const switchHint = runBlocked ?? (apps ? changesWorkspaceLayout ? "Opens only what isn't running, then sets the layout of this Bench's Workspaces." : "Opens only what isn't running. Open windows stay where they are." : "Runs only the items set to run again on Switch.");
   const rearrangeHint = runBlocked ?? (rearrange ? "Moves open windows back to their saved places. Opens nothing."
     : !apps ? "Add an app first."
     : wayland ? "Add a compositor command to rearrange windows on Wayland." : "Save a window position first.");
@@ -159,6 +162,9 @@ export default function Inspector(props: Props) {
     return () => observer.disconnect();
   }, [props.compact]);
 
+  const editApp = (id: string, chooseApp = false) => {
+    setEditingApp({ id, chooseApp });
+  };
   const startRename = () => {
     setName(profile.name);
     setRenaming(true);
@@ -188,20 +194,29 @@ export default function Inspector(props: Props) {
     if (document.activeElement instanceof HTMLElement && !document.activeElement.closest(".bench-details")) {
       source.current = document.activeElement;
     }
+    setMapFocus(null);
     setSelected(next);
+    if (props.compact) setSheetOpen(true);
     focusDetailsHeading(() => detailsHeading.current);
   };
-  const selectItem = (itemId: string) => {
+  const selectItem = (itemId: string, pointerAppClick = false) => {
     setMapLayer(null);
-    revealDetails({ itemId });
+    if (props.compact && pointerAppClick) {
+      setMapFocus(null);
+      setSelected({ itemId });
+    } else {
+      revealDetails({ itemId });
+    }
   };
   const openSettings = () => {
     source.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setMapFocus(null);
     setSelected(null);
     setSheetOpen(true);
     focusDetailsHeading(() => settingsHeading.current);
   };
   const closeDetails = () => {
+    setMapFocus(null);
     setSelected(null);
     setSheetOpen(false);
     setSheetExpanded(false);
@@ -219,21 +234,11 @@ export default function Inspector(props: Props) {
     document.addEventListener("keydown", listen);
     return () => document.removeEventListener("keydown", listen);
   }, []);
-  const showItem = (itemId: string) => {
-    setQuery("");
-    if (props.compact) {
-      setSelected(null);
-      setSheetOpen(false);
-      setSheetExpanded(false);
-    }
-    requestAnimationFrame(() => {
-      const button = orderButtons.current.get(itemId);
-      button?.focus({ preventScroll: true });
-      button?.scrollIntoView?.({ block: "nearest" });
-    });
-  };
   const showWindow = (placementId: string) => {
-    setMapLayer(null);
+    const window = layout?.placements.find(({ id }) => id === placementId);
+    if (!window) return;
+    if (mapLayer !== null && (window.desk ?? "") !== mapLayer) setMapLayer(null);
+    setMapFocus({ itemId: window.itemId, placementId });
     if (props.compact) {
       setSelected(null);
       setSheetOpen(false);
@@ -264,9 +269,10 @@ export default function Inspector(props: Props) {
       const setup = layout ?? connectedSetup(platform, live);
       const own = setup.placements.filter(({ itemId }) => itemId === source.itemId);
       const moved = own.find(({ id }) => id === (source.placementId ?? selected?.placementId)) ?? own[0];
+      const where = chooseSetupDisplay(setup, live, displayId, moved);
       saveLayout({ ...setup, placements: moved
-        ? setup.placements.map((row) => row.id === moved.id ? { ...row, displayId, rect } : row)
-        : [...setup.placements, { id: crypto.randomUUID(), itemId: source.itemId, title: "", displayId, rect }] });
+        ? setup.placements.map((row) => row.id === moved.id ? { ...row, ...where, rect } : row)
+        : [...setup.placements, { id: crypto.randomUUID(), itemId: source.itemId, title: "", ...where, rect }] });
       setAnnouncement(`${source.label} placed: ${name} of ${displayLabel(displayId, setup, live)}.`);
     },
   });
@@ -284,8 +290,16 @@ export default function Inspector(props: Props) {
     updateItem({ ...item, label, targets: { ...item.targets, [targetPlatform]: target } }, targetPlatform);
   };
   const removeItem = (item: Action) => {
-    props.onChange(removeProfileItem(profile, item.id));
-    closeDetails();
+    props.onEdit((current) => removeProfileItem(current, item.id));
+    const row = profile.items.findIndex(({ id }) => id === item.id);
+    const next = profile.items[row + 1] ?? profile.items[row - 1];
+    const target = next && orderButtons.current.get(next.id);
+    if (selected?.itemId === item.id) {
+      source.current = target ?? null;
+      closeDetails();
+    } else {
+      requestAnimationFrame(() => (target ?? orderHeading.current)?.focus({ preventScroll: true }));
+    }
     toast(`Removed ${item.label}`, "info", { label: "Undo", run: () => props.onEdit((current) => restoreProfileItem(current, profile, item)) });
   };
 
@@ -293,8 +307,8 @@ export default function Inspector(props: Props) {
   const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
-        itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays}
-        excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem}
+        itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays} compact={props.compact}
+        excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem} onEdit={editApp} onRemove={removeItem} onShowMap={showWindow}
         onReorder={(items) => props.onChange({ ...profile, items })} order={drag?.order ?? null} dragging={drag?.source.from === "list" ? drag.source.itemId : undefined}
         onEnabled={(itemId, enabled) => props.onEdit((current) => setItemEnabled(current, itemId, enabled))}
         onDrag={(event, item) => startDrag(event, { ...dragSource(item), from: "list", reorders: !query.trim() && profile.items.length > 1 })} add={<AddMenu onChoose={setAdding} />}
@@ -316,11 +330,12 @@ export default function Inspector(props: Props) {
         /></div></Dialog>, document.body)} />
   );
   const arrangement = (
-      <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} runSetup={runSetup} excluded={excluded} selected={selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null} onSelect={revealDetails}
-        drop={drag?.target ?? null} onDrag={(event, item, placementId) => startDrag(event, { ...dragSource(item), from: "map", reorders: false, placementId })} layer={mapLayer} onLayer={setMapLayer}
+      <BenchMap key="map" profile={profile} platform={platform} wayland={wayland} displays={displays} layouts={layouts} layout={layout} runSetup={runSetup} excluded={excluded} selected={mapFocus ?? (selectedItem ? { itemId: selectedItem.id, placementId: placement?.id } : null)} onSelect={revealDetails}
+        drop={drag?.target ?? null} onDrag={(event, item, placementId) => startDrag(event, { ...dragSource(item), from: "map", reorders: false, placementId })} layer={mapLayer} onLayer={(next) => { setMapFocus(null); setMapLayer(next); }}
         windowRef={(id, element) => { if (element) mapButtons.current.set(id, element); else mapButtons.current.delete(id); }}
         onSetup={(index) => {
-          setChosenSetup(index === null ? null : layouts[index]?.displays ?? null);
+          setMapFocus(null);
+          setChosenSetup(index === null ? null : layouts[index] ?? null);
           setSelected((before) => before && { itemId: before.itemId });
         }} onAdjust={adjust} onShowOrder={() => {
           orderHeading.current?.focus({ preventScroll: true });
@@ -345,17 +360,18 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm" onClick={closeDetails}>Done</button>
         </header>}
         {!props.compact && <div className="bench-details-top">
-          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button><kbd className="kc xs" title="Escape also goes back">esc</kbd></>
+          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button></>
             : <p className="bench-eyebrow">Bench settings</p>}
         </div>}
         {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} layout={layout} placement={placement}
           displays={displays} deskNames={props.deskNames ?? null} excluded={isExcludedItem(excluded, platform, selectedItem)} health={props.health(selectedItem)} failure={props.failures.get(selectedItem.id)} heading={detailsHeading}
-          onChoose={(placementId) => { setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
+          onChoose={(placementId) => { setMapFocus(null); setMapLayer(null); setSelected({ itemId: selectedItem.id, placementId }); }} onLayout={saveLayout}
           onTarget={(target, label) => setTarget(selectedItem, platform, target, label)} onName={(label) => updateItem({ ...selectedItem, label })}
+          onEdit={(chooseApp) => editApp(selectedItem.id, chooseApp)}
           onEnabled={(enabled) => props.onEdit((current) => setItemEnabled(current, selectedItem.id, enabled))}
           onRerun={(enabled) => props.onChange(toggleProfileRerun(profile, selectedItem.id, enabled))}
           onRemove={() => removeItem(selectedItem)} onAdjust={adjust}
-          onShowOrder={() => showItem(selectedItem.id)} onShowMap={showWindow} orderFiltered={!!query.trim()}
+          onShowMap={showWindow} orderFiltered={!!query.trim()}
           onMove={(to) => props.onEdit((current) => {
             const from = current.items.findIndex(({ id }) => id === selectedItem.id);
             return { ...current, items: moveItem(current.items, from, to) };
@@ -367,18 +383,11 @@ export default function Inspector(props: Props) {
               onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
             <p className="bench-help">{managed ? "After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place."
               : platform === "macos" ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used on macOS, where Nimble manages Workspaces."}</p>
-            {platform === "macos" && <div className="field">
-              <label htmlFor={layoutId}>Workspace layout</label>
-              <Dropdown id={layoutId} value={profile.workspaceLayout ?? ""} onChange={(value) => props.onChange({ ...profile, workspaceLayout: (value || null) as Profile["workspaceLayout"] })} options={[
-                { value: "", label: "Leave as it is" },
-                ...LAYOUT_CHOICES.map(({ value, title }) => ({ value, label: title, mark: <span className={`ws-layout-preview ${value}`} aria-hidden="true"><i /><i /><i /></span> })),
-              ]} />
-              <p className="bench-help">{profile.workspaceLayout && !namesWorkspace ? "Choose a Workspace for a window, or a Landing Workspace, for this to have an effect."
-                : "Applies to the Workspaces this Bench uses, and stays until you change it."}</p>
-            </div>}
           </section>
+          {platform === "macos" && <WorkspaceLayouts profile={profile} onChange={(name, layout) => {
+            props.onEdit((current) => ({ ...current, workspaceLayouts: { ...current.workspaceLayouts, [name]: layout } }));
+          }} />}
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
-          <Activity profileId={profile.id} version={props.activityVersion} />
           {!props.compact && <section className="row">
             <button type="button" className="btn sm" onClick={props.onDuplicate}><Icon name="copy" />Duplicate</button>
             <button type="button" className="btn sm danger" onClick={remove}><Icon name="trash" />Delete…</button>
@@ -461,6 +470,7 @@ export default function Inspector(props: Props) {
           { label: "Rename", icon: "edit", onSelect: startRename },
           ...(props.compact ? [{ label: "Bench settings", icon: "config" as const, onSelect: openSettings }] : []),
           { label: wayland ? "Compositor command…" : "Arrange windows…", icon: "tiles", onSelect: adjust },
+          { label: "Recent runs", icon: "history", onSelect: () => setHistoryOpen(true) },
           { label: "Duplicate", icon: "copy", onSelect: props.onDuplicate },
           { label: "Delete…", icon: "trash", danger: true, separatorBefore: true, onSelect: remove },
         ]}><Icon name="more" /></Menu>
@@ -494,6 +504,10 @@ export default function Inspector(props: Props) {
       {drag && draggedItem && createPortal(
         <span className="bench-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y }}><BenchItemTile item={draggedItem} platform={platform} size={20} />{draggedItem.label}</span>, document.body)}
       {props.compact && details}
+      {historyOpen && <Activity profileId={profile.id} profileName={profile.name} version={props.activityVersion} onClose={() => setHistoryOpen(false)} />}
+      {editingApp && editItem && editTarget?.type === "app" && <EditAppDialog key={editItem.id}
+        item={editItem} target={editTarget} platform={platform} startPicking={editingApp.chooseApp} onClose={() => setEditingApp(null)}
+        onName={(label) => updateItem({ ...editItem, label })} onTarget={(target, label) => setTarget(editItem, platform, target, label)} />}
     </div>
     </section>
     } second={!props.compact && details} />

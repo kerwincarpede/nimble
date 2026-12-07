@@ -1,6 +1,8 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
+import { HostContext } from "../../app/platform";
+import type { Platform } from "../../runtime/types";
 import { mockCommands } from "../../test/mockCommands";
 import { PanelHost } from "../panels/PanelHost";
 import { AiUsageReadings } from "./AiUsageWidget";
@@ -8,13 +10,14 @@ import { limit, provider, usage } from "./fixtures";
 
 beforeEach(() => mockWindows("bar-local"));
 
-function panel() {
-  render(
+function panel(platform?: Platform) {
+  const readings = (
     <AiUsageReadings>
       <PanelHost panel={{ id: "aiUsage", session: 1, width: 380, height: 520, inset: 24, lastStart: 900, overview: null }}
         displayId="local" layout="full" trigger={null} onSwitch={() => {}} />
-    </AiUsageReadings>,
+    </AiUsageReadings>
   );
+  render(platform ? <HostContext value={{ platform, wayland: false }}>{readings}</HostContext> : readings);
 }
 
 it("lists each provider's limits with balance, reset time and pace line", async () => {
@@ -122,6 +125,15 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
   fail = true;
   fireEvent.click(screen.getByRole("button", { name: "Bar page" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This window has no Workspace bar.");
+});
+
+it.each([
+  ["windows", "Add providers to check on the Bar page. Nimble uses your sign-ins on Windows, not in WSL."],
+  ["linux", "Add providers to check on the Bar page. Nimble uses your sign-ins on this computer."],
+] as const)("says which sign-ins are used on %s", async (platform, text) => {
+  mockCommands({ ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }) });
+  panel(platform);
+  expect((await screen.findByText(/Add providers to check/)).textContent).toBe(text);
 });
 
 it("shows that a check is already running", async () => {

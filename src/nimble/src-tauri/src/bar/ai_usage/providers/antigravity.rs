@@ -1,14 +1,13 @@
+use std::time::Duration;
+
 use serde_json::Value;
 
+use super::transport::{Machine, capture};
 use super::{Error, FIVE_HOURS, Reading, WEEK, limit};
 
-#[cfg(target_os = "macos")]
-pub(super) fn check() -> Result<Reading, Error> {
-    use super::transport;
-    use std::time::Duration;
-
-    let bytes = transport::capture(
-        transport::command("agy").args([
+pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
+    let bytes = capture(
+        machine.command("agy")?.args([
             "-p",
             "/usage",
             "--output-format",
@@ -18,7 +17,7 @@ pub(super) fn check() -> Result<Reading, Error> {
             "--settings",
             r#"{"disableSlashCommands":false}"#,
         ]),
-        Duration::from_secs(16),
+        machine.wait(Duration::from_secs(16)),
     )?;
     let usage = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)?;
     parse(&usage)

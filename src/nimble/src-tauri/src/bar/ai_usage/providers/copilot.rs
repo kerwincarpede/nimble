@@ -1,15 +1,16 @@
+use std::time::Duration;
+
 use serde_json::Value;
 
+use super::transport::{Machine, capture};
 use super::{Error, Reading, label, limit};
 
-#[cfg(target_os = "macos")]
-pub(super) fn check() -> Result<Reading, Error> {
-    use super::transport;
-    use std::time::Duration;
-
-    let bytes = transport::capture(
-        transport::command("gh").args(["auth", "token", "--hostname", "github.com"]),
-        Duration::from_secs(5),
+pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
+    let bytes = capture(
+        machine
+            .command("gh")?
+            .args(["auth", "token", "--hostname", "github.com"]),
+        machine.wait(Duration::from_secs(5)),
     )?;
     let token = std::str::from_utf8(&bytes)
         .map_err(|_| Error::SignIn)?
@@ -17,7 +18,7 @@ pub(super) fn check() -> Result<Reading, Error> {
     if token.is_empty() {
         return Err(Error::SignIn);
     }
-    let usage = transport::get(
+    let usage = (machine.fetch)(
         "https://api.github.com/copilot_internal/user",
         token,
         &[("Accept", "application/json")],

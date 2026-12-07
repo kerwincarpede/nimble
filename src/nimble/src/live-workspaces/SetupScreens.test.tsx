@@ -70,8 +70,8 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
   return { calls, saves, manages, hookRuns, snapshot: () => value };
 }
 
-function page(platform: Platform = "macos") {
-  return render(<HostContext.Provider value={{ platform, wayland: false }}><WorkspacesPage /></HostContext.Provider>);
+function page(platform: Platform = "macos", wayland = false) {
+  return render(<HostContext.Provider value={{ platform, wayland }}><WorkspacesPage /></HostContext.Provider>);
 }
 
 async function open(setup: RegExp) {
@@ -595,6 +595,65 @@ describe("Layout", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Linear/ }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].animation).toEqual({ retile: true, duration: 300, easing: "linear" });
+    expect(screen.getByLabelText("Hold while dragging")).toBeVisible();
+    expect(screen.getByText(/drag a tiled window onto another window’s centre/)).toBeVisible();
+    expect(screen.getByText(/while macOS is set to Reduce motion/)).toBeVisible();
+  });
+
+  it.each<{ name: string; platform: Platform; wayland: boolean }>([
+    { name: "Windows", platform: "windows", wayland: false },
+    { name: "X11", platform: "linux", wayland: false },
+    { name: "Wayland", platform: "linux", wayland: true },
+  ])("replaces layout, spacing, drag and animation controls with one note when $name cannot manage windows", async ({ platform, wayland }) => {
+    backend({ tiling: { layout: "accordion", animation: { retile: true } }, status: { ownership: "unsupported" } });
+    page(platform, wayland);
+    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
+    const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
+    expect(entry).toHaveTextContent("Available with window management");
+    expect(entry).not.toHaveTextContent("Animated");
+    fireEvent.click(entry);
+    expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
+    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Values saved in tiling\.toml are kept for your Mac\./)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Default Layout" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Spacing" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
+    expect(screen.queryByRole("spinbutton", { name: "Accordion offset" })).toBeNull();
+    expect(screen.queryByText(/Reduce motion/)).toBeNull();
+    expect(screen.queryByText(/drag a tiled window/)).toBeNull();
+  });
+
+  it.each<{ name: string; platform: Platform }>([
+    { name: "Windows", platform: "windows" },
+    { name: "X11", platform: "linux" },
+  ])("shows layout and spacing controls when $name manages windows, with one note for drags and animation", async ({ platform }) => {
+    const { saves } = backend({
+      tiling: { layout: "tiles", animation: { retile: true } },
+      status: { ownership: "manager", displays: [hisense, { ...builtIn, systemBottomInset: 63 }] },
+    });
+    page(platform);
+    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
+    const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
+    expect(entry).toHaveTextContent("Tiles");
+    expect(entry).not.toHaveTextContent("Animated");
+    fireEvent.click(entry);
+    expect(screen.getByRole("heading", { name: "Default Layout" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
+    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation work on macOS\. Values saved in tiling\.toml are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText("In Accordion, click a window’s exposed edge to bring it forward.")).toBeVisible();
+    expect(screen.queryByText(/On macOS, drag a tiled window/)).toBeNull();
+    expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
+    expect(screen.queryByText(/Reduce motion/)).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: "B-1" } });
+    expect(screen.queryByText(/macOS reserves/)).toBeNull();
+    expect(screen.queryByText(/Automatically hide and show the Dock/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Accordion/ }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].layout).toBe("accordion");
   });
 
   it("applies queued overlay changes after a Workspace reorder", async () => {

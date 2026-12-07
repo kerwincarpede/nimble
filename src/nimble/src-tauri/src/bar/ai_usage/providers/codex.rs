@@ -1,34 +1,31 @@
-use serde_json::Value;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
+
+use super::transport::{Machine, Process, receive};
 use super::{Error, Reading, label, limit};
 
-#[cfg(target_os = "macos")]
-pub(super) fn check() -> Result<Reading, Error> {
-    use serde_json::json;
+const REPLY_TIMEOUT: Duration = Duration::from_secs(8);
 
-    let (mut server, output) = match initialise(true) {
-        Err(Error::Unavailable | Error::TimedOut) => initialise(false)?,
+pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
+    let (mut server, output) = match initialise(machine, true) {
+        Err(Error::Unavailable | Error::TimedOut) => initialise(machine, false)?,
         result => result?,
     };
     server.send(&json!({"method": "initialized", "params": {}}))?;
-    let usage = request(&mut server, &output, 2, "account/rateLimits/read", None)?;
+    let usage = request(
+        &mut server,
+        &output,
+        machine.wait(REPLY_TIMEOUT),
+        (2, "account/rateLimits/read"),
+        None,
+    )?;
     parse(&usage)
 }
 
-#[cfg(target_os = "macos")]
-fn initialise(
-    read_only: bool,
-) -> Result<
-    (
-        super::transport::Process,
-        std::sync::mpsc::Receiver<Vec<u8>>,
-    ),
-    Error,
-> {
-    use super::transport::{Process, command};
-    use serde_json::json;
-
-    let mut command = command("codex");
+fn initialise(machine: &Machine, read_only: bool) -> Result<(Process, Receiver<Vec<u8>>), Error> {
+    let mut command = machine.command("codex")?;
     command.args(["-c", "analytics.enabled=false"]);
     if read_only {
         command.args(["-s", "read-only", "-a", "never"]);
@@ -36,23 +33,24 @@ fn initialise(
     let (mut server, output) = Process::rpc(command.args(["app-server", "--stdio"]))?;
     let client =
         json!({"clientInfo": {"name": "nimble-ai-usage", "version": env!("CARGO_PKG_VERSION")}});
-    request(&mut server, &output, 1, "initialize", Some(client))?;
+    request(
+        &mut server,
+        &output,
+        machine.wait(REPLY_TIMEOUT),
+        (1, "initialize"),
+        Some(client),
+    )?;
     Ok((server, output))
 }
 
-#[cfg(target_os = "macos")]
 fn request(
-    server: &mut super::transport::Process,
-    output: &std::sync::mpsc::Receiver<Vec<u8>>,
-    id: u8,
-    method: &str,
+    server: &mut Process,
+    output: &Receiver<Vec<u8>>,
+    timeout: Duration,
+    (id, method): (u8, &str),
     params: Option<Value>,
 ) -> Result<Value, Error> {
-    use super::transport::receive;
-    use serde_json::json;
-    use std::time::{Duration, Instant};
-
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + timeout;
     let mut message = json!({"id": id, "method": method});
     if let Some(params) = params {
         message["params"] = params;
@@ -144,7 +142,6 @@ fn resets(credits: &Value) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn prefers_codex_windows_and_falls_back_to_the_legacy_shape() {

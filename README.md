@@ -2,6 +2,8 @@
 
 Nimble is a cross-platform Bench and leader-key manager for organising applications, window layouts, folders, URLs and startup commands across **macOS**, **Windows** and **Linux**.
 
+On the **Benches** page, double-click an app to edit it, use **Show on map** to find its saved window, and open **Recent runs** from the Bench menu. Set preferred displays in order to keep saved windows in place as your monitors change. On macOS, a Bench can choose a different layout for each Workspace it uses.
+
 On macOS, the **Zones** layout fills numbered areas in order and keeps each area’s space when its window closes. Open **Layout and spacing** in Workspaces and choose **Edit zones…** to set up zones for a display, a Workspace, or both. You can edit and preview zones on Windows and Linux too. Editing directly on a display is available on macOS, Windows and X11.
 
 On macOS, click the current Workspace in the bar to choose **Tiles**, **Accordion** or **Zones**. Hold `⌘` while dragging a window to see the zones on the display under the pointer. Dropping on the highlighted zone switches that Workspace to **Zones** and leaves it there until you change its layout. Press `⌥ T` to cycle through Tiles, Accordion and Zones. In Zones, the directional move keys place the window in an empty zone or swap it with the front window in the next zone. Change the drag modifier in **Layout and spacing** or the shortcut in **Keys**.

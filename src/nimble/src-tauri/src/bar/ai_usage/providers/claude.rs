@@ -1,31 +1,19 @@
 use serde_json::Value;
 
+use super::transport::Machine;
 use super::{Error, FIVE_HOURS, Reading, WEEK, label, limit};
 
-#[cfg(target_os = "macos")]
-pub(super) fn check() -> Result<Reading, Error> {
-    use super::transport;
-    use std::time::Duration;
-
-    let saved = crate::runtime::config::home_folder()
+pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
+    let saved = machine
+        .home
+        .as_ref()
         .and_then(|home| std::fs::read(home.join(".claude/.credentials.json")).ok())
         .and_then(|file| serde_json::from_slice::<Value>(&file).ok());
     let credentials = match saved.filter(|value| token(value).is_some()) {
         Some(saved) => saved,
-        None => {
-            let bytes = transport::capture(
-                transport::command("/usr/bin/security").args([
-                    "find-generic-password",
-                    "-s",
-                    "Claude Code-credentials",
-                    "-w",
-                ]),
-                Duration::from_secs(5),
-            )?;
-            serde_json::from_slice(&bytes).map_err(|_| Error::SignIn)?
-        }
+        None => system_login(machine)?,
     };
-    let usage = transport::get(
+    let usage = (machine.fetch)(
         "https://api.anthropic.com/api/oauth/usage",
         token(&credentials).ok_or(Error::SignIn)?,
         &[("anthropic-beta", "oauth-2025-04-20")],
@@ -36,6 +24,25 @@ pub(super) fn check() -> Result<Reading, Error> {
             .as_str()
             .map(label),
     )
+}
+
+#[cfg(target_os = "macos")]
+fn system_login(machine: &Machine) -> Result<Value, Error> {
+    let bytes = super::transport::capture(
+        machine.command("/usr/bin/security")?.args([
+            "find-generic-password",
+            "-s",
+            "Claude Code-credentials",
+            "-w",
+        ]),
+        machine.wait(std::time::Duration::from_secs(5)),
+    )?;
+    serde_json::from_slice(&bytes).map_err(|_| Error::SignIn)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_login(_: &Machine) -> Result<Value, Error> {
+    Err(Error::SignIn)
 }
 
 fn token(credentials: &Value) -> Option<&str> {

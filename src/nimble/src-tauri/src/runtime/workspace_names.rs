@@ -1,6 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use toml::{Table, Value};
+
+use crate::workspace::{DisplayWorkArea, same_display_areas};
 
 use super::config::{ConfigError, LEGACY_BENCHES};
 
@@ -115,11 +117,32 @@ pub(super) fn display_set(value: &Value) -> Option<BTreeSet<&str>> {
     value.as_array()?.iter().map(Value::as_str).collect()
 }
 
+pub(super) fn same_layout_areas(left: Option<&Value>, right: Option<&Value>) -> bool {
+    if left == right {
+        return true;
+    }
+    let parsed = |value: Option<&Value>| {
+        value.map_or_else(
+            || Some(BTreeMap::new()),
+            |value| {
+                value
+                    .clone()
+                    .try_into::<BTreeMap<String, DisplayWorkArea>>()
+                    .ok()
+            },
+        )
+    };
+    parsed(left)
+        .zip(parsed(right))
+        .is_some_and(|(left, right)| same_display_areas(&left, &right))
+}
+
 fn same_layout(entry: &Table, other: &Table) -> bool {
     let topology = entry.get("displays").and_then(display_set);
     entry.get("platform") == other.get("platform")
         && topology.is_some()
         && topology == other.get("displays").and_then(display_set)
+        && same_layout_areas(entry.get("displayWorkAreas"), other.get("displayWorkAreas"))
 }
 
 fn visit<E>(

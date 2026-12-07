@@ -184,6 +184,18 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
+  it("shows a fast successful run's display fallback in the bar", () => {
+    vi.useFakeTimers();
+    mockCommands({ bar_bench_expand: () => null });
+    const { rerender, container } = render(<Harness bench={sample({ id: 25, durationMs: 0 })} />);
+    const detail = "Placed 1 window. 1 went to another display because the first preference was unavailable.";
+    rerender(<Harness bench={sample({ id: 25, mode: "restore", state: "finished", settled: 1, total: 1, durationMs: 120, detail })} />);
+    expect(screen.getByRole("status")).toHaveTextContent(detail);
+    expect(screen.getByText("Dev arranged")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Details ↗" })).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveAttribute("data-fast", "0");
+  });
+
   it("renders a real app icon when provided and pauses auto-close while hovered", async () => {
     vi.useFakeTimers();
     mockCommands({ bar_bench_expand: () => null, bar_pointer_position: () => [0, 0] });

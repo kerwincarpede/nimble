@@ -96,6 +96,7 @@ fn slot(item: &str, desk: Option<&str>) -> Placement {
         id: format!("{item}-slot"),
         item_id: item.into(),
         title: String::new(),
+        preferred_displays: Vec::new(),
         display_id: "screen".into(),
         rect: RelativeRect {
             x: 0,
@@ -440,6 +441,74 @@ fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
     activations.start_switch_run(&profile).unwrap();
     assert_eq!(apply(&profile, Platform::Macos, &selected, false), None);
     assert_eq!(log(&selected).len(), 3);
+}
+
+#[test]
+fn applies_each_mode_only_to_enabled_destinations_in_the_selected_setup_and_landing() {
+    let mut profile = bench(Some("zones"), Some("Landing"));
+    profile
+        .items
+        .extend([item("legacy", None), item("skip", None), item("off", None)]);
+    profile.disabled_items.push("off".into());
+    profile.workspace_layouts = [
+        ("Dev".into(), "tiles".into()),
+        ("Skip".into(), "unchanged".into()),
+        ("Landing".into(), "accordion".into()),
+        ("Disabled".into(), "accordion".into()),
+        ("Other setup".into(), "tiles".into()),
+    ]
+    .into();
+    let setup = |id: &str, placements: Vec<Placement>| layout::SavedLayout {
+        platform: Platform::Macos,
+        displays: vec![id.into()],
+        display_names: Default::default(),
+        display_work_areas: Default::default(),
+        placements,
+    };
+    profile.layouts = vec![
+        setup(
+            "screen",
+            vec![
+                slot("code", Some("Dev")),
+                slot("legacy", Some("Legacy")),
+                slot("off", Some("Disabled")),
+                slot("skip", Some("Skip")),
+            ],
+        ),
+        setup("other", vec![slot("code", Some("Other setup"))]),
+    ];
+    let profile = profile.enabled().unwrap();
+    let LayoutPlan::Selected { displays, .. } = plan(Scripted::default(), &[]) else {
+        unreachable!();
+    };
+    let planned = plan_layout(&profile, Platform::Macos, false, Default::default(), || {
+        Ok((
+            Scripted {
+                managed: true,
+                ..Default::default()
+            },
+            displays,
+        ))
+    });
+    let selected = wrap_bench_plan(planned, true);
+    let activations = Activations::default();
+    let (run, generation) = activations.start_switch_run(&profile).unwrap();
+    assert_eq!(
+        apply_desk_layout(
+            &activations,
+            &profile,
+            Platform::Macos,
+            &selected,
+            run.id,
+            generation,
+            false
+        ),
+        None
+    );
+    assert_eq!(
+        log(&selected),
+        ["Tiles Dev", "Zones Legacy", "Accordion Landing"]
+    );
 }
 
 #[test]

@@ -19,7 +19,7 @@ use x11rb::{
 use crate::runtime::action::AppId;
 use crate::workspace::apps::linux::{entry_ids, launched_entry};
 
-use super::{Display, Rect, RunningApp, Window, WindowAccess};
+use super::{Display, Rect, RunningApp, Window, WindowAccess, real_display_name};
 
 x11rb::atom_manager! {
     Atoms: AtomCookies {
@@ -44,6 +44,7 @@ x11rb::atom_manager! {
         _NET_ACTIVE_WINDOW,
         _GTK_APPLICATION_ID,
         UTF8_STRING,
+        EDID,
     }
 }
 
@@ -55,6 +56,27 @@ pub(in crate::workspace) struct Desktop {
 
 fn error(error: impl std::fmt::Display) -> String {
     format!("Could not query or move an X11 window. {error}")
+}
+
+fn edid_name(data: &[u8]) -> Option<&str> {
+    let block = data.get(..128)?;
+    if !block.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0])
+        || block.iter().copied().fold(0u8, u8::wrapping_add) != 0
+    {
+        return None;
+    }
+    block[54..126]
+        .as_chunks::<18>()
+        .0
+        .iter()
+        .find_map(|record| {
+            let label = record.strip_prefix(&[0, 0, 0, 0xfc, 0])?;
+            let label = label.split(|byte| matches!(*byte, 0 | b'\n')).next()?;
+            if !label.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+                return None;
+            }
+            real_display_name(std::str::from_utf8(label).ok()?)
+        })
 }
 
 impl Desktop {
@@ -160,17 +182,33 @@ impl Desktop {
             let Some(work_area) = bounds.intersection(area) else {
                 continue;
             };
-            let name = String::from_utf8_lossy(&info.name).into_owned();
-            let built_in_name = name.clone();
+            let id = String::from_utf8_lossy(&info.name).into_owned();
+            let name = self
+                .conn
+                .randr_get_output_property(
+                    output,
+                    self.atoms.EDID,
+                    AtomEnum::ANY,
+                    0,
+                    32,
+                    false,
+                    false,
+                )
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .filter(|reply| reply.format == 8)
+                .and_then(|reply| edid_name(&reply.data).map(str::to_owned))
+                .unwrap_or_else(|| id.clone());
+            let built_in = ["eDP", "LVDS", "DSI"]
+                .iter()
+                .any(|kind| id.starts_with(kind));
             displays.push(Display {
-                id: name.clone(),
+                id,
                 name,
                 work_area,
                 primary: output == primary,
                 screen: super::Screen {
-                    built_in: ["eDP", "LVDS", "DSI"]
-                        .iter()
-                        .any(|kind| built_in_name.starts_with(kind)),
+                    built_in,
                     resolution: Some((bounds.width, bounds.height)),
                 },
             });
@@ -543,6 +581,25 @@ impl WindowAccess for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_real_product_name_from_an_edid_descriptor() {
+        let edid = |name: &[u8]| {
+            let mut block = [0_u8; 128];
+            block[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
+            block[54..59].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
+            block[59..59 + name.len()].copy_from_slice(name);
+            let sum = block.iter().copied().fold(0u8, u8::wrapping_add);
+            block[127] = sum.wrapping_neg();
+            block
+        };
+        let mut named = edid(b"Acer XF240H\n ");
+        assert_eq!(edid_name(&named), Some("Acer XF240H"));
+        assert_eq!(edid_name(&named[..127]), None);
+        assert_eq!(edid_name(&edid(b"DP-1\n        ")), None);
+        named[127] = named[127].wrapping_add(1);
+        assert_eq!(edid_name(&named), None);
+    }
 
     #[test]
     fn parses_x11_workarea_quads_and_desktop_ids() {

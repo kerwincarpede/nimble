@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,24 @@ use super::state::{Changes, State, Usage};
 use super::{AiUsageSettings, WIDGET};
 
 const TICK: Duration = Duration::from_secs(60);
+const CLOCK_HEADROOM: Duration = Duration::from_secs(60 * 60);
+
+#[cfg(target_os = "macos")]
+use crate::bar::macos as bars;
+
+#[cfg(not(target_os = "macos"))]
+mod bars {
+    use super::{AppHandle, Changes};
+    use crate::bar::panels::PanelId;
+
+    pub(super) fn ai_usage_targets(_: &AppHandle, _: Changes) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+
+    pub(super) fn has_detail(_: &AppHandle, _: &str, _: PanelId) -> bool {
+        false
+    }
+}
 
 struct Shared {
     state: Mutex<State>,
@@ -24,6 +43,10 @@ enum Message {
     Panel,
     Refresh,
     Checked(Job, Result<Reading, Error>),
+}
+
+fn clock() -> Instant {
+    Instant::now() + CLOCK_HEADROOM
 }
 
 fn unix_now() -> i64 {
@@ -70,11 +93,15 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
     let mut schedule = Schedule::default();
     let mut interval = Duration::ZERO;
     let mut has_providers = false;
-    let mut next_tick = Instant::now() + TICK;
+    let mut next_tick = clock() + TICK;
     let mut message = Ok(Message::Settings);
-    shared.state.lock().unwrap().restore(load_saved(app));
+    shared
+        .state
+        .lock()
+        .unwrap()
+        .restore(load_saved(&saved_path(app)));
     loop {
-        let now = Instant::now();
+        let now = clock();
         let unix = unix_now();
         let mut changes = Changes::default();
         let trigger = match message {
@@ -109,7 +136,7 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
                     changes.include(state.checked(job.0, result, unix));
                     changes.include(state.set_retry(job.0, retry, unix));
                     if succeeded {
-                        save(app, &state.saved());
+                        save(&saved_path(app), &state.saved());
                     }
                 }
                 Trigger::Interval
@@ -133,34 +160,33 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             let deadline = schedule
                 .next(interval, now)
                 .map_or(next_tick, |at| at.min(next_tick));
-            inbox.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            inbox.recv_timeout(deadline.saturating_duration_since(clock()))
         } else {
             inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
     }
 }
 
-fn saved_path(app: &AppHandle) -> std::path::PathBuf {
+fn saved_path(app: &AppHandle) -> PathBuf {
     app.state::<crate::runtime::RuntimeState>()
         .data_folder()
         .join("ai-usage.json")
 }
 
-fn load_saved(app: &AppHandle) -> super::model::Readings {
-    std::fs::read(saved_path(app))
+fn load_saved(path: &Path) -> super::model::Readings {
+    std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-fn save(app: &AppHandle, readings: &super::model::Readings) {
-    let path = saved_path(app);
+fn save(path: &Path, readings: &super::model::Readings) {
     let temporary = path.with_extension("json.tmp");
     let Ok(bytes) = serde_json::to_vec(readings) else {
         return;
     };
     if std::fs::write(&temporary, bytes).is_ok() {
-        let _ = std::fs::rename(&temporary, &path);
+        let _ = std::fs::rename(&temporary, path);
     }
 }
 
@@ -203,7 +229,7 @@ fn start_check(shared: &Shared, job: Job) {
 fn deliver(app: &AppHandle, changes: Changes) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let targets = crate::bar::macos::ai_usage_targets(&handle, changes);
+        let targets = bars::ai_usage_targets(&handle, changes);
         if targets.is_empty() {
             return;
         }
@@ -247,7 +273,7 @@ pub(in crate::bar) fn needs_catch_up(
 }
 
 pub(super) fn current(app: &AppHandle, label: &str) -> Usage {
-    let detail = crate::bar::macos::has_detail(app, label, crate::bar::panels::PanelId::AiUsage);
+    let detail = bars::has_detail(app, label, crate::bar::panels::PanelId::AiUsage);
     shared(app).state.lock().unwrap().usage(detail)
 }
 
@@ -275,6 +301,36 @@ pub(super) fn refresh(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::bar::ai_usage::ProviderId;
+    use crate::bar::ai_usage::model::{Limit, Provider, Readings};
+
+    #[test]
+    fn readings_are_replaced_on_disk_and_loaded_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("ai-usage.json");
+        assert!(load_saved(&path).is_empty());
+        for remaining in [80.0, 35.0] {
+            let provider = Provider {
+                checked_at: Some(1000),
+                limits: vec![Limit {
+                    name: "Weekly".into(),
+                    group: None,
+                    remaining,
+                    resets_at: Some(2000),
+                    window_seconds: None,
+                }],
+                ..Provider::default()
+            };
+            let readings = Readings::from([("claude".to_owned(), provider)]);
+            save(&path, &readings);
+            assert_eq!(load_saved(&path), readings);
+        }
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_recent_check_is_remembered_even_just_after_the_computer_starts() {
+        assert!(clock().checked_sub(Duration::from_secs(30 * 60)).is_some());
+    }
 
     #[test]
     fn a_check_that_never_answers_times_out_and_frees_its_provider() {

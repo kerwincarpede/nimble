@@ -17,6 +17,21 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
   openZones?: () => void;
 }) {
   const { platform } = useHost();
+  const managed = snapshot.status.ownership !== "unsupported";
+  if (!managed) {
+    return (
+      <>
+        <header>
+          <h2>Layout and spacing</h2>
+        </header>
+        <section className="ws-card" aria-labelledby="ws-layout-unavailable-title">
+          <h3 id="ws-layout-unavailable-title">Window management isn’t available here</h3>
+          <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Values saved in tiling.toml are kept for your Mac.</p>
+        </section>
+      </>
+    );
+  }
+  const macos = platform === "macos";
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
   const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
@@ -66,28 +81,28 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
           })}</ul>
         </div>}
       </section>}
-      <section className="ws-card" aria-labelledby="ws-zone-drag-title">
+      {macos && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
         <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
-        {platform === "macos" ? <>
-          <label className="ws-zone-drag-key">
-            Hold while dragging
-            <select value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
-              onChange={(event) => {
-                const modifier = event.target.value;
-                if (modifier === "off" || modifier === "command" || modifier === "shift" || modifier === "control") {
-                  void save((current) => ({ ...current, zoneDragModifier: modifier }));
-                }
-              }}>
-              <option value="command">Command</option><option value="shift">Shift</option>
-              <option value="control">Control</option><option value="off">Off</option>
-            </select>
-          </label>
-          <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
-        </> : <p className="ws-muted">Placing windows in zones is available on macOS.</p>}
-      </section>
+        <label className="ws-zone-drag-key">
+          Hold while dragging
+          <select value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
+            onChange={(event) => {
+              const modifier = event.target.value;
+              if (modifier === "off" || modifier === "command" || modifier === "shift" || modifier === "control") {
+                void save((current) => ({ ...current, zoneDragModifier: modifier }));
+              }
+            }}>
+            <option value="command">Command</option><option value="shift">Shift</option>
+            <option value="control">Control</option><option value="off">Off</option>
+          </select>
+        </label>
+        <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
+      </section>}
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">
         <h3 id="ws-layout-keys-title">Using layouts</h3>
-        <p>On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward.</p>
+        <p>{macos
+          ? "On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward."
+          : "In Accordion, click a window’s exposed edge to bring it forward."}</p>
         <ul className="ws-links">
           {cycleKey && <li><kbd className="kc xs">{keyLabel(cycleKey, platform)}</kbd> Switch the active Workspace from Tiles to Accordion to Zones.</li>}
           <li>{toggleKey && <><kbd className="kc xs">{keyLabel(toggleKey, platform)}</kbd>{" "}</>}Switch the focused group between Tiles and Accordion without changing the saved default.</li>
@@ -95,7 +110,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
         </ul>
         <button type="button" className="btn" onClick={openWindowKeys}>Set window keys</button>
       </section>
-      <section className="ws-card" aria-labelledby="ws-animation-title">
+      {macos ? <section className="ws-card" aria-labelledby="ws-animation-title">
         <h3 id="ws-animation-title">Animation</h3>
         <p className="ws-muted">Windows glide to their tiles when the layout changes. They never delay focus, keys or where windows end up, and Workspace switches don’t animate.</p>
         <div className="ws-toggle"><Switch label="Animate retiling" checked={animate} disabled={disabled}
@@ -112,7 +127,10 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
             ]} />
           <p className="ws-muted">Windows that can’t keep up jump to their tiles, and nothing animates while macOS is set to Reduce motion.</p>
         </>}
-      </section>
+      </section> : <section className="ws-card" aria-labelledby="ws-drag-animation-title">
+        <h3 id="ws-drag-animation-title">Dragging and animation</h3>
+        <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation work on macOS. Values saved in tiling.toml are kept for your Mac.</p>
+      </section>}
       <section className="ws-card" aria-labelledby="ws-float-title">
         <h3 id="ws-float-title">Floating windows</h3>
         <p>A floating window stays in its Workspace, above the tiles, where you put it. It hides and returns with its Workspace like any other window.</p>

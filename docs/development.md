@@ -52,6 +52,18 @@ NIMBLE_FAKE_UPDATE=1 npm run tauri dev
 
 Choosing **Install and restart** on a fake update pretends to download for about four seconds, so the progress bar can be seen, then closes the dialog. It downloads nothing and does not restart. Release builds ignore the variable.
 
+### Live AI usage check
+
+`cargo test` fakes the AI providers. To make one real check with your own sign-in, name `claude`, `codex`, `copilot` or `antigravity` in `NIMBLE_AI_USAGE_PROVIDER` and run the ignored test from `src/nimble`. It needs your real home folder, and prints each limit but never the sign-in:
+
+```sh
+NIMBLE_AI_USAGE_PROVIDER=claude cargo test --manifest-path src-tauri/Cargo.toml --lib live_check -- --ignored --nocapture
+```
+
+In PowerShell, set the variable first with `$env:NIMBLE_AI_USAGE_PROVIDER = "claude"`.
+
+### Installers
+
 To build an installer for your platform:
 
 ```sh

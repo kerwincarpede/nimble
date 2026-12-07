@@ -2,13 +2,17 @@ mod antigravity;
 mod claude;
 mod codex;
 mod copilot;
+mod process_tree;
 mod reset;
-#[cfg(target_os = "macos")]
+#[cfg(test)]
+mod tests;
 mod transport;
 
 use serde_json::Value;
 
 use super::{ProviderId, model::Limit};
+use crate::runtime::action::Platform;
+use transport::Machine;
 
 const FIVE_HOURS: i64 = 5 * 60 * 60;
 const WEEK: i64 = 7 * 24 * 60 * 60;
@@ -46,17 +50,22 @@ pub(super) enum Error {
 }
 
 impl Error {
-    pub(super) fn message(&self, provider: ProviderId) -> String {
+    pub(super) fn message(&self, provider: ProviderId, platform: Platform) -> String {
         let tool = match provider {
             ProviderId::Claude => "Claude Code",
             ProviderId::Codex => "the Codex CLI",
             ProviderId::Copilot => "the GitHub CLI",
             ProviderId::Antigravity => "the Antigravity CLI",
         };
+        let place = match platform {
+            Platform::Macos => "",
+            Platform::Windows => " on Windows",
+            Platform::Linux => " on this computer",
+        };
         let name = provider.name();
         match self {
-            Self::Missing => format!("Install {tool} to check limits."),
-            Self::SignIn => format!("Sign in with {tool} to check limits."),
+            Self::Missing => format!("Install {tool}{place} to check limits."),
+            Self::SignIn => format!("Sign in with {tool}{place} to check limits."),
             Self::RateLimited => format!("{name} is limiting usage checks, so Nimble is waiting."),
             Self::Http(code) => format!("{name} returned HTTP {code}."),
             Self::TimedOut => format!("The {name} check timed out."),
@@ -67,13 +76,16 @@ impl Error {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn check(provider: ProviderId) -> Result<Reading, Error> {
+    check_on(&Machine::current(), provider)
+}
+
+fn check_on(machine: &Machine, provider: ProviderId) -> Result<Reading, Error> {
     match provider {
-        ProviderId::Claude => claude::check(),
-        ProviderId::Codex => codex::check(),
-        ProviderId::Copilot => copilot::check(),
-        ProviderId::Antigravity => antigravity::check(),
+        ProviderId::Claude => claude::check(machine),
+        ProviderId::Codex => codex::check(machine),
+        ProviderId::Copilot => copilot::check(machine),
+        ProviderId::Antigravity => antigravity::check(machine),
     }
 }
 
