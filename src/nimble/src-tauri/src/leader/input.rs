@@ -53,7 +53,7 @@ pub struct HyperRuntime {
 #[derive(Default)]
 struct Rules {
     bindings: HashMap<Code, LeaderTrigger>,
-    chords: HashMap<Vec<String>, HashSet<String>>,
+    chords: ChordMenus,
     version: u64,
     cancelled: u64,
     paused: bool,
@@ -173,7 +173,7 @@ impl NativeInput {
         }
     }
 
-    pub(super) fn set_chords(&self, chords: HashMap<Vec<String>, HashSet<String>>) {
+    pub(super) fn set_chords(&self, chords: ChordMenus) {
         lock(&self.rules).chords = chords;
     }
 
@@ -246,12 +246,20 @@ impl NativeInput {
         }
         self.wake_native();
     }
+
+    pub(super) fn open_held_menu(&self) {
+        lock(&self.rules).menu_open = true;
+    }
+
+    pub(super) fn menu_is_open(&self) -> bool {
+        lock(&self.rules).menu_open
+    }
 }
 
 #[derive(Clone)]
 struct Driver {
     input: NativeInput,
-    activate: Arc<dyn Fn(Vec<String>, u64) + Send + Sync>,
+    activate: Arc<dyn Fn(Vec<String>, u64, bool) + Send + Sync>,
     choose: Arc<dyn Fn(Vec<String>, String, u64) + Send + Sync>,
     notify: Arc<dyn Fn() + Send + Sync>,
     #[cfg(target_os = "macos")]
@@ -283,8 +291,7 @@ impl Driver {
         } else {
             event.code.and_then(|code| rules.bindings.get(&code))
         };
-        let chords = binding.and_then(|binding| rules.chords.get(&binding.path));
-        let response = gate.decide_with(event, binding, chords, Instant::now());
+        let response = gate.decide_with(event, binding, &rules.chords, Instant::now());
         let generation = rules.cancelled;
         drop(rules);
         if let Some((path, key)) = gate.chosen.take() {
@@ -338,12 +345,14 @@ impl Driver {
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     fn tick(&self, gate: &mut InputGate) {
         let (path, generation) = self.expire(gate);
-        self.open(path, generation);
+        if let Some(path) = path {
+            (self.activate)(path, generation, cfg!(target_os = "macos"));
+        }
     }
 
     fn open(&self, path: Option<Vec<String>>, generation: u64) {
         if let Some(path) = path {
-            (self.activate)(path, generation);
+            (self.activate)(path, generation, false);
         }
     }
 }
@@ -357,10 +366,10 @@ pub fn start(app: &AppHandle) {
     let on_secure = app.clone();
     let driver = Driver {
         input,
-        activate: Arc::new(move |path, generation| {
+        activate: Arc::new(move |path, generation, held| {
             let app = on_activate.clone();
-            let _ =
-                on_activate.run_on_main_thread(move || activate_native(&app, &path, generation));
+            let _ = on_activate
+                .run_on_main_thread(move || activate_native(&app, &path, generation, held));
         }),
         choose: Arc::new(move |path, key, generation| {
             let app = on_choose.clone();
@@ -429,17 +438,32 @@ impl From<Decision> for Response {
     }
 }
 
+pub(super) type ChordMenus = HashMap<Vec<String>, HashSet<String>>;
+
 struct Pending {
     key: u32,
     deadline: Option<Instant>,
     path: Vec<String>,
-    chords: HashSet<String>,
 }
 
 struct Holding {
     key: u32,
     path: Vec<String>,
-    chords: HashSet<String>,
+    in_menu: bool,
+}
+
+impl Holding {
+    fn choose(&mut self, menus: &ChordMenus, key: String) -> (Vec<String>, String) {
+        let mut next = self.path.clone();
+        next.push(key.clone());
+        let path = if menus.contains_key(&next) {
+            self.in_menu = true;
+            std::mem::replace(&mut self.path, next)
+        } else {
+            self.path.clone()
+        };
+        (path, key)
+    }
 }
 
 #[derive(Default)]
@@ -452,9 +476,9 @@ struct InputGate {
     cancelled: u64,
 }
 
-fn chord_key(chords: &HashSet<String>, text: Option<char>) -> Option<String> {
+fn chord_key(menus: &ChordMenus, path: &[String], text: Option<char>) -> Option<String> {
     let key = text?.to_string();
-    chords.contains(&key).then_some(key)
+    menus.get(path)?.contains(&key).then_some(key)
 }
 
 impl InputGate {
@@ -465,21 +489,21 @@ impl InputGate {
         binding: Option<&LeaderTrigger>,
         now: Instant,
     ) -> Response {
-        self.decide_with(event, binding, None, now)
+        self.decide_with(event, binding, &ChordMenus::new(), now)
     }
 
     fn decide_with(
         &mut self,
         event: KeyEvent,
         binding: Option<&LeaderTrigger>,
-        chords: Option<&HashSet<String>>,
+        menus: &ChordMenus,
         now: Instant,
     ) -> Response {
         use Decision::{Consume, Defer, Pass, Replay};
         if event.injected {
             return Pass.into();
         }
-        if let Some(holding) = &self.holding {
+        if let Some(holding) = &mut self.holding {
             if holding.key == event.key {
                 if !event.down {
                     self.down.remove(&event.key);
@@ -490,12 +514,15 @@ impl InputGate {
             if event.down
                 && !event.repeat
                 && !self.down.contains(&event.key)
-                && let Some(key) = chord_key(&holding.chords, event.text)
+                && let Some(key) = chord_key(menus, &holding.path, event.text)
             {
                 self.down.insert(event.key);
                 self.swallowed.insert(event.key);
-                self.chosen = Some((holding.path.clone(), key));
+                self.chosen = Some(holding.choose(menus, key));
                 return Consume.into();
+            }
+            if holding.in_menu && event.down && !event.repeat && !self.down.contains(&event.key) {
+                self.release_holding();
             }
         }
 
@@ -530,17 +557,18 @@ impl InputGate {
                 };
             }
             if event.down && !repeat {
-                if let Some(key) = chord_key(&pending.chords, event.text) {
+                if let Some(key) = chord_key(menus, &pending.path, event.text) {
                     let Some(pending) = self.pending.take() else {
                         return Pass.into();
                     };
                     self.swallowed.insert(event.key);
-                    self.chosen = Some((pending.path.clone(), key));
-                    self.holding = Some(Holding {
+                    let mut holding = Holding {
                         key: pending.key,
                         path: pending.path,
-                        chords: pending.chords,
-                    });
+                        in_menu: false,
+                    };
+                    self.chosen = Some(holding.choose(menus, key));
+                    self.holding = Some(holding);
                     return Consume.into();
                 }
                 self.pending = None;
@@ -557,7 +585,6 @@ impl InputGate {
                 key: event.key,
                 deadline,
                 path: binding.path.clone(),
-                chords: chords.cloned().unwrap_or_default(),
             });
             return Defer.into();
         }
@@ -598,8 +625,22 @@ impl InputGate {
             return None;
         }
         let pending = self.pending.take()?;
-        self.swallowed.insert(pending.key);
+        if cfg!(target_os = "macos") {
+            self.holding = Some(Holding {
+                key: pending.key,
+                path: pending.path.clone(),
+                in_menu: true,
+            });
+        } else {
+            self.swallowed.insert(pending.key);
+        }
         Some(pending.path)
+    }
+
+    fn release_holding(&mut self) {
+        if let Some(holding) = self.holding.take() {
+            self.swallowed.insert(holding.key);
+        }
     }
 
     fn sync_cancel(&mut self, version: u64) {
@@ -607,9 +648,7 @@ impl InputGate {
             self.cancelled = version;
             self.down.clear();
             self.chosen = None;
-            if let Some(holding) = self.holding.take() {
-                self.swallowed.insert(holding.key);
-            }
+            self.release_holding();
             if let Some(pending) = self.pending.take() {
                 self.swallowed.insert(pending.key);
             }
@@ -779,11 +818,9 @@ mod tests {
         let mut gate = InputGate::default();
         let now = Instant::now();
         let tap = trigger(TriggerMode::Tap);
-        let menu: HashSet<String> = ["1".into(), "2".into()].into();
-        let decide = |gate: &mut InputGate, event| {
-            gate.decide_with(event, Some(&tap), Some(&menu), now)
-                .decision
-        };
+        let menus = [(tap.path.clone(), ["1".into(), "2".into()].into())].into();
+        let decide =
+            |gate: &mut InputGate, event| gate.decide_with(event, Some(&tap), &menus, now).decision;
         assert_eq!(decide(&mut gate, key(0, true)), Defer);
         assert_eq!(decide(&mut gate, typing(18, true, '1')), Consume);
         assert_eq!(gate.chosen.take(), Some((vec!["a".into()], "1".into())));
@@ -793,7 +830,7 @@ mod tests {
         assert_eq!(decide(&mut gate, typing(19, false, '2')), Consume);
         assert_eq!(decide(&mut gate, typing(8, true, 'c')), Pass);
         assert_eq!(decide(&mut gate, typing(8, false, 'c')), Pass);
-        let up = gate.decide_with(key(0, false), Some(&tap), Some(&menu), now);
+        let up = gate.decide_with(key(0, false), Some(&tap), &menus, now);
         assert_eq!(up, Consume.into());
         assert!(gate.holding.is_none() && gate.chosen.is_none());
 
@@ -807,12 +844,12 @@ mod tests {
         let mut gate = InputGate::default();
         let now = Instant::now();
         let tap = trigger(TriggerMode::Tap);
-        let menu: HashSet<String> = ["a".into()].into();
-        gate.decide_with(key(0, true), Some(&tap), Some(&menu), now);
-        gate.decide_with(typing(1, true, 'a'), Some(&tap), Some(&menu), now);
+        let menus = [(tap.path.clone(), ["a".into()].into())].into();
+        gate.decide_with(key(0, true), Some(&tap), &menus, now);
+        gate.decide_with(typing(1, true, 'a'), Some(&tap), &menus, now);
         gate.sync_cancel(1);
         assert!(gate.holding.is_none() && gate.chosen.is_none());
-        let up = gate.decide_with(key(0, false), Some(&tap), Some(&menu), now);
+        let up = gate.decide_with(key(0, false), Some(&tap), &menus, now);
         assert_eq!(up.decision, Decision::Consume);
     }
 
@@ -1058,7 +1095,7 @@ mod tests {
         let chosen = Arc::new(Mutex::new(Vec::new()));
         let driver = Driver {
             input: input.clone(),
-            activate: Arc::new(|_, _| {}),
+            activate: Arc::new(|_, _, _| {}),
             choose: {
                 let input = input.clone();
                 let chosen = chosen.clone();
@@ -1084,6 +1121,100 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_held_right_command_routes_submenu_keys_before_the_window_receives_keys() {
+        for after_hold_threshold in [false, true] {
+            let input = NativeInput::default();
+            let chosen = Arc::new(Mutex::new(Vec::new()));
+            let driver = Driver {
+                input: input.clone(),
+                activate: {
+                    let input = input.clone();
+                    Arc::new(move |_, generation, held| {
+                        assert!(held && input.is_current(generation));
+                        input.open_held_menu();
+                    })
+                },
+                choose: {
+                    let input = input.clone();
+                    let chosen = chosen.clone();
+                    Arc::new(move |path, key, generation| {
+                        assert!(input.is_current(generation));
+                        lock(&chosen).push((path, key));
+                    })
+                },
+                notify: Arc::new(|| {}),
+                secure_input: Arc::new(|_| {}),
+            };
+            let mut hold = trigger(TriggerMode::Hold);
+            hold.key = "MetaRight".into();
+            let root = hold.path.clone();
+            let submenu = vec!["a".into(), "b".into()];
+            input.set_chords(
+                [
+                    (root.clone(), ["b".into()].into()),
+                    (submenu.clone(), ["d".into()].into()),
+                ]
+                .into(),
+            );
+            input.configure(&[hold]);
+            let mut gate = InputGate::default();
+            let command = KeyEvent {
+                code: Some(Code::MetaRight),
+                ..key(0, true)
+            };
+            assert_eq!(driver.event(&mut gate, command).0.decision, Decision::Defer);
+            if after_hold_threshold {
+                gate.pending.as_mut().unwrap().deadline = Some(Instant::now());
+                driver.tick(&mut gate);
+                assert!(input.menu_is_open());
+            }
+            for event in [
+                typing(1, true, 'b'),
+                typing(2, true, 'd'),
+                typing(1, false, 'b'),
+                typing(2, false, 'd'),
+                KeyEvent {
+                    down: false,
+                    ..command
+                },
+            ] {
+                assert_eq!(driver.event(&mut gate, event).0.decision, Decision::Consume);
+            }
+            assert_eq!(
+                *lock(&chosen),
+                [(root.clone(), "b".into()), (submenu, "d".into())]
+            );
+            assert!(gate.holding.is_none() && gate.swallowed.is_empty());
+
+            input.menu(false);
+            assert_eq!(driver.event(&mut gate, command).0.decision, Decision::Defer);
+            assert_eq!(
+                driver.event(&mut gate, typing(1, true, 'b')).0.decision,
+                Decision::Consume
+            );
+            assert!(!input.menu_is_open());
+            assert_eq!(
+                driver.event(&mut gate, key(3, true)).0.decision,
+                Decision::Pass
+            );
+            assert_eq!(
+                driver.event(&mut gate, typing(2, true, 'd')).0.decision,
+                Decision::Pass
+            );
+            let release = KeyEvent {
+                down: false,
+                ..command
+            };
+            assert_eq!(
+                driver.event(&mut gate, release).0.decision,
+                Decision::Consume
+            );
+            assert_eq!(lock(&chosen).last(), Some(&(root, "b".into())));
+        }
+    }
+
     #[test]
     fn native_input_driver_tracks_capabilities_pause_and_menu_state() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1095,7 +1226,7 @@ mod tests {
             input: input.clone(),
             activate: {
                 let activated = activated.clone();
-                Arc::new(move |path, _| lock(&activated).push(path))
+                Arc::new(move |path, _, _| lock(&activated).push(path))
             },
             choose: Arc::new(|_, _, _| {}),
             notify: {
@@ -1451,7 +1582,7 @@ mod tests {
             input: input.clone(),
             activate: {
                 let activated = activated.clone();
-                Arc::new(move |path, _| lock(&activated).push(path))
+                Arc::new(move |path, _, _| lock(&activated).push(path))
             },
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),

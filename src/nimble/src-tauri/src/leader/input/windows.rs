@@ -602,7 +602,7 @@ mod tests {
         let (send, receive) = mpsc::channel();
         let mut hook = Hook::new(Driver {
             input,
-            activate: Arc::new(move |path, _| {
+            activate: Arc::new(move |path, _, _| {
                 let _ = send.send(path);
             }),
             choose: Arc::new(|_, _, _| {}),
