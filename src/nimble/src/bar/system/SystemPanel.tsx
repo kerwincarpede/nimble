@@ -1,4 +1,5 @@
 import { useContext, useState, type CSSProperties } from "react";
+import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
 import { openActivityMonitor, type SystemBusyApp, type SystemMemoryApp, type SystemPressure, type SystemReading } from "./api";
@@ -83,39 +84,59 @@ const memoryParts = [
 ] as const;
 
 function MemoryCard({ reading }: { reading: SystemReading | null }) {
+  const { platform } = useHost();
+  const isMac = platform === "macos";
   const memory = reading?.memory;
   const breakdown = reading?.detail?.memory;
   const pressure = reading?.detail?.pressure;
   const swap = reading?.detail?.swap;
+  const swapLabel = platform === "windows" ? "Page file" : "Swap";
+  const showPressure = isMac || Boolean(pressure);
+  const showSwap = isMac || Boolean(swap);
+  const showBreakdown = isMac || Boolean(breakdown);
+  const showTrack = showBreakdown || Boolean(memory);
   return (
     <section className="bar-system-card" aria-label="Memory">
       <PanelHeader title="Memory" subtitle="Used out of installed">
-        <span className="bar-chip bar-system-pressure" data-level={pressure ?? undefined}>
-          {pressure ? pressureLabel[pressure] : "Pressure unavailable"}
-        </span>
+        {showPressure && (
+          <span className="bar-chip bar-system-pressure" data-level={pressure ?? undefined}>
+            {pressure ? pressureLabel[pressure] : "Pressure unavailable"}
+          </span>
+        )}
       </PanelHeader>
       <div className="bar-hero">
         <strong>{memory ? <>{decimal.format(memory.usedBytes / BYTES_PER_GB)}<small>GB</small></> : "—"}</strong>
         <span>
           {memory ? `of ${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : "Installed memory unavailable"}
-          <br />
-          <span className="bar-system-swap-line">Swap</span>{" "}
-          <span className="bar-system-swap-value">{swap ? `${decimal.format(swap.usedBytes / BYTES_PER_GB)} of ${gb.format(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span>
+          {showSwap && (
+            <>
+              <br />
+              <span className="bar-system-swap-line">{swapLabel}</span>{" "}
+              <span className="bar-system-swap-value">{swap ? `${decimal.format(swap.usedBytes / BYTES_PER_GB)} of ${gb.format(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span>
+            </>
+          )}
         </span>
       </div>
-      <div className="bar-system-memory-track" aria-hidden="true">
-        {memory && breakdown && memoryParts.map(({ key, tone }) => (
-          <span key={key} data-part={tone} style={{ width: `${100 * breakdown[key] / memory.totalBytes}%` }} />
-        ))}
-      </div>
-      <dl className="bar-system-memory-details">
-        {memoryParts.map(({ key, label, tone }) => (
-          <div key={key}>
-            <dt data-part={tone}>{label}</dt>
-            <dd>{breakdown ? `${decimal.format(breakdown[key] / BYTES_PER_GB)} GB` : "—"}</dd>
-          </div>
-        ))}
-      </dl>
+      {showTrack && (
+        <div className="bar-system-memory-track" aria-hidden="true">
+          {memory && breakdown && memoryParts.map(({ key, tone }) => (
+            <span key={key} data-part={tone} style={{ width: `${100 * breakdown[key] / memory.totalBytes}%` }} />
+          ))}
+          {!isMac && memory && !breakdown && (
+            <span data-part="apps" style={{ width: `${Math.max(0, Math.min(100, 100 * memory.usedBytes / memory.totalBytes))}%` }} />
+          )}
+        </div>
+      )}
+      {showBreakdown && (
+        <dl className="bar-system-memory-details">
+          {memoryParts.map(({ key, label, tone }) => (
+            <div key={key}>
+              <dt data-part={tone}>{label}</dt>
+              <dd>{breakdown ? `${decimal.format(breakdown[key] / BYTES_PER_GB)} GB` : "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <HistoryChart label="Memory use over the last minute" samples={reading?.memoryHistory ?? []} variant="memory" marks
         scale={[memory ? `${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : "100%"]}
         describe={(value) => memory ? `${decimal.format(value / 100 * memory.totalBytes / BYTES_PER_GB)} GB` : `${value}%`} />
@@ -156,16 +177,23 @@ function BusiestApps({ apps }: { apps: SystemBusyApp[] | null }) {
   );
 }
 
-function ActivityMonitorFooter() {
+function SystemMonitorFooter({ monitor }: { monitor: string | null | undefined }) {
+  const { platform } = useHost();
   const [launchFailed, setLaunchFailed] = useState(false);
+  const name = platform === "macos"
+    ? "Activity Monitor"
+    : platform === "windows"
+      ? (monitor ?? "Task Manager")
+      : (monitor ?? null);
+  if (!name) return null;
   const launch = () => {
     setLaunchFailed(false);
     void openActivityMonitor().catch(() => setLaunchFailed(true));
   };
   return (
     <footer className="bar-system-footer">
-      {launchFailed && <span role="alert">Could not open Activity Monitor.</span>}
-      <button type="button" onClick={launch}>Open Activity Monitor <span aria-hidden="true">↗</span></button>
+      {launchFailed && <span role="alert">Could not open {name}.</span>}
+      <button type="button" onClick={launch}>Open {name} <span aria-hidden="true">↗</span></button>
     </footer>
   );
 }
@@ -176,7 +204,7 @@ export function CpuPanel() {
     <>
       <CpuCard reading={reading} />
       <BusiestApps apps={reading?.detail?.busiestApps ?? null} />
-      <ActivityMonitorFooter />
+      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} />
     </>
   );
 }
@@ -204,7 +232,7 @@ export function MemoryPanel() {
     <>
       <MemoryCard reading={reading} />
       <LargestApps apps={reading?.detail?.largestApps ?? null} totalBytes={reading?.memory?.totalBytes ?? null} />
-      <ActivityMonitorFooter />
+      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} />
     </>
   );
 }

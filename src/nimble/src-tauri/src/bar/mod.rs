@@ -188,7 +188,7 @@ pub(crate) fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     macos::start(app);
     #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    system::start(app);
 }
 
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
