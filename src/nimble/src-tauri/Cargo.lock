@@ -2394,6 +2394,7 @@ dependencies = [
  "url",
  "window-vibrancy",
  "windows",
+ "windows-core",
  "x11rb",
  "zip",
 ]

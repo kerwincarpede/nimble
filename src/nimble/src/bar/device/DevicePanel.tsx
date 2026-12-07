@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { keyLabel } from "../../app/keys";
+import { useHost } from "../../app/platform";
 import { audioOutputs, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
 import { historyBars } from "./batteryHistory";
 import { batteryPower } from "./batteryPower";
@@ -136,11 +137,12 @@ function BatteryDetails() {
 }
 
 export function BatteryPanel() {
+  const { platform } = useHost();
   const reading = useDeviceReading();
   if (!reading) return null;
   const { battery, displayAwake, clock } = reading;
   const power = battery ? batteryPower(battery) : null;
-  const chip = battery?.power.kind === "charged" ? "Fully charged" : power ? powerChip[power] : null;
+  const chip = battery?.power.kind === "charged" ? "Fully charged" : power === "full" && platform !== "macos" ? "Plugged in" : power ? powerChip[power] : null;
   return (
     <div className="bar-device-detail">
       <PanelHeader title="Battery" subtitle={battery ? (battery.power.kind === "discharging" ? "Battery" : "Power adapter") : undefined}>
@@ -149,7 +151,7 @@ export function BatteryPanel() {
       {battery ? <section className="bar-device-battery-card" aria-label="Battery" data-power={power}>
         <div className="bar-hero">
           <strong>{battery.percent}<small className="bar-device-unit">%</small></strong>
-          <span>{batteryStatus(battery)}</span>
+          <span>{batteryStatus(battery, platform)}</span>
         </div>
         <div className="bar-device-gauge" aria-hidden="true"><i style={{ width: `${battery.percent}%` }} /></div>
       </section> : <p className="bar-device-card-note">No battery</p>}
@@ -161,7 +163,7 @@ export function BatteryPanel() {
           Keeping the display awake{clock && ` for ${awakeDuration(displayAwake.sinceMs, clock.minuteMs)}`}
         </p>
         {displayAwake.stopChord && <p className="bar-device-card-note bar-device-awake-stop">
-          <kbd className="kc xs">{keyLabel(orderedChord(displayAwake.stopChord), "macos")}</kbd> stops
+          <kbd className="kc xs">{keyLabel(orderedChord(displayAwake.stopChord), platform)}</kbd> stops
         </p>}
       </div>}
     </div>
