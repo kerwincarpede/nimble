@@ -4,14 +4,8 @@ import { Icon } from "../app/icons";
 import { modifierLabel } from "../app/keys";
 import type { WorkspaceModifier } from "../live-workspaces/tiling";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
-import { changeWorkspaceModifier, restoreWorkspaceDefaults, withWorkspaceLayer } from "./workspaceLayerModel";
+import { changeWorkspaceModifier, restoreWorkspaceDefaults, withWorkspaceLayer, WORKSPACE_MODIFIERS } from "./workspaceLayerModel";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
-
-const MODIFIERS: { value: WorkspaceModifier; name: string }[] = [
-  { value: "Alt", name: "Option (⌥)" },
-  { value: "Control", name: "Control (⌃)" },
-  { value: "Super", name: "Command (⌘)" },
-];
 
 export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { editor: WorkspaceLayerEditor; onApplied: () => void; onClose: () => void }) {
   const ids = useId();
@@ -73,7 +67,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
               <label htmlFor={`${ids}-key`} className="hyper-title">Workspace key</label>
               <select id={`${ids}-key`} className="hyper-select" data-autofocus value={choice} onChange={(event) => setChoice(event.target.value as typeof choice)}>
                 <option value="disabled">Disabled</option>
-                {MODIFIERS.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
+                {WORKSPACE_MODIFIERS.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
               </select>
             </div>
             <p className="hyper-help">

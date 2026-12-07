@@ -6,6 +6,12 @@ import type { MenuItem } from "./types";
 export const WORKSPACE_LAYER_ID = "nimble:workspace-shortcuts";
 export const WORKSPACE_LAYER_NAME = "Workspace shortcuts";
 
+export const WORKSPACE_MODIFIERS: { value: WorkspaceModifier; name: string }[] = [
+  { value: "Alt", name: "Option (⌥)" },
+  { value: "Control", name: "Control (⌃)" },
+  { value: "Super", name: "Command (⌘)" },
+];
+
 export interface WorkspaceBinding {
   chord: string;
   key: string;

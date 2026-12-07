@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../app/icons";
 import HyperMark from "../app/HyperMark";
-import { keycapLabel, modifierLabel } from "../app/keys";
+import { keycapLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
@@ -30,7 +30,7 @@ import FileText from "../app/FileText";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft, type WorkspaceLayerDraftState } from "./useWorkspaceLayerEditor";
-import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME } from "./workspaceLayerModel";
+import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, WORKSPACE_MODIFIERS } from "./workspaceLayerModel";
 import "./leader.css";
 
 export interface LeaderFocus {
@@ -305,7 +305,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <ul className="leaders" aria-label="Leaders">
             <li className={`ldr-row${showingWorkspaceLayer ? " on" : ""}`}>
               <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
-                <kbd className="kc sm">{platform === "macos" ? `${modifierLabel(layer.modifier, platform)}${layer.modifier === "Alt" ? " (opt)" : ""}` : <Icon name="key" />}</kbd>
+                <kbd className="kc sm layer-cap">{platform === "macos" ? WORKSPACE_MODIFIERS.find(({ value }) => value === layer.modifier)?.name : <Icon name="key" />}</kbd>
                 <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{layerEditor.unsaved ? "Unsaved changes" : layer.enabled ? "Built in" : "Off"}</small></span>
                 <span className={`live${layerActive ? "" : " off"}`} />
               </button>
