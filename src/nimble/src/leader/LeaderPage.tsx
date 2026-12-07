@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../app/icons";
+import HyperMark from "../app/HyperMark";
 import { keycapLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
@@ -285,7 +286,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     summary: hyperSummary(status.hyper, platform),
     attention: hyperAttentionReason(status.hyper, status.nativeInput, platform),
   } : null;
-  const hyperCap = hyperConfigured && status?.hyper ? keycapLabel(hyperKeySlotCode(hyperConfigFromStatus(status.hyper).key), platform) : "Hyper";
+  const hyperCap = hyperConfigured && status?.hyper ? keycapLabel(hyperKeySlotCode(hyperConfigFromStatus(status.hyper).key), platform).replace("⇪ ", "") : "Hyper";
   const hyperLine = (count: number) => count ? `${count} shortcut${count === 1 ? "" : "s"}` : "No shortcuts yet";
 
   return (
@@ -295,12 +296,12 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <div className="lp-head">
             <h1>Leader Cuts</h1>
           </div>
-          <p className="lp-sub">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
+          <p className="lc-intro">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
           {recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>}
           <ul className="leaders" aria-label="Leaders">
             <li className={`ldr-row${showingWorkspaceLayer ? " on" : ""}`}>
               <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
-                <kbd className="kc sm">{platform === "macos" ? modifierLabel(layer.modifier, platform) : <Icon name="key" />}</kbd>
+                <kbd className="kc sm">{platform === "macos" ? `${modifierLabel(layer.modifier, platform)}${layer.modifier === "Alt" ? " (opt)" : ""}` : <Icon name="key" />}</kbd>
                 <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{workspaceDraft[0] ? "Unsaved changes" : "Built in"}</small></span>
                 <span className={`live${layerActive ? "" : " off"}`} />
               </button>
@@ -311,7 +312,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
               return (
                 <li key={other.id} className={`ldr-row${!showingWorkspaceLayer && other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
                   <button type="button" className={`ldr${!showingWorkspaceLayer && other.id === leader?.id ? " sel" : ""}`} aria-current={!showingWorkspaceLayer && other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
-                    <kbd className={`kc sm${other.trigger.mode === "hyper" || other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? hyperCap : other.trigger.key ? keycapLabel(other.trigger.key, platform) : "—"}</kbd>
+                    <kbd className={`kc sm${other.trigger.mode === "hyper" ? " hyper-keycap" : other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? <><HyperMark size={14} />{hyperCap}</> : other.trigger.key ? keycapLabel(other.trigger.key, platform) : "—"}</kbd>
                     <span className="ldr-txt">
                       <b>{other.name || "Unnamed"}</b>
                       {other.description?.trim() && (
@@ -353,7 +354,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
             {hyperConfigured && !hyperLeader && (
               <li className="ldr-row">
                 <button type="button" className="ldr" aria-label="Hyper shortcuts, no shortcuts yet. Click to assign keys." onClick={chooseHyper}>
-                  <kbd className="kc sm">{hyperCap}</kbd>
+                  <kbd className="kc sm hyper-keycap"><HyperMark size={14} />{hyperCap}</kbd>
                   <span className="ldr-txt">
                     <b>Hyper shortcuts</b>
                     <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(0)}</small>

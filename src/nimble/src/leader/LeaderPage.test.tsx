@@ -166,7 +166,7 @@ describe("Hyper shortcuts", () => {
   it("keeps assignments in the sidebar and preserves them when closing Hyper settings", () => {
     const { edits } = show({ host, leaderStatus: hyperStatus, config: { leaders: [main, hyper] } });
     expect(screen.queryByRole("button", { name: /^Hyper key,/ })).not.toBeInTheDocument();
-    expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ CapsHyper shortcutsNo shortcuts yet");
+    expect(rowOf("Hyper shortcuts")).toHaveTextContent("CapsHyper shortcutsNo shortcuts yet");
     fireEvent.click(screen.getByRole("button", { name: "Configure Hyper key" }));
     expect(screen.queryByRole("button", { name: "Assign shortcuts" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -747,7 +747,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
     hyper: { supported: true, enabled: true, key: "capsLock", quickPress: "none", includeShift: true, active: false, error: null },
   } });
   const attentionRow = rowOf("Hyper shortcuts");
-  expect(attentionRow).toHaveTextContent("⇪ CapsHyper shortcutsNo shortcuts yet");
+  expect(attentionRow).toHaveTextContent("CapsHyper shortcutsNo shortcuts yet");
   expect(attentionRow).toHaveTextContent("Needs Accessibility and Input Monitoring.");
   expect(within(attentionRow).getByLabelText("Hyper key needs attention")).toBeInTheDocument();
   cleanup();
@@ -758,7 +758,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
     nativeInput: false,
     hyper: { supported: true, enabled: true, key: "capsLock", quickPress: "none", includeShift: true, active: false, error: null },
   } });
-  expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ CapsHyper shortcuts5 shortcuts");
+  expect(rowOf("Hyper shortcuts")).toHaveTextContent("CapsHyper shortcuts5 shortcuts");
   expect(rowOf("Hyper shortcuts")).toHaveTextContent("Needs Accessibility and Input Monitoring.");
   expect(screen.getAllByRole("button", { name: "Configure Hyper key" })).toHaveLength(1);
 });

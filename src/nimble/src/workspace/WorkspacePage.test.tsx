@@ -1143,7 +1143,7 @@ describe("WorkspacePage", () => {
     const target = (patch: object) => ({ type: "app", app: FIGMA, ...patch });
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects" })), { timeout: 2000 });
     expect(orderItem("Figma")).toHaveAccessibleName(/folder Projects/);
-    fireEvent.click(edit.getByText("Advanced"));
+    expect(edit.queryByText("Advanced")).not.toBeInTheDocument();
     fireEvent.change(edit.getByLabelText("Arguments, one per line (optional)"), { target: { value: "--profile\nWork" } });
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work"] })), { timeout: 2000 });
     fireEvent.click(edit.getByRole("button", { name: "Clear the folder to open" }));

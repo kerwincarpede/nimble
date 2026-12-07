@@ -4,7 +4,7 @@
 .lc-left > * { flex: none; }
 .lc-left .lp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0; }
 .lc-left h1 { margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -0.04em; line-height: 1.15; }
-.lc-left .lp-sub { margin: -4px 0 4px; font-size: 13.5px; color: var(--ink-2); text-wrap: pretty; }
+.lc-left .lc-intro { margin: -4px 0 4px; padding: 2px 0 0; font-size: 13.5px; color: var(--ink-2); text-wrap: pretty; }
 .lc-centre { padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lc-centre > * { flex: none; }
 .layer-controls { flex-wrap: wrap; }

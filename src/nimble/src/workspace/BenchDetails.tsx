@@ -173,14 +173,11 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
       <FolderInput id={`${ids}-folder`} label="the folder to open" value={target.folder ?? ""} onChange={(folder) => set({ folder })} onClear={() => set({ folder: null })} />
       {target.folder && <p className="bench-help">Its window is the one with “{folderName(target.folder)}” in the title.</p>}
     </div>}
-    {takesArgs(target.app) && <details open={!!target.args?.length || undefined}>
-      <summary>Advanced</summary>
-      <div className="field">
-        <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
-        <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
-        {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
-      </div>
-    </details>}
+    {takesArgs(target.app) && <div className="field">
+      <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
+      <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
+      {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
+    </div>}
   </>;
 }
 
