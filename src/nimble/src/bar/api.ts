@@ -168,6 +168,10 @@ export function barBenchExpand(expanded: boolean): Promise<void> {
   return invoke("bar_bench_expand", { expanded });
 }
 
+export function barPointerPosition(): Promise<[x: number, y: number]> {
+  return invoke("bar_pointer_position");
+}
+
 export const BAR_FOCUS_EVENT = "bar://focus";
 
 export type BarFocusStart = "first" | "last" | "layout";

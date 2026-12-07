@@ -184,9 +184,9 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("renders a real app icon when provided and pauses auto-close while hovered", () => {
+  it("renders a real app icon when provided and pauses auto-close while hovered", async () => {
     vi.useFakeTimers();
-    mockCommands({ bar_bench_expand: () => null });
+    mockCommands({ bar_bench_expand: () => null, bar_pointer_position: () => [0, 0] });
 
     const { rerender, container } = render(
       <Harness
@@ -205,15 +205,31 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     const region = screen.getByRole("status");
     fireEvent.pointerEnter(region);
 
-    act(() => {
-      vi.advanceTimersByTime(SUCCESS_DWELL_MS + FOLD_OUT_MS + 1000);
-    });
+    await act(() => vi.advanceTimersByTimeAsync(SUCCESS_DWELL_MS + FOLD_OUT_MS + 1000));
     expect(screen.getByText("Dev is ready")).toBeInTheDocument();
 
     fireEvent.pointerLeave(region);
     act(() => {
       vi.advanceTimersByTime(HOVER_LEAVE_CLOSE_MS + FOLD_OUT_MS + 20);
     });
+    expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
+  });
+
+  it("auto-closes when the pointer has left without a pointerleave", async () => {
+    vi.useFakeTimers();
+    let pointer: [number, number] = [0, 0];
+    mockCommands({ bar_bench_expand: () => null, bar_pointer_position: () => pointer });
+
+    const { rerender } = render(<Harness bench={sample()} />);
+    fireEvent.pointerEnter(screen.getByRole("status"));
+    rerender(<Harness bench={sample({ state: "finished", settled: 37, total: 37, durationMs: 1800 })} />);
+
+    await act(() => vi.advanceTimersByTimeAsync(SUCCESS_DWELL_MS + FOLD_OUT_MS + 1000));
+    expect(screen.getByText("Dev is ready")).toBeInTheDocument();
+
+    pointer = [400, 300];
+    await act(() => vi.advanceTimersByTimeAsync(HOVER_LEAVE_CLOSE_MS));
+    await act(() => vi.advanceTimersByTimeAsync(FOLD_OUT_MS + 20));
     expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
   });
 

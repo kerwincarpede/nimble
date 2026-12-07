@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { reducedMotion } from "../../app/motion";
-import { barBenchExpand, type BenchProgress } from "../api";
+import { barBenchExpand, barPointerPosition, type BenchProgress } from "../api";
 import {
   dwellMs,
   FAST_FLASH_MS,
@@ -91,6 +91,12 @@ export function useBenchNotch(
     return true;
   };
 
+  const isPointerOver = async () => {
+    const [x, y] = await barPointerPosition();
+    const card = nodeRef.current?.getBoundingClientRect();
+    return card !== undefined && x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
+  };
+
   const beginFold = useCallback((id: number) => {
     dwellWaiting.current = false;
     focused.current = false;
@@ -106,6 +112,23 @@ export function useBenchNotch(
       setPhase({ id, status: "closed" });
     }, foldOutMs(motionSpeed));
   }, [motionSpeed]);
+
+  const foldAfter = useCallback((id: number, wait: number) => {
+    const check = () => {
+      dwellTimer.current = null;
+      if (isFocused()) return;
+      if (!hovering.current) {
+        beginFold(id);
+        return;
+      }
+      void isPointerOver().catch(() => false).then((inside) => {
+        if (!dwellWaiting.current || dwellTimer.current !== null) return;
+        if (inside) dwellTimer.current = window.setTimeout(check, HOVER_LEAVE_CLOSE_MS);
+        else beginFold(id);
+      });
+    };
+    dwellTimer.current = window.setTimeout(check, wait);
+  }, [beginFold]);
 
   useEffect(() => {
     clearTimer(delayTimer);
@@ -137,14 +160,12 @@ export function useBenchNotch(
     dwellWaiting.current = false;
     if (!open || !bench || !isTerminal(bench)) return;
     dwellWaiting.current = true;
-    const id = bench.id;
-    const wait = dwellMs(bench, reducedMotion());
-    dwellTimer.current = window.setTimeout(() => {
-      dwellTimer.current = null;
-      if (!hovering.current && !isFocused()) beginFold(id);
-    }, wait);
-    return () => clearTimer(dwellTimer);
-  }, [bench, open, beginFold]);
+    foldAfter(bench.id, dwellMs(bench, reducedMotion()));
+    return () => {
+      dwellWaiting.current = false;
+      clearTimer(dwellTimer);
+    };
+  }, [bench, open, foldAfter]);
 
   useEffect(() => {
     clearTimer(flashTimer);
@@ -170,13 +191,9 @@ export function useBenchNotch(
 
   const scheduleResume = useCallback(() => {
     if (!hovering.current && !isFocused() && dwellWaiting.current && dwellTimer.current === null && bench) {
-      const id = bench.id;
-      dwellTimer.current = window.setTimeout(() => {
-        dwellTimer.current = null;
-        if (!hovering.current && !isFocused()) beginFold(id);
-      }, HOVER_LEAVE_CLOSE_MS);
+      foldAfter(bench.id, HOVER_LEAVE_CLOSE_MS);
     }
-  }, [bench, beginFold]);
+  }, [bench, foldAfter]);
 
   const onPointerEnter = useCallback(() => {
     hovering.current = true;

@@ -2250,6 +2250,21 @@ pub(super) fn bench_expand(app: &AppHandle, label: &str, expanded: bool) -> Resu
     })
 }
 
+pub(super) fn pointer_position(app: &AppHandle, label: &str) -> Result<(f64, f64), String> {
+    let label = label.to_owned();
+    on_main(app, move |_| {
+        DESKTOP.with_borrow(|desktop| {
+            let frame = native(&desktop.panels.get(&label)?.window)?.frame();
+            let pointer = NSEvent::mouseLocation();
+            Some((
+                pointer.x - frame.origin.x,
+                frame.origin.y + frame.size.height - pointer.y,
+            ))
+        })
+    })?
+    .ok_or_else(|| "This window has no Workspace bar.".to_owned())
+}
+
 fn end_interaction(app: &AppHandle, label: &str) {
     shrink_detail(app, label);
     give_back(app, label);

@@ -351,6 +351,17 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
 }
 
 #[tauri::command]
+pub(crate) async fn bar_pointer_position(window: WebviewWindow) -> Result<(f64, f64), String> {
+    #[cfg(target_os = "macos")]
+    if window.label().starts_with("bar-") {
+        return macos::pointer_position(window.app_handle(), window.label());
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    Err("This window has no Workspace bar.".into())
+}
+
+#[tauri::command]
 pub(crate) fn bar_open_workspaces(window: WebviewWindow) -> Result<(), String> {
     open_main_at(&window, "bar://open-workspaces", ())
 }
