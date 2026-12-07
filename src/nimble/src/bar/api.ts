@@ -172,6 +172,18 @@ export function barPointerPosition(): Promise<[x: number, y: number]> {
   return invoke("bar_pointer_position");
 }
 
+export interface BarTooltip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+}
+
+export function barTooltip(tooltip: BarTooltip | null): Promise<void> {
+  return invoke("bar_tooltip", { tooltip });
+}
+
 export const BAR_FOCUS_EVENT = "bar://focus";
 
 export type BarFocusStart = "first" | "last" | "layout";

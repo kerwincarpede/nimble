@@ -329,7 +329,7 @@
 .bar-control { color: var(--ink-2); }
 .bar-control svg { width: 14px; height: 14px; }
 
-.bar-status { color: var(--ink-2); white-space: nowrap; }
+.bar-status { display: inline-grid; place-items: center; height: 24px; min-width: 29px; color: var(--ink-2); }
 .bar-error {
   display: inline-block;
   max-width: min(220px, 12vw);
@@ -409,7 +409,6 @@
 
 .bar-rail-middle { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .bar-rail .bar-slot { width: 36px; min-width: 0; padding-inline: 0; }
-.bar-rail .bar-status { font-size: 11px; }
 
 .bar-rail:has(.bar-cap) {
   border: 0;

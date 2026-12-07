@@ -4,7 +4,7 @@ import type { AppInfo } from "../app/api";
 import type { TextSizeStep } from "../app/textSize";
 import type { Theme } from "../app/theme";
 import type { InstallProgress, UpdateChannel, UpdateInfo } from "../app/updates";
-import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState } from "../bar/api";
+import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
 import type { AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
 import type { SystemReading } from "../bar/system/api";
@@ -25,6 +25,7 @@ type Commands = {
   bar_state: () => BarState;
   bar_wing_update: (args: { presentation: number; width?: number }) => null;
   bar_bench_expand: (args: { expanded: boolean }) => null;
+  bar_tooltip: (args: { tooltip: BarTooltip | null }) => null;
   bar_pointer_position: () => [x: number, y: number];
   bar_glass_update: (args: { rects: { x: number; y: number; width: number; height: number; radius: number }[] }) => null;
   bar_settings: (args: BarSettingsRequest) => BarSettingsStatus;

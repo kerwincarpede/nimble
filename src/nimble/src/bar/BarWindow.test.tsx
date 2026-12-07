@@ -151,7 +151,11 @@ describe("Workspace bar", () => {
 
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, workspaces: { managing: false, rows: [] } }));
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2 }));
-    expect(screen.getByText("Window management is off")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^Window management is off/ })).toBeInTheDocument();
+    await waitFor(() => expect(calls).toContainEqual({
+      cmd: "bar_tooltip",
+      payload: { tooltip: expect.objectContaining({ text: expect.stringMatching(/^Window management is off/) }) },
+    }), { timeout: 2000 });
     expect(screen.queryByRole("button", { name: "Workspace 2" })).not.toBeInTheDocument();
   });
 

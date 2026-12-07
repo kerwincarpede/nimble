@@ -18,6 +18,7 @@ pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
 pub(crate) mod system;
+pub(crate) mod tooltip;
 #[cfg(any(test, target_os = "macos"))]
 mod wing;
 
