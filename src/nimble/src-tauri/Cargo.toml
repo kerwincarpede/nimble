@@ -14,6 +14,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "nimble"
 path = "src/main.rs"
 
+[[test]]
+name = "desktop"
+path = "tests/desktop/main.rs"
+harness = false
+required-features = ["desktop-tests"]
+
+[features]
+simulated-keys = []
+desktop-tests = ["simulated-keys", "tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -96,6 +106,9 @@ gio = "0.22"
 libc = "0.2"
 
 [dev-dependencies]
+png = "0.18"
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 
 [profile.release]

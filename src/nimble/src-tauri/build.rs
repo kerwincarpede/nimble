@@ -1,4 +1,9 @@
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_SIMULATED_KEYS").is_some()
+        && std::env::var("PROFILE").as_deref() == Ok("release")
+    {
+        panic!("The simulated-keys feature is for test builds. Remove it from this release build.");
+    }
     let mut windows = tauri_build::WindowsAttributes::new();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")

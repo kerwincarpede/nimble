@@ -123,6 +123,7 @@ pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state:
     let Some(display) = display() else {
         return;
     };
+    let scale = window.scale_factor().unwrap_or(1.0);
     let mut shared = lock(&SHAPE);
     if shared.is_none() {
         *shared = RustConnection::connect(Some(&display))
@@ -132,7 +133,6 @@ pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state:
     let Some(conn) = shared.as_ref() else {
         return;
     };
-    let scale = window.scale_factor().unwrap_or(1.0);
     let rectangles: Vec<Rectangle> = state
         .rect
         .filter(|_| state.visible)

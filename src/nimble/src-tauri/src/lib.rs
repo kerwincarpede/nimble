@@ -1,5 +1,4 @@
 use serde::Serialize;
-use tauri::Manager;
 
 mod app_icon;
 pub mod appearance;
@@ -11,6 +10,9 @@ pub mod leader;
 pub mod main_window;
 pub mod manager;
 pub mod runtime;
+mod startup;
+#[cfg(feature = "simulated-keys")]
+pub mod test_build;
 pub mod tiling;
 mod update;
 pub mod workspace;
@@ -33,12 +35,21 @@ pub fn app_version(package: &tauri::PackageInfo) -> String {
     package.version.to_string()
 }
 
+fn context() -> tauri::Context<tauri::Wry> {
+    #[cfg_attr(not(feature = "simulated-keys"), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "simulated-keys")]
+    test_build::separate(&mut context);
+    context
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             background::on_second_launch(app, &args);
         }))
+        .plugin(startup::state_before_windows(startup::open_runtime))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -52,12 +63,6 @@ pub fn run() {
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())
         .setup(|app| {
-            let paths = app.path();
-            app.manage(runtime::RuntimeState::open(
-                paths.app_config_dir()?,
-                paths.app_data_dir()?,
-                paths.app_local_data_dir()?,
-            ));
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
             let args: Vec<String> = std::env::args().collect();
@@ -67,6 +72,8 @@ pub fn run() {
             leader::start(app.handle());
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args);
+            #[cfg(feature = "desktop-tests")]
+            test_build::start_probe(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -127,7 +134,7 @@ pub fn run() {
             tiling::zone_overlay::zone_overlay_finish,
             tiling::zone_overlay::zone_overlay_cancel,
         ])
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("error while building Nimble")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -166,6 +173,21 @@ mod tests {
     fn the_version_is_the_one_a_release_stamps_not_the_crate_s() {
         assert_eq!(app_version(&package("0.7.3")), "0.7.3");
         assert_eq!(app_version(&package("1.0.0-rc.1")), "1.0.0-rc.1");
+    }
+
+    #[test]
+    fn only_a_test_build_has_its_own_identifier() {
+        let context = context();
+        let test_build = context.config().identifier == "com.kerwincarpede.nimble.test"
+            && context.package_info().name == "Nimble Test";
+        let installed = context.config().identifier == "com.kerwincarpede.nimble";
+        assert_eq!(
+            (test_build, installed),
+            (
+                cfg!(feature = "simulated-keys"),
+                !cfg!(feature = "simulated-keys")
+            )
+        );
     }
 
     #[test]

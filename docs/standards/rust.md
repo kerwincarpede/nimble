@@ -24,5 +24,5 @@ These apply to `src/nimble/src-tauri/`. Each feature gets its own module in `src
 
 - `cargo fmt` and `cargo clippy --all-targets -- -D warnings` must be clean. Warnings fail CI.
 - Write no code comments, including `///` and `//!` doc comments. Name things so the code explains itself. This includes `// SAFETY:` notes and Cargo.toml comments.
-- Tests go in a `#[cfg(test)] mod tests` at the bottom of the module they test. They must run without a network or a display.
+- Tests go in a `#[cfg(test)] mod tests` at the bottom of the module they test. They must run without a network or a display. Tests that need real windows go in `tests/desktop/` (see [development.md](../development.md#desktop-tests)).
 - Debug switches are `NIMBLE_*` environment variables. Document a new one in `development.md`.

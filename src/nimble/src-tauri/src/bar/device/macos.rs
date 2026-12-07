@@ -121,7 +121,7 @@ impl Drop for Session {
     }
 }
 
-pub(in crate::bar) fn start(app: &AppHandle) {
+pub(in crate::bar) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     app.manage(State::default());
 }
 
