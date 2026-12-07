@@ -40,7 +40,6 @@ interface Props {
   onEnabled: (enabled: boolean) => void;
   onRemove: () => void;
   onAdjust: () => void;
-  onShowMap: (placementId: string) => void;
   orderFiltered: boolean;
   onMove: (to: number) => void;
 }
@@ -259,9 +258,6 @@ export default function BenchDetails({ heading, ...props }: Props) {
         </div>
         <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={props.onEnabled} />
       </header>
-      {placement && !props.wayland && <div className="row bench-item-links">
-        <button type="button" className="btn sm" onClick={() => props.onShowMap(placement.id)}>Show on map</button>
-      </div>}
       {titleProblem && <p className="notice warn"><Icon name="warn" />Give each window of this app a distinct title to place it.</p>}
       {health.kind !== "ok" && !off && <div className={`notice ${health.kind === "off" ? "" : "warn"}`}><Icon name={health.kind === "off" ? "info" : "warn"} /><div>
         {health.text}. Nimble skips this item here.

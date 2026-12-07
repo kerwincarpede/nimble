@@ -234,22 +234,22 @@ describe("sizing the keys to the band", () => {
 
   it("raises a band nobody has moved as far as the map's width-limited keys allow", () => {
     const { page: element, splitter } = bands({ width: 788, key: 50, mapEnd: 553 });
-    expect(element.style.getPropertyValue("--map-chrome")).toBe("216px");
-    expect(element.style.getPropertyValue("--band")).toBe("0.554");
+    expect(element.style.getPropertyValue("--map-chrome")).toBe("253px");
+    expect(element.style.getPropertyValue("--band")).toBe("0.553");
     expect(splitter).toHaveAttribute("aria-valuenow", "55");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
   });
 
   it("leaves the map's column room for the band's own border", () => {
     const { page: element } = bands({ width: 788, key: 50, mapEnd: 553.4, border: true });
-    expect(element.style.getPropertyValue("--map-chrome")).toBe("216px");
+    expect(element.style.getPropertyValue("--map-chrome")).toBe("254px");
     expect(element.style.getPropertyValue("--band")).toBe("0.555");
   });
 
   it("fits a band saved at exactly the old default like one nobody has moved", () => {
     localStorage.setItem("nimble.leaderCuts.mapHeight", "0.65");
     const { page: element } = bands({ width: 788, key: 50, mapEnd: 553 });
-    expect(element.style.getPropertyValue("--band")).toBe("0.554");
+    expect(element.style.getPropertyValue("--band")).toBe("0.553");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
   });
 
@@ -258,24 +258,24 @@ describe("sizing the keys to the band", () => {
     const { sizes, page: element, splitter } = bands({ width: 788, key: 50, mapEnd: 553 });
     expect([...observer.watched]).toContain(element);
     expect([...observer.watched]).toContain(screen.getByTestId("map-end"));
-    expect(element.style.getPropertyValue("--band")).toBe("0.554");
+    expect(element.style.getPropertyValue("--band")).toBe("0.553");
     sizes.page = rect(0, 800);
     observer.resize();
     expect(element.style.getPropertyValue("--band")).toBe("0.65");
     sizes.page = rect(0, 1000);
     sizes["map-end"] = rect(573, 20);
     observer.resize();
-    expect(element.style.getPropertyValue("--map-chrome")).toBe("256px");
-    expect(element.style.getPropertyValue("--band")).toBe("0.594");
+    expect(element.style.getPropertyValue("--map-chrome")).toBe("293px");
+    expect(element.style.getPropertyValue("--band")).toBe("0.593");
     fireEvent.keyDown(splitter, { key: "ArrowUp" });
-    expect(element.style.getPropertyValue("--band")).toBe("0.574");
+    expect(element.style.getPropertyValue("--band")).toBe("0.573");
     sizes.page = rect(0, 1200);
     observer.resize();
-    expect(element.style.getPropertyValue("--band")).toBe("0.574");
-    expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.574");
+    expect(element.style.getPropertyValue("--band")).toBe("0.573");
+    expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.573");
     fireEvent.doubleClick(splitter);
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
-    expect(element.style.getPropertyValue("--band")).toBe(String(fittedBand({ height: 1200, width: 788, rows: 6, cols: 15, chrome: 256 })));
+    expect(element.style.getPropertyValue("--band")).toBe(String(fittedBand({ height: 1200, width: 788, rows: 6, cols: 15, chrome: 293 })));
   });
 
   it("keeps a band nobody has moved at 65% when the map's height limits its keys", () => {
@@ -309,19 +309,19 @@ describe("sizing the keys to the band", () => {
     expect(widthKey(788, 15)).toBe(50);
     expect(widthKey(200, 15)).toBe(38);
     expect(widthKey(5000, 15)).toBe(76);
-    expect(measuredChrome(360, 14, 6)).toBe(266);
-    expect(widthKey(1000, 15)).toBeCloseTo((1000 - 52 - 140) / 15);
+    expect(measuredChrome(360, 14, 6)).toBe(276);
+    expect(widthKey(1000, 15)).toBeCloseTo((1000 - 38) / 15);
     expect(widthKey(4000, 15)).toBe(76);
   });
 
   it("fits the band to the keys the old default gave", () => {
     const map = { width: 788, rows: 6, cols: 15, chrome: 200 };
-    expect(fittedBand({ ...map, height: 1000 })).toBe(0.538);
+    expect(fittedBand({ ...map, height: 1000 })).toBe(0.5);
     expect(fittedBand({ ...map, height: 700 })).toBe(BAND.initial);
     expect(fittedBand({ ...map, height: 300 })).toBe(BAND.initial);
     expect(fittedBand({ ...map, height: 3000 })).toBe(BAND.min);
-    expect(fittedBand({ ...map, width: 1000, height: 1000 })).toBe(Math.ceil(((1000 - 52 - 140) / 15) * 6.75 + 200) / 1000);
+    expect(fittedBand({ ...map, width: 1000, height: 1000 })).toBe(Math.ceil(((1000 - 38) / 15) * 6 + 200) / 1000);
     expect(fittedBand({ ...map, height: 0 })).toBe(BAND.initial);
-    expect(fittedBand({ ...map, height: 1000, border: 1 })).toBe(0.539);
+    expect(fittedBand({ ...map, height: 1000, border: 1 })).toBe(0.501);
   });
 });

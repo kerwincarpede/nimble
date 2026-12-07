@@ -6,6 +6,7 @@ import type { WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
+import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import WorkspaceLayerPage, { type WorkspaceLayerDraft } from "./WorkspaceLayerPage";
 
 function backend(saveError?: string) {
@@ -42,8 +43,9 @@ function backend(saveError?: string) {
 
 function Editor({ platform }: { platform: Platform }) {
   const draft = useState<WorkspaceLayerDraft | null>(null);
+  const workspaces = useWorkspaceSnapshot(platform === "macos");
   return <HostContext.Provider value={{ platform, wayland: platform === "linux" }}>
-    <WorkspaceLayerPage leaders={[]} onLeader={() => {}} draftState={draft} />
+    <WorkspaceLayerPage leaders={[]} workspaces={workspaces} draftState={draft} />
   </HostContext.Provider>;
 }
 

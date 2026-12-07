@@ -7,7 +7,7 @@ import { useToast } from "../app/toast";
 import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
 import { shortChord, workspaceLayer } from "../live-workspaces/keyBindings";
 import type { TilingSettings, WorkspaceModifier } from "../live-workspaces/tiling";
-import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
+import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import { leader as request } from "./api";
 import { ItemSettings } from "./Inspector";
@@ -35,16 +35,16 @@ function stopRecording() {
   void request({ kind: "recordTrigger", enabled: false }).catch(() => {});
 }
 
-export default function WorkspaceLayerPage({ leaders, onLeader, draftState }: {
+export default function WorkspaceLayerPage({ leaders, workspaces, draftState }: {
   leaders: Leader[];
-  onLeader: (id: string) => void;
+  workspaces: ReturnType<typeof useWorkspaceSnapshot>;
   draftState: WorkspaceLayerDraftState;
 }) {
   const { platform } = useHost();
   const { profiles } = useWorkspaces();
   const toast = useToast();
   const mac = platform === "macos";
-  const { snapshot, error: loadError, accept } = useWorkspaceSnapshot(mac);
+  const { snapshot, error: loadError, accept } = workspaces;
   const [draft, setDraft] = draftState;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +184,7 @@ export default function WorkspaceLayerPage({ leaders, onLeader, draftState }: {
         options={[{ value: "primary", label: modifierLabel(layer.modifier, platform) }, { value: "shift", label: modifierLabel(`${layer.modifier}+Shift`, platform) }]} />
       <KeyboardMap leader={editor} leaders={leaders} path={path} selectedKey={itemPath?.[itemPath.length - 1] ?? direct?.key ?? null} adding={adding} direction={0}
         direct={new Map(path.length ? [] : boardBindings.map(({ key, label }) => [key, label]))}
-        allowAdd={mapping === "primary" && !blocked} onLeader={onLeader} onPath={choosePath} onOpen={(key) => choosePath([...path, key])}
+        allowAdd={mapping === "primary" && !blocked} onPath={choosePath} onOpen={(key) => choosePath([...path, key])}
         onSelect={(key) => {
           setError(null);
           setAdding(null);

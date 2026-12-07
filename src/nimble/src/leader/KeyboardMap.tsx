@@ -29,7 +29,6 @@ interface Props {
   onOpen: (key: string) => void;
   onFree: (key: string | null) => void;
   onAdd: (key: string, kind: Kind) => void;
-  onLeader: (leaderId: string) => void;
   hyper?: boolean | HyperKey;
   hyperIncludeShift?: boolean;
   onHyper?: () => void;
@@ -78,7 +77,7 @@ function sized(slot: Slot | undefined, cap: string): string {
   return `${slot.w > 1.5 ? " wide" : ""}${slot.h < 1 ? " short" : ""}${tight(cap, slot.w)}`;
 }
 
-export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, onLeader, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, allowAdd = true }: Props) {
+export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, allowAdd = true }: Props) {
   const { platform } = useHost();
   const level = itemsAt(leader.items, path) ?? [];
   const hyperRoot = leader.trigger.mode === "hyper" && !path.length;
@@ -375,18 +374,6 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
               {others.map((ch) => key(ch, level.find((item) => item.key === ch)))}
             </div>
           )}
-          <div className="kbrow spec" role="group" aria-label="Leaders">
-            <span className="kbside-h" aria-hidden="true">Leaders</span>
-            {leaders.map((other) => {
-              const me = other.id === leader.id;
-              return (
-                <button key={other.id} type="button" className={`kk wide ${me ? "lead" : "olead"}${other.trigger.mode === "hyper" ? " hyper-leader" : ""}`} title={`${other.name} leader · ${triggerPhrase(other.trigger, platform)}`} aria-label={`${other.name} leader, ${triggerPhrase(other.trigger, platform)}${me ? ", this leader" : ""}`} onClick={() => onLeader(other.id)}>
-                  <span className="kk-l">{other.trigger.mode === "hyper" && <HyperMark size={16} />}{other.trigger.key ? keyLabel(other.trigger.key, platform) : "—"}</span>
-                  <span className="kk-n">{me ? "This leader" : other.name}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
         {dragging && createPortal(
           <div className={`kk-ghost ty-${dragging.kind}`} style={{ left: dragging.x, top: dragging.y } as CSSProperties} aria-hidden="true">

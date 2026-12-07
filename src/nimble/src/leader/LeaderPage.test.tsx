@@ -166,7 +166,7 @@ describe("Hyper shortcuts", () => {
   it("keeps assignments in the sidebar and preserves them when closing Hyper settings", () => {
     const { edits } = show({ host, leaderStatus: hyperStatus, config: { leaders: [main, hyper] } });
     expect(screen.queryByRole("button", { name: /^Hyper key,/ })).not.toBeInTheDocument();
-    expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ Caps Lock · No shortcuts yet");
+    expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ CapsHyper shortcutsNo shortcuts yet");
     fireEvent.click(screen.getByRole("button", { name: "Configure Hyper key" }));
     expect(screen.queryByRole("button", { name: "Assign shortcuts" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -207,7 +207,7 @@ const inspector = () => screen.getByRole("complementary", { name: "Inspector" })
 const crumbs = () => screen.getByRole("navigation", { name: "Menu path" });
 const here = () => within(crumbs()).getByRole("button", { current: "location" });
 const dialog = () => screen.getByRole("dialog");
-const rowOf = (name: string) => within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: new RegExp(`^(?!Edit ).*${name}`) });
+const rowOf = (name: string) => within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: new RegExp(`^(?!Edit |.*Workspace shortcuts).*${name}`) });
 const expectLeader = (name: string) => {
   expect(rowOf(name)).toHaveAttribute("aria-current", "true");
   expect(within(inspector()).getByText("Pick a key")).toBeInTheDocument();
@@ -230,15 +230,10 @@ describe("LeaderPage", () => {
     expect(screen.getByText(/Opened the last good copy of your configuration/)).toHaveTextContent("leaders.toml has a mistake on line 9");
   });
 
-  it("shows file names as code and keeps Open in editor available for a broken file with unsaved edits", () => {
+  it("shows file names as code and has no Open in editor button", () => {
     show({ recoveredFrom: "leaders.toml has a mistake on line 9, column 10: invalid string.", unsaved: true });
     expect(screen.getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open in editor" })).toBeEnabled();
-  });
-
-  it("waits for unsaved edits to save before Open in editor while the file is fine", () => {
-    show({ unsaved: true });
-    expect(screen.getByRole("button", { name: "Open in editor" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Open in editor" })).not.toBeInTheDocument();
   });
 
   it("starts with no leaders, adds one and fills it from an idea", async () => {
@@ -290,7 +285,7 @@ describe("LeaderPage", () => {
     expect(latest()[1]).toMatchObject({ name: "Code", items: [{ type: "submenu", key: "p", label: "My project" }] });
     expect(within(inspector()).getByRole("button", { name: /^Key p/ })).toBeInTheDocument();
 
-    fireEvent.click(within(map()).getByRole("button", { name: /^Main leader/ }));
+    fireEvent.click(rowOf("Main"));
     expectLeader("Main");
   });
 
@@ -736,7 +731,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
   fireEvent.click(within(tree()).getByRole("button", { name: "Slack" }));
   expect(within(inspector()).getByLabelText("Label")).toHaveValue("Slack");
   const activeRow = rowOf("Hyper shortcuts");
-  expect(activeRow).toHaveTextContent("Right ⌥ · No shortcuts yet");
+  expect(activeRow).toHaveTextContent("Right ⌥Hyper shortcutsNo shortcuts yet");
   expect(within(activeRow).getByTitle("Hyper key: Right ⌥ · ⌃⌥⌘ · Quick press: Escape")).toBeInTheDocument();
   expect(within(activeRow).getByTitle("Hyper key is active")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Configure Hyper key" }));
@@ -752,7 +747,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
     hyper: { supported: true, enabled: true, key: "capsLock", quickPress: "none", includeShift: true, active: false, error: null },
   } });
   const attentionRow = rowOf("Hyper shortcuts");
-  expect(attentionRow).toHaveTextContent("⇪ Caps Lock · No shortcuts yet");
+  expect(attentionRow).toHaveTextContent("⇪ CapsHyper shortcutsNo shortcuts yet");
   expect(attentionRow).toHaveTextContent("Needs Accessibility and Input Monitoring.");
   expect(within(attentionRow).getByLabelText("Hyper key needs attention")).toBeInTheDocument();
   cleanup();
@@ -763,7 +758,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
     nativeInput: false,
     hyper: { supported: true, enabled: true, key: "capsLock", quickPress: "none", includeShift: true, active: false, error: null },
   } });
-  expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ Caps Lock · 5 shortcuts");
+  expect(rowOf("Hyper shortcuts")).toHaveTextContent("⇪ CapsHyper shortcuts5 shortcuts");
   expect(rowOf("Hyper shortcuts")).toHaveTextContent("Needs Accessibility and Input Monitoring.");
   expect(screen.getAllByRole("button", { name: "Configure Hyper key" })).toHaveLength(1);
 });

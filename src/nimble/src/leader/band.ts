@@ -42,12 +42,11 @@ export function useBand(): Band {
 }
 
 export function measuredChrome(column: number, key: number, rows: number): number {
-  return Math.ceil(column - key * (rows + 0.75));
+  return Math.ceil(column - key * rows);
 }
 
 export function widthKey(width: number, cols: number): number {
-  const rail = width >= 880 ? 14 + Math.min(180, Math.max(118, width * 0.14)) : 0;
-  return Math.min(76, Math.max(38, (width - 38 - rail) / cols));
+  return Math.min(76, Math.max(38, (width - 38) / cols));
 }
 
 export interface Geometry {
@@ -61,8 +60,7 @@ export interface Geometry {
 
 export function fittedBand({ height, width, rows, cols, chrome, border = 0 }: Geometry): number {
   if (height <= 0) return BAND.initial;
-  const span = rows + 0.75;
-  const key = Math.max(24, Math.min(widthKey(width, cols), (BAND.initial * height - chrome) / span));
-  const share = Math.ceil(((key * span + chrome + border) / height) * 1000 - 1e-6) / 1000;
+  const key = Math.max(24, Math.min(widthKey(width, cols), (BAND.initial * height - chrome) / rows));
+  const share = Math.ceil(((key * rows + chrome + border) / height) * 1000 - 1e-6) / 1000;
   return Math.min(BAND.initial, Math.max(BAND.min, share));
 }

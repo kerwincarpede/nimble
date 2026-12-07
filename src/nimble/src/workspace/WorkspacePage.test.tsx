@@ -88,7 +88,6 @@ interface Options {
   snapshot?: Partial<WorkspaceSnapshot>;
   refuse?: string | (() => string | undefined);
   apps?: InstalledApp[];
-  benchFile?: "benches" | "workspaces";
   excluded?: string[];
 }
 
@@ -146,11 +145,6 @@ function backend(options: Options = {}) {
     },
     runtime_request: ({ request }) => {
       if (request.kind === "pickFolder") return "/Users/me/Projects";
-      if (request.kind === "files") {
-        const name = `${options.benchFile ?? "benches"}.toml`;
-        return [{ name, path: `/config/${name}`, exists: config.profiles.length > 0, linked: false, canRename: false }];
-      }
-      if (request.kind === "openFile") return null;
       throw new Error(`Unexpected ${request.kind}`);
     },
   });
@@ -278,7 +272,7 @@ describe("WorkspacePage", () => {
     localStorage.clear();
   });
 
-  it("shows the library strip and opens an item sheet at the narrow breakpoint", async () => {
+  it("keeps the library on the left and opens an item sheet at the narrow breakpoint", async () => {
     const calls = backend();
     renderPage();
     await loaded();
@@ -287,7 +281,7 @@ describe("WorkspacePage", () => {
       window.innerWidth = 1060;
       window.dispatchEvent(new Event("resize"));
     });
-    expect(screen.queryByRole("separator", { name: "Resize library" })).not.toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: "Resize library" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Bench settings" })).not.toBeInTheDocument();
     expect(list()).toBeInTheDocument();
     expect(within(modes).getByRole("button", { name: "Launch" })).toBeInTheDocument();
@@ -296,6 +290,8 @@ describe("WorkspacePage", () => {
       window.innerWidth = 480;
       window.dispatchEvent(new Event("resize"));
     });
+    expect(list()).toBeInTheDocument();
+    expect(screen.queryByRole("separator", { name: "Resize library" })).not.toBeInTheDocument();
     const item = orderItem("Figma");
     item.focus();
     fireEvent.click(item);
@@ -369,12 +365,16 @@ describe("WorkspacePage", () => {
     expect(orderItem("Figma")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Figma moved to position 2 of 2.")).toBeInTheDocument();
 
-    within(openingOrder()).getAllByRole("listitem").forEach((row, index) => {
-      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 40, 300, 40));
+    vi.spyOn(openingOrder(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 80));
+    within(openingOrder()).getAllByRole("listitem").forEach((row) => {
+      Object.defineProperties(row, { offsetTop: { get: () => [...row.parentElement!.children].indexOf(row) * 40 }, offsetHeight: { value: 40 } });
     });
     const grip = within(openingOrder()).getByRole("button", { name: /Move Slack/ });
     fireEvent.pointerDown(grip, { button: 0, isPrimary: true, pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10, clientY: 79 });
+    expect(within(openingOrder()).getAllByRole("listitem").map((row) => row.dataset.k)).toEqual(["figma", "slack"]);
+    fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10, clientY: 79 });
+    expect(within(openingOrder()).getAllByRole("listitem").map((row) => row.dataset.k)).toEqual(["figma", "slack"]);
     fireEvent.pointerUp(grip, { pointerId: 1 });
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ id }) => id)).toEqual(["figma", "slack"]));
     expect(within(itemDetails()).getByRole("heading", { name: "Figma" })).toBeInTheDocument();
@@ -703,34 +703,6 @@ describe("WorkspacePage", () => {
     expect(row("Client work")).toHaveTextContent("Needs fixing");
     expect(within(inspector()).getByRole("alert")).toHaveTextContent("Client work could not be read.");
     expect(screen.getByRole("button", { name: "Launch Client work" })).toBeDisabled();
-  });
-
-  it.each([
-    { file: "benches", profiles: [clientWork] },
-    { file: "workspaces", profiles: [clientWork] },
-    { file: "benches", profiles: [] },
-  ] as const)("opens the listed Bench file ($file) in the editor", async ({ file, profiles }) => {
-    const calls = backend({ benchFile: file, profiles: [...profiles] });
-    renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Open in editor" }));
-    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
-      payload: { request: { kind: "openFile", file } },
-    })));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("keeps Open in editor available when a save is refused because workspaces.toml is broken", async () => {
-    const calls = backend({
-      snapshot: { recoveredFrom: "workspaces.toml has a mistake on line 3, column 1." },
-      refuse: "workspaces.toml has a mistake on line 3, column 1. Fix it in your editor; Nimble saves nothing to it until then.",
-    });
-    renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Client work. Rename" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Client projects" } });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Bench name" }), { key: "Enter" });
-    await waitFor(() => expect(requests(calls, "save")).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Open in editor" })).toBeEnabled());
-    expect(within(inspector()).getAllByText("workspaces.toml", { selector: "code" }).length).toBeGreaterThan(0);
   });
 
   it("renames in place and refuses a name another bench has", async () => {

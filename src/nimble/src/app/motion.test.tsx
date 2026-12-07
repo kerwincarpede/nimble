@@ -71,6 +71,37 @@ describe("useFlip", () => {
     expect(animate.mock.calls[0][0]).toEqual([{ transform: "translate(0px, 20px)" }, { transform: "none" }]);
   });
 
+  it("carries on from where a row is when its move is interrupted", () => {
+    vi.stubGlobal("matchMedia", matchMedia(false));
+    let offset = 0;
+    const animate = vi.fn(() => ({ cancel: () => { offset = 0; } }));
+    Element.prototype.animate = animate as unknown as typeof original;
+    const tops: Record<string, number> = { a: 0 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const key = (this as HTMLElement).dataset.k;
+      return rect(key ? (tops[key] ?? 0) + offset : 0);
+    });
+    const { rerender } = render(<List order={["a"]} />);
+    tops.a = 40;
+    rerender(<List order={["a", "b"]} />);
+    offset = -30;
+    tops.a = 0;
+    rerender(<List order={["a"]} />);
+    expect(animate).toHaveBeenLastCalledWith([{ transform: "translate(0px, 10px)" }, { transform: "none" }], expect.anything());
+  });
+
+  it("ignores the whole list moving, such as when the page scrolls", () => {
+    vi.stubGlobal("matchMedia", matchMedia(false));
+    const animate = vi.fn();
+    Element.prototype.animate = animate;
+    let scrolled = 0;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => rect(-scrolled));
+    const { rerender } = render(<List order={["a", "b"]} />);
+    scrolled = 120;
+    rerender(<List order={["b", "a"]} />);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
   it("does not animate when the user asked for less motion", () => {
     vi.stubGlobal("matchMedia", matchMedia(true));
     const animate = vi.fn();

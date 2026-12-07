@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../app/icons";
-import HyperMark from "../app/HyperMark";
-import { keyLabel } from "../app/keys";
+import { keycapLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
+import { workspaceLayer } from "../live-workspaces/keyBindings";
+import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import { IDEAS, ideaItems, ideaKeys, type IdeaName } from "./ideas";
 import { ItemSettings } from "./Inspector";
@@ -11,7 +12,7 @@ import { useBand } from "./band";
 import BandSplit from "./BandSplit";
 import PanelRow from "./PanelRow";
 import HyperDialog from "./HyperDialog";
-import { hyperAttentionReason, hyperConfigFromStatus, hyperKeyCap, hyperSummary } from "./hyperOptions";
+import { hyperAttentionReason, hyperConfigFromStatus, hyperKeyCap, hyperKeySlotCode, hyperSummary } from "./hyperOptions";
 import KeyboardMap from "./KeyboardMap";
 import LeaderDialog from "./LeaderDialog";
 import { useKeyClipboard } from "./clipboard";
@@ -24,7 +25,6 @@ import { canonicalLeader, newLeader, type Leader, type MenuItem } from "./types"
 import SaveStatus from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
-import { openConfigFile } from "../runtime/editor";
 import FileText from "../app/FileText";
 import WorkspaceLayerPage, { type WorkspaceLayerDraft, type WorkspaceLayerDraftState } from "./WorkspaceLayerPage";
 import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME } from "./workspaceLayerModel";
@@ -43,8 +43,7 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
 
 export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
   const { platform, wayland } = useHost();
-  const { config, saved, status, edit, dirty, recoveredFrom, error } = useLeaders();
-  const broken = !!recoveredFrom || !!error?.includes("Nimble saves nothing");
+  const { config, saved, status, edit, recoveredFrom } = useLeaders();
   const { profiles } = useWorkspaces();
   const toast = useToast();
   const [autosave] = useAutosave();
@@ -52,6 +51,10 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const leaders = config?.leaders ?? [];
   const [leaderId, setLeaderId] = useState<string | null>(focus?.leaderId ?? null);
   const localWorkspaceDraft = useState<WorkspaceLayerDraft | null>(null);
+  const workspaceDraft = workspaceLayerDraft ?? localWorkspaceDraft;
+  const workspaces = useWorkspaceSnapshot(platform === "macos");
+  const layer = workspaceLayer(workspaceDraft[0]?.settings ?? workspaces.snapshot?.tiling ?? {});
+  const layerActive = !!workspaces.snapshot && workspaceLayer(workspaces.snapshot.tiling ?? {}).enabled && !workspaces.snapshot.status.shortcutError;
   const showingWorkspaceLayer = leaderId === WORKSPACE_LAYER_ID;
   const [selected, setSelected] = useState<string[] | "root">(focus?.keys ?? "root");
   const [level, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
@@ -282,7 +285,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     summary: hyperSummary(status.hyper, platform),
     attention: hyperAttentionReason(status.hyper, status.nativeInput, platform),
   } : null;
-  const hyperLine = (count: number) => `${hyperKey ? `${hyperKey.cap} · ` : ""}${count ? `${count} shortcut${count === 1 ? "" : "s"}` : "No shortcuts yet"}`;
+  const hyperCap = hyperConfigured && status?.hyper ? keycapLabel(hyperKeySlotCode(hyperConfigFromStatus(status.hyper).key), platform) : "Hyper";
+  const hyperLine = (count: number) => count ? `${count} shortcut${count === 1 ? "" : "s"}` : "No shortcuts yet";
 
   return (
     <div className="lc" style={{ "--band": band.value } as CSSProperties}>
@@ -290,85 +294,83 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
         <aside className="lc-left" aria-label="Leaders">
           <div className="lp-head">
             <h1>Leader Cuts</h1>
-            <button type="button" className="btn sm" disabled={dirty && !broken} title={dirty && !broken ? "Wait for your changes to save first" : undefined} onClick={() => openConfigFile("leaders").catch((e: unknown) => toast(String(e), "warn"))}>Open in editor</button>
           </div>
           <p className="lp-sub">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
           {recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>}
-          <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer || undefined} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
-            <span className="kc sm"><Icon name="key" /></span>
-            <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{(workspaceLayerDraft ?? localWorkspaceDraft)[0] ? "Unsaved changes" : "Built in"}</small></span>
-          </button>
-          {(leaders.length > 0 || hyperConfigured) && (
-            <div className="leaders-stack">
-              <ul className="leaders" aria-label="Leaders">
-                {leaders.map((other, i) => {
-                  const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status);
-                  const active = other.trigger.mode === "hyper" ? status?.hyper?.active : !!other.trigger.key && !problem;
-                  return (
-                    <li key={other.id} className={`ldr-row${!showingWorkspaceLayer && other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
-                      <button type="button" className={`ldr${!showingWorkspaceLayer && other.id === leader?.id ? " sel" : ""}`} aria-current={!showingWorkspaceLayer && other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
-                        <kbd className={`kc sm${other.trigger.mode === "hyper" ? " hyper-keycap" : other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? <HyperMark size={24} /> : other.trigger.key ? keyLabel(other.trigger.key, platform) : "—"}</kbd>
-                        <span className="ldr-txt">
-                          <b>{other.name || "Unnamed"}</b>
-                          {other.description?.trim() && (
-                            <span className="ldr-desc" title={other.description.trim()}>{other.description.trim()}</span>
-                          )}
-                          {other.trigger.mode === "hyper" ? (
-                            <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(countItems(other.items))}</small>
-                          ) : (
-                            <small>{other.trigger.key ? leaderSummary(other) : `No key yet · ${countItems(other.items) ? `${countItems(other.items)} item${countItems(other.items) === 1 ? "" : "s"}` : "empty"}`}</small>
-                          )}
-                          {other.trigger.mode === "hyper" && (hyperKey?.attention || !status?.hyper?.active) && (
-                            <span className="ldr-desc ldr-warn">{hyperKey?.attention ?? status?.hyper?.error ?? "Hyper is not active on this computer. Your shortcuts are kept."}</span>
-                          )}
-                          {problem && <span className="ldr-desc ldr-warn">{problem}</span>}
-                          {other.trigger.mode === "hyper" && status?.error && (
-                            <span className="ldr-err" role="alert">{status.error}</span>
-                          )}
-                        </span>
-                        {clashing.has(other.id) ? (
-                          <span className="wi-warn" title="Another leader uses the same key" aria-label="Another leader uses the same key"><Icon name="warn" /></span>
-                        ) : other.trigger.mode === "hyper" && hyperKey?.attention ? (
-                          <span className="wi-warn" title={hyperKey.attention} aria-label="Hyper key needs attention"><Icon name="warn" /></span>
-                        ) : (
-                          <span className={`live${active ? "" : " off"}`} title={problem ?? (other.trigger.mode === "hyper" && active ? "Hyper key is active" : undefined)} />
-                        )}
-                      </button>
+          <ul className="leaders" aria-label="Leaders">
+            <li className={`ldr-row${showingWorkspaceLayer ? " on" : ""}`}>
+              <button type="button" className={`ldr${showingWorkspaceLayer ? " sel" : ""}`} aria-current={showingWorkspaceLayer} onClick={() => chooseLeader(WORKSPACE_LAYER_ID)}>
+                <kbd className="kc sm">{platform === "macos" ? modifierLabel(layer.modifier, platform) : <Icon name="key" />}</kbd>
+                <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{workspaceDraft[0] ? "Unsaved changes" : "Built in"}</small></span>
+                <span className={`live${layerActive ? "" : " off"}`} />
+              </button>
+            </li>
+            {leaders.map((other, i) => {
+              const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status);
+              const active = other.trigger.mode === "hyper" ? status?.hyper?.active : !!other.trigger.key && !problem;
+              return (
+                <li key={other.id} className={`ldr-row${!showingWorkspaceLayer && other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
+                  <button type="button" className={`ldr${!showingWorkspaceLayer && other.id === leader?.id ? " sel" : ""}`} aria-current={!showingWorkspaceLayer && other.id === leader?.id} onClick={() => chooseLeader(other.id)}>
+                    <kbd className={`kc sm${other.trigger.mode === "hyper" || other.trigger.key ? "" : " empty"}`}>{other.trigger.mode === "hyper" ? hyperCap : other.trigger.key ? keycapLabel(other.trigger.key, platform) : "—"}</kbd>
+                    <span className="ldr-txt">
+                      <b>{other.name || "Unnamed"}</b>
+                      {other.description?.trim() && (
+                        <span className="ldr-desc" title={other.description.trim()}>{other.description.trim()}</span>
+                      )}
                       {other.trigger.mode === "hyper" ? (
-                        hyperSupported && <button type="button" className="icon-btn ldr-edit" aria-label="Configure Hyper key" title="Configure Hyper key" onClick={() => setHyperOpen(true)}>
-                          <Icon name="gear" />
-                        </button>
+                        <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(countItems(other.items))}</small>
                       ) : (
-                        <button type="button" className="icon-btn ldr-edit" aria-label={`Edit ${other.name || "unnamed leader"}`} title="Edit leader" onClick={() => editLeader(other)}>
-                          <Icon name="edit" />
-                        </button>
+                        <small>{other.trigger.key ? leaderSummary(other) : `No key yet · ${countItems(other.items) ? `${countItems(other.items)} item${countItems(other.items) === 1 ? "" : "s"}` : "empty"}`}</small>
                       )}
-                    </li>
-                  );
-                })}
-                {hyperConfigured && !hyperLeader && (
-                  <li className="ldr-row">
-                    <button type="button" className="ldr" aria-label="Hyper shortcuts, no shortcuts yet. Click to assign keys." onClick={chooseHyper}>
-                      <kbd className="kc sm hyper-keycap"><HyperMark size={24} /></kbd>
-                      <span className="ldr-txt">
-                        <b>Hyper shortcuts</b>
-                        <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(0)}</small>
-                        {hyperKey?.attention && <span className="ldr-desc ldr-warn">{hyperKey.attention}</span>}
-                      </span>
-                      {hyperKey?.attention ? (
-                        <span className="wi-warn" title={hyperKey.attention} aria-label="Hyper key needs attention"><Icon name="warn" /></span>
-                      ) : (
-                        <span className="live" title="Hyper key is active" />
+                      {other.trigger.mode === "hyper" && (hyperKey?.attention || !status?.hyper?.active) && (
+                        <span className="ldr-desc ldr-warn">{hyperKey?.attention ?? status?.hyper?.error ?? "Hyper is not active on this computer. Your shortcuts are kept."}</span>
                       )}
-                    </button>
-                    <button type="button" className="icon-btn ldr-edit" aria-label="Configure Hyper key" title="Configure Hyper key" onClick={() => setHyperOpen(true)}>
+                      {problem && <span className="ldr-desc ldr-warn">{problem}</span>}
+                      {other.trigger.mode === "hyper" && status?.error && (
+                        <span className="ldr-err" role="alert">{status.error}</span>
+                      )}
+                    </span>
+                    {clashing.has(other.id) ? (
+                      <span className="wi-warn" title="Another leader uses the same key" aria-label="Another leader uses the same key"><Icon name="warn" /></span>
+                    ) : other.trigger.mode === "hyper" && hyperKey?.attention ? (
+                      <span className="wi-warn" title={hyperKey.attention} aria-label="Hyper key needs attention"><Icon name="warn" /></span>
+                    ) : (
+                      <span className={`live${active ? "" : " off"}`} title={problem ?? (other.trigger.mode === "hyper" && active ? "Hyper key is active" : undefined)} />
+                    )}
+                  </button>
+                  {other.trigger.mode === "hyper" ? (
+                    hyperSupported && <button type="button" className="icon-btn ldr-edit" aria-label="Configure Hyper key" title="Configure Hyper key" onClick={() => setHyperOpen(true)}>
                       <Icon name="gear" />
                     </button>
-                  </li>
-                )}
-              </ul>
-            </div>
-          )}
+                  ) : (
+                    <button type="button" className="icon-btn ldr-edit" aria-label={`Edit ${other.name || "unnamed leader"}`} title="Edit leader" onClick={() => editLeader(other)}>
+                      <Icon name="edit" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+            {hyperConfigured && !hyperLeader && (
+              <li className="ldr-row">
+                <button type="button" className="ldr" aria-label="Hyper shortcuts, no shortcuts yet. Click to assign keys." onClick={chooseHyper}>
+                  <kbd className="kc sm">{hyperCap}</kbd>
+                  <span className="ldr-txt">
+                    <b>Hyper shortcuts</b>
+                    <small title={hyperKey ? `Hyper key: ${hyperKey.cap} · ${hyperKey.summary}` : undefined}>{hyperLine(0)}</small>
+                    {hyperKey?.attention && <span className="ldr-desc ldr-warn">{hyperKey.attention}</span>}
+                  </span>
+                  {hyperKey?.attention ? (
+                    <span className="wi-warn" title={hyperKey.attention} aria-label="Hyper key needs attention"><Icon name="warn" /></span>
+                  ) : (
+                    <span className="live" title="Hyper key is active" />
+                  )}
+                </button>
+                <button type="button" className="icon-btn ldr-edit" aria-label="Configure Hyper key" title="Configure Hyper key" onClick={() => setHyperOpen(true)}>
+                  <Icon name="gear" />
+                </button>
+              </li>
+            )}
+          </ul>
           <div><button type="button" className="btn sm" onClick={addLeader}><Icon name="plus" />Add leader</button></div>
           {hyperSupported && !hyperConfigured && !hyperLeader && (
             <div><button type="button" className="btn sm" onClick={() => setHyperOpen(true)}>Configure Hyper key</button></div>
@@ -377,7 +379,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
         </aside>
       } second={
         <section className="lc-centre" aria-label="Keyboard map">
-          {showingWorkspaceLayer ? <WorkspaceLayerPage leaders={leaders} onLeader={chooseLeader} draftState={workspaceLayerDraft ?? localWorkspaceDraft} /> : leader ? (
+          {showingWorkspaceLayer ? <WorkspaceLayerPage leaders={leaders} workspaces={workspaces} draftState={workspaceDraft} /> : leader ? (
             <KeyboardMap
               leader={leader}
               leaders={leaders}
@@ -390,7 +392,6 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
               onOpen={(key) => goTo([...level, key])}
               onFree={setAdding}
               onAdd={(key, kind) => addItem(kind, key)}
-              onLeader={chooseLeader}
               onHyper={hyperConfigured ? chooseHyper : undefined}
               hyper={hyperConfigured ? (status?.hyper?.key ?? "capsLock") : false}
               hyperIncludeShift={status?.hyper?.includeShift ?? true}

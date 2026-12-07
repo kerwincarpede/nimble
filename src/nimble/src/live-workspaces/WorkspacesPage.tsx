@@ -8,6 +8,7 @@ import WorkspaceRail, { type RailEntry } from "./WorkspaceRail";
 import { remember, remembered } from "../leader/storage";
 import { openConfigFile } from "../runtime/editor";
 import { useToast } from "../app/toast";
+import { useNarrowerThan } from "../app/useNarrowerThan";
 import AppRulesPanel from "./AppRules";
 import { SHORT_RULE_NAMES, ruleRows } from "./ruleModel";
 import { liveWorkspaces, saveTiling, type Management, type NamedWorkspace, type WorkspaceEdit, type WorkspaceSnapshot } from "./api";
@@ -89,7 +90,7 @@ export default function WorkspacesPage({ start = null }: {
   const [pendingSaves, setPendingSaves] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const toast = useToast();
-  const [compact, setCompact] = useState(() => window.innerWidth < 860);
+  const compact = useNarrowerThan(860);
   const [detail, setDetail] = useState(!!start);
   const list = useRef<HTMLDivElement>(null);
   const railNav = useRef<HTMLElement>(null);
@@ -114,11 +115,6 @@ export default function WorkspacesPage({ start = null }: {
     if (inspector.current) inspector.current.scrollTop = 0;
   }, [paneKey]);
 
-  useEffect(() => {
-    const resize = () => setCompact(window.innerWidth < 860);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
   useEffect(() => {
     if (compact && detail) backButton.current?.focus();
   }, [compact, detail]);
