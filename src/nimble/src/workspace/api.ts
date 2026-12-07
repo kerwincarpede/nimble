@@ -186,6 +186,7 @@ export interface Activation {
   state: ActivationState;
   items: ItemProgress[];
   layout?: LayoutOutcome | null;
+  inBar?: boolean;
 }
 
 export type WorkspaceRequest =

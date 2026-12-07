@@ -311,7 +311,8 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             based_on,
         } => {
             let profile = load_profile(&app, profile_id, folder.clone(), based_on).await?;
-            Ok(json!(begin_activate(app, profile, folder, Hooks::none())?))
+            let run = begin_activate(app.clone(), profile, folder, Hooks::none())?;
+            Ok(run_response(&app, Some(run)))
         }
         WorkspaceRequest::Switch {
             profile_id,
@@ -319,7 +320,8 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             based_on,
         } => {
             let profile = load_profile(&app, profile_id, folder.clone(), based_on).await?;
-            Ok(json!(begin_switch(app, profile, folder, Hooks::none())?))
+            let run = begin_switch(app.clone(), profile, folder, Hooks::none())?;
+            Ok(run_response(&app, Some(run)))
         }
         WorkspaceRequest::Restore {
             profile_id,
@@ -327,15 +329,14 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             based_on,
         } => {
             let profile = load_profile(&app, profile_id, folder.clone(), based_on).await?;
-            Ok(json!(
-                begin_restore(app, profile, folder, Hooks::none(), false).await?
-            ))
+            let run = begin_restore(app.clone(), profile, folder, Hooks::none(), false).await?;
+            Ok(run_response(&app, Some(run)))
         }
-        WorkspaceRequest::Activation => Ok(json!(ACTIVATIONS.current())),
+        WorkspaceRequest::Activation => Ok(run_response(&app, ACTIVATIONS.current())),
         WorkspaceRequest::Cancel { id } => {
             let cancelled = ACTIVATIONS.cancel(id);
             announce(&app);
-            Ok(json!(cancelled))
+            Ok(run_response(&app, cancelled))
         }
         WorkspaceRequest::Save {
             config,
@@ -426,6 +427,21 @@ impl Hooks {
             finished: Box::new(|_| {}),
         }
     }
+}
+
+fn run_response(app: &AppHandle, run: Option<activation::Activation>) -> Value {
+    #[cfg(target_os = "macos")]
+    let in_bar = crate::bar::showing_bench_progress(app);
+    #[cfg(not(target_os = "macos"))]
+    let in_bar = {
+        let _ = app;
+        false
+    };
+    run.map_or(Value::Null, |run| {
+        let mut response = json!(run);
+        response["inBar"] = json!(in_bar);
+        response
+    })
 }
 
 fn announce(app: &AppHandle) {

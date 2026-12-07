@@ -180,6 +180,12 @@ impl Registry {
         }
     }
 
+    fn showing_bench_progress(&self) -> bool {
+        self.panels
+            .values()
+            .any(|panel| panel.shown && shows_bench_progress(&panel.display))
+    }
+
     fn set_bench(&mut self, next: BenchProgress) -> Vec<(String, Snapshot)> {
         if self
             .bench
@@ -2433,6 +2439,14 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     });
 }
 
+pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
+    app.state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .showing_bench_progress()
+}
+
 pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -2558,6 +2572,19 @@ mod tests {
             enabled: false,
         }];
         assert!(!registry.workspace_tabs_changed(&before));
+    }
+
+    #[test]
+    fn only_a_shown_bar_that_is_not_a_rail_shows_bench_progress() {
+        let mut registry = Registry::default();
+        assert!(!registry.showing_bench_progress());
+        let (label, bar) = panel("a", false, 32);
+        registry.panels.insert(label.clone(), bar);
+        assert!(!registry.showing_bench_progress());
+        registry.panels.get_mut(&label).unwrap().shown = true;
+        assert!(registry.showing_bench_progress());
+        registry.panels.get_mut(&label).unwrap().display.layout = Layout::RailLeft.name();
+        assert!(!registry.showing_bench_progress());
     }
 
     #[test]
