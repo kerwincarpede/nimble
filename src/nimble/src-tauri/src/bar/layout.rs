@@ -7,6 +7,10 @@ pub(super) const CAPSULE_ROW: f64 = 44.0;
 
 pub(super) const SHADOW_BELOW: f64 = 24.0;
 
+pub(super) const BENCH_HEIGHT: f64 = 124.0;
+
+pub(super) const BENCH_MIN_WIDTH: f64 = 468.0;
+
 pub(super) const NOTCH_TAB_SIDE: f64 = 150.0;
 
 pub(super) const NOTCH_TAB_CAMERA: f64 = 240.0;
@@ -211,6 +215,29 @@ pub(super) fn fit_wing(limit: Frame, width: f64) -> Frame {
         x: limit.x + (limit.width - width) / 2.0,
         width,
         ..limit
+    }
+}
+
+pub(super) fn bench_frame(closed: Frame, layout: Layout, wing_limit: Option<Frame>) -> Frame {
+    if layout.is_rail() {
+        return closed;
+    }
+    let top = closed.y + closed.height;
+    let height = closed.height.max(BENCH_HEIGHT);
+    let y = top - height;
+    if let Some(limit) = wing_limit {
+        let width = closed.width.max(BENCH_MIN_WIDTH).min(limit.width);
+        return Frame {
+            x: limit.x + (limit.width - width) / 2.0,
+            y,
+            width,
+            height,
+        };
+    }
+    Frame {
+        y,
+        height,
+        ..closed
     }
 }
 
@@ -485,5 +512,32 @@ mod tests {
                 right: None
             }
         );
+    }
+
+    #[test]
+    fn bench_frame_expands_top_bars_downward_and_leaves_rails_alone() {
+        let capsules = geometry(Layout::Capsules, MACBOOK, MACBOOK, 38.0, 982.0).frame;
+        let expanded = bench_frame(capsules, Layout::Capsules, None);
+        assert_eq!(expanded.x, capsules.x);
+        assert_eq!(expanded.width, capsules.width);
+        assert_eq!(expanded.height, BENCH_HEIGHT);
+        assert_eq!(expanded.y + expanded.height, capsules.y + capsules.height);
+
+        let limit = frame(82.0, 944.0, 1364.0, 38.0);
+        let narrow_wing = fit_wing(limit, 240.0);
+        let wing_expanded = bench_frame(narrow_wing, Layout::CentreWing, Some(limit));
+        assert_eq!(wing_expanded.width, BENCH_MIN_WIDTH);
+        assert_eq!(wing_expanded.height, BENCH_HEIGHT);
+        assert_eq!(
+            wing_expanded.x,
+            limit.x + (limit.width - BENCH_MIN_WIDTH) / 2.0
+        );
+        assert_eq!(
+            wing_expanded.y + wing_expanded.height,
+            narrow_wing.y + narrow_wing.height
+        );
+
+        let rail = geometry(Layout::RailLeft, MACBOOK, MACBOOK, 38.0, 982.0).frame;
+        assert_eq!(bench_frame(rail, Layout::RailLeft, None), rail);
     }
 }

@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bar::bench::{BenchItemKind, BenchMode, BenchProgress, BenchState, target_app};
 use crate::runtime::{
     action::{Action, AppId, CommandSpec, Platform, PlatformTargets, Target},
     executor::{Launcher, RunOutcome, SystemLauncher, run, run_background},
@@ -257,9 +259,186 @@ fn sentence(text: &str) -> String {
     }
 }
 
+#[derive(Clone, Debug)]
+struct BenchItemMeta {
+    kind: BenchItemKind,
+    app: Option<AppId>,
+}
+
+#[derive(Clone, Debug)]
+struct BenchMeta {
+    color: Option<i64>,
+    glyph: Option<String>,
+    landing_desk: Option<String>,
+    items: Vec<BenchItemMeta>,
+}
+
+impl BenchMeta {
+    fn from_profile(profile: &Profile, items: &[Action], platform: Platform) -> Self {
+        Self {
+            color: profile.color,
+            glyph: profile.glyph.clone(),
+            landing_desk: profile.landing_desk.clone(),
+            items: items
+                .iter()
+                .map(|item| {
+                    let target = item.targets.for_platform(platform);
+                    BenchItemMeta {
+                        kind: BenchItemKind::from_target(target),
+                        app: target_app(target),
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+fn build_bench_progress(
+    activation: &Activation,
+    meta: &BenchMeta,
+    sequence: u64,
+    duration_ms: u64,
+) -> (BenchProgress, Option<AppId>) {
+    let mode = match activation.mode {
+        ActivationMode::Activate => BenchMode::Activate,
+        ActivationMode::Switch => BenchMode::Switch,
+        ActivationMode::Restore => BenchMode::Restore,
+    };
+    let state = match activation.state {
+        ActivationState::Running => BenchState::Running,
+        ActivationState::Cancelling => BenchState::Cancelling,
+        ActivationState::Finished => BenchState::Finished,
+        ActivationState::Cancelled => BenchState::Cancelled,
+    };
+    let settled = activation
+        .items
+        .iter()
+        .filter(|item| !matches!(item.result, ItemResult::Pending | ItemResult::Running))
+        .count();
+    let failed = activation
+        .items
+        .iter()
+        .filter(|item| matches!(item.result, ItemResult::Failed { .. }))
+        .count();
+    let unavailable = activation
+        .items
+        .iter()
+        .filter(|item| item.result == ItemResult::Unavailable && item.placements.is_empty())
+        .count();
+    let unplaced = activation
+        .items
+        .iter()
+        .filter(|item| {
+            !matches!(
+                item.result,
+                ItemResult::Failed { .. } | ItemResult::Cancelled
+            )
+        })
+        .map(|item| {
+            item.placements
+                .iter()
+                .filter(|placement| matches!(placement, PlacementResult::Skipped { .. }))
+                .count()
+        })
+        .sum();
+    let layout_message = match &activation.layout {
+        Some(
+            LayoutOutcome::Partial { message }
+            | LayoutOutcome::Unavailable { message }
+            | LayoutOutcome::Failed { message },
+        ) => Some(message.clone()),
+        Some(LayoutOutcome::Restored { .. }) | None => None,
+    };
+    let layout_issue = layout_message.is_some();
+    let active_index = matches!(
+        activation.state,
+        ActivationState::Running | ActivationState::Cancelling
+    )
+    .then(|| {
+        activation
+            .items
+            .iter()
+            .position(|item| item.result == ItemResult::Running)
+            .or_else(|| {
+                activation
+                    .items
+                    .iter()
+                    .position(|item| item.result == ItemResult::Pending)
+            })
+    })
+    .flatten();
+    let current_label = active_index.map(|index| activation.items[index].label.clone());
+    let current_kind = active_index.and_then(|index| meta.items.get(index).map(|item| item.kind));
+    let current_app =
+        active_index.and_then(|index| meta.items.get(index).and_then(|item| item.app.clone()));
+    let detail = activation
+        .items
+        .iter()
+        .find_map(|item| match &item.result {
+            ItemResult::Failed { reason } => Some(format!("{}: {reason}", item.label)),
+            _ => None,
+        })
+        .or_else(|| {
+            activation.items.iter().find_map(|item| {
+                if item.result != ItemResult::Unavailable || !item.placements.is_empty() {
+                    return None;
+                }
+                Some(format!("{}: unavailable on this platform", item.label))
+            })
+        })
+        .or_else(|| {
+            activation.items.iter().find_map(|item| {
+                if matches!(
+                    item.result,
+                    ItemResult::Failed { .. } | ItemResult::Cancelled
+                ) {
+                    return None;
+                }
+                item.placements
+                    .iter()
+                    .find_map(|placement| match placement {
+                        PlacementResult::Skipped { message } => {
+                            Some(format!("{}: {message}", item.label))
+                        }
+                        _ => None,
+                    })
+            })
+        })
+        .or(layout_message);
+    (
+        BenchProgress {
+            id: activation.id,
+            sequence,
+            profile_id: activation.profile_id.clone(),
+            profile_name: activation.profile_name.clone(),
+            color: meta.color,
+            glyph: meta.glyph.clone(),
+            mode,
+            state,
+            settled,
+            total: activation.items.len(),
+            failed,
+            unplaced,
+            unavailable,
+            layout_issue,
+            current_label,
+            current_kind,
+            current_icon: None,
+            landing_desk: meta.landing_desk.clone(),
+            detail,
+            duration_ms,
+        },
+        current_app,
+    )
+}
+
 #[derive(Default)]
 struct SessionState {
     active: Option<Activation>,
+    meta: Option<BenchMeta>,
+    started: Option<Instant>,
+    finished_ms: Option<u64>,
+    sequence: u64,
     generation: u64,
     current_bench: Option<String>,
     previous_bench: Option<String>,
@@ -275,6 +454,30 @@ impl Activations {
 
     pub(super) fn current(&self) -> Option<Activation> {
         self.update(|state| state.active.clone())
+    }
+
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(super) fn bench_snapshot(&self) -> Option<(BenchProgress, Option<AppId>)> {
+        self.update(|state| {
+            let active = state.active.as_ref()?;
+            let meta = state.meta.as_ref()?;
+            let duration_ms = state.finished_ms.unwrap_or_else(|| {
+                state.started.map_or(0, |started| {
+                    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+                })
+            });
+            Some(build_bench_progress(
+                active,
+                meta,
+                state.sequence,
+                duration_ms,
+            ))
+        })
+    }
+
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(super) fn is_current_sequence(&self, sequence: u64) -> bool {
+        self.update(|state| state.sequence == sequence)
     }
 
     pub(super) fn current_bench(&self) -> Option<String> {
@@ -319,26 +522,14 @@ impl Activations {
         if profile.items.is_empty() {
             return Err("Add an item before activating this bench.".into());
         }
-        self.reserve_run(
-            &profile.id,
-            profile.name.clone(),
-            ActivationMode::Activate,
-            &profile.items,
-            false,
-        )
+        self.reserve_run(profile, ActivationMode::Activate, &profile.items, false)
     }
 
     pub(super) fn start_switch_run(&self, profile: &Profile) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
             return Err("Add an item before switching to this bench.".into());
         }
-        self.reserve_run(
-            &profile.id,
-            profile.name.clone(),
-            ActivationMode::Switch,
-            &profile.items,
-            true,
-        )
+        self.reserve_run(profile, ActivationMode::Switch, &profile.items, true)
     }
 
     #[cfg(test)]
@@ -355,13 +546,7 @@ impl Activations {
         profile: &Profile,
         items: &[Action],
     ) -> Result<(Activation, u64), String> {
-        self.reserve_run(
-            &profile.id,
-            profile.name.clone(),
-            ActivationMode::Restore,
-            items,
-            false,
-        )
+        self.reserve_run(profile, ActivationMode::Restore, items, false)
     }
 
     fn record_bench(state: &mut SessionState, profile_id: &str) {
@@ -374,12 +559,12 @@ impl Activations {
 
     fn reserve_run(
         &self,
-        profile_id: &str,
-        profile_name: String,
+        profile: &Profile,
         mode: ActivationMode,
         items: &[Action],
         supersede_switch: bool,
     ) -> Result<(Activation, u64), String> {
+        let meta = BenchMeta::from_profile(profile, items, Platform::current());
         self.update(|state| {
             if let Some(plan) = state.active.as_ref()
                 && matches!(
@@ -392,14 +577,14 @@ impl Activations {
             }
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;
-            Self::record_bench(state, profile_id);
+            Self::record_bench(state, &profile.id);
             let next = Activation {
                 id: state
                     .active
                     .as_ref()
                     .map_or(1, |plan| plan.id.wrapping_add(1)),
-                profile_id: profile_id.to_owned(),
-                profile_name,
+                profile_id: profile.id.clone(),
+                profile_name: profile.name.clone(),
                 mode,
                 state: ActivationState::Running,
                 items: items
@@ -414,6 +599,10 @@ impl Activations {
                 layout: None,
             };
             state.active = Some(next.clone());
+            state.meta = Some(meta);
+            state.started = Some(Instant::now());
+            state.finished_ms = None;
+            state.sequence = state.sequence.wrapping_add(1);
             Ok((next, generation))
         })
     }
@@ -425,6 +614,7 @@ impl Activations {
                 && plan.state == ActivationState::Running
             {
                 plan.state = ActivationState::Cancelling;
+                state.sequence = state.sequence.wrapping_add(1);
             }
             state.active.clone()
         })
@@ -445,12 +635,13 @@ impl Activations {
             let id = state.active.as_ref().map_or(1, |plan| plan.id);
             (id, state.generation)
         });
-        let _ = self.execute_run_with_layout(
+        let _ = self.execute_run_with_progress(
             run_id,
             generation,
             &profile.items,
             |action| (run_item(action), Vec::new()),
             |_, _| None,
+            || {},
         );
     }
 
@@ -465,16 +656,36 @@ impl Activations {
             let id = state.active.as_ref().map_or(1, |plan| plan.id);
             (id, state.generation)
         });
-        let _ = self.execute_run_with_layout(run_id, generation, items, run_item, finish_layout);
+        let _ = self.execute_run_with_progress(
+            run_id,
+            generation,
+            items,
+            run_item,
+            finish_layout,
+            || {},
+        );
     }
 
+    #[cfg(test)]
     pub(super) fn execute_run_with_layout(
+        &self,
+        run_id: u32,
+        generation: u64,
+        items: &[Action],
+        run_item: impl FnMut(&Action) -> (ItemResult, Vec<PlacementResult>),
+        finish_layout: impl FnOnce(bool, &[PlacementResult]) -> Option<LayoutOutcome>,
+    ) -> Option<Activation> {
+        self.execute_run_with_progress(run_id, generation, items, run_item, finish_layout, || {})
+    }
+
+    pub(super) fn execute_run_with_progress(
         &self,
         run_id: u32,
         generation: u64,
         items: &[Action],
         mut run_item: impl FnMut(&Action) -> (ItemResult, Vec<PlacementResult>),
         finish_layout: impl FnOnce(bool, &[PlacementResult]) -> Option<LayoutOutcome>,
+        mut on_change: impl FnMut(),
     ) -> Option<Activation> {
         let mut collected = Vec::new();
         for (index, action) in items.iter().enumerate() {
@@ -492,12 +703,13 @@ impl Activations {
                     return Step::Cancelled;
                 }
                 plan.items[index].result = ItemResult::Running;
+                state.sequence = state.sequence.wrapping_add(1);
                 Step::Go
             });
             match step {
                 Step::Superseded => return None,
                 Step::Cancelled => break,
-                Step::Go => {}
+                Step::Go => on_change(),
             }
             let (result, placements) = run_item(action);
             collected.extend(placements.iter().cloned());
@@ -513,11 +725,13 @@ impl Activations {
                 }
                 plan.items[index].result = result;
                 plan.items[index].placements = placements;
+                state.sequence = state.sequence.wrapping_add(1);
                 true
             });
             if !still_current {
                 return None;
             }
+            on_change();
         }
         let cancelled = self.update(|state| {
             if state.generation != generation {
@@ -547,6 +761,10 @@ impl Activations {
                     plan.state = ActivationState::Cancelled;
                 }
             }
+            state.finished_ms = Some(state.started.map_or(0, |started| {
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+            }));
+            state.sequence = state.sequence.wrapping_add(1);
             Some(plan.clone())
         })
     }
@@ -579,6 +797,7 @@ impl Activations {
                     item.result = ItemResult::Reused;
                 }
             }
+            state.sequence = state.sequence.wrapping_add(1);
         });
     }
 }
@@ -2468,5 +2687,201 @@ mod tests {
         assert!(active.items[0].placements.is_empty());
         assert_eq!(activations.current_bench().as_deref(), Some("b"));
         assert_eq!(activations.previous_bench().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn bench_snapshot_reports_honest_counts_and_notifies_on_each_step() {
+        let activations = Activations::default();
+        let mut items = Vec::new();
+        for index in 0..37 {
+            let target = match index % 3 {
+                0 => Target::App {
+                    app: AppId::BundleId {
+                        id: format!("com.example.app{index}"),
+                    },
+                    folder: None,
+                    args: Vec::new(),
+                },
+                1 => Target::Command {
+                    command: CommandSpec {
+                        mode: crate::runtime::action::CommandMode::Shell {
+                            script: "echo hi".into(),
+                        },
+                        cwd: None,
+                        env: Vec::new(),
+                        timeout_ms: 5000,
+                        max_output_bytes: 1024,
+                    },
+                },
+                _ => Target::Url {
+                    url: "https://example.com".into(),
+                },
+            };
+            items.push(Action {
+                id: format!("item-{index}"),
+                label: format!("Item {index}"),
+                targets: PlatformTargets {
+                    windows: target.clone(),
+                    macos: target.clone(),
+                    linux: target,
+                },
+            });
+        }
+        let mut bench = profile();
+        bench.items = items;
+        bench.color = Some(6);
+        bench.glyph = Some("diamond".into());
+        bench.landing_desk = Some("2".into());
+
+        let (run, generation) = activations.start_activate_run(&bench).unwrap();
+        let mut snapshots = Vec::new();
+        activations.execute_run_with_progress(
+            run.id,
+            generation,
+            &bench.items,
+            |item| {
+                if item.id == "item-1" {
+                    (
+                        ItemResult::Failed {
+                            reason: "app not found".into(),
+                        },
+                        Vec::new(),
+                    )
+                } else {
+                    (ItemResult::Completed, Vec::new())
+                }
+            },
+            |_, _| None,
+            || {
+                if let Some((snap, _)) = activations.bench_snapshot() {
+                    snapshots.push((snap.settled, snap.current_label, snap.current_kind));
+                }
+            },
+        );
+        assert_eq!(snapshots.len(), 74);
+        assert_eq!(
+            snapshots[0],
+            (0, Some("Item 0".into()), Some(BenchItemKind::App))
+        );
+        assert_eq!(
+            snapshots[2],
+            (1, Some("Item 1".into()), Some(BenchItemKind::Command))
+        );
+        let (final_snap, final_app) = activations.bench_snapshot().unwrap();
+        assert_eq!(final_snap.total, 37);
+        assert_eq!(final_snap.settled, 37);
+        assert_eq!(final_snap.failed, 1);
+        assert_eq!(final_snap.color, Some(6));
+        assert_eq!(final_snap.glyph.as_deref(), Some("diamond"));
+        assert_eq!(final_snap.landing_desk.as_deref(), Some("2"));
+        assert_eq!(final_snap.detail.as_deref(), Some("Item 1: app not found"));
+        assert_eq!(final_snap.current_label, None);
+        assert_eq!(final_app, None);
+    }
+
+    #[test]
+    fn bench_snapshot_tracks_unavailable_unplaced_and_superseded_sequence() {
+        let activations = Activations::default();
+        let make_item = |name: &str| Action {
+            id: name.into(),
+            label: name.into(),
+            targets: PlatformTargets::default(),
+        };
+        let mut bench = profile();
+        bench.items = vec![
+            make_item("WinOnly"),
+            make_item("Obsidian"),
+            make_item("Figma"),
+        ];
+        let (run, generation) = activations.start_switch_run(&bench).unwrap();
+        let (early, _) = activations.bench_snapshot().unwrap();
+        activations.execute_run_with_progress(
+            run.id,
+            generation,
+            &bench.items,
+            |item| match item.id.as_str() {
+                "WinOnly" => (ItemResult::Unavailable, Vec::new()),
+                "Obsidian" => (ItemResult::Completed, Vec::new()),
+                _ => (
+                    ItemResult::HandedOff,
+                    vec![
+                        PlacementResult::Skipped {
+                            message: "No window appeared.".into(),
+                        },
+                        PlacementResult::Skipped {
+                            message: "Second window missing.".into(),
+                        },
+                    ],
+                ),
+            },
+            |_, _| {
+                Some(LayoutOutcome::Partial {
+                    message: "2 windows not placed.".into(),
+                })
+            },
+            || {},
+        );
+        let (snap, _) = activations.bench_snapshot().unwrap();
+        assert!(!activations.is_current_sequence(early.sequence));
+        assert!(activations.is_current_sequence(snap.sequence));
+        assert!(snap.sequence > early.sequence);
+        assert_eq!(snap.mode, BenchMode::Switch);
+        assert_eq!(snap.state, BenchState::Finished);
+        assert_eq!(snap.settled, 3);
+        assert_eq!(snap.total, 3);
+        assert_eq!(snap.failed, 0);
+        assert_eq!(snap.unavailable, 1);
+        assert_eq!(snap.unplaced, 2);
+        assert!(snap.layout_issue);
+        assert_eq!(
+            snap.detail.as_deref(),
+            Some("WinOnly: unavailable on this platform")
+        );
+    }
+
+    #[test]
+    fn bench_snapshot_counts_all_skipped_restore_placements_as_unplaced() {
+        let activations = Activations::default();
+        let mut bench = profile();
+        bench.items = vec![Action {
+            id: "zed".into(),
+            label: "Zed".into(),
+            targets: PlatformTargets::default(),
+        }];
+        let (run, generation) = activations.start_restore_run(&bench, &bench.items).unwrap();
+        activations.execute_run_with_progress(
+            run.id,
+            generation,
+            &bench.items,
+            |_| {
+                (
+                    ItemResult::Unavailable,
+                    vec![
+                        PlacementResult::Skipped {
+                            message: "No matching Zed window is open.".into(),
+                        },
+                        PlacementResult::Skipped {
+                            message: "Second Zed window is not open.".into(),
+                        },
+                    ],
+                )
+            },
+            |_, _| {
+                Some(LayoutOutcome::Partial {
+                    message: "2 windows not placed.".into(),
+                })
+            },
+            || {},
+        );
+        let (snap, _) = activations.bench_snapshot().unwrap();
+        assert_eq!(snap.mode, BenchMode::Restore);
+        assert_eq!(snap.state, BenchState::Finished);
+        assert_eq!(snap.unavailable, 0);
+        assert_eq!(snap.unplaced, 2);
+        assert!(snap.layout_issue);
+        assert_eq!(
+            snap.detail.as_deref(),
+            Some("Zed: No matching Zed window is open.")
+        );
     }
 }

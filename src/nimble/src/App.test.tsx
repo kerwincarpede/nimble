@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
+import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -29,6 +29,7 @@ interface Backend {
   firstRun?: boolean;
   update?: string | null;
   leaders?: LeaderConfig;
+  benches?: WorkspaceSnapshot;
   textScale?: number;
   saveFails?: boolean;
 }
@@ -39,13 +40,13 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, textScale = 110, saveFails = false }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
   let revision = 1;
   let scale = textScale;
-  let benches = WORKSPACES;
+  let benches = initialBenches;
   return mockCommands({
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
     text_scale: () => scale,
@@ -101,6 +102,10 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
           return { folder: WORKSPACES.folder, revision: "r1", problem: null, float: [], exclude: [], pendingReleases: [], problems: [] };
         case "openWindows":
           return { available: false, reason: "Not here", displays: [], windows: [] };
+        case "deskNames":
+          return null;
+        case "deskColors":
+          return {} as Record<string, string>;
         case "activation":
           return null;
         default:
@@ -148,6 +153,34 @@ it("opens Workspaces when the bar's overflow button reopens Nimble", async () =>
 
   await act(() => emit(BAR_OPEN_WORKSPACES_EVENT));
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
+});
+
+it("selects the requested Bench on bar-open-benches and clears the handoff when leaving the page", async () => {
+  const twoBenches: WorkspaceSnapshot = {
+    ...WORKSPACES,
+    config: {
+      profiles: [
+        { id: "work", name: "Client work", items: [] },
+        { id: "writing", name: "Writing", items: [] },
+      ],
+    },
+  };
+  backend({ platform: "macos", benches: twoBenches });
+  render(<App />);
+  await ready("⌘ ,");
+  expect(await screen.findByRole("button", { name: /^Client work,/ })).toHaveAttribute("aria-current", "true");
+
+  await act(() => emit(BAR_OPEN_BENCHES_EVENT, "writing"));
+  expect(screen.getByRole("button", { name: /^Writing,/ })).toHaveAttribute("aria-current", "true");
+
+  fireEvent.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeInTheDocument();
+
+  fireEvent.click(within(sections()).getByRole("button", { name: "Benches" }));
+  expect(await screen.findByRole("button", { name: /^Client work,/ })).toHaveAttribute("aria-current", "true");
+
+  await act(() => emit(BAR_OPEN_BENCHES_EVENT, "writing"));
+  expect(screen.getByRole("button", { name: /^Writing,/ })).toHaveAttribute("aria-current", "true");
 });
 
 it("has no Focus or Bar tab, and opens the bar on the Workspaces page when a bar asks", async () => {

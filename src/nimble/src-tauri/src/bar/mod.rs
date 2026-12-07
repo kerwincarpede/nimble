@@ -1,4 +1,5 @@
 pub(crate) mod ai_usage;
+pub(crate) mod bench;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
@@ -166,10 +167,15 @@ pub(crate) struct Snapshot {
     #[cfg(target_os = "macos")]
     #[serde(skip_serializing_if = "Option::is_none")]
     wing: Option<wing::Presentation>,
+    #[cfg(target_os = "macos")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bench: Option<bench::BenchProgress>,
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{has_visible_panels, open_sessions, publish, publish_overview};
+pub(crate) use macos::{
+    has_visible_panels, open_sessions, publish, publish_bench, publish_overview,
+};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
@@ -330,27 +336,53 @@ pub(crate) async fn bar_switch_workspace(
 }
 
 #[tauri::command]
+pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> Result<(), String> {
+    if !window.label().starts_with("bar-") {
+        return Err("This window has no Workspace bar.".into());
+    }
+    #[cfg(target_os = "macos")]
+    return macos::bench_expand(window.app_handle(), window.label(), expanded);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = expanded;
+        Ok(())
+    }
+}
+
+#[tauri::command]
 pub(crate) fn bar_open_workspaces(window: WebviewWindow) -> Result<(), String> {
-    open_main_at(&window, "bar://open-workspaces")
+    open_main_at(&window, "bar://open-workspaces", ())
+}
+
+#[tauri::command]
+pub(crate) fn bar_open_benches(
+    window: WebviewWindow,
+    profile_id: Option<String>,
+) -> Result<(), String> {
+    open_main_at(&window, "bar://open-benches", profile_id)
 }
 
 #[tauri::command]
 pub(crate) fn bar_open_page(window: WebviewWindow) -> Result<(), String> {
-    open_main_at(&window, "bar://open-bar-page")
+    open_main_at(&window, "bar://open-bar-page", ())
 }
 
-fn open_main_at(window: &WebviewWindow, event: &str) -> Result<(), String> {
+fn open_main_at<P: Serialize + Clone>(
+    window: &WebviewWindow,
+    event: &str,
+    payload: P,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     if macos::snapshot(window.app_handle(), window.label()).is_some() {
         use tauri::Emitter;
         let app = window.app_handle();
         crate::background::reopen(app);
         return app
-            .emit_to(crate::background::MAIN, event, ())
+            .emit_to(crate::background::MAIN, event, payload)
             .map_err(|error| error.to_string());
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (window, event);
+    let _ = (window, event, payload);
     Err("This window has no Workspace bar.".into())
 }
 

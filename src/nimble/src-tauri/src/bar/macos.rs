@@ -29,6 +29,7 @@ use tauri::{
     AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use super::bench::BenchProgress;
 use super::edge;
 use super::layout::{self, Frame, Geometry, Layout, Reservation};
 use super::overview::Overview;
@@ -58,6 +59,7 @@ struct Registry {
     revision: u64,
     workspaces: Workspaces,
     front_app: Option<front_app::FrontApp>,
+    bench: Option<BenchProgress>,
     panels: BTreeMap<String, PanelState>,
     details: Panels,
 }
@@ -142,6 +144,10 @@ fn shows_workspaces_panel(display: &Display) -> bool {
         && super::shows_workspaces(&display.widgets)
 }
 
+fn shows_bench_progress(display: &Display) -> bool {
+    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+}
+
 impl Registry {
     fn workspace_tabs_changed(&self, workspaces: &Workspaces) -> bool {
         self.panels.values().any(|panel| {
@@ -168,7 +174,27 @@ impl Registry {
                 .flatten(),
             panel: self.details.get(label).cloned(),
             wing: self.panels.get(label).and_then(|panel| panel.wing),
+            bench: shows_bench_progress(display)
+                .then(|| self.bench.clone())
+                .flatten(),
         }
+    }
+
+    fn set_bench(&mut self, next: BenchProgress) -> Vec<(String, Snapshot)> {
+        if self
+            .bench
+            .as_ref()
+            .is_some_and(|current| current == &next || next.sequence < current.sequence)
+        {
+            return Vec::new();
+        }
+        self.bench = Some(next);
+        self.revision += 1;
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && shows_bench_progress(&panel.display))
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect()
     }
 
     fn set_front_app(&mut self, next: Option<front_app::FrontApp>) -> Vec<(String, Snapshot)> {
@@ -485,7 +511,21 @@ struct Panel {
     fold: Fold,
     shown: bool,
     shadow_room: f64,
+    bench_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
+}
+
+fn resting_frame(panel: &Panel, layout: Layout) -> Option<NSRect> {
+    let closed = panel.closed_frame?;
+    if panel.bench_expanded {
+        Some(to_rect(layout::bench_frame(
+            to_frame(closed),
+            layout,
+            panel.wing_limit,
+        )))
+    } else {
+        Some(closed)
+    }
 }
 
 thread_local! {
@@ -1140,10 +1180,13 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
                 0.0
             };
             if shown {
+                let layout = Layout::from_name(panel_state.display.layout).unwrap_or(Layout::Full);
                 let target = if !changed && !geometry_changed {
-                    panel.frame.unwrap_or(fitted)
+                    panel
+                        .frame
+                        .unwrap_or_else(|| resting_frame(&panel, layout).unwrap_or(fitted))
                 } else {
-                    fitted
+                    resting_frame(&panel, layout).unwrap_or(fitted)
                 };
                 update_panel(&mut panel, target);
             } else {
@@ -1182,6 +1225,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             LABELS.with_borrow_mut(|labels| labels.forget(&label));
             continue;
         }
+        panel.bench_expanded = false;
         parked.insert(label, panel, now);
     }
     DESKTOP.with_borrow_mut(|desktop| {
@@ -1503,6 +1547,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             fold: Fold::default(),
             shown: false,
             shadow_room: 0.0,
+            bench_expanded: false,
             original_class,
         });
     }
@@ -1602,7 +1647,8 @@ fn measure_wing(app: &AppHandle, label: &str, id: u64, width: f64) {
         panel.wing_width = Some(frame.size.width);
         panel.closed_frame = Some(frame);
         if !detail_open {
-            update_panel(panel, frame);
+            let target = resting_frame(panel, Layout::CentreWing).unwrap_or(frame);
+            update_panel(panel, target);
         }
         (panel.appearance.replace(id) != Some(id)).then_some(())
     });
@@ -2142,17 +2188,60 @@ fn forget_detail(app: &AppHandle, label: &str) -> bool {
 
 fn shrink_detail(app: &AppHandle, label: &str) {
     if forget_detail(app, label) {
+        let layout = app
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .panels
+            .get(label)
+            .and_then(|panel| Layout::from_name(panel.display.layout))
+            .unwrap_or(Layout::Full);
         DESKTOP.with_borrow_mut(|desktop| {
             if let Some(panel) = desktop.panels.get_mut(label)
                 && panel.shown
                 && !panel.fold.pending()
-                && let Some(frame) = panel.closed_frame
+                && let Some(frame) = resting_frame(panel, layout)
             {
                 update_panel(panel, frame);
             }
         });
         emit_snapshot(app, label);
     }
+}
+
+pub(super) fn bench_expand(app: &AppHandle, label: &str, expanded: bool) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    on_main(app, move |_| {
+        let (layout, detail_open) = {
+            let state = handle.state::<State>();
+            let registry = state.registry.lock().unwrap();
+            let Some(panel) = registry.panels.get(&label) else {
+                return;
+            };
+            (
+                Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
+                registry.details.get(&label).is_some(),
+            )
+        };
+        DESKTOP.with_borrow_mut(|desktop| {
+            let Some(panel) = desktop.panels.get_mut(&label) else {
+                return;
+            };
+            if panel.bench_expanded == expanded {
+                return;
+            }
+            panel.bench_expanded = expanded;
+            if !detail_open
+                && panel.shown
+                && !panel.fold.pending()
+                && let Some(frame) = resting_frame(panel, layout)
+            {
+                update_panel(panel, frame);
+            }
+        });
+    })
 }
 
 fn end_interaction(app: &AppHandle, label: &str) {
@@ -2219,6 +2308,7 @@ pub(super) fn close(app: &AppHandle, label: &str) {
     }
     remove_panel_state(app, label);
     if let Some(mut panel) = panel {
+        panel.bench_expanded = false;
         hide(app, &mut panel, true);
         let now = Instant::now();
         DESKTOP.with_borrow_mut(|desktop| desktop.parked.insert(label.to_owned(), panel, now));
@@ -2339,6 +2429,21 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
         }
         if tabs_changed && let Some(mtm) = MainThreadMarker::new() {
             reconcile(&handle, mtm);
+        }
+    });
+}
+
+pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let snapshots = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .set_bench(progress);
+        for (label, snapshot) in snapshots {
+            let _ = handle.emit_to(label, STATE_CHANGED, snapshot);
         }
     });
 }

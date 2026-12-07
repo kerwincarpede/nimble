@@ -61,6 +61,7 @@ pub enum BenchAction {
 }
 
 pub const ACTIVATION_EVENT: &str = "workspace://activation";
+pub const ACTIVITY_EVENT: &str = "workspace://activity";
 
 static ACTIVATIONS: LazyLock<Activations> = LazyLock::new(Activations::default);
 
@@ -331,7 +332,11 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             ))
         }
         WorkspaceRequest::Activation => Ok(json!(ACTIVATIONS.current())),
-        WorkspaceRequest::Cancel { id } => Ok(json!(ACTIVATIONS.cancel(id))),
+        WorkspaceRequest::Cancel { id } => {
+            let cancelled = ACTIVATIONS.cancel(id);
+            announce(&app);
+            Ok(json!(cancelled))
+        }
         WorkspaceRequest::Save {
             config,
             folder,
@@ -425,6 +430,30 @@ impl Hooks {
 
 fn announce(app: &AppHandle) {
     let _ = app.emit(ACTIVATION_EVENT, ());
+    #[cfg(target_os = "macos")]
+    if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
+        progress.current_icon = current_app.as_ref().and_then(crate::app_icon::cached);
+        if ACTIVATIONS.is_current_sequence(progress.sequence) {
+            crate::bar::publish_bench(app, progress);
+        }
+    }
+}
+
+fn publish_bench_blocking(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
+        progress.current_icon = current_app.as_ref().and_then(crate::app_icon::of);
+        if ACTIVATIONS.is_current_sequence(progress.sequence) {
+            crate::bar::publish_bench(app, progress);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+fn announce_blocking(app: &AppHandle) {
+    let _ = app.emit(ACTIVATION_EVENT, ());
+    publish_bench_blocking(app);
 }
 
 fn finish_run(
@@ -437,13 +466,16 @@ fn finish_run(
         finished(None);
         return;
     };
+    publish_bench_blocking(app);
     if let Some(entry) = ended.activity(activity::now()) {
         let folder = app.state::<RuntimeState>().data_folder().to_path_buf();
         if let Err(error) = activity::record(&folder, profile_id, entry) {
             eprintln!("Nimble could not record workspace activity: {error}");
+        } else {
+            let _ = app.emit(ACTIVITY_EVENT, profile_id);
         }
     }
-    announce(app);
+    let _ = app.emit(ACTIVATION_EVENT, ());
     finished(ended.shortfall());
 }
 
@@ -492,10 +524,10 @@ fn begin_activate(
         let check = || check_active_folder(&app, &folder, run_id, generation);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
-            announce(&app);
+            announce_blocking(&app);
         };
         let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
-        let done = ACTIVATIONS.execute_run_with_layout(
+        let done = ACTIVATIONS.execute_run_with_progress(
             run_id,
             generation,
             &profile.items,
@@ -564,6 +596,7 @@ fn begin_activate(
                 );
                 activation::with_layout_note(outcome, notes(layout_note, landing_note))
             },
+            || announce_blocking(&app),
         );
         drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);
@@ -684,11 +717,11 @@ fn begin_switch(
         };
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
-            announce(&app);
+            announce_blocking(&app);
         };
         let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
         let kept = RefCell::new(Vec::new());
-        let done = ACTIVATIONS.execute_run_with_layout(
+        let done = ACTIVATIONS.execute_run_with_progress(
             run_id,
             generation,
             &profile.items,
@@ -772,6 +805,7 @@ fn begin_switch(
                 );
                 activation::with_layout_note(outcome, notes(layout_note, landing_note))
             },
+            || announce_blocking(&app),
         );
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
@@ -921,10 +955,10 @@ async fn begin_restore(
             desktop.routing.set(joins);
         }
         let reserved = RefCell::new((!joins).then(crate::manager::reserve_recipe));
-        announce(&app);
+        announce_blocking(&app);
         (hooks.started)();
         let check = || check_active_folder(&app, &folder, run_id, generation);
-        let done = ACTIVATIONS.execute_run_with_layout(
+        let done = ACTIVATIONS.execute_run_with_progress(
             run_id,
             generation,
             &items,
@@ -958,6 +992,7 @@ async fn begin_restore(
                 );
                 activation::with_layout_note(outcome, layout_note)
             },
+            || announce_blocking(&app),
         );
         drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);

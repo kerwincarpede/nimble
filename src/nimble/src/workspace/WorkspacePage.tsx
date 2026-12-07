@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
@@ -7,7 +8,7 @@ import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
 import { workspacePaths } from "../leader/triggers";
 import { useLeaders } from "../leader/useLeaders";
-import { workspace, type Displays, type Profile } from "./api";
+import { ACTIVITY_EVENT, workspace, type Displays, type Profile } from "./api";
 import Arrange from "./Arrange";
 import { DeskColors } from "./deskColors";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
@@ -30,11 +31,12 @@ import "./benches.css";
 interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
   initialStart?: Start | null;
+  focusBench?: { id: string; request: number } | null;
 }
 
 const WIDE_LAYOUT = 260 + 9 + 520 + 9 + 360;
 
-export default function WorkspacePage({ onShowLeader, initialStart = null }: Props) {
+export default function WorkspacePage({ onShowLeader, initialStart = null, focusBench = null }: Props) {
   const { platform, wayland } = useHost();
   const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -50,6 +52,23 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
   const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
+  const [activityTicks, setActivityTicks] = useState<Record<string, number>>({});
+  const [seenFocus, setSeenFocus] = useState(0);
+  if (focusBench && focusBench.request !== seenFocus) {
+    setSeenFocus(focusBench.request);
+    setSelected(focusBench.id);
+    setHiddenRun(null);
+    setCreating(null);
+  }
+  useEffect(() => {
+    const stop = listen<string>(ACTIVITY_EVENT, ({ payload }) => {
+      if (!payload) return;
+      setActivityTicks((ticks) => ({ ...ticks, [payload]: (ticks[payload] ?? 0) + 1 }));
+    });
+    return () => {
+      void stop.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, []);
   useEffect(() => {
     const resize = () => setCompact(window.innerWidth < WIDE_LAYOUT);
     window.addEventListener("resize", resize);
@@ -234,7 +253,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null }: Pro
               running={running}
               busy={activation.busy}
               arrive={arrived === current.id}
-              activityVersion={activation.activation?.profileId === current.id && !running ? activation.activation.id : 0}
+              activityVersion={
+                (activation.activation?.profileId === current.id && !running ? activation.activation.id : 0)
+                + (activityTicks[current.id] ?? 0) * 10000
+              }
               onChange={profileChange}
               onEdit={(edit) => change((list) => list.map((profile) => profile.id === current.id ? edit(profile) : profile))}
               onLaunch={() => void activation.activate(current.id, snapshot)}

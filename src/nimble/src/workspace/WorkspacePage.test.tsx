@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetSettings } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +11,7 @@ import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
 import { newShellCommand, type Action, type AppId, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
-import type { Activation, ActivityEntry, InstalledApp, OpenWindows, Profile, SavedLayout, WorkspaceConfig, WorkspaceDisplay, WorkspaceRequest, WorkspaceSnapshot } from "./api";
+import { ACTIVITY_EVENT, type Activation, type ActivityEntry, type InstalledApp, type OpenWindows, type Profile, type SavedLayout, type WorkspaceConfig, type WorkspaceDisplay, type WorkspaceRequest, type WorkspaceSnapshot } from "./api";
 import { forgetInstalledApps } from "./apps";
 import { WorkspacesContext, useWorkspaceStore } from "./useWorkspaces";
 import WorkspacePage from "./WorkspacePage";
@@ -1269,5 +1270,29 @@ describe("WorkspacePage", () => {
     expect(within(bar).getByRole("button", { name: "Save" })).toBeDisabled();
     await act(() => new Promise((resolve) => setTimeout(resolve, 900)));
     expect(calls.some(({ cmd, payload }) => cmd === "leader_request" && (payload as { request: { kind: string } }).request.kind === "saveConfig")).toBe(false);
+  });
+
+  it("reloads Recent runs when an activity event arrives after a run finishes", async () => {
+    let reads = 0;
+    backend({
+      activity: () => {
+        reads += 1;
+        return reads === 1 ? [] : [{
+          at: Date.now(),
+          mode: "activate",
+          state: "finished",
+          total: 2,
+          done: 2,
+          note: "2 of 2 settled",
+        }];
+      },
+    });
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(reads).toBe(1));
+    await act(() => emit(ACTIVITY_EVENT, clientWork.id));
+    await waitFor(() => expect(reads).toBe(2));
+    const recent = screen.getByRole("region", { name: "Recent runs" });
+    expect(await within(recent).findByRole("list")).toBeInTheDocument();
   });
 });

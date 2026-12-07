@@ -1,0 +1,320 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mockCommands } from "../../test/mockCommands";
+import type { BenchProgress } from "../api";
+import {
+  ERROR_DWELL_MS,
+  FAST_RUN_MS,
+  FOLD_OUT_MS,
+  HOVER_LEAVE_CLOSE_MS,
+  SUCCESS_DWELL_MS,
+} from "./benchProgress";
+import { NotchBenchProgress } from "./NotchBenchProgress";
+import { useBenchNotch } from "./useBenchNotch";
+
+function sample(overrides: Partial<BenchProgress> = {}): BenchProgress {
+  return {
+    id: 7,
+    sequence: 2,
+    profileId: "dev",
+    profileName: "Dev",
+    color: 6,
+    glyph: "diamond",
+    mode: "activate",
+    state: "running",
+    settled: 14,
+    total: 37,
+    failed: 0,
+    unplaced: 0,
+    unavailable: 0,
+    layoutIssue: false,
+    currentLabel: "pnpm dev",
+    currentKind: "command",
+    currentIcon: null,
+    landingDesk: "2",
+    detail: null,
+    durationMs: 1200,
+    ...overrides,
+  };
+}
+
+function Harness({
+  bench,
+  enabled = true,
+  panelOpen = false,
+  motionSpeed = 1.5,
+  onDetails = vi.fn(),
+}: {
+  bench: BenchProgress | null | undefined;
+  enabled?: boolean;
+  panelOpen?: boolean;
+  motionSpeed?: number;
+  onDetails?: () => void;
+}) {
+  const notch = useBenchNotch(bench, enabled, panelOpen, motionSpeed);
+  return (
+    <div data-fast={notch.fastFlash} data-open={String(notch.open)}>
+      {notch.shown && (
+        <NotchBenchProgress
+          bench={notch.shown}
+          open={notch.open}
+          nodeRef={notch.nodeRef}
+          onPointerEnter={notch.onPointerEnter}
+          onPointerLeave={notch.onPointerLeave}
+          onFocus={notch.onFocus}
+          onBlur={notch.onBlur}
+          onOpenDetails={() => {
+            notch.closeNow();
+            onDetails();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("NotchBenchProgress and useBenchNotch", () => {
+  it("renders circular ring progress without a close button and auto-closes after finishing", () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ bar_bench_expand: () => null });
+
+    const { rerender } = render(<Harness bench={sample()} />);
+
+    expect(screen.getByText("Dev")).toBeInTheDocument();
+    expect(screen.getByText("14 / 37")).toBeInTheDocument();
+    expect(screen.getByText("pnpm dev")).toBeInTheDocument();
+    expect(screen.getByText("Running command…")).toBeInTheDocument();
+    expect(screen.getByText("38%")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: true } });
+
+    rerender(<Harness bench={sample({ state: "finished", settled: 37, total: 37, durationMs: 2400 })} />);
+    expect(screen.getByText("Dev is ready")).toBeInTheDocument();
+    expect(screen.getByText("37 / 37")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DWELL_MS + FOLD_OUT_MS + 20);
+    });
+
+    expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
+    expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
+  });
+
+  it("keeps the circular ring on mid-run failures and offers Details only when finished", () => {
+    vi.useFakeTimers();
+    mockCommands({ bar_bench_expand: () => null });
+    const onDetails = vi.fn();
+
+    const { rerender } = render(
+      <Harness bench={sample({ failed: 1, settled: 14, total: 37, durationMs: 900 })} onDetails={onDetails} />,
+    );
+    expect(screen.getByText("38%")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Details ↗" })).not.toBeInTheDocument();
+
+    rerender(
+      <Harness
+        bench={sample({
+          state: "finished",
+          settled: 37,
+          total: 37,
+          failed: 1,
+          detail: "Docker: not installed",
+          durationMs: 2200,
+        })}
+        onDetails={onDetails}
+      />,
+    );
+    expect(screen.getByText("1 problem")).toBeInTheDocument();
+    const details = screen.getByRole("button", { name: "Details ↗" });
+    fireEvent.click(details);
+    expect(onDetails).toHaveBeenCalledTimes(1);
+    expect(details.closest(".bar-bench")).toHaveAttribute("inert");
+  });
+
+  it("waits 300ms before expanding so fast clean runs never open the notch, but fast failures still show", () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ bar_bench_expand: () => null });
+
+    const { rerender, container } = render(
+      <Harness bench={sample({ id: 20, settled: 0, total: 3, durationMs: 0 })} />,
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+
+    act(() => {
+      vi.advanceTimersByTime(160);
+    });
+    rerender(
+      <Harness bench={sample({ id: 20, state: "finished", settled: 3, total: 3, durationMs: 160 })} />,
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveAttribute("data-fast", "20");
+    expect(calls).toHaveLength(0);
+
+    rerender(
+      <Harness bench={sample({ id: 21, settled: 0, total: 3, durationMs: 0 })} />,
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    rerender(
+      <Harness
+        bench={sample({
+          id: 21,
+          state: "finished",
+          settled: 3,
+          total: 3,
+          unavailable: 1,
+          detail: "WinApp: unavailable on this platform",
+          durationMs: 120,
+        })}
+      />,
+    );
+    expect(screen.getByText("1 unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Details ↗" })).toBeInTheDocument();
+    expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: true } });
+
+    rerender(<Harness bench={sample({ id: 22, settled: 0, total: 3, durationMs: 0 })} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(FAST_RUN_MS);
+    });
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("renders a real app icon when provided and pauses auto-close while hovered", () => {
+    vi.useFakeTimers();
+    mockCommands({ bar_bench_expand: () => null });
+
+    const { rerender, container } = render(
+      <Harness
+        bench={sample({
+          currentLabel: "Zed",
+          currentKind: "app",
+          currentIcon: "data:image/png;base64,abc",
+        })}
+      />,
+    );
+
+    const img = container.querySelector("img.bar-bench-app-img");
+    expect(img).toHaveAttribute("src", "data:image/png;base64,abc");
+
+    rerender(<Harness bench={sample({ state: "finished", settled: 37, total: 37, durationMs: 1800 })} />);
+    const region = screen.getByRole("status");
+    fireEvent.pointerEnter(region);
+
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DWELL_MS + FOLD_OUT_MS + 1000);
+    });
+    expect(screen.getByText("Dev is ready")).toBeInTheDocument();
+
+    fireEvent.pointerLeave(region);
+    act(() => {
+      vi.advanceTimersByTime(HOVER_LEAVE_CLOSE_MS + FOLD_OUT_MS + 20);
+    });
+    expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
+  });
+
+  it("ignores stale finished benches on mount and auto-closes error banners after dwell", () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ bar_bench_expand: () => null });
+
+    const stale = sample({ id: 3, state: "finished", settled: 3, total: 3, durationMs: 1200 });
+    const { rerender } = render(<Harness bench={stale} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+
+    rerender(
+      <Harness
+        bench={sample({
+          id: 10,
+          state: "finished",
+          settled: 2,
+          total: 3,
+          unplaced: 1,
+          detail: "Figma: no window appeared",
+          durationMs: 1500,
+        })}
+      />,
+    );
+    expect(screen.getByText("1 window unplaced")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(ERROR_DWELL_MS + FOLD_OUT_MS + 20);
+    });
+    expect(screen.queryByText("1 window unplaced")).not.toBeInTheDocument();
+  });
+
+  it("pauses auto-close while keyboard focus is inside the notch and resumes on blur", () => {
+    vi.useFakeTimers();
+    mockCommands({ bar_bench_expand: () => null });
+
+    const { rerender } = render(<Harness bench={null} />);
+    rerender(
+      <Harness
+        bench={sample({
+          id: 30,
+          state: "finished",
+          settled: 3,
+          total: 3,
+          failed: 1,
+          detail: "Docker: not installed",
+          durationMs: 1200,
+        })}
+      />,
+    );
+    const details = screen.getByRole("button", { name: "Details ↗" });
+    act(() => details.focus());
+
+    act(() => {
+      vi.advanceTimersByTime(ERROR_DWELL_MS + FOLD_OUT_MS + 1000);
+    });
+    expect(screen.getByRole("button", { name: "Details ↗" })).toBeInTheDocument();
+
+    act(() => details.blur());
+    act(() => {
+      vi.advanceTimersByTime(HOVER_LEAVE_CLOSE_MS + FOLD_OUT_MS + 20);
+    });
+    expect(screen.queryByRole("button", { name: "Details ↗" })).not.toBeInTheDocument();
+  });
+
+  it("auto-closes a subsequent run even if the prior run's focused Details button was unmounted without blur, and respects motionSpeed", () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ bar_bench_expand: () => null });
+
+    const { rerender } = render(<Harness bench={null} motionSpeed={2} />);
+    rerender(
+      <Harness
+        bench={sample({
+          id: 31,
+          state: "finished",
+          settled: 3,
+          total: 3,
+          failed: 1,
+          detail: "Docker: not installed",
+          durationMs: 1200,
+        })}
+        motionSpeed={2}
+      />,
+    );
+    const details = screen.getByRole("button", { name: "Details ↗" });
+    act(() => details.focus());
+
+    rerender(<Harness bench={sample({ id: 32, state: "running", settled: 1, total: 2, durationMs: 600 })} motionSpeed={2} />);
+    expect(screen.queryByRole("button", { name: "Details ↗" })).not.toBeInTheDocument();
+    rerender(<Harness bench={sample({ id: 32, state: "finished", settled: 2, total: 2, durationMs: 900 })} motionSpeed={2} />);
+
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DWELL_MS + 360);
+    });
+    expect(screen.getByText("Dev is ready")).toBeInTheDocument();
+    expect(calls).not.toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
+
+    act(() => {
+      vi.advanceTimersByTime(140);
+    });
+    expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
+    expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
+  });
+});

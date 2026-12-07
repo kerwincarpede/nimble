@@ -37,6 +37,22 @@ pub(crate) fn of(app: &AppId) -> Option<String> {
     }
 }
 
+pub(crate) fn cached(app: &AppId) -> Option<String> {
+    let key = match app {
+        AppId::BundleId { id } | AppId::DesktopId { id } | AppId::Aumid { id } => id.trim(),
+        AppId::Exe { path } => path.trim(),
+    };
+    if key.is_empty() {
+        return None;
+    }
+    ICONS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get(key)
+        .cloned()
+        .flatten()
+}
+
 static ICONS: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn cached_icon(
