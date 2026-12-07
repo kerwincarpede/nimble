@@ -72,7 +72,8 @@ npm run tauri build
 | `core-graphics` (macOS), `windows` (Windows), `x11rb` with `xtest` (Linux) | Native key interception backends; each reuses a version tauri already locks |
 | `objc2-app-kit` `NSWorkspace` and `objc2-foundation` `NSBundle` (macOS), `windows` `Win32_UI_Shell`, `Win32_System_Com` and `Win32_Storage_EnhancedStorage` (Windows), `gio` (Linux) | The installed apps a workspace item can open, read from app bundles, the shell's Apps folder and desktop entries; features of crates already locked |
 | `ashpd` 0.13 and `futures-util` (Linux) | The Wayland GlobalShortcuts portal; 0.13 reuses tauri's zbus 5 |
-| `tempfile` (dev) | Temporary folders for the configuration tests |
+| `tempfile` (dev) | Temporary folders for the configuration and desktop tests |
+| `tao` and `png` (dev) | The desktop tests' windows and screenshots; both reuse a version tauri already locks |
 
 All are called from Rust, so the page needs no plugin permissions; the overlay window has its own capability, `capabilities/overlay.json`. On Linux the tray needs `libayatana-appindicator3`, already in the prerequisites above.
 
@@ -105,6 +106,31 @@ cargo llvm-cov --manifest-path src-tauri/Cargo.toml --summary-only
 ```
 
 On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the test executables would fail to start. `build.rs` turns that off and has the linker embed `windows-app-manifest.xml`, the same manifest, in every binary instead.
+
+### Desktop tests
+
+The desktop tests open real windows and check that a test build of Nimble captures, places, focuses and highlights them, skips minimised ones, and opens a tap leader from simulated keys. They are apart from `cargo test`, which needs no display, and CI does not run them. Run them on Linux or Windows with one command, from `src/nimble/`:
+
+```sh
+npm run test:desktop
+npm run test:desktop -- highlight   # only the cases whose name contains "highlight"
+```
+
+The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. It exits with an error when a case fails. Each case has 30 seconds. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first.
+
+- **Linux:** install `xvfb`, `openbox` and `dbus` first (`sudo apt-get install -y xvfb openbox dbus`). The tests run on their own virtual display and D-Bus session, never on yours.
+- **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
+
+The cases are in `src-tauri/tests/desktop/cases.rs`. `x11.rs` and `windows.rs` beside it read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows. Type `minimise 1`, `restore 1` or `quit`.
+
+Two Cargo features make the test build:
+
+| Feature | What it does |
+| --- | --- |
+| `simulated-keys` | On Windows, accepts keys pressed by another program, which Nimble otherwise ignores. Everywhere, uses the identifier `com.kerwincarpede.nimble.test`, so app data and the webview profile stay apart from an installed Nimble. A release build with this feature fails |
+| `desktop-tests` | Adds `simulated-keys`, the built frontend and the test connection. With `NIMBLE_DESKTOP_PROBE` set, Nimble hides its main window, answers the page's Bench requests as JSON lines on standard input, and quits when the input closes |
+
+To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at an empty folder. On Windows its app data is in `com.kerwincarpede.nimble.test` under `%APPDATA%` and `%LOCALAPPDATA%`; the next run deletes both.
 
 ## CI
 

@@ -11,6 +11,7 @@
     "verify:frontend": "node scripts/verify-frontend.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:desktop": "node scripts/test-desktop.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

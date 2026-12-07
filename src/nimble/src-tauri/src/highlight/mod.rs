@@ -899,10 +899,13 @@ pub(crate) fn create_panel<R: Runtime>(
     .visible(false)
     .build()
     .ok()?;
+    #[cfg(not(target_os = "linux"))]
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
     crate::leader::panel::convert_click_through(&window);
     let _ = window.show();
+    #[cfg(target_os = "linux")]
+    let _ = window.set_ignore_cursor_events(true);
     Some(window)
 }
 

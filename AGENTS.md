@@ -32,6 +32,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 `npm run test:coverage` fails below 90% of lines or 83% of branches. CI runs the Rust tests under `cargo llvm-cov`, which needs the `llvm-tools-preview` rustup component, instead of `cargo test`, and fails below 59% of lines.
 
+For changes to window, highlight or leader code on Linux or Windows, also run `npm run test:desktop` from `src/nimble`. CI does not run it. See [docs/development.md](docs/development.md#desktop-tests).
+
 ## CI
 
 `.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, and links the app without bundling on three runners for every pull request. macOS tests and links in one job, since GitHub runs at most five macOS jobs at a time per account.

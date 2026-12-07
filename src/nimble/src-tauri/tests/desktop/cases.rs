@@ -1,0 +1,214 @@
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::{
+    session::{
+        Frame, HIGHLIGHT_WIDTH, LEADER_KEY, Nimble, SavedBench, title, wait_until, wait_within,
+    },
+    system::System,
+};
+
+type Case = fn() -> Result<(), String>;
+
+pub const CASES: &[(&str, Case)] = &[
+    ("bench capture", bench_capture),
+    ("minimised windows are skipped", minimised_windows),
+    ("bench placement and focus", bench_placement),
+    ("focus highlight", focus_highlight),
+    ("tap leader runs a bench", tap_leader),
+];
+
+const LEADER_MENU: &str = "Nimble leader";
+const TOLERANCE: u32 = 3;
+
+fn captured(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
+    let mut open = nimble.request(&json!({ "kind": "openWindows" }))?;
+    if open["available"] != true {
+        return Err(format!("Nimble could not read the open windows: {open}"));
+    }
+    let Value::Array(windows) = open["windows"].take() else {
+        return Err("Nimble sent no list of windows.".into());
+    };
+    Ok(windows
+        .into_iter()
+        .filter(|window| {
+            window["title"]
+                .as_str()
+                .is_some_and(|title| title.starts_with("Test window "))
+        })
+        .collect())
+}
+
+fn expect_captured(nimble: &mut Nimble, numbers: &[usize]) -> Result<Vec<Value>, String> {
+    let windows = captured(nimble)?;
+    let mut found: Vec<String> = windows
+        .iter()
+        .filter_map(|window| window["title"].as_str().map(str::to_owned))
+        .collect();
+    found.sort();
+    let expected: Vec<String> = numbers.iter().copied().map(title).collect();
+    if found == expected {
+        Ok(windows)
+    } else {
+        Err(format!(
+            "Nimble captured {found:?} instead of {expected:?}."
+        ))
+    }
+}
+
+fn frame(system: &System, number: usize) -> Result<Frame, String> {
+    system
+        .frame(&title(number))?
+        .ok_or_else(|| format!("{} is gone.", title(number)))
+}
+
+fn bench_capture() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 3)?;
+    let displays = nimble.request(&json!({ "kind": "displays" }))?;
+    for window in expect_captured(&mut nimble, &[1, 2, 3])? {
+        let name = window["title"].as_str().unwrap_or_default().to_owned();
+        let actual = system
+            .frame(&name)?
+            .ok_or_else(|| format!("{name} is gone."))?;
+        let display = displays["displays"]
+            .as_array()
+            .and_then(|all| all.iter().find(|one| one["id"] == window["displayId"]))
+            .ok_or_else(|| format!("{name} is on an unknown display."))?;
+        for (edge, size, value) in [
+            ("x", "width", actual.x),
+            ("y", "height", actual.y),
+            ("width", "width", actual.width),
+            ("height", "height", actual.height),
+        ] {
+            let area = &display["workArea"];
+            let start = area[edge].as_f64().filter(|_| edge != size).unwrap_or(0.0);
+            let percent = (f64::from(value) - start) * 100.0 / area[size].as_f64().unwrap_or(1.0);
+            let captured = window["rect"][edge].as_f64().unwrap_or(-100.0);
+            if (captured - percent).abs() > 1.5 {
+                return Err(format!(
+                    "{name} has {edge} {percent:.1}% of the display, but Nimble captured {captured}%."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn minimised_windows() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    expect_captured(&mut nimble, &[1, 2])?;
+    windows.tell("minimise 1")?;
+    wait_until("Test window 1 is minimised", || system.minimised(&title(1)))?;
+    expect_captured(&mut nimble, &[2])?;
+    windows.tell("restore 1")?;
+    wait_until("Test window 1 is restored", || {
+        system.minimised(&title(1)).map(|minimised| !minimised)
+    })?;
+    expect_captured(&mut nimble, &[1, 2]).map(drop)
+}
+
+fn expect_placed(system: &System, bench: &SavedBench) -> Result<(), String> {
+    for (index, expected) in bench.frames.iter().enumerate() {
+        let number = index + 1;
+        wait_until(&format!("{} is placed", title(number)), || {
+            let actual = frame(system, number)?;
+            if actual.near(*expected, TOLERANCE) {
+                Ok(true)
+            } else {
+                Err(format!("It is at {actual:?}, not {expected:?}."))
+            }
+        })?;
+    }
+    Ok(())
+}
+
+fn bench_placement() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bench = nimble.save_bench()?;
+    let run = nimble.run_bench(&bench, "restore")?;
+    expect_placed(&system, &bench).map_err(|error| format!("{error} Nimble reported {run}"))?;
+    system.focus(&title(2))?;
+    system.allow_focus(nimble.pid)?;
+    nimble.run_bench(&bench, "switch")?;
+    wait_until("the Bench focuses Test window 1", || {
+        Ok(system.focused()? == title(1))
+    })
+}
+
+fn highlighted(system: &System, around: Frame) -> Result<bool, String> {
+    let image = system.capture()?;
+    let out = HIGHLIGHT_WIDTH / 2;
+    let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);
+    Ok([
+        (middle, around.y - out),
+        (middle, around.y + around.height + out - 1),
+        (around.x - out, centre),
+        (around.x + around.width + out - 1, centre),
+    ]
+    .into_iter()
+    .all(|(x, y)| {
+        image
+            .pixel(x, y)
+            .is_some_and(|[red, green, blue]| red > 200 && green < 80 && blue < 80)
+    }))
+}
+
+fn focus_highlight() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    for (focused, other) in [(1, 2), (2, 1)] {
+        system.focus(&title(focused))?;
+        wait_until(&format!("only {} is highlighted", title(focused)), || {
+            Ok(highlighted(&system, frame(&system, focused)?)?
+                && !highlighted(&system, frame(&system, other)?)?)
+        })?;
+    }
+    let before = frame(&system, 2)?;
+    windows.tell("minimise 2")?;
+    wait_until("the minimised window loses its highlight", || {
+        Ok(system.minimised(&title(2))? && !highlighted(&system, before)?)
+    })
+}
+
+fn press_until(
+    system: &System,
+    key: &str,
+    what: &str,
+    mut check: impl FnMut() -> Result<bool, String>,
+) -> Result<(), String> {
+    let mut result = Ok(());
+    for _ in 0..4 {
+        system.tap(key)?;
+        result = wait_within(Duration::from_secs(2), what, &mut check);
+        if result.is_ok() {
+            break;
+        }
+    }
+    result
+}
+
+fn tap_leader() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bench = nimble.save_bench()?;
+    system.focus(&title(2))?;
+    press_until(&system, LEADER_KEY, "the leader menu opens", || {
+        system.shown(LEADER_MENU)
+    })?;
+    wait_until("the leader menu has focus", || {
+        Ok(system.focused()? == LEADER_MENU)
+    })?;
+    press_until(&system, "S", "the leader menu closes", || {
+        system.shown(LEADER_MENU).map(|shown| !shown)
+    })?;
+    expect_placed(&system, &bench)
+}

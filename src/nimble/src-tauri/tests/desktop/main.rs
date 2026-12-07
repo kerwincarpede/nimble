@@ -1,0 +1,168 @@
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn main() {
+    eprintln!("The desktop tests run on Linux X11 and Windows.");
+    std::process::exit(1);
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod cases;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod session;
+#[cfg(target_os = "windows")]
+#[path = "windows.rs"]
+mod system;
+#[cfg(target_os = "linux")]
+#[path = "x11.rs"]
+mod system;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn main() {
+    std::process::exit(runner::run());
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod runner {
+    use std::{
+        fs,
+        panic::AssertUnwindSafe,
+        path::{Path, PathBuf},
+        process::Command,
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    use crate::{cases::CASES, session, system::System};
+
+    const CASE_LIMIT: Duration = Duration::from_secs(30);
+    const NOT_RUN: &str = "Not run, because an earlier case ran out of time.";
+
+    struct Outcome {
+        name: &'static str,
+        result: Result<(), String>,
+        seconds: f32,
+        screenshot: Result<String, String>,
+    }
+
+    pub fn run() -> i32 {
+        let filter = std::env::args().nth(1).unwrap_or_default();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .expect("the repository root");
+        let folder = root.join(".playwright-mcp").join("desktop-tests");
+        fs::create_dir_all(&folder).expect("a folder for the report");
+
+        session::forget_app_data();
+        let mut outcomes = Vec::new();
+        let mut stuck = false;
+        for (name, case) in CASES.iter().filter(|(name, _)| name.contains(&filter)) {
+            let outcome = if stuck {
+                Outcome {
+                    name,
+                    result: Err(NOT_RUN.into()),
+                    seconds: 0.0,
+                    screenshot: Err("none".into()),
+                }
+            } else {
+                let started = Instant::now();
+                let (result, timed_out) = limited(*case);
+                let seconds = started.elapsed().as_secs_f32();
+                let screenshot = screenshot(&folder, name);
+                session::close_everything();
+                stuck = timed_out;
+                Outcome {
+                    name,
+                    result,
+                    seconds,
+                    screenshot,
+                }
+            };
+            match &outcome.result {
+                Ok(()) => println!("pass  {name} ({:.1} s)", outcome.seconds),
+                Err(error) => println!("FAIL  {name} ({:.1} s): {error}", outcome.seconds),
+            }
+            outcomes.push(outcome);
+        }
+
+        let passed = !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.result.is_ok());
+        let path = folder.join("report.md");
+        fs::write(&path, report(&outcomes, passed, &commit(root))).expect("the report is written");
+        println!("Report: {}", path.display());
+        i32::from(!passed)
+    }
+
+    fn limited(case: fn() -> Result<(), String>) -> (Result<(), String>, bool) {
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(AssertUnwindSafe(case))
+                .unwrap_or_else(|_| Err("The case panicked. See the output above.".into()));
+            let _ = done.send(result);
+        });
+        match finished.recv_timeout(CASE_LIMIT) {
+            Ok(result) => (result, false),
+            Err(_) => (
+                Err(format!(
+                    "Not finished after {} seconds.",
+                    CASE_LIMIT.as_secs()
+                )),
+                true,
+            ),
+        }
+    }
+
+    fn screenshot(folder: &Path, name: &str) -> Result<String, String> {
+        let file = format!("{}.png", name.replace(' ', "-"));
+        let path: PathBuf = folder.join(&file);
+        let image = System::open()?.capture()?;
+        let output = fs::File::create(path).map_err(|error| error.to_string())?;
+        let mut encoder = png::Encoder::new(output, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&image.rgb))
+            .map_err(|error| error.to_string())?;
+        Ok(file)
+    }
+
+    fn commit(root: &Path) -> String {
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        let Some(sha) = git(&["rev-parse", "HEAD"]) else {
+            return "unknown".into();
+        };
+        match git(&["status", "--porcelain"]) {
+            Some(changes) if changes.is_empty() => sha,
+            _ => format!("{sha} with local changes"),
+        }
+    }
+
+    fn report(outcomes: &[Outcome], passed: bool, commit: &str) -> String {
+        let mut text = format!(
+            "# Desktop tests: {}\n\n- System: {}\n- Commit: {commit}\n\n| Case | Result | Seconds | Screenshot |\n| --- | --- | --- | --- |\n",
+            if passed { "pass" } else { "fail" },
+            std::env::consts::OS,
+        );
+        for outcome in outcomes {
+            let result = match &outcome.result {
+                Ok(()) => "pass".to_owned(),
+                Err(error) => format!("**fail**: {}", error.replace('\n', " ").replace('|', "\\|")),
+            };
+            let screenshot = match &outcome.screenshot {
+                Ok(file) => format!("[{file}]({file})"),
+                Err(error) => error.replace('\n', " ").replace('|', "\\|"),
+            };
+            text.push_str(&format!(
+                "| {} | {result} | {:.1} | {screenshot} |\n",
+                outcome.name, outcome.seconds
+            ));
+        }
+        text
+    }
+}
