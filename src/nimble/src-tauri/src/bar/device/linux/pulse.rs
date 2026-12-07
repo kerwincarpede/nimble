@@ -361,6 +361,76 @@ mod tests {
         assert!(read_packet(&mut packet.as_slice()).is_err());
     }
 
+    const SERVER_INFO_REPLY: &[u8] = b"L\0\0\0\x02L\0\0\0\x01\
+        tpulseaudio\0t17.0\0tuser\0thost\0a\x03\x02\0\0\xacD\
+        theadphones\0theadphones.monitor\0L\x07\xbb\xde\x29";
+
+    const SINK_LIST_REPLY: &[u8] = b"L\0\0\0\x02L\0\0\0\x01\
+        L\0\0\0\x04tspeakers\0tBuilt-in Audio\0a\x03\x02\0\0\xacDm\x02\x01\x02\
+        L\0\0\0\x07v\x02\0\x01\0\0\0\0\x80\x00\x30\
+        L\0\0\0\x05tspeakers.monitor\0U\0\0\0\0\0\x07\x92\xb8tmodule-alsa-card.c\0L\0\0\x01\xa2\
+        Ptdevice.class\0L\0\0\0\x06x\0\0\0\x06sound\0\
+        tdevice.icon_name\0L\0\0\0\x0bx\0\0\0\x0baudio-card\0N\
+        U\0\0\0\0\0\x1e\x84\x80\
+        L\0\0\0\x09theadphones\0tUSB Headphones\0a\x03\x01\0\0\xbb\x80m\x01\0\
+        L\xff\xff\xff\xffv\x01\0\0\x40\x00\x31\
+        L\0\0\0\x0atheadphones.monitor\0U\0\0\0\0\0\0\0\0tmodule-null-sink.c\0L\0\0\x01\xa2\
+        Ptdevice.class\0L\0\0\0\x09x\0\0\0\x09abstract\0N\
+        U\0\0\0\0\0\x1e\x84\x80";
+
+    fn client_receiving(reply: &[u8]) -> (Client, UnixStream) {
+        let (stream, mut server) = UnixStream::pair().unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let length = (reply.len() as u32).to_be_bytes();
+        server.write_all(&length).unwrap();
+        server
+            .write_all(b"\xff\xff\xff\xff\0\0\0\0\0\0\0\0\0\0\0\0")
+            .unwrap();
+        server.write_all(reply).unwrap();
+        (Client { stream, tag: 0 }, server)
+    }
+
+    #[test]
+    fn reads_replies_in_the_format_pulseaudio_sends() {
+        let (mut client, _server) = client_receiving(SERVER_INFO_REPLY);
+        assert_eq!(client.default_sink().unwrap(), Some("headphones".into()));
+        let (mut client, _server) = client_receiving(SINK_LIST_REPLY);
+        assert_eq!(
+            client.sinks().unwrap(),
+            [
+                Sink {
+                    index: 4,
+                    name: "speakers".into(),
+                    description: "Built-in Audio".into(),
+                    volumes: vec![65_536, 32_768],
+                    muted: false,
+                },
+                Sink {
+                    index: 9,
+                    name: "headphones".into(),
+                    description: "USB Headphones".into(),
+                    volumes: vec![16_384],
+                    muted: true,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn steps_over_values_by_their_wire_size() {
+        for (body, expected) in [
+            (&b"B\x05N"[..], Value::Skipped),
+            (b"V\0\x01\0\0N", Value::Number(65_536)),
+            (b"a\x03\x02\0\0\xacDN", Value::Skipped),
+            (b"m\x02\x01\x02N", Value::Skipped),
+            (b"T\0\0\0\0\0\0\0\0N", Value::Skipped),
+        ] {
+            let mut rest = body;
+            assert_eq!(decode(&mut rest), Some(expected), "{body:?}");
+            assert_eq!(rest, b"N", "{body:?}");
+        }
+    }
+
     #[test]
     fn rejects_values_that_run_past_the_packet() {
         for body in [

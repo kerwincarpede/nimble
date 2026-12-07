@@ -16,7 +16,7 @@ pub(in crate::bar::device) fn read(minute: i64) -> Option<Clock> {
     if unsafe { libc::localtime_r(&minute, &mut local) }.is_null() {
         return None;
     }
-    let locale = Locale::user()?;
+    let locale = Locale::named_or_c(c"")?;
     Some(Clock {
         time: locale.time(&local),
         minute_ms: minute * 1000,
@@ -28,8 +28,8 @@ pub(in crate::bar::device) fn read(minute: i64) -> Option<Clock> {
 struct Locale(libc::locale_t);
 
 impl Locale {
-    fn user() -> Option<Self> {
-        Self::named(c"").or_else(|| Self::named(c"C"))
+    fn named_or_c(name: &CStr) -> Option<Self> {
+        Self::named(name).or_else(|| Self::named(c"C"))
     }
 
     fn named(name: &CStr) -> Option<Self> {
@@ -40,7 +40,7 @@ impl Locale {
                 std::ptr::null_mut(),
             )
         };
-        (!locale.is_null()).then_some(Self(locale))
+        (!locale.is_null()).then(|| Self(locale))
     }
 
     fn item(&self, item: libc::nl_item) -> *mut c_char {
@@ -105,6 +105,16 @@ mod tests {
         time.tm_min = 5;
         assert_eq!(locale.time(&time), "21:05");
         assert_eq!(locale.format(c"%-I:%M %p", &time), "9:05 PM");
+        assert_eq!(locale.first_weekday(), 0);
+    }
+
+    #[test]
+    fn a_locale_that_is_not_installed_falls_back_to_the_c_locale() {
+        assert!(Locale::named(c"xx_XX").is_none());
+        let locale = Locale::named_or_c(c"xx_XX").unwrap();
+        let mut time: libc::tm = unsafe { std::mem::zeroed() };
+        time.tm_hour = 21;
+        assert_eq!(locale.time(&time), "21:00");
         assert_eq!(locale.first_weekday(), 0);
     }
 
