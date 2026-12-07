@@ -1,7 +1,7 @@
 use std::{
     env, fs,
     io::{self, Read, Write},
-    os::unix::net::UnixStream,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     path::PathBuf,
     time::Duration,
 };
@@ -92,6 +92,24 @@ fn cookie() -> Vec<u8> {
     .unwrap_or_else(|| vec![0; COOKIE_LENGTH])
 }
 
+fn attach_credentials(stream: &UnixStream) -> io::Result<()> {
+    let enabled: libc::c_int = 1;
+    let status = unsafe {
+        libc::setsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PASSCRED,
+            (&raw const enabled).cast(),
+            size_of_val(&enabled) as libc::socklen_t,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 pub(super) struct Client {
     stream: UnixStream,
     tag: u32,
@@ -103,8 +121,13 @@ impl Client {
             .iter()
             .find_map(|path| UnixStream::connect(path).ok())
             .ok_or(io::ErrorKind::NotFound)?;
+        Self::sign_in(stream)
+    }
+
+    fn sign_in(stream: UnixStream) -> io::Result<Self> {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
+        attach_credentials(&stream)?;
         let mut client = Self { stream, tag: 0 };
         let reply = client.call(
             command::AUTH,
@@ -414,6 +437,52 @@ mod tests {
                 },
             ]
         );
+    }
+
+    fn received_uid(server: &UnixStream) -> Option<libc::uid_t> {
+        let mut bytes = [0_u8; 1024];
+        let mut control = [0_usize; 16];
+        let mut part = libc::iovec {
+            iov_base: bytes.as_mut_ptr().cast(),
+            iov_len: bytes.len(),
+        };
+        unsafe {
+            let mut message: libc::msghdr = std::mem::zeroed();
+            message.msg_iov = &mut part;
+            message.msg_iovlen = 1;
+            message.msg_control = control.as_mut_ptr().cast();
+            message.msg_controllen = size_of_val(&control) as _;
+            assert!(libc::recvmsg(server.as_raw_fd(), &mut message, 0) > 0);
+            let header = libc::CMSG_FIRSTHDR(&message).as_ref()?;
+            assert_eq!(header.cmsg_type, libc::SCM_CREDENTIALS);
+            let credentials = libc::CMSG_DATA(header).cast::<libc::ucred>();
+            Some(credentials.read_unaligned().uid)
+        }
+    }
+
+    #[test]
+    fn signs_in_with_credentials_even_before_the_server_asks_for_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("native");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let stream = UnixStream::connect(&path).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        server.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let client = std::thread::spawn(move || Client::sign_in(stream).is_ok());
+        let mut first = 0_u8;
+        let queued = unsafe {
+            libc::recv(
+                server.as_raw_fd(),
+                (&raw mut first).cast(),
+                1,
+                libc::MSG_PEEK,
+            )
+        };
+        assert_eq!(queued, 1);
+        attach_credentials(&server).unwrap();
+        assert_eq!(received_uid(&server), Some(unsafe { libc::getuid() }));
+        drop(server);
+        assert!(!client.join().unwrap());
     }
 
     #[test]
