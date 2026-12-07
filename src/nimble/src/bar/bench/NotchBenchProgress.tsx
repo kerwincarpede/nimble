@@ -1,4 +1,4 @@
-import type { CSSProperties, FocusEvent, ReactNode, RefObject } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { Glyph } from "../../workspace/Plate";
 import type { BenchItemKind, BenchProgress } from "../api";
 import {
@@ -97,6 +97,15 @@ export function NotchBenchProgress({
   onBlur,
   onOpenDetails,
 }: Props) {
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const sleeve = shell.current?.closest(".bar-centre")?.getBoundingClientRect();
+    if (!shell.current || !sleeve) return;
+    shell.current.style.setProperty("--bench-top", `${-sleeve.top}px`);
+    shell.current.style.setProperty("--bench-from-w", `${sleeve.width}px`);
+    shell.current.style.setProperty("--bench-from-h", `${sleeve.bottom}px`);
+  }, [open]);
+
   const copy = benchCopy(bench);
   const tone = benchTone(bench);
   const terminal = isTerminal(bench);
@@ -113,75 +122,79 @@ export function NotchBenchProgress({
     && Boolean(bench.currentIcon);
 
   return (
-    <div
-      ref={nodeRef}
-      className="bar-bench"
-      data-open={open || undefined}
-      data-tone={tone}
-      data-mode={bench.mode}
-      data-problem={problem || undefined}
-      inert={!open || undefined}
-      style={{ "--bench-offset": String(100 - percent) } as CSSProperties}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      role="status"
-      aria-live="polite"
-      aria-label={`${bench.profileName}: ${copy.title}, ${copy.ratio}`}
-    >
-      <div className="bar-bench-ears">
-        <div className="bar-bench-ear-left">
-          <span className={`bar-bench-plate c${colour}`} aria-hidden="true">
-            <Glyph shape={glyph} />
-          </span>
-          <span className="bar-bench-name">{bench.profileName}</span>
-          <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>{copy.modeLabel}</span>
-        </div>
-        <div className="bar-bench-ear-right">
-          <span className={`bar-bench-ratio ${tone}`}>{copy.ratio}</span>
-        </div>
-      </div>
-
-      <div className="bar-bench-chin">
-        <div className="bar-bench-icon-slot" data-pose={pose}>
-          <span key={stepKey} className={`bar-bench-icon-tile${active ? " swap-in" : ""}`}>
-            {bench.state === "finished" || bench.state === "cancelled"
-              ? outcomeGlyph(tone === "ok" ? "ok" : tone === "bad" ? "bad" : "warn")
-              : showAppImage
-                ? <img className="bar-bench-app-img" src={bench.currentIcon ?? undefined} alt="" />
-                : kindGlyph(bench.currentKind)}
-          </span>
-        </div>
-
-        <div className="bar-bench-copy">
-          <div className={`bar-bench-title ${tone}`}>{copy.title}</div>
-          <div className="bar-bench-sub">
-            <span className="bar-bench-dot" data-kind={copy.dotKind} aria-hidden="true" />
-            <span className="bar-bench-sub-text">{copy.subtitle}</span>
+    <div ref={shell} className="bar-bench-shell" data-open={open || undefined}>
+      <div className="bar-bench-surface">
+        <div
+          ref={nodeRef}
+          className="bar-bench"
+          data-open={open || undefined}
+          data-tone={tone}
+          data-mode={bench.mode}
+          data-problem={problem || undefined}
+          inert={!open || undefined}
+          style={{ "--bench-offset": String(100 - percent) } as CSSProperties}
+          onPointerEnter={onPointerEnter}
+          onPointerLeave={onPointerLeave}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          role="status"
+          aria-live="polite"
+          aria-label={`${bench.profileName}: ${copy.title}, ${copy.ratio}`}
+        >
+          <div className="bar-bench-ears">
+            <div className="bar-bench-ear-left">
+              <span className={`bar-bench-plate c${colour}`} aria-hidden="true">
+                <Glyph shape={glyph} />
+              </span>
+              <span className="bar-bench-name">{bench.profileName}</span>
+              <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>{copy.modeLabel}</span>
+            </div>
+            <div className="bar-bench-ear-right">
+              <span className={`bar-bench-ratio ${tone}`}>{copy.ratio}</span>
+            </div>
           </div>
-        </div>
 
-        <div className="bar-bench-right">
-          {problem ? (
-            <button type="button" className="bar-bench-details" onClick={onOpenDetails}>
-              Details ↗
-            </button>
-          ) : (
-            <div className="bar-bench-ring" aria-hidden="true">
-              <svg className="bar-bench-ring-svg" viewBox="0 0 36 36">
-                <circle className="bar-bench-ring-track" cx="18" cy="18" r="15" />
-                <circle className="bar-bench-ring-arc" cx="18" cy="18" r="15" pathLength={100} />
-              </svg>
-              <span className={`bar-bench-ring-center${settledClean ? " ok" : ""}`}>
-                {settledClean ? (
-                  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2.5 7.3l3.1 3.1 6-6.3" />
-                  </svg>
-                ) : `${percent}%`}
+          <div className="bar-bench-chin">
+            <div className="bar-bench-icon-slot" data-pose={pose}>
+              <span key={stepKey} className={`bar-bench-icon-tile${active ? " swap-in" : ""}`}>
+                {bench.state === "finished" || bench.state === "cancelled"
+                  ? outcomeGlyph(tone === "ok" ? "ok" : tone === "bad" ? "bad" : "warn")
+                  : showAppImage
+                    ? <img className="bar-bench-app-img" src={bench.currentIcon ?? undefined} alt="" />
+                    : kindGlyph(bench.currentKind)}
               </span>
             </div>
-          )}
+
+            <div className="bar-bench-copy">
+              <div className={`bar-bench-title ${tone}`}>{copy.title}</div>
+              <div className="bar-bench-sub">
+                <span className="bar-bench-dot" data-kind={copy.dotKind} aria-hidden="true" />
+                <span className="bar-bench-sub-text">{copy.subtitle}</span>
+              </div>
+            </div>
+
+            <div className="bar-bench-right">
+              {problem ? (
+                <button type="button" className="bar-bench-details" onClick={onOpenDetails}>
+                  Details ↗
+                </button>
+              ) : (
+                <div className="bar-bench-ring" aria-hidden="true">
+                  <svg className="bar-bench-ring-svg" viewBox="0 0 36 36">
+                    <circle className="bar-bench-ring-track" cx="18" cy="18" r="15" />
+                    <circle className="bar-bench-ring-arc" cx="18" cy="18" r="15" pathLength={100} />
+                  </svg>
+                  <span className={`bar-bench-ring-center${settledClean ? " ok" : ""}`}>
+                    {settledClean ? (
+                      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M2.5 7.3l3.1 3.1 6-6.3" />
+                      </svg>
+                    ) : `${percent}%`}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

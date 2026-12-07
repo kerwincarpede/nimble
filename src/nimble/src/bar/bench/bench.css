@@ -2,8 +2,8 @@
   --bench-notch-w: max(368px, calc(var(--bar-camera-width, 0px) + 256px));
   --bench-notch-h: calc(max(36px, var(--notch-height, 36px)) + 56px);
   --bench-notch-r: 22px;
-  --bench-spring: var(--motion-spring, cubic-bezier(0.34, 1.24, 0.64, 1));
   --bench-ease: var(--motion-ease, cubic-bezier(0.3, 0.7, 0.1, 1));
+  --bench-morph: cubic-bezier(0.4, 0, 0.1, 1);
   --bench-fast: var(--motion-fast, 210ms);
   --bench-base: var(--motion-base, 360ms);
   --bench-snap: var(--motion-spring, cubic-bezier(0.34, 1.4, 0.64, 1));
@@ -14,57 +14,95 @@
   --bench-app-bg: #1b2234;
 }
 
-.workspace-bar .bar-centre[data-bench="open"],
-.workspace-bar.bar-capsules .bar-centre[data-bench="open"],
-.workspace-bar.bar-capsules[data-sleeve="glass"] .bar-centre[data-bench="open"],
-.workspace-bar.bar-capsules[data-sleeve="split"] .bar-centre[data-bench="open"] {
-  position: relative;
-  display: block;
-  width: var(--bench-notch-w);
-  height: var(--bench-notch-h);
-  padding-inline: 0;
-  border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
-  background: #000;
-  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1);
+.bar-centre:has(> .bar-bench-shell) {
   z-index: 8;
-  transform-origin: top center;
-  animation: bar-bench-open var(--bench-base) var(--bench-spring) both;
 }
 
-@keyframes bar-bench-open {
-  from {
-    clip-path: inset(0 18% 58% 18% round 0 0 var(--sleeve-r, 12px) var(--sleeve-r, 12px));
-    transform: translateY(-3px) scale(0.96);
-    opacity: 0.88;
-  }
-}
-
-.workspace-bar.bar-capsules .bar-centre[data-bench="open"]::before,
-.workspace-bar.bar-capsules .bar-centre[data-bench="open"]::after {
+.bar-bench-shell {
+  --bench-w: max(var(--bench-notch-w), var(--bench-from-w, 0px));
+  --bench-inset-x: max(0px, calc((var(--bench-w) - var(--bench-from-w, var(--bar-camera-width, 0px))) / 2));
+  --bench-inset-y: max(0px, calc(var(--bench-notch-h) - var(--bench-from-h, var(--notch-height, 0px))));
+  --bench-closed-clip: inset(0 var(--bench-inset-x) var(--bench-inset-y) round 0 0 var(--sleeve-r, 12px) var(--sleeve-r, 12px));
   position: absolute;
-  top: 0;
-  width: 12px;
-  height: 12px;
+  top: var(--bench-top, 0px);
+  left: calc(50% - var(--bench-w) / 2);
+  width: var(--bench-w);
+  height: var(--bench-notch-h);
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(var(--bench-base) * 0.2) linear calc(var(--bench-base) * 0.75);
+  animation: bar-bench-appear calc(var(--bench-base) * 0.2) linear backwards;
+}
+
+.bar-bench-shell[data-open] {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+@keyframes bar-bench-appear {
+  from { opacity: 0; }
+}
+
+.bar-bench-surface {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  clip-path: var(--bench-closed-clip);
+  transition: clip-path var(--bench-base) var(--bench-morph);
+  animation: bar-bench-grow var(--bench-base) var(--bench-morph) backwards;
+}
+
+.bar-bench-shell[data-open] > .bar-bench-surface {
+  clip-path: inset(0 0 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
+}
+
+@keyframes bar-bench-grow {
+  from { clip-path: var(--bench-closed-clip); }
+}
+
+.bar-bench-surface::after {
+  position: absolute;
+  inset: -1px 0 0;
+  border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
   pointer-events: none;
   content: "";
 }
 
-.workspace-bar.bar-capsules .bar-centre[data-bench="open"]::before {
+.bar-capsules .bar-bench-shell::before,
+.bar-capsules .bar-bench-shell::after {
+  position: absolute;
+  top: 0;
+  width: var(--sleeve-flare, 10px);
+  height: var(--sleeve-flare, 10px);
+  transform: translateX(var(--bench-flare-x));
+  transition: transform var(--bench-base) var(--bench-morph);
+  animation: bar-bench-flare var(--bench-base) var(--bench-morph) backwards;
+  pointer-events: none;
+  content: "";
+}
+
+.bar-capsules .bar-bench-shell::before {
+  --bench-flare-x: var(--bench-inset-x);
   right: 100%;
   background: radial-gradient(circle at bottom left, transparent 69%, #000 72%);
 }
 
-.workspace-bar.bar-capsules .bar-centre[data-bench="open"]::after {
+.bar-capsules .bar-bench-shell::after {
+  --bench-flare-x: calc(-1 * var(--bench-inset-x));
   left: 100%;
   background: radial-gradient(circle at bottom right, transparent 69%, #000 72%);
 }
 
-.bar-centre[data-bench="open"] > .bar-workspace-row {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--bench-fast) var(--bench-ease);
+.bar-capsules .bar-bench-shell[data-open]::before,
+.bar-capsules .bar-bench-shell[data-open]::after {
+  transform: translateX(0);
+}
+
+@keyframes bar-bench-flare {
+  from { transform: translateX(var(--bench-flare-x)); }
 }
 
 .bar-bench[data-open="true"][data-tone="switch"] {
@@ -119,73 +157,9 @@
 
 .bar-bench-floating {
   position: fixed;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  transform-origin: top center;
-  width: var(--bench-notch-w);
-  height: var(--bench-notch-h);
-  border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
-  background: #000;
-  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  inset: 0 0 auto;
+  height: 0;
   z-index: 12;
-  clip-path: inset(0 0 0 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
-  transition:
-    transform var(--bench-base) var(--bench-spring),
-    clip-path var(--bench-base) var(--bench-spring),
-    opacity var(--bench-fast) var(--bench-ease);
-}
-
-.bar-bench-floating::before,
-.bar-bench-floating::after {
-  position: absolute;
-  top: 0;
-  width: 12px;
-  height: 12px;
-  pointer-events: none;
-  content: "";
-}
-
-.bar-bench-floating::before {
-  right: 100%;
-  background: radial-gradient(circle at bottom left, transparent 69%, #000 72%);
-}
-
-.bar-bench-floating::after {
-  left: 100%;
-  background: radial-gradient(circle at bottom right, transparent 69%, #000 72%);
-}
-
-.bar-bench-floating[data-open="true"] {
-  animation: bar-bench-floating-in var(--bench-base) var(--bench-spring) both;
-}
-
-@keyframes bar-bench-floating-in {
-  from {
-    transform: translateX(-50%) translateY(-6px) scale(0.96);
-    clip-path: inset(0 0 100% 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
-    opacity: 0;
-  }
-}
-
-.bar-bench-floating[data-open="false"] {
-  transform: translateX(-50%) translateY(-6px) scale(0.96);
-  clip-path: inset(0 0 100% 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.bar-centre > .bar-bench {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--bench-fast) var(--bench-ease);
-}
-
-.bar-centre[data-bench="open"] > .bar-bench {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 .bar-bench {
@@ -198,6 +172,26 @@
   font-family: var(--bar-ui);
   border-radius: inherit;
   overflow: hidden;
+}
+
+.bar-bench-ears,
+.bar-bench-chin {
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity calc(var(--bench-base) * 0.35) linear,
+    transform var(--bench-base) var(--bench-morph);
+  animation: bar-bench-content calc(var(--bench-base) * 0.7) var(--bench-ease) calc(var(--bench-base) * 0.3) backwards;
+}
+
+.bar-bench[data-open] > .bar-bench-ears,
+.bar-bench[data-open] > .bar-bench-chin {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes bar-bench-content {
+  from { opacity: 0; transform: translateY(-6px); }
 }
 
 .bar-bench-ears {
@@ -500,10 +494,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar-centre,
-  .bar-centre > .bar-bench,
-  .bar-centre[data-bench="open"] > .bar-workspace-row,
-  .bar-bench-floating,
+  .bar-bench-shell,
+  .bar-bench-surface,
+  .bar-capsules .bar-bench-shell::before,
+  .bar-capsules .bar-bench-shell::after,
+  .bar-bench-ears,
+  .bar-bench-chin,
   .bar-bench-icon-slot,
   .bar-bench-icon-tile,
   .bar-bench-ring-arc,
