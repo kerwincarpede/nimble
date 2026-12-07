@@ -125,8 +125,7 @@ impl Activation {
             let mut seen = Vec::new();
             for placement in &item.placements {
                 let message = match placement {
-                    PlacementResult::Fallback { message }
-                    | PlacementResult::Unjoined { message, .. }
+                    PlacementResult::Unjoined { message, .. }
                         if self.mode != ActivationMode::Activate =>
                     {
                         Some(message)
@@ -1464,6 +1463,7 @@ mod tests {
             id: id.into(),
             item_id: "editor".into(),
             title: "".into(),
+            preferred_displays: Vec::new(),
             display_id: "A".into(),
             rect: RelativeRect {
                 x: 0,
@@ -1563,6 +1563,7 @@ mod tests {
             color: None,
             glyph: None,
             workspace_layout: None,
+            workspace_layouts: Default::default(),
             landing_desk: None,
             rerun_on_switch: Vec::new(),
             disabled_items: Vec::new(),
@@ -2011,6 +2012,7 @@ mod tests {
                 id: "p1".into(),
                 item_id: "Browser".into(),
                 title: String::new(),
+                preferred_displays: Vec::new(),
                 display_id: "DP-1".into(),
                 rect: RelativeRect {
                     x: 0,
@@ -2167,6 +2169,7 @@ mod tests {
             id: format!("{item_id}-{display_id}"),
             item_id: item_id.into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: display_id.into(),
             rect: RelativeRect {
                 x: 0,
@@ -2321,6 +2324,7 @@ mod tests {
             id: "editor-desk".into(),
             item_id: "Editor".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "DP-1".into(),
             rect: RelativeRect {
                 x: 0,
@@ -2584,6 +2588,7 @@ mod tests {
             id: "p1".into(),
             item_id: "Editor".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "DP-1".into(),
             rect: RelativeRect {
                 x: 0,

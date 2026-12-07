@@ -1,5 +1,6 @@
 import { useId, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Switch } from "../app/controls";
+import Menu from "../app/Menu";
 import { Grip, Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
 import { PLATFORM_NAMES, type Action, type Platform } from "../runtime/types";
@@ -7,7 +8,7 @@ import type { Displays, Placement, Profile, SavedLayout } from "./api";
 import { placementLabel, shortPosition } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
 import type { Health } from "./health";
-import { displayLabel, folderName } from "./layouts";
+import { displayLabel, folderName, previewWindows } from "./layouts";
 import { canRerunOnSwitch, isOff, KIND_NAMES, TARGET_ICONS, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import { useItemOrder } from "./useItemOrder";
@@ -33,7 +34,10 @@ interface Props {
   health: (item: Action) => Health;
   failed: (itemId: string) => boolean;
   selected?: string;
-  onSelect: (itemId: string) => void;
+  onSelect: (itemId: string, pointerClick: boolean) => void;
+  onEdit: (itemId: string) => void;
+  onRemove: (item: Action) => void;
+  onShowMap: (placementId: string) => void;
   onReorder: (items: Action[]) => void;
   onEnabled: (itemId: string, enabled: boolean) => void;
   order: Action[] | null;
@@ -47,10 +51,11 @@ interface Props {
   onQuery: (query: string) => void;
 }
 
-export default function BenchOrder({ profile, platform, wayland, layout, displays, excluded, health, failed, selected, onSelect, onReorder, onEnabled, order, dragging, onDrag, add, editor, heading, itemRef, query, onQuery }: Props) {
+export default function BenchOrder({ profile, platform, wayland, layout, displays, excluded, health, failed, selected, onSelect, onEdit, onRemove, onShowMap, onReorder, onEnabled, order, dragging, onDrag, add, editor, heading, itemRef, query, onQuery }: Props) {
   const id = useId();
   const filter = query.trim().toLowerCase();
   const live = displays?.platform === platform ? displays.displays : [];
+  const preview = layout && previewWindows(layout, live);
   const { items } = profile;
   const { list, shown, announce, move } = useItemOrder<HTMLOListElement>(order ?? items, onReorder);
   const showSearch = items.length >= 9 || !!query;
@@ -108,6 +113,7 @@ export default function BenchOrder({ profile, platform, wayland, layout, display
       {items.length > 0 ? (
         <ol className="bench-items" ref={list} aria-label="Things to open">
           {rows.map(({ item, index, where, places, saved }) => {
+            const position = saved[0] && preview?.(saved[0]);
             const status = health(item);
             const target = item.targets[platform];
             const isExcluded = isExcludedItem(excluded, platform, item);
@@ -120,12 +126,24 @@ export default function BenchOrder({ profile, platform, wayland, layout, display
                   onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
                 <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                   aria-label={`${index + 1}. ${item.label}, ${where}${folder ? `, folder ${folder}` : ""}${off ? ", Off" : isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${!off && failed(item.id) ? ", Failed last run" : ""}`}
-                  title={places.length ? places.join("\n") : where} onPointerDown={(event) => onDrag(event, item)} onClick={() => onSelect(item.id)} onKeyDown={(event) => reorder(event, index, true)}>
+                  title={places.length ? places.join("\n") : where}
+                  onPointerDown={(event) => onDrag(event, item)}
+                  onClick={(event) => {
+                    if (target.type !== "app" || event.detail < 2) {
+                      if (event.detail === 1) event.currentTarget.focus({ preventScroll: true });
+                      onSelect(item.id, target.type === "app" && event.detail === 1);
+                    }
+                  }}
+                  onDoubleClick={target.type === "app" ? (event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    onEdit(item.id);
+                  } : undefined}
+                  onKeyDown={(event) => reorder(event, index, true)}>
                   <span className="bench-item-index" aria-hidden="true">{index + 1}</span>
                   <BenchItemTile item={item} platform={platform} />
                   <span className="bench-row-text"><b>{item.label}</b><small>
                     {folder && <><span className="mono">{folder}</span> · </>}
-                    {saved[0] && layout ? <><PlaceLine placement={saved[0]} display={displayLabel(saved[0].displayId, layout, live)} />{saved.length > 1 && ` · +${saved.length - 1} more`}</>
+                    {saved[0] && layout && position?.id ? <><PlaceLine placement={saved[0]} display={`${position.fallback ? "Preview on " : ""}${displayLabel(position.id, layout, live)}`} />{saved.length > 1 && ` · +${saved.length - 1} more`}</>
                       : target.type === "app" ? `App · ${where.charAt(0).toLowerCase()}${where.slice(1)}` : <>{target.type !== "unavailable" && `${KIND_NAMES[target.type]} · `}<span className="mono">{where.replace(/^https?:\/\//, "")}</span></>}
                   </small></span>
                   {off ? <span className="bench-chip off">Off</span>
@@ -134,9 +152,15 @@ export default function BenchOrder({ profile, platform, wayland, layout, display
                     : status.kind === "missing" ? <span className="bench-chip warn" title={status.text}><Icon name="warn" />Not installed</span>
                     : failed(item.id) ? <span className="bench-chip bad"><Icon name="warn" />Failed last run</span>
                     : reruns && <span className="bench-chip">Reruns on Switch</span>}
-                  <Icon name="chev" />
+                  {target.type !== "app" && <Icon name="chev" />}
                 </button>
-                <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={(enabled) => onEnabled(item.id, enabled)} />
+                {target.type === "app" ? <div className="bench-row-actions">
+                  {saved[0] && <button type="button" className="icon-btn" title="Show on map" aria-label={`Show ${item.label} on map`} onClick={() => onShowMap(saved[0].id)}><Icon name="display" /></button>}
+                  <Menu label={`More for ${item.label}`} className="icon-btn" align="end" floating items={[
+                    { label: "Edit", icon: "edit", onSelect: () => onEdit(item.id) },
+                    { label: "Remove from Bench", icon: "trash", danger: true, onSelect: () => onRemove(item) },
+                  ]}><Icon name="more" /></Menu>
+                </div> : <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={(enabled) => onEnabled(item.id, enabled)} />}
               </li>
             );
           })}

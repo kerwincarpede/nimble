@@ -1,4 +1,4 @@
-import { useId, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
@@ -11,9 +11,9 @@ import { blankTarget, changeApp, newShellCommand, takesArgs, takesFolder, type A
 import type { Displays, Placement, Profile, RelativeRect, SavedLayout } from "./api";
 import { BenchItemTile } from "./BenchOrder";
 import { displayGeometry, placementLabel, positionName, rectStyle } from "./benchMapGeometry";
-import { DisplayPicker, WorkspacePicker } from "./Destinations";
+import { DisplayPreferences, WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
-import { ambiguousPlacements, connectedSetup, displayLabel, folderName, LAYOUT_PRESETS, presetOf } from "./layouts";
+import { ambiguousPlacements, connectedSetup, displayPreference, folderName, LAYOUT_PRESETS, presetOf, previewWindows, savedDisplayName } from "./layouts";
 import { ExactPosition } from "./PlacementFields";
 import { addKinds, appIdText, canRerunOnSwitch, isOff, KIND_NAMES, nth } from "./profile";
 import { EXCLUDED_LABEL } from "./rules";
@@ -35,11 +35,11 @@ interface Props {
   onLayout: (layout: SavedLayout, quiet?: boolean) => void;
   onTarget: (target: Target, label?: string) => void;
   onName: (label: string) => void;
+  onEdit: (chooseApp?: boolean) => void;
   onRerun: (enabled: boolean) => void;
   onEnabled: (enabled: boolean) => void;
   onRemove: () => void;
   onAdjust: () => void;
-  onShowOrder: () => void;
   onShowMap: (placementId: string) => void;
   orderFiltered: boolean;
   onMove: (to: number) => void;
@@ -59,16 +59,18 @@ function Positions({ presets, rect, onChange }: { presets: typeof LAYOUT_PRESETS
 
 function WindowPreview({ item, layout, placement, displays, excluded }: { item: Action; layout: SavedLayout; placement: Placement; displays: Displays | null; excluded: boolean }) {
   const live = displays?.platform === layout.platform ? displays.displays : [];
-  const screen = displayGeometry(layout, live).screens.find(({ id }) => id === placement.displayId);
+  const preview = previewWindows(layout, live);
+  const where = preview(placement);
+  const screen = displayGeometry(layout, live).screens.find(({ id }) => id === where.id);
   if (!screen) return null;
-  const others = layout.placements.filter((other) => other.displayId === screen.id && other.id !== placement.id && (other.desk ?? "") === (placement.desk ?? ""));
+  const others = layout.placements.filter((other) => preview(other).id === screen.id && other.id !== placement.id && (other.desk ?? "") === (placement.desk ?? ""));
   return (
     <div className="bench-mini">
       <div className="bench-mini-monitor" role="img" aria-label={`Saved window position: ${placementLabel(placement, layout, live)}`} style={{ aspectRatio: screen.ratio }}>
         {others.map((other) => <span key={other.id} style={rectStyle(other.rect)}><i className="other" /></span>)}
         <span style={rectStyle(placement.rect)}><i className={excluded ? "excluded" : "active"} /></span>
       </div>
-      <p><b>{item.label}</b> · {positionName(placement.rect)} of {screen.name}
+      <p><b>{item.label}</b> · {where.fallback ? `Preview on ${screen.name}` : `${positionName(placement.rect)} of ${screen.name}`}
         {others.length > 0 && <small>Outlines are the other windows saved there{placement.desk ? ` in ${placement.desk}` : ""}.</small>}</p>
     </div>
   );
@@ -90,7 +92,11 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
   const add = (patch: Partial<Placement>) => {
     const primary = live.find(({ id, primary }) => primary && setup.displays.includes(id))?.id ?? setup.displays[0];
     if (!primary) return;
-    const entry = { id: crypto.randomUUID(), itemId: item.id, title: "", displayId: primary, rect: LAYOUT_PRESETS[0].rect, ...patch };
+    const id = patch.preferredDisplays?.[0]?.id;
+    const displayId = id && setup.displays.includes(id) ? id : primary;
+    const name = savedDisplayName(setup, displayId) ?? live.find((display) => display.id === displayId)?.name;
+    const entry = { id: crypto.randomUUID(), itemId: item.id, title: "", displayId,
+      preferredDisplays: [displayPreference(displayId, name)], rect: LAYOUT_PRESETS[0].rect, ...patch };
     onLayout({ ...setup, placements: [...setup.placements, entry] });
     onChoose(entry.id);
   };
@@ -112,8 +118,8 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
           options={matches.map((other, index) => ({ value: other.id, label: other.title || `Window ${index + 1}`, detail: positionName(other.rect) }))} />
       </div>}
       {!excluded && <>
-        <DisplayPicker layout={setup} displays={displays} value={placement?.displayId ?? null} empty="Wherever the app opens it"
-          onChange={(displayId) => displayId === null ? remove() : placement ? update({ displayId }) : add({ displayId })} />
+        <DisplayPreferences layout={setup} displays={displays} placement={placement}
+          onChange={(preferredDisplays) => !preferredDisplays.length ? remove() : placement ? update({ preferredDisplays }) : add({ preferredDisplays })} />
         {placement && <>
           <WorkspacePicker label="Workspace" empty="None, use the position below" names={deskNames} value={placement.desk} onChange={(desk) => update({ desk })} />
           <p className="bench-help">{!managed ? "Nimble isn't managing Workspaces now, so the position below is used." : placement.desk ? `The window joins ${placement.desk} and takes its place in that Workspace's layout.` : "Choose a Workspace to tile the window there instead."}</p>
@@ -121,7 +127,7 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
         <div className="field" role="group" aria-labelledby={`${ids}-position`}>
           <span className="label" id={`${ids}-position`}>{placement?.desk ? `If ${placement.desk} isn't available` : "Position"}</span>
           <div className="bench-presets"><Positions presets={COMMON_POSITIONS} rect={placement?.rect} onChange={position} /></div>
-          <p className="bench-help">{placement ? `${positionName(placement.rect)} of ${displayLabel(placement.displayId, setup, live)}` : "No saved place yet. Choose a position to save one."}</p>
+          {!placement && <p className="bench-help">Choose a position to save one.</p>}
           <details key={`${placement?.id}-${extra}`} open={extra || undefined}>
             <summary>More positions</summary>
             <div className="bench-presets"><Positions presets={MORE_POSITIONS} rect={placement?.rect} onChange={position} /></div>
@@ -140,11 +146,12 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
   );
 }
 
-function AppField({ item, platform, target, onPick, onTarget }: {
+function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
   item: Action;
   platform: Platform;
   target: Extract<Target, { type: "app" }>;
-  onPick: (event: MouseEvent<HTMLButtonElement>) => void;
+  changeButton: Ref<HTMLButtonElement>;
+  onPick: () => void;
   onTarget: (target: Target) => void;
 }) {
   const ids = useId();
@@ -158,7 +165,7 @@ function AppField({ item, platform, target, onPick, onTarget }: {
       <div className="bench-app-row">
         <AppTile name={item.label} app={target.app} size={24} />
         <span><b>{item.label}</b><small className="mono" title={appIdText(target.app)}>{appIdText(target.app) || `No app chosen on ${hereName(platform)}`}</small></span>
-        <button type="button" className="btn sm" aria-label={`Change the app for ${item.label}`} aria-haspopup="dialog" onClick={onPick}>Change…</button>
+        <button ref={changeButton} type="button" className="btn sm" aria-label={`Change the app for ${item.label}`} onClick={onPick}>Change…</button>
       </div>
     </div>
     {takesFolder(target.app) && <div className="field">
@@ -175,6 +182,49 @@ function AppField({ item, platform, target, onPick, onTarget }: {
       </div>
     </details>}
   </>;
+}
+
+export function EditAppDialog({ item, target, platform, startPicking, onClose, onName, onTarget }: {
+  item: Action;
+  target: Extract<Target, { type: "app" }>;
+  platform: Platform;
+  startPicking: boolean;
+  onClose: () => void;
+  onName: (label: string) => void;
+  onTarget: (target: Target, label?: string) => void;
+}) {
+  const id = useId();
+  const [picking, setPicking] = useState(startPicking);
+  const changeButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  const back = () => {
+    returning.current = true;
+    setPicking(false);
+  };
+  useLayoutEffect(() => {
+    if (!picking && returning.current) {
+      returning.current = false;
+      changeButton.current?.focus();
+    }
+  }, [picking]);
+  return createPortal(
+    <Dialog title={picking ? "Choose an app" : "Edit app"} eyebrow={item.label || undefined}
+      className={picking ? "bench-app-dialog" : "bench-edit-app-dialog"}
+      onClose={picking ? back : onClose}
+      footer={<button type="button" className="btn" onClick={picking ? back : onClose}>{picking ? "Back" : "Done"}</button>}>
+      <div className="dlg-body">
+        {picking ? <AppPicker bare platform={platform} title="Choose an app" onClose={back} onPick={(name, next) => {
+          onTarget(changeApp(target, next), name);
+          back();
+        }} /> : <>
+          <div className="field">
+            <label htmlFor={id}>Name</label>
+            <input id={id} data-autofocus type="text" value={item.label} autoComplete="off" onChange={(event) => onName(event.target.value)} />
+          </div>
+          <AppField item={item} platform={platform} target={target} changeButton={changeButton} onPick={() => setPicking(true)} onTarget={onTarget} />
+        </>}
+      </div>
+    </Dialog>, document.body);
 }
 
 export default function BenchDetails({ heading, ...props }: Props) {
@@ -197,38 +247,44 @@ export default function BenchDetails({ heading, ...props }: Props) {
       <header className="bench-item-head">
         <BenchItemTile item={item} platform={platform} size={38} />
         <div>
-          <h2 ref={heading} tabIndex={-1}>{item.label}</h2>
+          <div className="bench-item-title">
+            <h2 ref={heading} tabIndex={-1}>{item.label}</h2>
+            {app && <button type="button" className="icon-btn bench-edit-app" aria-label={`Edit ${item.label}`} title="Edit app" aria-haspopup="dialog" onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              props.onEdit();
+            }}><Icon name="edit" /></button>}
+          </div>
           <p>{KIND_NAMES[target.type]} · opens {nth(index + 1)} of {profile.items.length}</p>
         </div>
+        <Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={props.onEnabled} />
       </header>
-      <label className="bench-include"><Switch label={`Include ${item.label} when this Bench runs`} checked={!off} onChange={props.onEnabled} />
-        <span>{off ? "Off. This Bench skips it and keeps its settings." : "Included when this Bench runs"}</span></label>
-      <div className="row bench-item-links">
-        <button type="button" className="btn sm" onClick={props.onShowOrder}>Show in order</button>
-        {placement && <button type="button" className="btn sm" onClick={() => props.onShowMap(placement.id)}>Show on map</button>}
-      </div>
+      {placement && !props.wayland && <div className="row bench-item-links">
+        <button type="button" className="btn sm" onClick={() => props.onShowMap(placement.id)}>Show on map</button>
+      </div>}
       {titleProblem && <p className="notice warn"><Icon name="warn" />Give each window of this app a distinct title to place it.</p>}
       {health.kind !== "ok" && !off && <div className={`notice ${health.kind === "off" ? "" : "warn"}`}><Icon name={health.kind === "off" ? "info" : "warn"} /><div>
         {health.text}. Nimble skips this item here.
-        {health.kind === "missing" && <p><button type="button" className="btn sm" onClick={pick}>Choose another app</button></p>}
+        {health.kind === "missing" && app && <p><button type="button" className="btn sm" onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          props.onEdit(true);
+        }}>Choose another app</button></p>}
       </div></div>}
       {failure && <div className="notice bad"><Icon name="warn" /><div><b>Failed last run.</b> {failure}
         <p>{reruns ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then launch the Bench again."}</p></div></div>}
       {app && <WindowSection {...props} />}
-      <section aria-label="Item target">
+      {!app && <section aria-label="Item target">
         <div className="field">
           <label htmlFor={id}>Name</label>
           <input id={id} type="text" value={item.label} autoComplete="off" onChange={(event) => props.onName(event.target.value)} />
         </div>
-        {target.type === "app" ? <AppField item={item} platform={platform} target={target} onPick={pick} onTarget={props.onTarget} />
-          : target.type === "unavailable" ? <div className="field" role="group" aria-labelledby={`${id}-set-up`}>
+        {target.type === "unavailable" ? <div className="field" role="group" aria-labelledby={`${id}-set-up`}>
             <span className="label" id={`${id}-set-up`}>Set up on {hereName(platform)}</span>
             <div className="bench-set-up">{addKinds(fileManager(platform)).map(({ kind, label, icon }) => (
               <button key={kind} type="button" className="btn sm" onClick={(event) => kind === "app" ? pick(event) : props.onTarget(kind === "command" ? { type: kind, command: newShellCommand() } : blankTarget(kind, platform))}><Icon name={icon} />{label}</button>
             ))}</div>
           </div>
           : <TargetFields key={platform} target={target} platform={platform} typeChoice={false} typeLabel={false} dropdown onChange={(next, label) => props.onTarget(next, label)} />}
-      </section>
+      </section>}
       {canRerunOnSwitch(target) && <section>
         <h3>On Switch</h3>
         <label className="bench-check">
@@ -249,9 +305,9 @@ export default function BenchDetails({ heading, ...props }: Props) {
           <button type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => props.onMove(last)}>Move to last</button>
         </div>}
       </section>}
-      <section>
+      {!app && <section>
         <div><button type="button" className="btn sm danger" onClick={props.onRemove}><Icon name="trash" />Remove from {profile.name}</button></div>
-      </section>
+      </section>}
       {picking && createPortal(
         <Dialog title="Choose an app" eyebrow={item.label} className="bench-app-dialog" onClose={() => setPicking(false)}>
           <div className="dlg-body"><AppPicker bare platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, next) => {

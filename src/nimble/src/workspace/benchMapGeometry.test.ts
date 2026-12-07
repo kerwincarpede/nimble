@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Placement, SavedLayout, WorkspaceDisplay } from "./api";
-import { dropPosition, closestSetup, displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
+import { dropPosition, displayGeometry, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
+import { closestSetup } from "./layouts";
 
 function slot(id: string, x: number, y: number, width: number, height: number): Placement {
   return { id, itemId: id, title: "", displayId: "laptop", rect: { x, y, width, height } };
@@ -11,10 +12,11 @@ describe("Bench map", () => {
     const single: SavedLayout = { platform: "macos", displays: ["built-in"], placements: [] };
     const withStudio = { ...single, displays: ["built-in", "studio"] };
     const externalOnly = { ...single, displays: ["external"] };
-    expect(closestSetup([externalOnly, withStudio, single], ["built-in"])).toBe(2);
-    expect(closestSetup([externalOnly, withStudio], ["built-in"])).toBe(1);
-    expect(closestSetup([withStudio, { ...single, displays: ["built-in", "external"] }], ["built-in"])).toBeNull();
-    expect(closestSetup([], ["built-in"])).toBeNull();
+    const live = [{ id: "built-in", name: "Laptop", workArea: { x: 0, y: 0, width: 1440, height: 900 }, primary: true }];
+    expect(closestSetup([externalOnly, withStudio, single], live)).toBe(2);
+    expect(closestSetup([externalOnly, withStudio], live)).toBe(1);
+    expect(closestSetup([withStudio, { ...single, displays: ["built-in", "external"] }], live)).toBeNull();
+    expect(closestSetup([], live)).toBeNull();
   });
 
   it("keeps left-to-right order, scale and aspect ratios for connected displays", () => {

@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons";
 
 interface MenuItem {
@@ -17,11 +18,13 @@ interface Props {
   className?: string;
   align?: "start" | "end";
   disabled?: boolean;
+  floating?: boolean;
   items: MenuItem[];
 }
 
-export default function Menu({ label, children = label, className = "btn", align = "start", disabled, items }: Props) {
+export default function Menu({ label, children = label, className = "btn", align = "start", disabled, floating, items }: Props) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<CSSProperties>();
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -34,18 +37,53 @@ export default function Menu({ label, children = label, className = "btn", align
     setOpen(false);
   };
 
+  useLayoutEffect(() => {
+    if (!open || !floating || !trigger.current || !popup.current) return;
+    const edge = 8;
+    const gap = 4;
+    const box = trigger.current.getBoundingClientRect();
+    const width = popup.current.offsetWidth;
+    const height = popup.current.scrollHeight + 2;
+    const below = window.innerHeight - box.bottom - edge;
+    const above = box.top - edge;
+    const up = below < height + gap && above > below;
+    const left = align === "end" ? box.right - width : box.left;
+    setPosition({
+      position: "fixed",
+      left: Math.max(edge, Math.min(left, window.innerWidth - width - edge)),
+      top: up ? undefined : box.bottom + gap,
+      bottom: up ? window.innerHeight - box.top + gap : undefined,
+      maxHeight: Math.max(0, (up ? above : below) - gap),
+      overflowY: "auto",
+      transformOrigin: `${up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`,
+    });
+  }, [align, floating, open]);
+
   useEffect(() => {
     if (!open) return;
     const choices = enabledItems();
     const first = initialFocus.current === "first" ? choices[0] : choices[choices.length - 1];
-    (first ?? popup.current)?.focus();
+    (first ?? popup.current)?.focus({ preventScroll: true });
 
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !root.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false);
+    };
+    const repositioned = (event: Event) => {
+      if (event.target instanceof Node && popup.current?.contains(event.target)) return;
+      if (popup.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+      setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+    if (floating) {
+      document.addEventListener("scroll", repositioned, true);
+      window.addEventListener("resize", repositioned);
+    }
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("scroll", repositioned, true);
+      window.removeEventListener("resize", repositioned);
+    };
+  }, [floating, open]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && open) {
@@ -76,9 +114,27 @@ export default function Menu({ label, children = label, className = "btn", align
     else choices[(index + 1) % choices.length].focus();
   };
 
+  const choices = open && (
+    <div ref={popup} className={`pop menu-${align}`} id={menuId} role="menu" style={floating ? position ?? { position: "fixed" } : undefined} aria-label={label} tabIndex={-1}>
+      {items.map((item) => (
+        <Fragment key={item.label}>
+          {item.separatorBefore && <hr role="separator" />}
+          <button type="button" role="menuitem" tabIndex={-1} disabled={disabled || item.disabled}
+            className={item.danger ? "danger" : undefined} onClick={() => {
+              close();
+              item.onSelect();
+            }}>
+            {item.icon && <Icon name={item.icon} />}
+            {item.label}{item.detail && <> <small>{item.detail}</small></>}
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
+
   return (
     <div ref={root} className="menu" onKeyDown={onKeyDown} onBlur={(event) => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popup.current?.contains(event.relatedTarget)) setOpen(false);
     }}>
       <button ref={trigger} type="button" className={className} disabled={disabled} aria-label={label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
@@ -86,23 +142,7 @@ export default function Menu({ label, children = label, className = "btn", align
           initialFocus.current = "first";
           setOpen(!open);
         }}>{children}</button>
-      {open && (
-        <div ref={popup} className={`pop menu-${align}`} id={menuId} role="menu" aria-label={label} tabIndex={-1}>
-          {items.map((item) => (
-            <Fragment key={item.label}>
-              {item.separatorBefore && <hr role="separator" />}
-              <button type="button" role="menuitem" tabIndex={-1} disabled={disabled || item.disabled}
-                className={item.danger ? "danger" : undefined} onClick={() => {
-                  close();
-                  item.onSelect();
-                }}>
-                {item.icon && <Icon name={item.icon} />}
-                {item.label}{item.detail && <> <small>{item.detail}</small></>}
-              </button>
-            </Fragment>
-          ))}
-        </div>
-      )}
+      {floating && choices ? createPortal(choices, document.body) : choices}
     </div>
   );
 }

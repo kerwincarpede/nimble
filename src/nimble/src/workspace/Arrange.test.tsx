@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { OpenAppRulesContext } from "../app/openAppRules";
 import { HostContext, type Host } from "../app/platform";
 import { newShellCommand, type Action, type Target } from "../runtime/types";
+import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import type { Displays, Profile, SavedLayout, WorkspaceDisplay } from "./api";
 import Arrange, { Canvas } from "./Arrange";
@@ -152,8 +153,26 @@ describe("Arrange", () => {
     expect(figmaButton).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
-    expect(lastProfile(onChange).layouts?.[0].placements[0].displayId).toBe("d1");
+    expect(lastProfile(onChange).layouts?.[0].placements[0]).toMatchObject({
+      displayId: "d1", preferredDisplays: [{ id: "d1", name: "Built-in" }, { id: "d2" }],
+    });
     expect(figmaButton).toHaveTextContent("Built-in");
+  });
+
+  it("previews offline preferences and removes the position with the last preference", () => {
+    const onChange = vi.fn();
+    const layout = { ...desk, placements: [{ ...desk.placements[0], preferredDisplays: [{ name: "HISENSE" }] }] };
+    render(<Harness initial={profile({ layouts: [layout] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    const windowPreview = screen.getByRole("button", { name: "Figma window, Preview on Studio" });
+    expect(windowPreview).toHaveTextContent("Preview");
+    fireEvent.click(windowPreview);
+    expect(screen.getByRole("button", { name: /^Figma Preview/ })).toHaveTextContent("Preview · Studio");
+    const preferred = screen.getByRole("group", { name: "Preferred displays" });
+    choose(within(preferred).getByLabelText("Add preferred display"), "Studio");
+    expect(lastProfile(onChange).layouts?.[0].placements[0].preferredDisplays).toEqual([{ name: "HISENSE" }, { id: "d2", name: "Studio" }]);
+    fireEvent.click(within(preferred).getByRole("button", { name: "Remove Studio" }));
+    fireEvent.click(within(preferred).getByRole("button", { name: "Remove HISENSE" }));
+    expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
   });
 
   it("selects a window by clicking it on the canvas", () => {
@@ -216,7 +235,7 @@ describe("Arrange", () => {
   it("names a disconnected setup by its saved names and IDs", () => {
     const away: SavedLayout = { platform: "macos", displays: ["d9", "d8"], displayNames: { d9: "Projector" }, placements: [] };
     render(<Harness initial={profile({ layouts: [away] })} displays={connected([builtIn])} />);
-    expect(screen.getByRole("tab", { name: /Projector \+ d8/ })).toHaveTextContent("2 displays");
+    expect(screen.getByRole("tab", { name: /Projector \+ d8/ })).toHaveTextContent("used for runs");
     expect(screen.getByText("Projector")).toBeInTheDocument();
   });
 

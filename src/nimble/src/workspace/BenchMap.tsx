@@ -10,7 +10,7 @@ import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
-import { ambiguousPlacements, connectedSetup, layoutTopologyLabel, mergeCapturedWindows, sameAppIdentity, sameTopology } from "./layouts";
+import { ambiguousPlacements, connectedSetup, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, sameTopology } from "./layouts";
 import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import type { DropTarget } from "./useBenchDrag";
@@ -48,6 +48,8 @@ interface SavedWindow {
   item: Action;
   placement: Placement;
   issue?: string;
+  screenId?: string;
+  preview: boolean;
   off: boolean;
 }
 
@@ -94,7 +96,7 @@ function WindowDrawing({ platform, screen, windows, total, selected, drop, onDra
           const window = active ?? choices[choices.length - 1];
           const count = choices.length;
           const target = window.item.targets[platform];
-          const where = `${positionName(rect)} · ${screen.name}`;
+          const where = `${positionName(rect)} · ${window.preview ? "Preview on " : ""}${screen.name}`;
           const label = count > 1 ? `${count} windows at ${where}` : [`${windowLabel(window)} window`, where, window.placement.desk, window.off && "Off", window.issue].filter(Boolean).join(", ");
           const covered = groups.slice(index + 1).some(({ rect: other }) => rect.x < other.x + other.width && other.x < rect.x + rect.width && rect.y < other.y + other.height && other.y < rect.y + rect.height);
           return (
@@ -148,11 +150,13 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   const apps = profile.items.filter((item) => item.targets[platform].type === "app");
   const byId = new Map(apps.map((item) => [item.id, item]));
   const ambiguous = layout ? ambiguousPlacements(profile, layout) : new Set<string>();
+  const preview = layout && previewWindows(layout, live);
   const allWindows = (layout?.placements ?? []).flatMap((placement) => {
     const item = byId.get(placement.itemId);
     if (!item) return [];
     const issue = isExcludedItem(excluded, platform, item) ? EXCLUDED_LABEL : ambiguous.has(placement.id) ? "Needs a distinct window title" : undefined;
-    return [{ item, placement, issue, off: isOff(profile, item.id) }];
+    const position = preview?.(placement);
+    return [{ item, placement, issue, screenId: position?.id, preview: position?.fallback ?? false, off: isOff(profile, item.id) }];
   });
   const layers = [...new Set(allWindows.map(({ placement }) => placement.desk ?? ""))];
   const shownLayer = layer !== null && layers.includes(layer) ? layer : null;
@@ -238,8 +242,8 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
         {geometry && (
           <div className="bench-map-board" role="group" aria-label="Display layout" style={{ "--display-span": geometry.span, "--display-gaps": geometry.screens.length - 1, "--window-title": `${WINDOW_TITLE_HEIGHT}px` } as CSSProperties}>
             {geometry.screens.map((screen) => {
-              const saved = allWindows.filter(({ placement }) => placement.displayId === screen.id);
-              return <WindowDrawing key={screen.id} platform={platform} screen={screen} windows={windows.filter(({ placement }) => placement.displayId === screen.id)} total={saved.length}
+              const saved = allWindows.filter(({ screenId }) => screenId === screen.id);
+              return <WindowDrawing key={screen.id} platform={platform} screen={screen} windows={windows.filter(({ screenId }) => screenId === screen.id)} total={saved.length}
                 selected={selected?.placementId} drop={drop} onDrag={onDrag} onChoose={choose} onStack={chooseFrom} onAll={() => chooseFrom(screen.name, saved)} windowRef={windowRef} />;
             })}
           </div>
@@ -254,6 +258,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           })}
         </div> : <p className="bench-loose">Drag a window to move its saved place.</p>)}
         {!apps.length && <p className="bench-help">No apps yet, so nothing to place. Add an app, or update from what's open to save the windows you have now.</p>}
+        {allWindows.some(({ preview }) => preview) && <p className="bench-help">Windows with no preferred display in this setup are shown at preview positions.</p>}
         {geometry && !geometry.exact && <p className="bench-help">Disconnected displays are shown at an estimated size. Their saved positions are kept.</p>}
         {ambiguous.size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
       </div>

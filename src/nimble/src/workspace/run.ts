@@ -98,6 +98,8 @@ export function runSummary(activation: Activation): { text: string; bad: boolean
   const reportedSkipped = activation.mode === "switch" ? unavailableCount : skipped;
   if (reportedSkipped) parts.push(`${reportedSkipped} skipped`);
   const layoutIssue = activation.layout && activation.layout.state !== "restored" ? [activation.layout.message, unplaced(activation)].filter(Boolean).join(" ") : null;
-  return { text: [parts.join(" · "), layoutIssue].filter(Boolean).join(". "), bad: failed > 0 || !!layoutIssue };
+  const displayNote = activation.items.some(({ placements }) => placements?.some(({ state }) => state === "fallback"))
+    && activation.layout?.state === "restored" ? activation.layout.message : null;
+  return { text: [parts.join(" · "), layoutIssue ?? displayNote].filter(Boolean).join(". "), bad: failed > 0 || !!layoutIssue };
 }
 

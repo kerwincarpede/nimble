@@ -3,7 +3,14 @@ use std::{collections::HashSet, mem::size_of, thread, time::Duration};
 use tauri::AppHandle;
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT},
+        Devices::Display::{
+            DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
+            DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+            QueryDisplayConfig,
+        },
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
@@ -33,7 +40,7 @@ use crate::{
     },
 };
 
-use super::{Display, Rect, RunningApp, Window, WindowAccess};
+use super::{Display, Rect, RunningApp, Window, WindowAccess, real_display_name};
 
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
@@ -98,19 +105,22 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
-        let mut displays: Vec<Display> = Vec::new();
+        let mut query = DisplayQuery {
+            displays: Vec::new(),
+            names: monitor_names(),
+        };
         let found = unsafe {
             EnumDisplayMonitors(
                 None,
                 None,
                 Some(collect_display),
-                LPARAM(&raw mut displays as isize),
+                LPARAM(&raw mut query as isize),
             )
         };
-        if !found.as_bool() || displays.is_empty() {
+        if !found.as_bool() || query.displays.is_empty() {
             return Err("No Windows display work areas could be read.".into());
         }
-        Ok(displays)
+        Ok(query.displays)
     }
 }
 
@@ -126,6 +136,109 @@ fn wide(values: &[u16]) -> String {
 
 fn rectangle(rect: RECT) -> Rect {
     Rect::from_edges(rect.left, rect.top, rect.right, rect.bottom)
+}
+
+struct MonitorName {
+    source: String,
+    path: String,
+    model: String,
+}
+
+struct DisplayQuery {
+    displays: Vec<Display>,
+    names: Vec<MonitorName>,
+}
+
+fn display_paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
+    for _ in 0..3 {
+        let (mut path_count, mut mode_count) = (0, 0);
+        if unsafe {
+            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+        } != ERROR_SUCCESS
+        {
+            break;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
+        let result = unsafe {
+            QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &mut path_count,
+                paths.as_mut_ptr(),
+                &mut mode_count,
+                modes.as_mut_ptr(),
+                None,
+            )
+        };
+        if result == ERROR_SUCCESS {
+            paths.truncate(path_count as usize);
+            return paths;
+        }
+        if result != ERROR_INSUFFICIENT_BUFFER {
+            break;
+        }
+    }
+    Vec::new()
+}
+
+fn monitor_names() -> Vec<MonitorName> {
+    display_paths()
+        .into_iter()
+        .filter_map(|path| {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                    size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                    adapterId: path.sourceInfo.adapterId,
+                    id: path.sourceInfo.id,
+                },
+                ..DISPLAYCONFIG_SOURCE_DEVICE_NAME::default()
+            };
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                    adapterId: path.targetInfo.adapterId,
+                    id: path.targetInfo.id,
+                },
+                ..DISPLAYCONFIG_TARGET_DEVICE_NAME::default()
+            };
+            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0
+                || unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } != 0
+            {
+                return None;
+            }
+            const FRIENDLY_NAME_FROM_EDID: u32 = 1;
+            let has_model = unsafe { target.flags.Anonymous.value } & FRIENDLY_NAME_FROM_EDID != 0;
+            Some(MonitorName {
+                source: wide(&source.viewGdiDeviceName),
+                path: wide(&target.monitorDevicePath),
+                model: if has_model {
+                    wide(&target.monitorFriendlyDeviceName)
+                } else {
+                    String::new()
+                },
+            })
+        })
+        .collect()
+}
+
+fn model_for<'a>(names: &'a [MonitorName], source: &str, device_id: &str) -> Option<&'a str> {
+    let mut same_source = names
+        .iter()
+        .filter(|entry| entry.source.eq_ignore_ascii_case(source));
+    let first = same_source.next()?;
+    let chosen = if !device_id.is_empty() && first.path.eq_ignore_ascii_case(device_id) {
+        first
+    } else if device_id.is_empty() {
+        if same_source.next().is_some() {
+            return None;
+        }
+        first
+    } else {
+        same_source.find(|entry| entry.path.eq_ignore_ascii_case(device_id))?
+    };
+    real_display_name(&chosen.model)
 }
 
 unsafe extern "system" fn collect_display(
@@ -154,21 +267,18 @@ unsafe extern "system" fn collect_display(
                 EDD_GET_DEVICE_INTERFACE_NAME,
             );
             let device_id = wide(&device.DeviceID);
-            let device_name = wide(&device.DeviceString);
             let fallback_name = wide(&info.szDevice);
             let id = if device_found.as_bool() && !device_id.is_empty() {
-                device_id
+                device_id.clone()
             } else {
                 fallback_name.clone()
             };
-            let name = if device_found.as_bool() && !device_name.is_empty() {
-                device_name
-            } else {
-                fallback_name
-            };
-            let displays = &mut *(data.0 as *mut Vec<Display>);
+            let query = &mut *(data.0 as *mut DisplayQuery);
+            let name = model_for(&query.names, &fallback_name, &device_id)
+                .unwrap_or(&fallback_name)
+                .to_owned();
             let bounds = rectangle(info.monitorInfo.rcMonitor);
-            displays.push(Display {
+            query.displays.push(Display {
                 id,
                 name,
                 work_area: rectangle(info.monitorInfo.rcWork),
@@ -403,6 +513,27 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_the_model_by_monitor_path_and_avoids_an_ambiguous_clone_source() {
+        let monitor = |source: &str, path: &str, model: &str| MonitorName {
+            source: source.into(),
+            path: path.into(),
+            model: model.into(),
+        };
+        let names = [
+            monitor("Display1", "Device A", "HISENSE"),
+            monitor("Display1", "Device B", "Dell U2723QE"),
+            monitor("Display2", "Device C", "Generic PnP Monitor"),
+        ];
+        assert_eq!(
+            model_for(&names, "display1", "device b"),
+            Some("Dell U2723QE")
+        );
+        assert_eq!(model_for(&names, "Display1", ""), None);
+        assert_eq!(model_for(&names, "Display2", "Device C"), None);
+        assert_eq!(model_for(&names, "Display1", "Unknown"), None);
+    }
 
     #[test]
     fn running_apps_fall_back_to_readable_names() {

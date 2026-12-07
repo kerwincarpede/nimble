@@ -117,11 +117,22 @@ pub(super) struct Placement {
     pub(super) id: String,
     pub(super) item_id: String,
     pub(super) title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(super) display_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) preferred_displays: Vec<PreferredDisplay>,
     pub(super) rect: RelativeRect,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "workspace")]
     #[schemars(rename = "workspace")]
     pub(super) desk: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+pub(super) struct PreferredDisplay {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -152,6 +163,74 @@ pub(super) struct Display {
     #[cfg(target_os = "macos")]
     #[serde(skip)]
     pub(super) app_kit: Option<AppKitDisplay>,
+}
+
+pub(super) fn real_display_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    let lower = name.to_ascii_lowercase();
+    let numbered = |stem: &str| {
+        lower.strip_prefix(stem).is_some_and(|suffix| {
+            let suffix = suffix.strip_prefix(['-', ' ']).unwrap_or(suffix);
+            !suffix.is_empty()
+                && suffix
+                    .split('-')
+                    .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+    };
+    let connectors = [
+        "displayport",
+        "hdmi-a",
+        "hdmi-b",
+        "hdmi",
+        "dvi-d",
+        "dvi-i",
+        "dvi-a",
+        "dvi",
+        "edp",
+        "dp",
+        "vga",
+        "lvds",
+        "dsi",
+        "usb-c",
+        "virtual",
+        "display",
+        "monitor",
+        "unknown",
+        "screen",
+        "default",
+        "xwayland",
+        "none",
+        "dummy",
+        "svideo",
+        "composite",
+        "component",
+        "tv",
+        "vbox",
+    ];
+    let generic = matches!(
+        lower.as_str(),
+        "" | "unknown display"
+            | "unknown monitor"
+            | "generic pnp monitor"
+            | "generic non-pnp monitor"
+            | "generic monitor"
+            | "plug and play monitor"
+            | "built-in display"
+            | "built-in retina display"
+            | "color lcd"
+            | "colour lcd"
+            | "generic display"
+            | "virtual display"
+            | "digital display"
+            | "internal display"
+    );
+    (!generic
+        && !lower.starts_with(r"\\.\display")
+        && !lower.starts_with(r"\\?\")
+        && !connectors
+            .iter()
+            .any(|stem| lower == *stem || numbered(stem)))
+    .then_some(name)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -370,7 +449,7 @@ pub(super) fn capture<D: WindowAccess>(
             };
             let frame = logical.unwrap_or(window.frame);
             kept.push(window.handle);
-            let Some((display, _)) = target_display(displays, "", frame) else {
+            let Some(display) = current_display(displays, frame) else {
                 continue;
             };
             found.push(OpenWindow {
@@ -515,8 +594,19 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
             }) {
                 return Err("Each placement needs a bench application on its platform.".into());
             }
-            if !layout.displays.contains(&placement.display_id) {
+            if placement.preferred_displays.is_empty()
+                && !layout.displays.contains(&placement.display_id)
+            {
                 return Err("Choose a display from this setup for each placement.".into());
+            }
+            if placement.preferred_displays.iter().any(|display| {
+                (display.name.is_none() && display.id.is_none())
+                    || [display.name.as_deref(), display.id.as_deref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|field| field.is_empty() || field.trim() != field)
+            }) {
+                return Err("Each preferred display needs a display name or ID.".into());
             }
             if placement
                 .desk
@@ -554,16 +644,52 @@ pub(super) fn select<'a>(
         .filter(|layout| layout.platform == platform)
         .map(|layout| {
             let saved = display_set(layout.displays.iter().map(String::as_str));
-            (current.symmetric_difference(&saved).count(), layout)
+            let exact_ids = saved.intersection(&current).count();
+            let recovered = saved
+                .difference(&current)
+                .filter(|id| {
+                    let Some(name) = layout
+                        .display_names
+                        .get(**id)
+                        .and_then(|name| real_display_name(name))
+                    else {
+                        return false;
+                    };
+                    let same_name = |candidate: &str| {
+                        real_display_name(candidate)
+                            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+                    };
+                    if saved
+                        .iter()
+                        .filter(|other| {
+                            layout
+                                .display_names
+                                .get(**other)
+                                .is_some_and(|label| same_name(label))
+                        })
+                        .count()
+                        != 1
+                    {
+                        return false;
+                    }
+                    let mut matches = displays.iter().filter(|display| same_name(&display.name));
+                    matches
+                        .next()
+                        .is_some_and(|display| !saved.contains(display.id.as_str()))
+                        && matches.next().is_none()
+                })
+                .count();
+            let distance = current.len() + saved.len() - 2 * (exact_ids + recovered);
+            ((distance, std::cmp::Reverse(exact_ids)), layout)
         })
         .collect::<Vec<_>>();
-    ranked.sort_by_key(|(distance, _)| *distance);
+    ranked.sort_by_key(|(rank, _)| *rank);
     match ranked.as_slice() {
         [(first, _), (second, _), ..] if first == second => Err(
             "Multiple saved layouts match this display setup equally. Add a layout for the connected displays."
                 .into(),
         ),
-        [(distance, layout), ..] => Ok(Some((*layout, *distance == 0))),
+        [((distance, _), layout), ..] => Ok(Some((*layout, *distance == 0))),
         [] => Ok(None),
     }
 }
@@ -761,22 +887,61 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
 }
 
+fn usable_displays(displays: &[Display]) -> impl Iterator<Item = &Display> {
+    displays
+        .iter()
+        .filter(|display| display.work_area.width > 0 && display.work_area.height > 0)
+}
+
+fn preferred_display<'a>(
+    displays: &'a [Display],
+    name: Option<&str>,
+    id: Option<&str>,
+) -> Option<&'a Display> {
+    let by_id = usable_displays(displays).find(|display| Some(display.id.as_str()) == id);
+    let Some(name) = name.and_then(real_display_name) else {
+        return by_id;
+    };
+    let same_name = |display: &Display| {
+        real_display_name(&display.name).is_some_and(|model| model.eq_ignore_ascii_case(name))
+    };
+    let mut matching = usable_displays(displays).filter(|display| same_name(display));
+    if let (Some(display), None) = (matching.next(), matching.next()) {
+        return Some(display);
+    }
+    by_id.filter(|display| same_name(display) || real_display_name(&display.name).is_none())
+}
+
 fn target_display<'a>(
     displays: &'a [Display],
-    id: &str,
+    placement: &Placement,
     window: Rect,
 ) -> Option<(&'a Display, bool)> {
-    let usable = || {
-        displays
+    let preferred = if placement.preferred_displays.is_empty() {
+        preferred_display(displays, None, Some(&placement.display_id))
+            .map(|display| (display, false))
+    } else {
+        placement
+            .preferred_displays
             .iter()
-            .filter(|display| display.work_area.width > 0 && display.work_area.height > 0)
+            .enumerate()
+            .find_map(|(index, preference)| {
+                preferred_display(
+                    displays,
+                    preference.name.as_deref(),
+                    preference.id.as_deref(),
+                )
+                .map(|display| (display, index != 0))
+            })
     };
-    if let Some(display) = usable().find(|display| display.id == id) {
-        return Some((display, false));
-    }
+    preferred.or_else(|| current_display(displays, window).map(|display| (display, true)))
+}
+
+fn current_display(displays: &[Display], window: Rect) -> Option<&Display> {
+    let usable = || usable_displays(displays);
     let centre_x = i64::from(window.x) + i64::from(window.width) / 2;
     let centre_y = i64::from(window.y) + i64::from(window.height) / 2;
-    let fallback = usable()
+    usable()
         .find(|display| {
             let area = display.work_area;
             let x = i64::from(area.x);
@@ -796,8 +961,7 @@ fn target_display<'a>(
                 .map(|(_, display)| display)
         })
         .or_else(|| usable().find(|display| display.primary))
-        .or_else(|| usable().next());
-    fallback.map(|display| (display, true))
+        .or_else(|| usable().next())
 }
 
 fn match_window_index<T>(
@@ -985,9 +1149,8 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     ) {
                         return Ok(PlacementResult::skipped(EXCLUDED_PLACEMENT));
                     }
-                    let (display, fallback) =
-                        target_display(&displays, &placement.display_id, window.frame)
-                            .ok_or("No display work area is available.")?;
+                    let (display, fallback) = target_display(&displays, placement, window.frame)
+                        .ok_or("No display work area is available.")?;
                     check()?;
                     let desk_note = desktop.place_slot(
                         &window.handle,
@@ -1006,7 +1169,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                         )
                     } else if fallback {
                         format!(
-                            "Saved display disconnected. Window restored on {}.",
+                            "Preferred display unavailable. Window restored on {}.",
                             display.name
                         )
                     } else {
@@ -1016,10 +1179,10 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                         message.push(' ');
                         message.push_str(note);
                     }
-                    Ok::<_, String>(if !routed && fallback {
-                        PlacementResult::Fallback { message }
-                    } else if let Some(note) = desk_note {
+                    Ok::<_, String>(if let Some(note) = desk_note {
                         PlacementResult::Unjoined { message, note }
+                    } else if !routed && fallback {
+                        PlacementResult::Fallback { message }
                     } else {
                         PlacementResult::Restored { message }
                     })
@@ -1153,7 +1316,7 @@ pub(super) fn summarize_placements(
             message: "No windows were placed.".into(),
         });
     }
-    let complete = skipped == 0 && fallback == 0 && notes.is_empty();
+    let complete = skipped == 0 && notes.is_empty();
     let mut message = if skipped > 0 {
         format!("{placed} of {} placed.", windows(results.len()))
     } else if preserved == 0 {
@@ -1168,7 +1331,7 @@ pub(super) fn summarize_placements(
     };
     if fallback > 0 {
         message.push_str(&format!(
-            " {fallback} went to another display because the saved one isn't connected."
+            " {fallback} went to another display because the first preference was unavailable."
         ));
     }
     if !exact_topology {
@@ -1283,6 +1446,7 @@ mod tests {
             id: id.into(),
             item_id: item_id.into(),
             title: title.into(),
+            preferred_displays: Vec::new(),
             display_id: display_id.into(),
             rect: area,
             desk: None,
@@ -1294,6 +1458,7 @@ mod tests {
             id: "work".into(),
             name: "Work".into(),
             workspace_layout: None,
+            workspace_layouts: Default::default(),
             items: vec![
                 Action {
                     id: "editor".into(),
@@ -1534,16 +1699,23 @@ mod tests {
         assert_eq!(closest.0.displays.len(), 2);
         assert!(!closest.1);
 
+        let live = [
+            display("eDP-1", "Laptop", 0, 0, 1440, 900, true),
+            display("DP-1", "Desk", 1440, 0, 2560, 1440, false),
+        ];
         let pair = [layouts[0].clone(), layouts[2].clone()];
-        let tied = select(
-            &pair,
-            Platform::Linux,
-            &[
-                display("eDP-1", "Laptop", 0, 0, 1440, 900, true),
-                display("DP-1", "Desk", 1440, 0, 2560, 1440, false),
-            ],
+        assert_eq!(
+            select(&pair, Platform::Linux, &live).unwrap(),
+            Some((&layouts[2], false))
         );
-        assert!(tied.unwrap_err().contains("equally"));
+        let mut other_triple = layouts[2].clone();
+        other_triple.displays[2] = "DP-2".into();
+        let tied = [layouts[2].clone(), other_triple];
+        assert!(
+            select(&tied, Platform::Linux, &live)
+                .unwrap_err()
+                .contains("equally")
+        );
 
         assert!(
             select(
@@ -1553,6 +1725,167 @@ mod tests {
             )
             .unwrap()
             .is_none()
+        );
+    }
+
+    #[test]
+    fn recovers_unique_setup_names_after_id_churn_and_prefers_exact_ids_at_equal_distance() {
+        let setup = |ids: &[&str], names: &[(&str, &str)]| SavedLayout {
+            platform: Platform::Linux,
+            displays: ids.iter().map(|id| (*id).into()).collect(),
+            display_names: names
+                .iter()
+                .map(|(id, name)| ((*id).into(), (*name).into()))
+                .collect(),
+            placements: Vec::new(),
+        };
+        let live = [
+            display("eDP-1", "Laptop", 0, 0, 1440, 900, true),
+            display("DP-1", "Desk Monitor", 1440, 0, 2560, 1440, false),
+        ];
+        let by_name = setup(&["eDP-1", "HDMI-1"], &[("HDMI-1", "desk monitor")]);
+        let exact = setup(&["eDP-1", "DP-1"], &[]);
+        let named_first = [by_name.clone(), exact.clone()];
+        assert_eq!(
+            select(&named_first, Platform::Linux, &live).unwrap(),
+            Some((&exact, true))
+        );
+        assert_eq!(
+            select(&named_first[..1], Platform::Linux, &live).unwrap(),
+            Some((&by_name, true))
+        );
+
+        let tied_by_name = [
+            by_name.clone(),
+            setup(&["eDP-1", "DP-3"], &[("DP-3", "Desk Monitor")]),
+        ];
+        assert!(select(&tied_by_name, Platform::Linux, &live).is_err());
+        let duplicate = [
+            live[0].clone(),
+            live[1].clone(),
+            display("DP-3", "Desk Monitor", 4000, 0, 1280, 720, false),
+        ];
+        assert_eq!(
+            select(&tied_by_name[..1], Platform::Linux, &duplicate).unwrap(),
+            Some((&by_name, false))
+        );
+
+        let duplicated_saved_label = setup(
+            &["old-left", "old-right"],
+            &[("old-left", "Desk Monitor"), ("old-right", "Desk Monitor")],
+        );
+        assert_eq!(
+            select(
+                std::slice::from_ref(&duplicated_saved_label),
+                Platform::Linux,
+                &live
+            )
+            .unwrap(),
+            Some((&duplicated_saved_label, false))
+        );
+        for generic in [
+            "DP-1",
+            "Generic PnP Monitor",
+            "Display 1",
+            "Built-in Retina Display",
+            "XWAYLAND-1",
+        ] {
+            let generic_setup = setup(&["eDP-1", "HDMI-1"], &[("HDMI-1", generic)]);
+            let mut generic_live = live.clone();
+            generic_live[1].name = generic.into();
+            assert_eq!(
+                select(
+                    std::slice::from_ref(&generic_setup),
+                    Platform::Linux,
+                    &generic_live
+                )
+                .unwrap(),
+                Some((&generic_setup, false))
+            );
+        }
+        let distant_exact = setup(&["DP-1", "eDP-1", "DP-3"], &[]);
+        let distant_named = setup(&["HDMI-1"], &[("HDMI-1", "Desk Monitor")]);
+        assert_eq!(
+            select(
+                &[distant_named, distant_exact.clone()],
+                Platform::Linux,
+                &live
+            )
+            .unwrap(),
+            Some((&distant_exact, false))
+        );
+    }
+
+    #[test]
+    fn restores_to_ordered_preferred_displays_without_mistaking_reused_connectors() {
+        let side = display("new", "HISENSE", -1600, 0, 1600, 900, false);
+        let main = display("old", "Laptop", 0, 0, 1440, 900, true);
+        let mut slot = placement("one", "editor", "Notes", "old", rect(50, 0, 50, 100));
+        slot.preferred_displays = vec![
+            PreferredDisplay {
+                name: Some("HISENSE".into()),
+                id: Some("old".into()),
+            },
+            PreferredDisplay {
+                name: None,
+                id: Some("spare".into()),
+            },
+        ];
+        let disconnected = display("spare", "DELL", 1440, 0, 2560, 1440, false);
+        let frame = main.work_area.scaled(rect(0, 0, 25, 45));
+        let live = [main.clone(), side.clone(), disconnected.clone()];
+        assert_eq!(target_display(&live, &slot, frame), Some((&side, false)));
+        assert_eq!(
+            target_display(&[main.clone(), disconnected.clone()], &slot, frame),
+            Some((&disconnected, true))
+        );
+        assert_eq!(
+            target_display(std::slice::from_ref(&main), &slot, frame),
+            Some((&main, true))
+        );
+
+        let duplicate = display("clone", "HISENSE", 1440, 0, 2560, 1440, false);
+        let twin = [main.clone(), side.clone(), duplicate.clone()];
+        assert_eq!(target_display(&twin, &slot, frame), Some((&main, true)));
+        slot.preferred_displays[0].id = Some("new".into());
+        assert_eq!(target_display(&twin, &slot, frame), Some((&side, false)));
+        let unnamed = display("new", "DP-1", -1600, 0, 1600, 900, false);
+        assert_eq!(
+            target_display(&[main.clone(), unnamed.clone()], &slot, frame),
+            Some((&unnamed, false))
+        );
+
+        let app = AppId::DesktopId {
+            id: "org.example.Editor".into(),
+        };
+        let desktop = FakeDesktop::new(vec![Ok(vec![Window {
+            handle: 1,
+            title: "Notes".into(),
+            frame,
+        }])]);
+        let outcomes = restore_with(
+            &desktop,
+            &app,
+            &[&slot],
+            Ok(live.to_vec()),
+            Duration::ZERO,
+            Duration::ZERO,
+            || Ok(()),
+        );
+        assert_eq!(
+            *desktop.placed.borrow(),
+            [(1, side.work_area.scaled(slot.rect))]
+        );
+        assert!(matches!(
+            outcomes.as_slice(),
+            [PlacementResult::Restored { .. }]
+        ));
+
+        let fallback = PlacementResult::Fallback {
+            message: "Preferred display unavailable. Window restored on Laptop.".into(),
+        };
+        assert!(
+            matches!(summarize_placements(&[fallback], true), Some(LayoutOutcome::Restored { message }) if message.contains("first preference was unavailable"))
         );
     }
 
@@ -1827,7 +2160,7 @@ mod tests {
         assert_eq!(
             res,
             vec![PlacementResult::Fallback {
-                message: "Saved display disconnected. Window restored on Side.".into()
+                message: "Preferred display unavailable. Window restored on Side.".into()
             }]
         );
         assert_eq!(
@@ -1862,7 +2195,7 @@ mod tests {
         assert_eq!(
             res,
             vec![PlacementResult::Fallback {
-                message: "Saved display disconnected. Window restored on Laptop.".into()
+                message: "Preferred display unavailable. Window restored on Laptop.".into()
             }]
         );
 
@@ -2211,7 +2544,7 @@ mod tests {
             ),
             Some(LayoutOutcome::Partial {
                 message:
-                    "2 of 3 windows placed. 1 went to another display because the saved one isn't connected. Used the closest saved display setup."
+                    "2 of 3 windows placed. 1 went to another display because the first preference was unavailable. Used the closest saved display setup."
                         .into()
             })
         );

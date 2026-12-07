@@ -862,28 +862,35 @@ fn apply_desk_layout<D: WindowAccess>(
     generation: u64,
     cancelled: bool,
 ) -> Option<String> {
-    let mode = profile.workspace_mode()?;
-    if cancelled {
+    let legacy = profile.workspace_mode().is_some();
+    if cancelled || (!legacy && profile.workspace_layouts.is_empty()) {
         return None;
     }
     activations
         .with_current_run(run_id, generation, || {
             if platform != Platform::Macos {
-                return Some("Workspace layout is not supported on this platform.".into());
+                return legacy
+                    .then(|| "Workspace layout is not supported on this platform.".into());
             }
             if let LayoutPlan::Unavailable(reason) = plan {
-                return Some(format!("Workspace layout unchanged: {reason}"));
+                let landing_mode = profile
+                    .landing_desk
+                    .as_deref()
+                    .and_then(|name| profile.workspace_mode_for(name.trim()));
+                return (legacy || landing_mode.is_some())
+                    .then(|| format!("Workspace layout unchanged: {reason}"));
             }
             let names = bench_desks(profile, plan);
             let LayoutPlan::Selected { desktop, .. } = plan else {
-                return Some(NO_LAYOUT_DESK.into());
+                return legacy.then(|| NO_LAYOUT_DESK.into());
             };
             if names.is_empty() {
-                return Some(NO_LAYOUT_DESK.into());
+                return legacy.then(|| NO_LAYOUT_DESK.into());
             }
             let failed: Vec<String> = names
                 .into_iter()
                 .filter_map(|desk| {
+                    let mode = profile.workspace_mode_for(desk)?;
                     let reason = desktop.set_desk_layout(desk, mode).err()?;
                     Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
                 })
@@ -1382,6 +1389,7 @@ mod tests {
             color: None,
             glyph: None,
             workspace_layout: None,
+            workspace_layouts: Default::default(),
             landing_desk: None,
             rerun_on_switch: Vec::new(),
             disabled_items: Vec::new(),

@@ -368,7 +368,7 @@ fn new_file(schema: &str) -> String {
 
 const INLINE_DEPTH: usize = 4;
 
-const INLINE_KEYS: [&str; 2] = ["inner", "outer"];
+const INLINE_KEYS: [&str; 3] = ["inner", "outer", "workspaceLayouts"];
 
 pub fn render(
     name: &str,
@@ -1843,11 +1843,14 @@ impl ConfigStore {
                 existing =
                     existing.map(|text| align_workspace_tables(text, after.get("desks"), rename));
             }
-            if name == "settings"
-                && let Some((old, new)) = rename
+            if let Some((old, new)) = rename
                 && old != new
             {
-                existing = existing.map(|text| align_override_keys(text, old, new));
+                if name == "settings" {
+                    existing = existing.map(|text| align_override_keys(text, old, new));
+                } else if bench_file(name) {
+                    existing = existing.map(|text| align_bench_layout_keys(text, old, new));
+                }
             }
             let text = render(name, &self.schema(name), existing.as_deref(), &after)?;
             writes.push(WorkspaceWrite {
@@ -2118,17 +2121,47 @@ fn align_override_keys(text: String, old: &str, new: &str) -> String {
     } else {
         "deskDisplays"
     };
-    if let Some(displays) = doc.get_mut(spelling).and_then(Item::as_table_like_mut)
-        && let Some(key) = displays.key(old)
-    {
+    if let Some(displays) = doc.get_mut(spelling).and_then(Item::as_table_like_mut) {
+        rename_table_key(displays, old, new);
+    }
+    doc.to_string()
+}
+
+fn align_bench_layout_keys(text: String, old: &str, new: &str) -> String {
+    let Ok(mut doc) = text.parse::<DocumentMut>() else {
+        return text;
+    };
+    let rename = |profile: &mut dyn toml_edit::TableLike| {
+        if let Some(layouts) = profile
+            .get_mut("workspaceLayouts")
+            .and_then(Item::as_table_like_mut)
+        {
+            rename_table_key(layouts, old, new);
+        }
+    };
+    match doc.get_mut("profiles") {
+        Some(Item::ArrayOfTables(profiles)) => {
+            profiles.iter_mut().for_each(|profile| rename(profile))
+        }
+        Some(Item::Value(toml_edit::Value::Array(profiles))) => profiles
+            .iter_mut()
+            .filter_map(toml_edit::Value::as_inline_table_mut)
+            .for_each(|profile| rename(profile)),
+        _ => {}
+    }
+    doc.to_string()
+}
+
+fn rename_table_key(table: &mut dyn toml_edit::TableLike, old: &str, new: &str) {
+    if let Some(key) = table.key(old) {
         let renamed = toml_edit::Key::new(new)
             .with_leaf_decor(key.leaf_decor().clone())
             .with_dotted_decor(key.dotted_decor().clone());
-        if let Some(value) = displays.remove(old) {
-            displays.entry_format(&renamed).or_insert(value);
+        if let Some(value) = table.remove(old) {
+            table.remove(new);
+            table.entry_format(&renamed).or_insert(value);
         }
     }
-    doc.to_string()
 }
 
 pub const LOCATION_FILE: &str = "config-location.json";
