@@ -74,7 +74,12 @@ const key = (name: RegExp) => within(screen.getByRole("group", { name: "Keys in 
 const inspector = () => within(screen.getByRole("complementary", { name: "Inspector" }));
 const save = () => fireEvent.click(button("Save Workspace shortcuts"));
 const menuItem = (name: string | RegExp) => fireEvent.click(screen.getByRole("menuitem", { name }));
-const does = (value: string) => fireEvent.change(inspector().getByLabelText("Does"), { target: { value } });
+const does = (group: string, action: string) => {
+  fireEvent.click(inspector().getByLabelText("Does"));
+  const picker = within(screen.getByRole("dialog", { name: "Choose an action" }));
+  fireEvent.click(picker.getByRole("tab", { name: group }));
+  fireEvent.click(picker.getByRole("button", { name: action }));
+};
 
 describe("Workspace shortcuts in Leader Cuts", () => {
   beforeEach(() => resetSettings({ autosave: false }));
@@ -141,13 +146,17 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     const { saves } = backend();
     await open();
     fireEvent.click(key(/^4, Switch to Mail/));
-    does("desk:send");
+    does("Workspaces", "Send window");
     expect(key(/^4, Send window to Mail$/)).toBeVisible();
     fireEvent.change(inspector().getByLabelText("Workspace"), { target: { value: "Mail" } });
-    does("window:focus left");
+    does("Focus and move", "Focus left");
     expect(key(/^4, Focus left/)).toBeVisible();
-    does("kind:back");
+    does("Benches", "Previous Bench");
     expect(key(/^4, Previous, Previous Bench/)).toBeVisible();
+    does("Layout", "Even out sizes");
+    expect(key(/^4, Even out sizes/)).toBeVisible();
+    does("Benches", "Launch Bench");
+    does("Benches", "Previous Bench");
     save();
     await waitFor(() => expect(saves[0]?.shortcuts).toMatchObject({ workspaceLayer: { items: [{ key: "4", type: "bench" }] } }));
     expect(saves[0]?.shortcuts?.direct).not.toHaveProperty("Alt+4");
@@ -163,7 +172,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     fireEvent.click(key(/^K, free/));
     expect(screen.queryByRole("menuitem", { name: "Open app" })).not.toBeInTheDocument();
     menuItem("Workspace or window action");
-    does("run");
+    does("Open or run", "Run shell command");
     expect(button("Save Workspace shortcuts")).toBeDisabled();
     fireEvent.change(inspector().getByLabelText("Command"), { target: { value: "date" } });
     save();
@@ -241,7 +250,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     resetSettings();
     const view = await open();
     fireEvent.click(key(/^4, Switch to Mail/));
-    does("desk:back");
+    does("Workspaces", "Last Workspace");
     expect(screen.queryByRole("button", { name: "Save Workspace shortcuts" })).not.toBeInTheDocument();
     expect(saves).toHaveLength(0);
     view.unmount();
@@ -253,7 +262,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     resetSettings();
     await open();
     fireEvent.click(key(/^4, Switch to Mail/));
-    does("desk:back");
+    does("Workspaces", "Last Workspace");
     expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("changed outside Nimble");
     expect(saves).toHaveLength(0);
     expect(key(/^4, Last Workspace/)).toBeVisible();

@@ -4,19 +4,21 @@ import { Icon } from "../app/icons";
 import { keyLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import { liveWorkspaces } from "../live-workspaces/api";
-import { parseDesk, shortChord, WINDOW_COMMANDS, WINDOW_NAMES, type DeskBinding } from "../live-workspaces/keyBindings";
+import { parseDesk, shortChord, type DeskBinding } from "../live-workspaces/keyBindings";
 import type { ShortcutValue } from "../live-workspaces/tiling";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import { leader as request } from "./api";
 import { ItemSettings } from "./Inspector";
 import KeyboardMap from "./KeyboardMap";
-import { KINDS, type Kind } from "./keymap";
+import { convertItem, KINDS, kindOf, type Kind } from "./keymap";
 import MenuTree from "./MenuTree";
 import { itemsAt } from "./navigation";
 import { recordedKey } from "./triggers";
-import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader } from "./types";
+import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
+import ActionPicker from "./ActionPicker";
+import { rowOptions, workspaceActions, type ActionGroup } from "./workspaceActions";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
-import { deskCommand, DESK_ACTIONS, physicalMenuKey, shortcutName, windowCommandOf, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, type WorkspaceBinding } from "./workspaceLayerModel";
+import { deskCommand, physicalMenuKey, shortcutName, windowCommandOf, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, type WorkspaceBinding } from "./workspaceLayerModel";
 
 function editorLeader({ layer }: WorkspaceLayerEditor): Leader {
   return {
@@ -164,6 +166,22 @@ function actionValue(value: ShortcutValue): string {
   return command ? `window:${command}` : "other";
 }
 
+function actionLabel(groups: ActionGroup[], value: string): string | undefined {
+  return groups.flatMap(({ rows }) => rows.flatMap(rowOptions)).find((option) => option.value === value)?.label;
+}
+
+function kindChoice(choice: string): Kind | null {
+  return KINDS.find(({ kind }) => choice === `kind:${kind}`)?.kind ?? null;
+}
+
+function shortcutChoice({ settings, snapshot }: WorkspaceLayerEditor, choice: string, current?: ShortcutValue): ShortcutValue {
+  if (choice === "run") return { run: "" };
+  const command = choice.slice(choice.indexOf(":") + 1);
+  if (choice.startsWith("window:")) return command;
+  const desk = typeof current === "string" ? parseDesk(current) : null;
+  return deskCommand(settings, command as DeskBinding["verb"], desk?.workspace ?? snapshot?.workspaces[0]?.name ?? "", current);
+}
+
 function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; editor: WorkspaceLayerEditor }) {
   const { platform } = useHost();
   const ids = useId();
@@ -208,14 +226,12 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     setRecording(false);
     editor.rebind(chord, shortChord(recorded));
   };
+  const convertible = binding.grouped && !binding.shifted;
+  const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run" });
   const choose = (next: string) => {
-    const [type, rest] = [next.split(":")[0], next.slice(next.indexOf(":") + 1)];
-    if (type === "desk") {
-      const verb = rest as DeskBinding["verb"];
-      editor.setShortcut(chord, deskCommand(settings, verb, desk?.workspace ?? names[0] ?? "", value));
-    } else if (type === "window") editor.setShortcut(chord, rest);
-    else if (type === "run") editor.setShortcut(chord, { run: "" });
-    else if (type === "kind") editor.convert(chord, binding.key, rest as Kind);
+    const kind = kindChoice(next);
+    if (kind) editor.convert(chord, binding.key, kind);
+    else editor.setShortcut(chord, shortcutChoice(editor, next, value));
   };
 
   return (
@@ -236,21 +252,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>
-        <select id={`${ids}-does`} value={action} onChange={(event) => choose(event.target.value)}>
-          {action === "other" && <option value="other">{binding.name}</option>}
-          <optgroup label="Workspaces">
-            {DESK_ACTIONS.map(({ verb, name, named }) => <option key={verb} value={`desk:${verb}`} disabled={named && !names.length && !desk?.workspace}>{name}</option>)}
-          </optgroup>
-          <optgroup label="Windows">
-            {WINDOW_COMMANDS.map((command) => <option key={command} value={`window:${command}`}>{WINDOW_NAMES[command]}</option>)}
-          </optgroup>
-          {binding.grouped && !binding.shifted ? (
-            <optgroup label="Actions">
-              {action === "run" && <option value="run">Run shell command</option>}
-              {KINDS.map(({ kind, does }) => <option key={kind} value={`kind:${kind}`}>{does}</option>)}
-            </optgroup>
-          ) : <optgroup label="Actions"><option value="run">Run shell command</option></optgroup>}
-        </select>
+        <ActionPicker id={`${ids}-does`} value={action} label={actionLabel(groups, action) ?? binding.name} groups={groups} onChange={choose} />
       </div>
       {desk?.workspace && (
         <div className="field">
@@ -277,7 +279,15 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
 
 export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor }) {
   const { profiles } = useWorkspaces();
+  const { platform } = useHost();
   const { binding, item, itemPath, layer } = editor;
+  const groups = workspaceActions({ named: !!editor.snapshot?.workspaces.length, actions: true, run: false });
+  const chooseFor = (path: string[], current: MenuItem, next: string) => {
+    const kind = kindChoice(next);
+    if (!kind) return editor.replaceItem(path[0], shortcutChoice(editor, next));
+    const bench = current.type === "workspace" ? profiles.find(({ id }) => id === current.profileId)?.name : undefined;
+    editor.updateItem(path, current, convertItem(current, kind, platform, bench));
+  };
   return (
     <fieldset className="layer-fields" disabled={!!editor.problem}>
       {binding ? <ShortcutSettings key={binding.chord} binding={binding} editor={editor} /> : item && itemPath ? (
@@ -289,6 +299,10 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
           profiles={profiles}
           siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
           physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
+          renderDoes={itemPath.length > 1 ? undefined : (id) => {
+            const kind = `kind:${kindOf(item, platform)}`;
+            return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={(next) => chooseFor(itemPath, item, next)} />;
+          }}
           onChange={(next) => editor.updateItem(itemPath, item, next)}
           onDelete={() => editor.removeItem(itemPath)}
           onOpen={() => editor.goTo(itemPath)}

@@ -28,6 +28,17 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   "toggle-nimble": "Show or hide Nimble",
 };
 
+export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
+  previous: "In layout order", next: "In layout order", "resize shrink": "By 50 points", "resize grow": "By 50 points",
+  "choose-layout": "Opens Tiles, Accordion and Zones on the Workspace bar",
+  "cycle-layout": "Switches the whole Workspace through Tiles, Accordion and Zones",
+  "toggle-layout": "For the focused window’s group", "toggle-float": "Takes it out of the layout, or puts it back",
+  "toggle-fullscreen": "Inside the edge gaps; press again to go back", flatten: "Puts every window back in one row",
+  "bar-focus": "Arrows move, Return switches, Esc leaves",
+  "toggle-display-awake": "Press again to let the display sleep",
+  "toggle-nimble": "Built in on macOS, and works with management off",
+};
+
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";
   verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "move-all-then-switch";

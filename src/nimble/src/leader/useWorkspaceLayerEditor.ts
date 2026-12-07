@@ -285,6 +285,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     const reason = itemKeyProblem(base, key, leaderKeys, layer.items);
     if (!refuse(reason)) place(base, key, newItem(kind, key, platform));
   };
+  const replaceItem = (key: string, value: ShortcutValue) => place(without(key), key, value);
   const discard = () => {
     goTo([]);
     setSaveError(null);
@@ -300,7 +301,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     draft, autosave, saving, problem, incomplete, error, saveError, unsaved: !!draft && (!autosave || !!held),
     clipboard: canPaste ? clipboard : null, copiedShortcut: canPaste ? copiedShortcut : null,
     setAdding, setError, change, goTo, show, reset, selectShortcut, selectItem, remove, copy, paste, moveKey, moveItem, addItem, addShortcut,
-    updateItem, removeItem, rebind, convert, discard, save,
+    updateItem, removeItem, rebind, convert, replaceItem, discard, save,
     setShortcut: (chord: string, value: ShortcutValue) => change(setShortcut(settings, chord, value)),
     removeShortcut: (chord: string) => { change(setShortcut(settings, chord, null)); reset(); },
   };

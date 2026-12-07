@@ -1,0 +1,53 @@
+import type { IconName } from "../app/icons";
+import { WINDOW_HINTS, WINDOW_NAMES, type WindowCommand } from "../live-workspaces/keyBindings";
+import { KINDS, type Kind } from "./keymap";
+import { DESK_ACTIONS } from "./workspaceLayerModel";
+
+export interface ActionOption {
+  value: string;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}
+
+export interface ActionRow {
+  label: string;
+  hint: string;
+  arrows: (ActionOption & { arrow: string })[];
+}
+
+export interface ActionGroup {
+  name: string;
+  icon: IconName;
+  rows: (ActionOption | ActionRow)[];
+}
+
+const ARROWS = [["left", "←"], ["down", "↓"], ["up", "↑"], ["right", "→"]] as const;
+
+const windowOption = (command: WindowCommand): ActionOption => ({ value: `window:${command}`, label: WINDOW_NAMES[command], hint: WINDOW_HINTS[command] });
+const kindOption = (kind: Kind): ActionOption => ({ value: `kind:${kind}`, label: KINDS.find((entry) => entry.kind === kind)?.does ?? kind });
+const arrowRow = (verb: "focus" | "move" | "join", label: string, hint: string): ActionRow => ({
+  label, hint, arrows: ARROWS.map(([direction, arrow]) => ({ ...windowOption(`${verb} ${direction}`), arrow })),
+});
+
+const RUN: ActionOption = { value: "run", label: "Run shell command" };
+
+export function workspaceActions({ named, actions, run }: { named: boolean; actions: boolean; run: boolean }): ActionGroup[] {
+  return [
+    { name: "Workspaces", icon: "display", rows: DESK_ACTIONS.map((action) => ({ value: `desk:${action.verb}`, label: action.name, disabled: action.named && !named })) },
+    { name: "Focus and move", icon: "follow", rows: [
+      arrowRow("focus", "Focus", "Go to the neighbouring window"),
+      arrowRow("move", "Move", "Swap places or fill an empty zone"),
+      arrowRow("join", "Join", "Group with the neighbouring window"),
+    ] },
+    { name: "Windows", icon: "float", rows: (["previous", "next", "resize grow", "resize shrink", "toggle-float", "toggle-fullscreen", "close-others"] as const).map(windowOption) },
+    { name: "Layout", icon: "tiles", rows: (["cycle-layout", "choose-layout", "toggle-layout", "balance", "flatten"] as const).map(windowOption) },
+    { name: "Nimble", icon: "gear", rows: (["toggle-nimble", "bar-focus", "toggle-display-awake"] as const).map(windowOption) },
+    ...(actions || run ? [{ name: "Open or run", icon: "app" as const, rows: [...(actions ? (["app", "folder", "url", "cmd", "menu"] as const).map(kindOption) : []), ...(run ? [RUN] : [])] }] : []),
+    ...(actions ? [{ name: "Benches", icon: "bench" as const, rows: (["launch", "switch", "rearrange", "back", "reapply"] as const).map(kindOption) }] : []),
+  ];
+}
+
+export function rowOptions(row: ActionOption | ActionRow): ActionOption[] {
+  return "arrows" in row ? row.arrows : [row];
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import FileText from "../app/FileText";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
@@ -266,9 +266,10 @@ interface ItemProps {
   onDelete: () => void;
   onOpen: () => void;
   physicalKey?: (code: string) => string | null;
+  renderDoes?: (id: string) => ReactNode;
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey }: ItemProps) {
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes }: ItemProps) {
   const { platform, wayland } = useHost();
   const ids = useId();
   const [listening, setListening] = useState(false);
@@ -315,9 +316,9 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>
-        <select id={`${ids}-does`} value={kind} onChange={(e) => onChange(convertItem(item, e.target.value as Kind, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined))}>
+        {renderDoes ? renderDoes(`${ids}-does`) : <select id={`${ids}-does`} value={kind} onChange={(e) => onChange(convertItem(item, e.target.value as Kind, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined))}>
           {KINDS.map(({ kind: value, does }) => <option key={value} value={value}>{does}</option>)}
-        </select>
+        </select>}
       </div>
       {item.type === "action" && (
         <>
