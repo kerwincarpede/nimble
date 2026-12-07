@@ -86,8 +86,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  if (!['linux', 'win32'].includes(process.platform)) {
-    throw new Error('The desktop tests run on Linux X11 and Windows.');
+  if (!['linux', 'win32', 'darwin'].includes(process.platform)) {
+    throw new Error('The desktop tests run on Linux X11, Windows and macOS.');
   }
   rmSync(report, { recursive: true, force: true });
   await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);

@@ -1,12 +1,15 @@
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn main() {
-    eprintln!("The desktop tests run on Linux X11 and Windows.");
+    eprintln!("The desktop tests run on Linux X11, Windows and macOS.");
     std::process::exit(1);
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod cases;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(target_os = "macos")]
+#[path = "macos_cases.rs"]
+mod cases;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod session;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
@@ -14,13 +17,16 @@ mod system;
 #[cfg(target_os = "linux")]
 #[path = "x11.rs"]
 mod system;
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod system;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() {
     std::process::exit(runner::run());
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod runner {
     use std::{
         fs,
@@ -33,6 +39,9 @@ mod runner {
 
     use crate::{cases::CASES, session, system::System};
 
+    #[cfg(target_os = "macos")]
+    const CASE_LIMIT: Duration = Duration::from_secs(75);
+    #[cfg(not(target_os = "macos"))]
     const CASE_LIMIT: Duration = Duration::from_secs(30);
     const NOT_RUN: &str = "Not run, because an earlier case ran out of time.";
 

@@ -17,13 +17,19 @@ const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);
 const STALE_ATTEMPTS: usize = 5;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const STALE_RUN: &str = "The configuration changed. Reload the benches before activating.";
 const STALE_SAVE: &str = "The configuration changed outside Nimble. Reload it before saving.";
 const REFUSED: &str = "Nimble answered: ";
 #[cfg(target_os = "linux")]
 const TEST_APP: &str = "nimble-test-windows";
+#[cfg(target_os = "macos")]
+pub const TEST_BUNDLE_A: &str = "com.kerwincarpede.nimble.test-windows";
+#[cfg(target_os = "macos")]
+pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 
@@ -38,6 +44,7 @@ pub struct Frame {
     pub height: i32,
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Frame {
     pub fn near(self, other: Self, tolerance: u32) -> bool {
         self.x.abs_diff(other.x) <= tolerance
@@ -50,12 +57,15 @@ impl Frame {
 pub struct Image {
     pub width: u32,
     pub height: u32,
+    pub scale: u32,
     pub rgb: Vec<u8>,
 }
 
 impl Image {
     pub fn pixel(&self, x: i32, y: i32) -> Option<[u8; 3]> {
-        let (x, y) = (u32::try_from(x).ok()?, u32::try_from(y).ok()?);
+        let scale = self.scale.max(1);
+        let x = u32::try_from(x).ok()?.checked_mul(scale)?;
+        let y = u32::try_from(y).ok()?.checked_mul(scale)?;
         if x >= self.width || y >= self.height {
             return None;
         }
@@ -112,6 +122,66 @@ fn test_app_id() -> Value {
     json!({ "kind": "desktopId", "id": TEST_APP })
 }
 
+#[cfg(target_os = "macos")]
+fn build_macos_bundle(home: &Path, name: &str, bundle_id: &str) -> Result<PathBuf, String> {
+    let app_dir = home.join("Apps").join(format!("{name}.app"));
+    let macos_dir = app_dir.join("Contents").join("MacOS");
+    fs::create_dir_all(&macos_dir).map_err(|error| error.to_string())?;
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleExecutable</key><string>test-windows</string>\n<key>CFBundleIdentifier</key><string>{bundle_id}</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>1.0</string>\n<key>CFBundleVersion</key><string>1</string>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n"
+    );
+    fs::write(app_dir.join("Contents").join("Info.plist"), plist)
+        .map_err(|error| error.to_string())?;
+    let binary = macos_dir.join("test-windows");
+    if !binary.exists() {
+        fs::copy(test_app_path(), &binary).map_err(|error| error.to_string())?;
+    }
+    Ok(binary)
+}
+
+#[cfg(target_os = "macos")]
+pub fn report_folder() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .expect("the repository root");
+    root.join(".playwright-mcp").join("desktop-tests")
+}
+
+#[cfg(target_os = "macos")]
+pub fn allocate_home() -> Result<PathBuf, String> {
+    let home = tempfile::Builder::new()
+        .prefix("n-")
+        .tempdir_in("/tmp")
+        .map_err(|error| error.to_string())?
+        .keep();
+    lock(&HOMES).push(home.clone());
+    Ok(home)
+}
+
+#[cfg(target_os = "macos")]
+pub fn nimble_cli(home: &Path, args: &[&str]) -> Result<Value, String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_nimble"))
+        .args(args)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .output()
+        .map_err(|error| format!("Could not run nimble {}: {error}", args.join(" ")))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if !output.status.success() {
+        return Err(format!(
+            "nimble {} failed ({}): {stderr} {stdout}",
+            args.join(" "),
+            output.status
+        ));
+    }
+    if stdout.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(&stdout).map_err(|error| format!("Invalid CLI JSON ({error}): {stdout}"))
+}
+
 fn remove_homes() -> Vec<String> {
     let deadline = Instant::now() + REMOVE_WAIT;
     std::mem::take(&mut *lock(&HOMES))
@@ -139,6 +209,7 @@ fn remove_homes() -> Vec<String> {
         .collect()
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn write_configuration(home: &Path) -> std::io::Result<()> {
     let folder = home.join(".config").join("nimble");
     fs::create_dir_all(&folder)?;
@@ -256,6 +327,7 @@ pub struct Nimble {
 }
 
 impl Nimble {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
         let home = tempfile::Builder::new()
             .prefix("nimble-desktop-home-")
@@ -293,6 +365,12 @@ impl Nimble {
                 .env("GIO_LAUNCHED_DESKTOP_FILE", entry);
             command
         };
+        #[cfg(target_os = "macos")]
+        let mut command = Command::new(build_macos_bundle(
+            &self.home,
+            "TestWindowsA",
+            TEST_BUNDLE_A,
+        )?);
         command.arg(count.to_string());
         isolate(&mut command, &self.home);
         let (pid, output) = start("The test app", command)?;
@@ -332,6 +410,7 @@ impl Nimble {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn revision(&mut self) -> Result<Value, String> {
         Ok(self.request(&json!({ "kind": "load" }))?["revision"].take())
     }
@@ -350,6 +429,7 @@ impl Nimble {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn run_bench(&mut self, kind: &str) -> Result<Value, String> {
         self.request_with_revision(json!({ "kind": kind, "profileId": BENCH }), STALE_RUN)?;
         let mut run = Value::Null;
@@ -360,6 +440,7 @@ impl Nimble {
         Ok(run)
     }
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn save_bench(&mut self) -> Result<SavedBench, String> {
         let displays = self.request(&json!({ "kind": "displays" }))?;
         let display = displays["displays"]
@@ -417,8 +498,77 @@ impl Nimble {
             ],
         })
     }
+
+    #[cfg(target_os = "macos")]
+    pub fn start_in(home: PathBuf) -> Result<Self, String> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
+        isolate(&mut command, &home);
+        command.env(test_build::PROBE_VAR, "1");
+        let (pid, output) = start("Nimble", command)?;
+        let mut nimble = Self {
+            pid,
+            output: BufReader::new(output),
+            home,
+        };
+        nimble.reply()?;
+        Ok(nimble)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
+        nimble_cli(&self.home, args)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn force_quit(self) -> Result<PathBuf, String> {
+        let home = self.home;
+        let mut open = lock(&OPEN);
+        if let Some(pos) = open.iter().position(|(_, child)| child.id() == self.pid) {
+            let (_, mut child) = open.remove(pos);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        Ok(home)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn open_app(
+        &self,
+        system: &System,
+        bundle_name: &str,
+        bundle_id: &str,
+        prefix: &str,
+        count: usize,
+    ) -> Result<TestWindows, String> {
+        let binary = build_macos_bundle(&self.home, bundle_name, bundle_id)?;
+        let mut command = Command::new(binary);
+        command
+            .arg(count.to_string())
+            .env("NIMBLE_TEST_WINDOW_PREFIX", prefix);
+        isolate(&mut command, &self.home);
+        let (pid, output) = start("The test app", command)?;
+        for number in 1..=count {
+            let expected = format!("{prefix} {number}");
+            wait_until(&format!("{expected} is open"), || {
+                system.frame(&expected).map(|frame| frame.is_some())
+            })?;
+        }
+        Ok(TestWindows {
+            pid,
+            _output: output,
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn save_config(&mut self, profiles: Value) -> Result<Value, String> {
+        self.request_with_revision(
+            json!({ "kind": "save", "config": { "profiles": profiles } }),
+            STALE_SAVE,
+        )
+    }
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub struct SavedBench {
     pub revision: Value,
     pub frames: [Frame; 2],

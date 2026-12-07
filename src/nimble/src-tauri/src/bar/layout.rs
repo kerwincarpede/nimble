@@ -540,4 +540,44 @@ mod tests {
         let rail = geometry(Layout::RailLeft, MACBOOK, MACBOOK, 38.0, 982.0).frame;
         assert_eq!(bench_frame(rail, Layout::RailLeft, None), rail);
     }
+
+    #[test]
+    fn simulated_notched_display_reserves_notch_and_centres_wing_around_camera() {
+        let visible = frame(0.0, 70.0, 1512.0, 874.0);
+        let full_bar = geometry(Layout::Full, MACBOOK, visible, 38.0, 982.0);
+        assert_eq!(full_bar.frame.height, 38.0);
+        assert_eq!(full_bar.reservation.top, Some(38));
+
+        let work_area = Rect {
+            x: 0,
+            y: 38,
+            width: 1512,
+            height: 874,
+        };
+        assert_eq!(reserve(work_area, &full_bar.reservation), work_area);
+        let raw_area = Rect {
+            x: 0,
+            y: 0,
+            width: 1512,
+            height: 912,
+        };
+        assert_eq!(
+            reserve(raw_area, &full_bar.reservation),
+            Rect {
+                x: 0,
+                y: 38,
+                width: 1512,
+                height: 874,
+            }
+        );
+
+        let limit = centre_wing_limit(full_bar.frame, visible, 12.0);
+        let fitted = fit_wing(limit, 520.0);
+        assert_eq!(fitted.width, 520.0);
+        assert_eq!(fitted.x + fitted.width / 2.0, MACBOOK.width / 2.0 + 12.0);
+
+        let tab = geometry(Layout::NotchTab, MACBOOK, visible, 38.0, 982.0);
+        assert_eq!(tab.frame.height, CAPSULE_ROW);
+        assert_eq!(tab.reservation.top, None);
+    }
 }

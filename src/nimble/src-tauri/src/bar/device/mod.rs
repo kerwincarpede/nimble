@@ -73,6 +73,11 @@ pub(crate) fn device_reading(window: tauri::WebviewWindow) -> Result<Snapshot, S
     platform::with_bar(&window, |app| Ok(platform::current(app)))
 }
 
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_reading(app: &tauri::AppHandle) -> Snapshot {
+    platform::current(app)
+}
+
 #[tauri::command]
 pub(crate) async fn set_volume(
     window: tauri::WebviewWindow,

@@ -2292,6 +2292,42 @@ pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
     Some(registry.snapshot(label, &panel.display))
 }
 
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
+    let state = app.state::<State>();
+    let registry = state.registry.lock().unwrap();
+    let panels: Vec<_> = registry
+        .panels
+        .iter()
+        .map(|(label, panel)| {
+            serde_json::json!({
+                "label": label,
+                "displayId": panel.display.id,
+                "primary": panel.display.primary,
+                "layout": panel.display.layout,
+                "shown": panel.shown,
+                "panel": registry.details.get(label).map(|detail| detail.id),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "visible": VISIBLE.load(Ordering::Relaxed),
+        "panels": panels,
+    })
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
+    let state = app.state::<State>();
+    let registry = state.registry.lock().unwrap();
+    registry
+        .panels
+        .iter()
+        .find(|(_, panel)| panel.display.primary && panel.shown)
+        .or_else(|| registry.panels.iter().find(|(_, panel)| panel.shown))
+        .map(|(label, _)| label.clone())
+}
+
 fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
     forget_detail(app, label);
     app.state::<State>()

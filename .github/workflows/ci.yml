@@ -214,6 +214,100 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: npm run tauri -- build --no-bundle --target aarch64-apple-darwin
 
+      - name: Verify release build rejects simulated-keys
+        if: ${{ inputs.release_id == '' }}
+        run: |
+          if cargo check --manifest-path src-tauri/Cargo.toml --release --features simulated-keys; then
+            echo "Release build unexpectedly accepted simulated-keys." >&2
+            exit 1
+          fi
+
+      - name: Save branch binary for macOS comparison
+        if: ${{ inputs.release_id == '' }}
+        working-directory: .
+        run: |
+          mkdir -p "${{ runner.temp }}/nimble-branch"
+          cp "src/nimble/src-tauri/target/aarch64-apple-darwin/release/nimble" \
+            "${{ runner.temp }}/nimble-branch/nimble"
+          chmod +x "${{ runner.temp }}/nimble-branch/nimble"
+
+      - name: Grant macOS runner permissions for test build
+        if: ${{ inputs.release_id == '' }}
+        working-directory: .
+        run: |
+          python3 .github/scripts/macos_tcc.py \
+            --client "$PWD/src/nimble/src-tauri/target/debug/nimble" \
+            --client "${{ runner.temp }}/nimble-branch/nimble"
+
+      - name: Run macOS regression suite
+        if: ${{ inputs.release_id == '' }}
+        run: npm run test:desktop
+
+      - name: Resolve base commit for macOS comparison
+        id: base
+        if: ${{ inputs.release_id == '' }}
+        working-directory: .
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            sha="${{ github.event.pull_request.base.sha }}"
+          else
+            git fetch --no-tags --depth=1 origin main
+            sha="$(git rev-parse origin/main)"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache macOS base build
+        id: base-cache
+        if: ${{ inputs.release_id == '' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nimble-base
+          key: nimble-macos-base-${{ steps.base.outputs.sha }}
+
+      - name: Build macOS base app on cache miss
+        if: ${{ inputs.release_id == '' && steps.base-cache.outputs.cache-hit != 'true' }}
+        working-directory: .
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ steps.base.outputs.sha }}"
+          rm -rf "${{ runner.temp }}/nimble-base-src" "${{ runner.temp }}/nimble-base"
+          git worktree add --detach "${{ runner.temp }}/nimble-base-src" "${{ steps.base.outputs.sha }}"
+          trap 'git worktree remove --force "${{ runner.temp }}/nimble-base-src" || true' EXIT
+          (
+            cd "${{ runner.temp }}/nimble-base-src"
+            npm ci
+            cd src/nimble
+            npm run tauri -- build --no-bundle --target aarch64-apple-darwin
+          )
+          mkdir -p "${{ runner.temp }}/nimble-base"
+          cp "${{ github.workspace }}/src/nimble/src-tauri/target/aarch64-apple-darwin/release/nimble" \
+            "${{ runner.temp }}/nimble-base/nimble"
+          chmod +x "${{ runner.temp }}/nimble-base/nimble"
+
+      - name: Time interleaved Workspace switches and capture comparison screenshots
+        if: ${{ inputs.release_id == '' }}
+        working-directory: .
+        run: |
+          python3 .github/scripts/macos_tcc.py \
+            --client "${{ runner.temp }}/nimble-base/nimble"
+          python3 .github/scripts/macos_regression.py \
+            --base-bin "${{ runner.temp }}/nimble-base/nimble" \
+            --branch-bin "${{ runner.temp }}/nimble-branch/nimble" \
+            --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
+            --output "$PWD/.playwright-mcp/desktop-tests"
+
+      - name: Upload macOS regression report and screenshots
+        if: ${{ !cancelled() && inputs.release_id == '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-regression-report
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   installers:
     if: inputs.release_id != ''
     permissions:

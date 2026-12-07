@@ -50,6 +50,11 @@ unsafe extern "C" {
 }
 
 const ALREADY_REGISTERED: i32 = -25209;
+const MODIFIER_STATE: i32 = if cfg!(feature = "simulated-keys") {
+    0
+} else {
+    1
+};
 const GEOMETRY: *mut c_void = ptr::null_mut();
 const LIFECYCLE: *mut c_void = ptr::without_provenance_mut(1);
 const DESTROYED: *mut c_void = ptr::without_provenance_mut(2);
@@ -276,7 +281,7 @@ fn run(wanted: &dyn Fn() -> bool) {
         if down {
             dragging |= crate::manager::track_drag(moved);
             if dragging {
-                let modifiers = unsafe { CGEventSourceFlagsState(1) };
+                let modifiers = unsafe { CGEventSourceFlagsState(MODIFIER_STATE) };
                 drag_modifiers = Some(modifiers);
                 if let Some(held) = crate::manager::zone_key_held(modifiers) {
                     previewed_zones |= held;
@@ -284,11 +289,9 @@ fn run(wanted: &dyn Fn() -> bool) {
                 }
             }
         } else if std::mem::take(&mut dragging) {
-            // Use the keys held while the button was down: sampling after the
-            // release misses a modifier let go at the same moment.
             let modifiers = drag_modifiers
                 .take()
-                .unwrap_or_else(|| unsafe { CGEventSourceFlagsState(1) });
+                .unwrap_or_else(|| unsafe { CGEventSourceFlagsState(MODIFIER_STATE) });
             crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
             crate::dropzone::follow(None);
             settling.drop_recorded(Instant::now());
