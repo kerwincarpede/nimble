@@ -121,7 +121,7 @@ On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the 
 
 ### Desktop tests
 
-The desktop tests open real windows and check that a test build of Nimble captures, places, focuses and highlights them, skips minimised ones, and opens a tap leader from simulated keys. They are apart from `cargo test`, which needs no display, and CI does not run them. Run them on Linux or Windows with one command, from `src/nimble/`:
+The desktop tests open real windows and check that a test build of Nimble captures, places, focuses and highlights them, skips minimised ones, and opens a tap leader from simulated keys. They are apart from `cargo test`, which needs no display; pull request CI runs them in their own Ubuntu 24.04 and Windows jobs, and release runs skip them. Run them locally on Linux or Windows with one command, from `src/nimble/`:
 
 ```sh
 npm run test:desktop
@@ -164,6 +164,7 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 | Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
 | Rust tests | Windows | `cargo test`, so code behind `#[cfg(windows)]` is tested as well as built |
 | Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests; release runs call `installers.yml` instead |
+| Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
 | macOS (Rust tests and build) | macOS (Apple silicon) | `cargo test`, so code behind `#[cfg(target_os = "macos")]` is tested as well as built, then links the app without bundling on pull requests. One job, so each run takes one of the five macOS runners GitHub allows an account at a time |
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
