@@ -78,7 +78,7 @@ describe("SystemPanel across platforms", () => {
     expect(screen.getByRole("img", { name: "Core 1: 40%" })).toBeInTheDocument();
     const taskManager = screen.getByRole("button", { name: "Open Task Manager" });
     fireEvent.click(taskManager);
-    await waitFor(() => expect(calls).toContainEqual({ cmd: "open_activity_monitor", payload: undefined }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "open_activity_monitor", payload: {} }));
     unmount();
 
     renderPanel(host, windowsReading, "memory");

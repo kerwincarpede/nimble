@@ -362,9 +362,9 @@ mod tests {
         sampler.set_visible(true);
         sampler.set_detail_open(true);
 
-        sampler.sample(Duration::from_secs(0), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(0), |open| reader.read(open));
         std::thread::sleep(Duration::from_millis(200));
-        sampler.sample(Duration::from_secs(2), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(2), |open| reader.read(open));
 
         let reading = sampler.current(Duration::from_secs(2));
         let memory = reading.memory.expect("memory reading");
@@ -399,7 +399,7 @@ mod tests {
         sampler.set_visible(false);
         assert!(
             sampler
-                .sample(Duration::from_secs(4), |_| panic!("sampler is hidden"))
+                .sample_measurement(Duration::from_secs(4), |_| panic!("sampler is hidden"))
                 .is_none()
         );
     }
@@ -464,9 +464,9 @@ mod tests {
         sampler.set_visible(true);
         sampler.set_detail_open(true);
 
-        sampler.sample(Duration::from_secs(0), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(0), |open| reader.read(open));
         std::thread::sleep(Duration::from_secs(2));
-        sampler.sample(Duration::from_secs(2), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(2), |open| reader.read(open));
 
         let reading = sampler.current(Duration::from_secs(2));
         println!("nimble cpu: {:?}%", reading.cpu_percent);

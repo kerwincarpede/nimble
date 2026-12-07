@@ -19,7 +19,7 @@ pub(super) struct CpuTicks {
     pub idle: u32,
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CpuTicks64 {
     pub busy: u64,
@@ -36,7 +36,7 @@ pub(super) struct CpuLoads {
 pub(super) enum CpuSample {
     #[cfg(any(test, target_os = "macos"))]
     Ticks32(Vec<CpuTicks>),
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
     Ticks64(Vec<CpuTicks64>),
     #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     Loads(CpuLoads),
@@ -45,7 +45,7 @@ pub(super) enum CpuSample {
 enum CpuBaseline {
     #[cfg(any(test, target_os = "macos"))]
     Ticks32(Vec<CpuTicks>),
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
     Ticks64(Vec<CpuTicks64>),
     #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     External,
@@ -506,10 +506,15 @@ impl Sampler {
         }
     }
 
-    pub(super) fn sample<S: Into<Measurement>>(
+    #[cfg(test)]
+    fn sample(&self, now: Duration, read: impl FnOnce(bool) -> Sample) -> Option<Changes> {
+        self.sample_measurement(now, |open| read(open).into())
+    }
+
+    pub(super) fn sample_measurement(
         &self,
         now: Duration,
-        read: impl FnOnce(bool) -> S,
+        read: impl FnOnce(bool) -> Measurement,
     ) -> Option<Changes> {
         let (session, detail_session, detail_open) = {
             let mut state = self.state.lock().unwrap();
@@ -519,7 +524,7 @@ impl Sampler {
             state.next_sample = now + INTERVAL;
             (state.session, state.detail_session, state.detail_open)
         };
-        let mut sample = read(detail_open).into();
+        let mut sample = read(detail_open);
         let mut state = self.state.lock().unwrap();
         if state.session != session {
             return None;
@@ -545,7 +550,7 @@ impl Sampler {
     pub(super) fn run(&self, mut read: impl FnMut(bool) -> Measurement, publish: impl Fn(Changes)) {
         loop {
             self.wait_until_due();
-            if let Some(changes) = self.sample(super::now(), &mut read) {
+            if let Some(changes) = self.sample_measurement(super::now(), &mut read) {
                 publish(changes);
             }
         }
@@ -1000,7 +1005,7 @@ mod tests {
         sampler.set_detail_open(true);
         let tick = |busy, idle| CpuTicks64 { busy, idle };
         let memory = memory_reading(4_000, 10_000).unwrap();
-        sampler.sample(at(0), |_| Measurement {
+        sampler.sample_measurement(at(0), |_| Measurement {
             cpu: Some(CpuSample::Ticks64(vec![tick(100, 100), tick(50, 150)])),
             memory: Some(MemorySample::Reading(memory)),
             detail: Some(DetailMeasurement {
@@ -1010,7 +1015,7 @@ mod tests {
         });
         assert_eq!(sampler.current(at(0)).cpu_percent, None);
 
-        sampler.sample(at(2), |_| Measurement {
+        sampler.sample_measurement(at(2), |_| Measurement {
             cpu: Some(CpuSample::Ticks64(vec![tick(180, 120), tick(70, 230)])),
             memory: Some(MemorySample::Reading(memory)),
             detail: Some(DetailMeasurement {
@@ -1040,22 +1045,22 @@ mod tests {
             ..Measurement::default()
         };
 
-        sampler.sample(at(0), |_| loads(Some(99), vec![Some(99), Some(99)]));
+        sampler.sample_measurement(at(0), |_| loads(Some(99), vec![Some(99), Some(99)]));
         assert_eq!(sampler.current(at(0)).cpu_percent, None);
         assert!(sampler.current(at(0)).detail.unwrap().core_load.is_empty());
 
-        sampler.sample(at(2), |_| loads(Some(35), vec![Some(50), Some(20)]));
+        sampler.sample_measurement(at(2), |_| loads(Some(35), vec![Some(50), Some(20)]));
         let reading = sampler.current(at(2));
         assert_eq!(reading.cpu_percent, Some(35));
         assert_eq!(reading.detail.unwrap().core_load, [Some(50), Some(20)]);
 
         sampler.set_visible(false);
         sampler.set_visible(true);
-        sampler.sample(at(4), |_| loads(Some(88), vec![Some(88), Some(88)]));
+        sampler.sample_measurement(at(4), |_| loads(Some(88), vec![Some(88), Some(88)]));
         assert_eq!(sampler.current(at(4)).cpu_percent, Some(35));
         assert!(sampler.current(at(4)).detail.unwrap().core_load.is_empty());
 
-        sampler.sample(at(6), |_| loads(Some(15), vec![Some(10), Some(20)]));
+        sampler.sample_measurement(at(6), |_| loads(Some(15), vec![Some(10), Some(20)]));
         let reading = sampler.current(at(6));
         assert_eq!(reading.cpu_percent, Some(15));
         assert_eq!(reading.detail.unwrap().core_load, [Some(10), Some(20)]);

@@ -123,7 +123,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
             <span key={key} data-part={tone} style={{ width: `${100 * breakdown[key] / memory.totalBytes}%` }} />
           ))}
           {!isMac && memory && !breakdown && (
-            <span data-part="apps" style={{ width: `${Math.max(0, Math.min(100, 100 * memory.usedBytes / memory.totalBytes))}%` }} />
+            <span data-part="apps" style={{ width: `${Math.max(0, Math.min(100, memory.totalBytes > 0 ? 100 * memory.usedBytes / memory.totalBytes : 0))}%` }} />
           )}
         </div>
       )}

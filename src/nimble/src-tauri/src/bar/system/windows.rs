@@ -4,6 +4,9 @@ use std::mem::size_of;
 use std::ptr;
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -375,6 +378,8 @@ fn process_sample() -> Option<NamedProcessSample> {
 }
 
 pub(super) fn open_system_monitor() -> Result<(), String> {
+    let com_initialized =
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
     let instance = unsafe {
         ShellExecuteW(
             None,
@@ -385,6 +390,9 @@ pub(super) fn open_system_monitor() -> Result<(), String> {
             SW_SHOWNORMAL,
         )
     };
+    if com_initialized {
+        unsafe { CoUninitialize() };
+    }
     if instance.0.addr() > 32 {
         Ok(())
     } else {
