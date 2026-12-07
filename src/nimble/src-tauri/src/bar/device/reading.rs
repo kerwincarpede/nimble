@@ -17,6 +17,7 @@ pub(super) enum Refresh {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(in crate::bar) struct Interests {
     pub clock: bool,
     pub battery: bool,
@@ -80,6 +81,7 @@ impl Changes {
         self.clock || self.battery || self.volume || self.detail || self.display_awake
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn affects(&self, interests: Interests, panel_open: bool) -> bool {
         self.display_awake
             || (panel_open && self.any())

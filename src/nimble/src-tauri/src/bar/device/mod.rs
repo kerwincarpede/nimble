@@ -1,24 +1,38 @@
 #[cfg(target_os = "macos")]
 mod audio;
-#[cfg(any(test, target_os = "macos"))]
 mod awake;
 #[cfg(target_os = "macos")]
 mod clock;
+#[cfg(not(target_os = "macos"))]
+mod desktop;
 mod history;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(all(test, not(target_os = "macos")))]
+mod live_test;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 mod power;
-#[cfg(any(test, target_os = "macos"))]
 mod reading;
-
-#[cfg(not(target_os = "macos"))]
-const UNSUPPORTED: &str = "Sound controls are only available on macOS.";
-
 mod reading_types;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "windows")]
+use self::windows as native;
+#[cfg(not(target_os = "macos"))]
+use desktop as platform;
+#[cfg(target_os = "linux")]
+use linux as native;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
 pub(super) use reading_types::Snapshot;
 use reading_types::{BatteryHealth, OutputChoice};
 
+#[cfg(not(target_os = "macos"))]
+pub(super) use desktop::{bar_closed, start};
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use macos::deliver_current;
 #[cfg(target_os = "macos")]
@@ -28,15 +42,9 @@ pub(super) use reading::{Changes, Interests};
 
 pub(crate) const DISPLAY_AWAKE_UNSUPPORTED: &str = "Keeping the display awake requires macOS.";
 
-#[cfg(unix)]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn toggle_display_awake(app: &tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return macos::toggle_display_awake(app).map_err(|error| error.to_string());
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        Err(DISPLAY_AWAKE_UNSUPPORTED.into())
-    }
+    platform::toggle_display_awake(app).map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -45,37 +53,24 @@ pub(crate) fn set_awake_stop_chord(app: &tauri::AppHandle, chord: Option<String>
 }
 
 pub(crate) fn shutdown(app: &tauri::AppHandle) {
-    #[cfg(target_os = "macos")]
-    macos::shutdown(app);
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    platform::shutdown(app);
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn set_display_awake(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
     if enabled {
         return Err("The Workspace bar can only turn display awake off.".into());
     }
-    #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |app| {
-        macos::stop_display_awake(app).map_err(|error| error.to_string())
-    });
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        Err(DISPLAY_AWAKE_UNSUPPORTED.into())
-    }
+    platform::with_bar(&window, |app| {
+        platform::stop_display_awake(app).map_err(|error| error.to_string())
+    })
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn device_reading(window: tauri::WebviewWindow) -> Result<Snapshot, String> {
-    #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |app| Ok(macos::current(app)));
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        Ok(Snapshot::default())
-    }
+    platform::with_bar(&window, |app| Ok(platform::current(app)))
 }
 
 #[tauri::command]
@@ -84,16 +79,10 @@ pub(crate) async fn set_volume(
     output_id: u32,
     percent: u8,
 ) -> Result<Snapshot, String> {
-    #[cfg(target_os = "macos")]
-    return macos::change_audio(&window, output_id, move |reader| {
+    platform::change_audio(&window, output_id, move |reader| {
         reading::set_volume(reader, percent)
     })
-    .await;
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, output_id, percent);
-        Err(UNSUPPORTED.into())
-    }
+    .await
 }
 
 #[tauri::command]
@@ -102,65 +91,51 @@ pub(crate) async fn set_muted(
     output_id: u32,
     muted: bool,
 ) -> Result<Snapshot, String> {
-    #[cfg(target_os = "macos")]
-    return macos::change_audio(&window, output_id, move |reader| {
+    platform::change_audio(&window, output_id, move |reader| {
         use reading::Reader as _;
         reader.set_muted(muted)
     })
-    .await;
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, output_id, muted);
-        Err(UNSUPPORTED.into())
-    }
+    .await
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn audio_outputs(window: tauri::WebviewWindow) -> Result<Vec<OutputChoice>, String> {
     #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |_| Ok(audio::outputs()));
+    let outputs = audio::outputs;
     #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        Err(UNSUPPORTED.into())
-    }
+    let outputs = native::outputs;
+    platform::with_bar(&window, |_| Ok(outputs()))
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn set_audio_output(window: tauri::WebviewWindow, output_id: u32) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |_| {
-        audio::set_default_output(output_id).map_err(|error| error.to_string())
-    });
+    let choose = audio::set_default_output;
     #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, output_id);
-        Err(UNSUPPORTED.into())
-    }
+    let choose = native::choose_output;
+    platform::with_bar(&window, |_| {
+        choose(output_id).map_err(|error| error.to_string())
+    })
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn battery_history(
     window: tauri::WebviewWindow,
 ) -> Result<Vec<history::BatterySample>, String> {
-    #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |app| Ok(macos::battery_history(app)));
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        Ok(Vec::new())
-    }
+    platform::with_bar(&window, |app| Ok(platform::battery_history(app)))
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "macos", tauri::command)]
+#[cfg_attr(not(target_os = "macos"), tauri::command(async))]
 pub(crate) fn battery_health(
     window: tauri::WebviewWindow,
 ) -> Result<Option<BatteryHealth>, String> {
     #[cfg(target_os = "macos")]
-    return macos::with_bar(&window, |_| Ok(power::battery_health()));
+    let health = power::battery_health;
     #[cfg(not(target_os = "macos"))]
-    {
-        let _ = window;
-        Ok(None)
-    }
+    let health = native::battery_health;
+    platform::with_bar(&window, |_| Ok(health()))
 }

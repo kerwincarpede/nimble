@@ -23,9 +23,7 @@ pub(crate) mod tooltip;
 mod wing;
 
 use serde::Serialize;
-#[cfg(target_os = "macos")]
-use tauri::Manager;
-use tauri::{AppHandle, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -188,7 +186,10 @@ pub(crate) fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     macos::start(app);
     #[cfg(not(target_os = "macos"))]
-    system::start(app);
+    {
+        system::start(app);
+        device::start(app);
+    }
 }
 
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -198,7 +199,9 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
         macos::on_close(window.app_handle(), window.label());
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (window, event);
+    if matches!(event, WindowEvent::Destroyed) {
+        device::bar_closed(window.app_handle(), window.label());
+    }
 }
 
 pub(crate) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
