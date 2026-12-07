@@ -124,6 +124,19 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(screen.queryByText(/The Workspace key is off/)).not.toBeInTheDocument();
   });
 
+  it("highlights the held keys on the map while the Workspace key is on", async () => {
+    backend();
+    await open();
+    const lit = () => [...document.querySelectorAll(".kk.leadk .kk-l")].map((cap) => cap.textContent);
+    expect(lit()).toEqual(["⌥", "⌥"]);
+    fireEvent.click(screen.getByRole("radio", { name: /⇧/ }));
+    expect(lit()).toEqual(["⇧", "⇧", "⌥", "⌥"]);
+    fireEvent.click(button("Workspace key"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Workspace key" }), { target: { value: "disabled" } });
+    fireEvent.click(button("Done"));
+    expect(lit()).toEqual([]);
+  });
+
   it("changes what a Workspace key does, up to an ordinary action", async () => {
     const { saves } = backend();
     await open();

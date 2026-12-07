@@ -26,6 +26,8 @@ function editorLeader({ layer }: WorkspaceLayerEditor): Leader {
   };
 }
 
+const MODIFIER_CODES = { Alt: ["AltLeft", "AltRight"], Control: ["ControlLeft", "ControlRight"], Super: ["MetaLeft", "MetaRight"] };
+
 function stopRecording() {
   void liveWorkspaces({ kind: "recordKeys", recording: false }).catch(() => {});
   void request({ kind: "recordTrigger", enabled: false }).catch(() => {});
@@ -64,6 +66,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
         direction={editor.direction}
         direct={new Map(editor.board.map(({ key, label, name }) => [key, { label, name }]))}
         directOnly={shifted}
+        heldCodes={layer.enabled ? [...MODIFIER_CODES[layer.modifier], ...(shifted ? ["ShiftLeft", "ShiftRight"] : [])] : []}
         allowAdd={!problem}
         tools={
           <div className="row layer-controls">

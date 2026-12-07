@@ -62,6 +62,7 @@ interface Props {
   copied?: Copied | null;
   allowAdd?: boolean;
   tools?: ReactNode;
+  heldCodes?: readonly string[];
 }
 
 const DRAG_START = 6;
@@ -99,7 +100,7 @@ function sized(slot: Slot | undefined, cap: string): string {
   return `${slot.w > 1.5 ? " wide" : ""}${slot.h < 1 ? " short" : ""}${tight(cap, slot.w)}`;
 }
 
-export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, onAddDirect, directOnly = false, copied, allowAdd = true, tools }: Props) {
+export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, onAddDirect, directOnly = false, copied, allowAdd = true, tools, heldCodes = [] }: Props) {
   const { platform } = useHost();
   const level = itemsAt(leader.items, path) ?? [];
   const hyperRoot = leader.trigger.mode === "hyper" && !path.length;
@@ -119,6 +120,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
     const text = `${mods ? `${mods} ` : ""}${me ? "Leader" : other.name}`;
     marks.set(code, [...(marks.get(code) ?? []), { leader: other, me, text }]);
   }
+  for (const code of heldCodes) marks.set(code, [{ leader, me: true, text: "Leader" }, ...(marks.get(code) ?? [])]);
   const held: Copied | null = copied ?? (clipboard && { label: labelOf(clipboard), kind: kindOf(clipboard, platform) });
   const kinds = [...(direct ? [DIRECT_KIND] : []), ...KINDS];
   const [only, setOnly] = useState<MapKind | null>(null);
