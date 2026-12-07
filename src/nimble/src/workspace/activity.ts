@@ -12,9 +12,13 @@ export function when(at: number, now = Date.now()): string {
 
 export function activityText(entry: ActivityEntry): { text: string; tone: "" | "warn" | "info" } {
   if (entry.state === "cancelled") return { text: `Cancelled · ${entry.done} of ${entry.total} done`, tone: "warn" };
-  if (entry.mode === "restore") return { text: entry.note ?? "Windows rearranged", tone: entry.note ? "warn" : "" };
+  if (entry.mode === "restore") {
+    if (entry.note) return { text: entry.note, tone: "warn" };
+    return entry.displayFallback ? { text: entry.displayFallback, tone: "info" } : { text: "Windows rearranged", tone: "" };
+  }
   const base = entry.mode === "switch" ? `Switched · ${entry.done} of ${entry.total} ready` : `Launched · ${entry.done} of ${entry.total} ready`;
-  if (!entry.note) return { text: base, tone: "" };
-  return { text: `${base} · ${entry.note}`, tone: entry.done < entry.total ? "warn" : "info" };
+  const details = [entry.note, entry.displayFallback].filter(Boolean);
+  if (!details.length) return { text: base, tone: "" };
+  return { text: [base, ...details].join(" · "), tone: entry.done < entry.total ? "warn" : "info" };
 }
 

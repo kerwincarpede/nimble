@@ -76,6 +76,7 @@ fn slots() -> Vec<Placement> {
             id: id.to_string(),
             item_id: "editor".into(),
             title: title.into(),
+            preferred_displays: Vec::new(),
             display_id: "screen".into(),
             rect: RelativeRect {
                 x: 0,
@@ -266,6 +267,7 @@ fn stale_late_windows_route_but_do_not_finish_the_old_switch() {
         color: None,
         glyph: None,
         workspace_layout: None,
+        workspace_layouts: Default::default(),
         layouts: Vec::new(),
         landing_desk: Some("dev".into()),
         rerun_on_switch: Vec::new(),
@@ -487,6 +489,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         id: "p-notes".into(),
         item_id: "notes".into(),
         title: "Shared".into(),
+        preferred_displays: Vec::new(),
         display_id: "screen".into(),
         rect: RelativeRect {
             x: 0,
@@ -500,6 +503,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         id: "p-grabit".into(),
         item_id: "grabit".into(),
         title: "Shared".into(),
+        preferred_displays: Vec::new(),
         display_id: "screen".into(),
         rect: RelativeRect {
             x: 50,
@@ -616,6 +620,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         color: None,
         glyph: None,
         workspace_layout: None,
+        workspace_layouts: Default::default(),
         layouts: Vec::new(),
         landing_desk: None,
         rerun_on_switch: Vec::new(),
@@ -714,6 +719,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             id: "w-exe".into(),
             item_id: "w-exe".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "screen".into(),
             rect: RelativeRect {
                 x: 0,
@@ -727,6 +733,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             id: "w-aumid".into(),
             item_id: "w-aumid".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "screen".into(),
             rect: RelativeRect {
                 x: 50,
@@ -740,6 +747,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             id: "x-desk".into(),
             item_id: "x-desk".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "screen".into(),
             rect: RelativeRect {
                 x: 0,
@@ -753,6 +761,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             id: "x-cls".into(),
             item_id: "x-cls".into(),
             title: String::new(),
+            preferred_displays: Vec::new(),
             display_id: "screen".into(),
             rect: RelativeRect {
                 x: 50,

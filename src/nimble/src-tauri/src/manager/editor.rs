@@ -493,6 +493,15 @@ fn retarget(
     if let Some(benches) = namespaces.get_mut("workspace") {
         for profile in each(benches.get_mut("profiles")) {
             change_field(profile, "landingDesk", old, target);
+            if let Some(layouts) = profile
+                .get_mut("workspaceLayouts")
+                .and_then(Value::as_object_mut)
+                && let Some(layout) = layouts.remove(old)
+                && !removing
+                && let Some(new) = target
+            {
+                layouts.insert(new.into(), layout);
+            }
             for layout in each(profile.get_mut("layouts")) {
                 for slot in each(layout.get_mut("placements")) {
                     change_field(slot, "desk", old, target);
@@ -1614,6 +1623,12 @@ mod tests {
             "\"Alt+C\" = { run  = 'nimble desk-switch Code' } # manual\n\n[shortcuts.service]\nc = 'workspace-send Code' # service\n\n[hooks]",
         );
         fs::write(store.file("tiling"), &tiling).unwrap();
+        let path = store.file("workspaces");
+        let benches = fs::read_to_string(&path).unwrap().replace(
+            "[[profiles.items]]",
+            "[profiles.workspaceLayouts] # Keep layouts.\n# Keep the chosen mode.\nCode = 'tiles' # Keep this mode.\nElsewhere = 'zones' # Keep this override.\n\n[[profiles.items]]",
+        );
+        fs::write(&path, benches).unwrap();
         let leaders = fs::read(store.file("leaders")).unwrap();
         apply(
             &store,
@@ -1637,6 +1652,14 @@ mod tests {
         assert!(benches.contains("landingDesk = \"Review\" # Keep this landing target."));
         assert!(benches.contains("desk = \"Review\" # Keep this slot target."));
         assert!(benches.contains("futureSlot = true"));
+        assert!(
+            benches.contains("[profiles.workspaceLayouts] # Keep layouts."),
+            "{benches}"
+        );
+        assert!(
+            benches.contains("# Keep the chosen mode.\nReview = 'tiles' # Keep this mode."),
+            "{benches}"
+        );
         assert!(!store.file("benches").exists());
         let settings = fs::read_to_string(store.file("settings")).unwrap();
         assert!(settings.contains("deskDisplays = { Review = \"DELL\" } # Keep this override."));
@@ -1683,10 +1706,13 @@ mod tests {
         assert!(!removed.contains("desk-switch Review"));
         assert!(!removed.contains("workspace-send Review"));
         assert!(removed.contains("nimble desk-switch Code"));
+        let benches = fs::read_to_string(store.file("workspaces")).unwrap();
+        assert!(benches.contains("landingDesk = \"Mail\""));
+        assert!(!benches.contains("Review ="));
+        assert!(!benches.contains("Mail ="));
         assert!(
-            fs::read_to_string(store.file("workspaces"))
-                .unwrap()
-                .contains("landingDesk = \"Mail\"")
+            benches.contains("Elsewhere = 'zones' # Keep this override."),
+            "{benches}"
         );
 
         apply(

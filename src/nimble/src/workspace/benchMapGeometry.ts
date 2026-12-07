@@ -1,33 +1,23 @@
 import type { DisplayRect, Placement, SavedLayout, WorkspaceDisplay } from "./api";
-import { displayLabel, LAYOUT_PRESETS, presetOf } from "./layouts";
+import { displayLabel, LAYOUT_PRESETS, matchSetupDisplays, presetOf, previewWindows, savedWorkArea } from "./layouts";
 
 export const WINDOW_TITLE_HEIGHT = 17;
 
-export function closestSetup(layouts: SavedLayout[], connectedIds: string[]): number | null {
-  const connected = new Set(connectedIds);
-  const ranked = layouts.map((layout, index) => {
-    const saved = new Set(layout.displays);
-    const missing = [...saved].filter((id) => !connected.has(id)).length;
-    const extra = [...connected].filter((id) => !saved.has(id)).length;
-    return { index, distance: missing + extra };
-  }).sort((left, right) => left.distance - right.distance);
-  const [first, second] = ranked;
-  return first && first.distance !== second?.distance ? first.index : null;
-}
-
 export function displayGeometry(layout: SavedLayout, live: WorkspaceDisplay[]) {
+  const matched = matchSetupDisplays(layout, live.filter((display) => display.workArea.width > 0 && display.workArea.height > 0));
   const screens = layout.displays.map((id) => {
-    const display = live.find((other) => other.id === id && other.workArea.width > 0 && other.workArea.height > 0);
-    const { x, y, width, height } = display?.workArea ?? { x: Infinity, y: 0, width: 1600, height: 1000 };
+    const display = matched.get(id);
+    const workArea = savedWorkArea(layout, id) ?? display?.workArea;
+    const { x, y, width, height } = workArea ?? { x: Infinity, y: 0, width: 1600, height: 1000 };
     return {
-      id, name: displayLabel(id, layout, live), x, y, height, ratio: width / height, connected: !!display,
-      builtIn: !!display?.builtIn, resolution: display?.resolution?.join(" × ") ?? null,
+      id, name: display?.name ?? displayLabel(id, layout, []), x, y, height, ratio: width / height, connected: !!display,
+      builtIn: !!display?.builtIn, resolution: display?.resolution?.join(" × ") ?? null, measured: !!workArea,
     };
   }).sort((left, right) => left.x === right.x ? left.y - right.y : left.x - right.x);
   const tallest = Math.max(1, ...screens.map(({ height }) => height));
   const scaled = screens.map(({ height, ...screen }) => ({ ...screen, scale: height / tallest }));
   return {
-    exact: scaled.every(({ connected }) => connected),
+    exact: scaled.every(({ measured }) => measured),
     span: scaled.reduce((total, { scale, ratio }) => total + scale * ratio, 0),
     screens: scaled,
   };
@@ -53,7 +43,9 @@ export function positionName(rect: Placement["rect"]) {
 }
 
 export function placementLabel(placement: Placement, layout: SavedLayout, live: WorkspaceDisplay[]) {
-  return [placement.desk, displayLabel(placement.displayId, layout, live), positionName(placement.rect)].filter(Boolean).join(" · ");
+  const preview = previewWindows(layout, live)(placement);
+  const display = preview.id ? displayLabel(preview.id, layout, live) : undefined;
+  return [placement.desk, preview.fallback ? `Preview on ${display}` : display, positionName(placement.rect)].filter(Boolean).join(" · ");
 }
 
 export function windowStacks(placements: Placement[], screenHeight: number) {

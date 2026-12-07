@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { OpenAppRulesContext } from "../app/openAppRules";
 import { HostContext, type Host } from "../app/platform";
 import { newShellCommand, type Action, type Target } from "../runtime/types";
+import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import type { Displays, Profile, SavedLayout, WorkspaceDisplay } from "./api";
 import Arrange, { Canvas } from "./Arrange";
@@ -25,7 +26,7 @@ function connected(list: WorkspaceDisplay[], patch: Partial<Displays> = {}): Dis
   return { platform: "macos", displays: list, wayland: false, unavailable: null, ...patch };
 }
 
-const laptopOnly: SavedLayout = { platform: "macos", displays: ["d1"], displayNames: { d1: "Built-in" }, placements: [] };
+const laptopOnly: SavedLayout = { platform: "macos", displays: ["d1"], displayNames: { d1: "Built-in" }, displayWorkAreas: { d1: builtIn.workArea }, placements: [] };
 const desk: SavedLayout = {
   platform: "macos",
   displays: ["d1", "d2"],
@@ -73,7 +74,8 @@ describe("Arrange", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(lastProfile(onChange).layouts).toEqual([
-      { platform: "macos", displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" }, placements: [] },
+      { platform: "macos", displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" },
+        displayWorkAreas: { d1: builtIn.workArea, d2: studio.workArea }, placements: [] },
     ]);
     const tab = screen.getByRole("tab", { name: /Built-in \+ Studio/ });
     expect(tab).toHaveAttribute("aria-selected", "true");
@@ -93,6 +95,16 @@ describe("Arrange", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(screen.getByRole("tab", { name: /^Built-in(?! \+)/ })).toHaveAttribute("aria-selected", "true");
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a second setup for the same display IDs when their geometry changes", () => {
+    const onChange = vi.fn();
+    const old = { ...laptopOnly, displayWorkAreas: { d1: { ...builtIn.workArea, width: 1200 } } };
+    render(<Harness initial={profile({ layouts: [old] })} displays={connected([builtIn])} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    expect(lastProfile(onChange).layouts).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: /Built-in.*1200/ })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: /Built-in.*1512/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("cannot use connected displays before they are known, and shows why displays are unavailable", () => {
@@ -152,8 +164,26 @@ describe("Arrange", () => {
     expect(figmaButton).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
-    expect(lastProfile(onChange).layouts?.[0].placements[0].displayId).toBe("d1");
+    expect(lastProfile(onChange).layouts?.[0].placements[0]).toMatchObject({
+      displayId: "d1", preferredDisplays: [{ id: "d1", name: "Built-in" }, { id: "d2" }],
+    });
     expect(figmaButton).toHaveTextContent("Built-in");
+  });
+
+  it("previews offline preferences and removes the position with the last preference", () => {
+    const onChange = vi.fn();
+    const layout = { ...desk, placements: [{ ...desk.placements[0], preferredDisplays: [{ name: "HISENSE" }] }] };
+    render(<Harness initial={profile({ layouts: [layout] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    const windowPreview = screen.getByRole("button", { name: "Figma window, Preview on Studio" });
+    expect(windowPreview).toHaveTextContent("Preview");
+    fireEvent.click(windowPreview);
+    expect(screen.getByRole("button", { name: /^Figma Preview/ })).toHaveTextContent("Preview · Studio");
+    const preferred = screen.getByRole("group", { name: "Preferred displays" });
+    choose(within(preferred).getByLabelText("Add preferred display"), "Studio");
+    expect(lastProfile(onChange).layouts?.[0].placements[0].preferredDisplays).toEqual([{ name: "HISENSE" }, { id: "d2", name: "Studio" }]);
+    fireEvent.click(within(preferred).getByRole("button", { name: "Remove Studio" }));
+    fireEvent.click(within(preferred).getByRole("button", { name: "Remove HISENSE" }));
+    expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
   });
 
   it("selects a window by clicking it on the canvas", () => {
@@ -216,7 +246,7 @@ describe("Arrange", () => {
   it("names a disconnected setup by its saved names and IDs", () => {
     const away: SavedLayout = { platform: "macos", displays: ["d9", "d8"], displayNames: { d9: "Projector" }, placements: [] };
     render(<Harness initial={profile({ layouts: [away] })} displays={connected([builtIn])} />);
-    expect(screen.getByRole("tab", { name: /Projector \+ d8/ })).toHaveTextContent("2 displays");
+    expect(screen.getByRole("tab", { name: /Projector \+ d8/ })).toHaveTextContent("used for runs");
     expect(screen.getByText("Projector")).toBeInTheDocument();
   });
 

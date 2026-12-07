@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
+import { useHost } from "../app/platform";
+import type { Platform } from "../runtime/types";
 import { accordionPreview, SAMPLE_WINDOWS, type SampleWindow } from "./accordionPreview";
 import { isPortrait, transpose, zoneFrame, zoneGeometry } from "./zones/geometry";
 import type { ZoneLayout } from "./zones/presets";
@@ -19,19 +21,20 @@ const COLUMNS: [keyof Gaps, string][] = [
   ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"],
 ];
 
-function SpacingPreview({ display, gaps, layout, offset, front, zones }: {
+function SpacingPreview({ display, gaps, layout, offset, front, zones, platform }: {
   display: DisplayInfo | undefined;
   gaps: Gaps;
   layout: WorkspaceLayout;
   offset: number;
   front: SampleWindow;
   zones: ZoneLayout;
+  platform: Platform;
 }) {
   const work = display?.workArea;
   const width = work?.width || 1600;
   const height = work?.height || 900;
   const available = work && display?.availableArea;
-  const systemBottomInset = display?.systemBottomInset ?? 0;
+  const systemBottomInset = platform === "macos" ? (display?.systemBottomInset ?? 0) : 0;
   const showReservations = !!available || systemBottomInset > 0;
   const displayHeight = height + systemBottomInset;
   const free = available && work
@@ -84,6 +87,7 @@ function summary(gaps: Gaps): string {
 }
 
 export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: SetupProps) {
+  const { platform } = useHost();
   const tiling: TilingSettings = snapshot.tiling ?? {};
   const displays: DisplayInfo[] = snapshot.status.displays;
   const known = allDisplays(displays, snapshot.status.knownDisplays);
@@ -141,14 +145,14 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
             <option value="zones">Zones</option>
           </select>
         </label>
-        <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front}
+        <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front} platform={platform}
           zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, known).zones} />
         {layout === "accordion" && <div className="ws-field">
           <span>Bring a sample window to the front</span>
           <Segmented<SampleWindow> id={previewId} label="Front sample window" value={front} onChange={setFront}
             options={SAMPLE_WINDOWS.map((window) => ({ value: window, label: `Window ${window}` }))} />
         </div>}
-        {!!shown?.systemBottomInset && <p className="ws-muted">
+        {platform === "macos" && !!shown?.systemBottomInset && <p className="ws-muted">
           macOS reserves {shown.systemBottomInset} pt below the usable area in addition to your bottom gap.
           If you use a hidden Dock and the gap looks too large, try turning <strong>Automatically hide and show the Dock</strong> off and back on in <strong>System Settings → Desktop &amp; Dock</strong>.
         </p>}

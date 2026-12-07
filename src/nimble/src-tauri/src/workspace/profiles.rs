@@ -7,7 +7,9 @@ use crate::runtime::{
     config::{ConfigError, ConfigStore},
 };
 
-use super::layout::{self, SavedLayout};
+use crate::tiling::tree::Mode;
+
+use super::layout::{self, Rect, SavedLayout, same_display_areas};
 
 const NAMESPACE: &str = "workspace";
 
@@ -45,6 +47,13 @@ pub struct Profile {
     pub workspace_layout: Option<String>,
     #[serde(
         default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        rename = "workspaceLayouts"
+    )]
+    #[schemars(with = "BTreeMap<String, WorkspaceLayoutChoice>")]
+    pub workspace_layouts: BTreeMap<String, String>,
+    #[serde(
+        default,
         skip_serializing_if = "Vec::is_empty",
         rename = "rerunOnSwitch"
     )]
@@ -55,6 +64,25 @@ pub struct Profile {
         rename = "disabledItems"
     )]
     pub disabled_items: Vec<String>,
+}
+
+#[allow(dead_code)]
+#[derive(schemars::JsonSchema)]
+#[schemars(rename_all = "camelCase")]
+enum WorkspaceLayoutChoice {
+    Tiles,
+    Accordion,
+    Zones,
+    Unchanged,
+}
+
+fn layout_mode(name: &str) -> Option<Mode> {
+    match name {
+        "tiles" => Some(Mode::Tiles),
+        "accordion" => Some(Mode::Accordion),
+        "zones" => Some(Mode::Zones),
+        _ => None,
+    }
 }
 
 pub const GLYPHS: &[&str] = &["ring", "square", "tri", "diamond", "bars", "cross"];
@@ -114,9 +142,15 @@ impl Profile {
         Ok(self)
     }
 
-    pub(super) fn workspace_mode(&self) -> Option<crate::tiling::tree::Mode> {
-        let name = self.workspace_layout.as_deref()?;
-        serde_json::from_value(name.into()).ok()
+    pub(super) fn workspace_mode(&self) -> Option<Mode> {
+        self.workspace_layout.as_deref().and_then(layout_mode)
+    }
+
+    pub(super) fn workspace_mode_for(&self, name: &str) -> Option<Mode> {
+        match self.workspace_layouts.get(name) {
+            Some(choice) => layout_mode(choice),
+            None => self.workspace_mode(),
+        }
     }
 
     fn validate_items(&self) -> Result<(), String> {
@@ -132,6 +166,13 @@ impl Profile {
         }
         if self.workspace_layout.is_some() && self.workspace_mode().is_none() {
             return Err("Choose tiles, accordion or zones for workspaceLayout.".into());
+        }
+        if self.workspace_layouts.iter().any(|(name, choice)| {
+            name.is_empty()
+                || name.trim() != name
+                || (choice != "unchanged" && layout_mode(choice).is_none())
+        }) {
+            return Err("Give each workspaceLayouts entry a workspace name and choose tiles, accordion, zones or unchanged.".into());
         }
         if self
             .landing_desk
@@ -334,10 +375,19 @@ fn same_entry(entry: &serde_json::Value, old: &serde_json::Value) -> bool {
             .map(serde_json::Value::as_str)
             .collect()
     }
+    let areas = |value: &serde_json::Value| {
+        value.get("displayWorkAreas").map_or_else(
+            || Some(BTreeMap::new()),
+            |value| serde_json::from_value::<BTreeMap<String, Rect>>(value.clone()).ok(),
+        )
+    };
     entry
         .get("platform")
         .is_some_and(|platform| old.get("platform") == Some(platform))
         && topology(entry).is_some_and(|displays| topology(old).as_ref() == Some(&displays))
+        && areas(entry)
+            .zip(areas(old))
+            .is_some_and(|(left, right)| same_display_areas(&left, &right))
 }
 
 #[cfg(test)]
@@ -408,6 +458,116 @@ mod tests {
     }
 
     #[test]
+    fn legacy_display_ids_and_ordered_name_preferences_round_trip_in_toml() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let fixture = include_str!("../../tests/fixtures/workspace-names/v1/workspaces.toml");
+        let path = dir.path().join("benches.toml");
+        std::fs::write(&path, fixture).unwrap();
+        let mut before = load(&store).unwrap();
+        let profile = &mut before.config.profiles[0];
+        assert_eq!(profile.layouts[0].placements[0].display_id, "main");
+        assert!(
+            profile.layouts[0].placements[0]
+                .preferred_displays
+                .is_empty()
+        );
+        profile.name = "Renamed bench".into();
+        save(&store, before.config, before.folder, &before.revision).unwrap();
+        let unchanged = std::fs::read_to_string(&path).unwrap();
+        assert!(unchanged.contains("displayId = \"main\""));
+        assert!(!unchanged.contains("preferredDisplays"));
+
+        let preferences = "preferredDisplays = [{ name = 'HISENSE' }, { id = 'DP-1' }, { id = 'old', name = 'Studio Display' }]";
+        std::fs::write(&path, fixture.replace("displayId = \"main\"", preferences)).unwrap();
+        let mut named = load(&store).unwrap();
+        assert!(
+            named.profile_errors.is_empty(),
+            "{:?}",
+            named.profile_errors
+        );
+        let slot = &mut named.config.profiles[0].layouts[0].placements[0];
+        assert!(slot.display_id.is_empty());
+        assert_eq!(
+            serde_json::to_value(&slot.preferred_displays).unwrap(),
+            serde_json::json!([{ "name": "HISENSE" }, { "id": "DP-1" }, { "name": "Studio Display", "id": "old" }])
+        );
+        slot.preferred_displays.rotate_left(1);
+        let saved = save(&store, named.config, named.folder, &named.revision).unwrap();
+        let reread = load(&store).unwrap();
+        assert_eq!(reread.config.profiles, saved.config.profiles);
+        assert_eq!(
+            reread.config.profiles[0].layouts[0].placements[0].preferred_displays[0]
+                .id
+                .as_deref(),
+            Some("DP-1")
+        );
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("displayId")
+        );
+    }
+
+    #[test]
+    fn reordering_same_id_setups_keeps_each_geometrys_aliases_comments_and_unknown_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let path = dir.path().join("benches.toml");
+        let source = include_str!("../../tests/fixtures/workspace-names/v1/workspaces.toml").replace(
+            "displays = [\"main\"]",
+            "displays = [\"main\"]\ndisplayWorkAreas = { main = { x = 0, y = 0, width = 1440, height = 900 } }",
+        );
+        let landscape = r#"
+# Wider setup
+[[profiles.layouts]]
+platform = "macos"
+displays = ["main"]
+
+[profiles.layouts.displayWorkAreas]
+main = { x = 80, y = -30, width = 2560, height = 1440 } # Keep the wider area.
+
+[[profiles.layouts.placements]]
+id = "slot-editor"
+itemId = "editor"
+title = "Editor"
+displayId = "main"
+rect = { x = 0, y = 0, width = 50, height = 100 }
+workspace = "External" # Keep the wider target.
+futureSlot = false
+"#;
+        std::fs::write(&path, source + landscape).unwrap();
+        let mut snapshot = load(&store).unwrap();
+        assert!(
+            snapshot.profile_errors.is_empty(),
+            "{:?}",
+            snapshot.profile_errors
+        );
+        let layouts = &mut snapshot.config.profiles[0].layouts;
+        layouts.swap(0, 1);
+        layouts[0].placements[0].desk = Some("Review".into());
+        save(&store, snapshot.config, snapshot.folder, &snapshot.revision).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        let wider = text.find("# Wider setup").unwrap();
+        let laptop = text.find("width = 1440").unwrap();
+        assert!(wider < laptop, "{text}");
+        assert!(
+            text[wider..laptop].contains("# Keep the wider area."),
+            "{text}"
+        );
+        assert!(
+            text[wider..laptop].contains("workspace = \"Review\" # Keep the wider target."),
+            "{text}"
+        );
+        assert!(text[wider..laptop].contains("futureSlot = false"), "{text}");
+        assert!(
+            text[laptop..].contains("desk = \"Code\" # Keep this slot target."),
+            "{text}"
+        );
+        assert!(text[laptop..].contains("futureSlot = true"), "{text}");
+    }
+
+    #[test]
     fn reordering_same_platform_layouts_keeps_each_slots_spelling_and_comments() {
         let dir = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path());
@@ -473,6 +633,7 @@ futureSlot = false
                 color: None,
                 glyph: None,
                 workspace_layout: None,
+                workspace_layouts: Default::default(),
                 landing_desk: None,
                 rerun_on_switch: Vec::new(),
                 disabled_items: Vec::new(),
@@ -609,19 +770,24 @@ futureSlot = false
         let full =
             app(serde_json::json!({ "folder": "/dev/nimble", "args": ["--profile", "Work"] }));
         let value = serde_json::json!({ "profiles": [
-            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "disabledItems": ["code"] },
+            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "workspaceLayouts": { "Work": "accordion", "Mail": "unchanged" }, "disabledItems": ["code"] },
             { "id": "b", "name": "B", "items": plain },
             { "id": "c", "name": "C", "items": [], "workspaceLayout": "spiral" },
             { "id": "d", "name": "D", "items": [], "disabledItems": ["gone"] },
-            { "id": "e", "name": "E", "items": app(serde_json::json!({ "folder": " " })) }
+            { "id": "e", "name": "E", "items": app(serde_json::json!({ "folder": " " })) },
+            { "id": "f", "name": "F", "items": [], "workspaceLayouts": { "Work": "spiral" } }
         ]});
         let config: WorkspaceConfig = serde_json::from_value(value.clone()).unwrap();
         let errors = config.profile_errors();
-        assert_eq!(errors.keys().collect::<Vec<_>>(), ["c", "d", "e"]);
+        assert_eq!(errors.keys().collect::<Vec<_>>(), ["c", "d", "e", "f"]);
         assert_eq!(
             config.profiles[0].workspace_mode(),
             Some(crate::tiling::tree::Mode::Zones)
         );
+        let profile = &config.profiles[0];
+        assert_eq!(profile.workspace_mode_for("Work"), Some(Mode::Accordion));
+        assert_eq!(profile.workspace_mode_for("Home"), Some(Mode::Zones));
+        assert_eq!(profile.workspace_mode_for("Mail"), None);
         assert_eq!(serde_json::to_value(&config).unwrap(), value);
     }
 

@@ -123,6 +123,14 @@ describe("runSummary", () => {
     });
   });
 
+  it("reports a successful display fallback without marking the Bench as incomplete", () => {
+    const layout = { state: "restored" as const, message: "Placed 1 window. 1 went to another display because the first preference was unavailable." };
+    const items = [item({ state: "completed" }, [{ state: "fallback", message: "Preferred display unavailable. Window restored on Laptop." }])];
+    const finished = activation([], { items, layout });
+    expect(runSummary(finished)).toEqual({ text: `Client work is ready · 1 of 1. ${layout.message}`, bad: false });
+    expect(runSummary({ ...finished, mode: "restore" })).toEqual({ text: layout.message, bad: false });
+  });
+
   it("describes a cancelled run", () => {
     expect(runSummary(activation([{ state: "completed" }, { state: "cancelled" }], { state: "cancelled" }))).toEqual({
       text: "Cancelled · 1 opened, 1 skipped. Anything already open stays open.",

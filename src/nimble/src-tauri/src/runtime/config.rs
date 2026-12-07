@@ -368,7 +368,7 @@ fn new_file(schema: &str) -> String {
 
 const INLINE_DEPTH: usize = 4;
 
-const INLINE_KEYS: [&str; 2] = ["inner", "outer"];
+const INLINE_KEYS: [&str; 3] = ["inner", "outer", "workspaceLayouts"];
 
 pub fn render(
     name: &str,
@@ -516,11 +516,16 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
                 table.as_ref().is_some_and(|t| {
                     let old_platform = t.get("platform").and_then(item_value);
                     let old_displays = t.get("displays").and_then(item_value);
+                    let old_areas = t.get("displayWorkAreas").and_then(table_item_value);
                     old_platform.as_ref() == Some(platform)
                         && old_displays
                             .as_ref()
                             .and_then(super::workspace_names::display_set)
                             == super::workspace_names::display_set(displays)
+                        && super::workspace_names::same_layout_areas(
+                            old_areas.as_ref(),
+                            fields.get("displayWorkAreas"),
+                        )
                 })
             })
         } else if let Some(name) = fields.get("name").filter(|name| {
@@ -629,6 +634,17 @@ fn new_value(value: &toml::Value) -> toml_edit::Value {
 
 fn item_value(item: &Item) -> Option<toml::Value> {
     plain_value(item.as_value()?)
+}
+
+fn table_item_value(item: &Item) -> Option<toml::Value> {
+    let Some(table) = item.as_table_like() else {
+        return item_value(item);
+    };
+    table
+        .iter()
+        .map(|(key, value)| Some((key.to_owned(), table_item_value(value)?)))
+        .collect::<Option<toml::Table>>()
+        .map(toml::Value::Table)
 }
 
 fn plain_value(value: &toml_edit::Value) -> Option<toml::Value> {
@@ -1843,11 +1859,14 @@ impl ConfigStore {
                 existing =
                     existing.map(|text| align_workspace_tables(text, after.get("desks"), rename));
             }
-            if name == "settings"
-                && let Some((old, new)) = rename
+            if let Some((old, new)) = rename
                 && old != new
             {
-                existing = existing.map(|text| align_override_keys(text, old, new));
+                if name == "settings" {
+                    existing = existing.map(|text| align_override_keys(text, old, new));
+                } else if bench_file(name) {
+                    existing = existing.map(|text| align_bench_layout_keys(text, old, new));
+                }
             }
             let text = render(name, &self.schema(name), existing.as_deref(), &after)?;
             writes.push(WorkspaceWrite {
@@ -2118,17 +2137,47 @@ fn align_override_keys(text: String, old: &str, new: &str) -> String {
     } else {
         "deskDisplays"
     };
-    if let Some(displays) = doc.get_mut(spelling).and_then(Item::as_table_like_mut)
-        && let Some(key) = displays.key(old)
-    {
+    if let Some(displays) = doc.get_mut(spelling).and_then(Item::as_table_like_mut) {
+        rename_table_key(displays, old, new);
+    }
+    doc.to_string()
+}
+
+fn align_bench_layout_keys(text: String, old: &str, new: &str) -> String {
+    let Ok(mut doc) = text.parse::<DocumentMut>() else {
+        return text;
+    };
+    let rename = |profile: &mut dyn toml_edit::TableLike| {
+        if let Some(layouts) = profile
+            .get_mut("workspaceLayouts")
+            .and_then(Item::as_table_like_mut)
+        {
+            rename_table_key(layouts, old, new);
+        }
+    };
+    match doc.get_mut("profiles") {
+        Some(Item::ArrayOfTables(profiles)) => {
+            profiles.iter_mut().for_each(|profile| rename(profile))
+        }
+        Some(Item::Value(toml_edit::Value::Array(profiles))) => profiles
+            .iter_mut()
+            .filter_map(toml_edit::Value::as_inline_table_mut)
+            .for_each(|profile| rename(profile)),
+        _ => {}
+    }
+    doc.to_string()
+}
+
+fn rename_table_key(table: &mut dyn toml_edit::TableLike, old: &str, new: &str) {
+    if let Some(key) = table.key(old) {
         let renamed = toml_edit::Key::new(new)
             .with_leaf_decor(key.leaf_decor().clone())
             .with_dotted_decor(key.dotted_decor().clone());
-        if let Some(value) = displays.remove(old) {
-            displays.entry_format(&renamed).or_insert(value);
+        if let Some(value) = table.remove(old) {
+            table.remove(new);
+            table.entry_format(&renamed).or_insert(value);
         }
     }
-    doc.to_string()
 }
 
 pub const LOCATION_FILE: &str = "config-location.json";

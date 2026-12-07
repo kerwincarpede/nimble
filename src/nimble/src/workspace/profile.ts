@@ -1,7 +1,7 @@
 import { PLATFORMS, PLATFORM_NAMES, targetProblem, type Action, type AppId, type Platform, type Target } from "../runtime/types";
 import type { IconName } from "../app/icons";
 import type { GlyphShape, Profile } from "./api";
-import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem, sameTopology } from "./layouts";
+import { layoutProblem, profileHasLayoutForPlatform, pruneLayoutsForRemovedItem, sameSavedSetup } from "./layouts";
 
 export const GLYPHS: { shape: GlyphShape; name: string }[] = [
   { shape: "ring", name: "Ring" },
@@ -145,7 +145,7 @@ export function restoreProfileItem(current: Profile, previous: Profile, item: Ac
   const items = [...current.items];
   items.splice(index, 0, item);
   const layouts = current.layouts?.map((layout) => {
-    const old = previous.layouts?.find((other) => layout.platform === other.platform && sameTopology(layout.displays, other.displays));
+    const old = previous.layouts?.find((other) => sameSavedSetup(layout, other));
     const restored = old?.placements.filter((placement) => placement.itemId === item.id);
     return restored?.length ? { ...layout, placements: [...layout.placements, ...restored] } : layout;
   });

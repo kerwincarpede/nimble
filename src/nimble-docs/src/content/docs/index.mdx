@@ -25,13 +25,25 @@ hero:
 
 A **Bench** opens the apps, folders and websites you need for a project and restores your window layout. On macOS, a **Workspace** groups live windows that you can switch between and send across displays.
 
-On the **Benches** page, the window arrangement sits above **What opens**. Drag an app onto a display to save its place: an edge gives half the display, a corner gives a quarter and the middle fills it. Drag a window on the map to move its saved place. An app can also open a folder: set **Open a folder** in its details, and Nimble places the window with that folder in its title. **Advanced** holds arguments for the app, which macOS passes only when it starts the app. Turn an item off with its switch to leave it out of every run and keep its settings.
+On the **Benches** page, the window arrangement sits above **What opens**. Select an app to see where its window goes. In a compact window, open **App details** from the row menu to change placement or use the inclusion switch. To change its name, app, folder or arguments, double-click its row, use the pencil beside its name, or choose **Edit** from the app's row menu. **Show on map** takes you to the first saved window. Choose **Remove from Bench** from the row menu to remove the app and its saved windows. **Undo** restores them. Open **Recent runs** from the Bench's header menu to see its last five runs.
 
-On macOS, while Nimble manages windows, **Launch** and **Switch** put new windows in their saved Workspaces and finish in the **Landing Workspace**. **Workspace layout** in a Bench's settings sets Tiles, Accordion or Zones on the Workspaces the Bench uses, and the layout stays until you change it. In `benches.toml`:
+Drag an app onto a display to save its place. An edge gives half the display, a corner gives a quarter and the middle fills it. Under **Preferred displays**, list your choices in order. You can enter the name of a monitor that is unplugged. Nimble uses the first available match with the same proportional position and size. If none matches, Nimble uses the display the window is on, then the main display. Removing the last preference clears the saved position. Dragging a window, choosing a display in **Arrange windows**, or saving the window from what's open moves that display to the top of the list.
+
+In a `[[profiles.layouts.placements]]` entry in `benches.toml`, `preferredDisplays` accepts names, IDs, or both. Nimble uses a matching ID to tell same-name monitors apart. If the list is empty or omitted, `displayId` still sets the preference.
 
 ```toml
-workspaceLayout = "zones"
+preferredDisplays = [{ name = "HISENSE" }, { id = "DP-1" }]
 ```
+
+Nimble keeps a separate setup when the size or relative position of your displays changes. When a display gets a new ID, capture can reuse a setup if the monitor names identify the same displays and their work areas match. Older setups without work areas still work for runs. Nimble records the work areas under `displayWorkAreas` in the setup's `[[profiles.layouts]]` entry, keyed by saved display ID.
+
+On macOS, while Nimble manages windows, **Launch** and **Switch** put newly opened windows in their saved Workspaces and finish in the **Landing Workspace**. Under **Workspace layouts** in Bench settings, choose **Tiles**, **Accordion**, **Zones** or **Leave as it is** for each destination. A run can change layouts for the enabled items' destinations in the selected display setup and the Landing Workspace. Applied layouts stay until you change them. In a `[[profiles]]` entry in `benches.toml`:
+
+```toml
+workspaceLayouts = { Code = "tiles", Mail = "accordion", Review = "unchanged" }
+```
+
+An existing `workspaceLayout` still applies to destinations without their own entry. **Leave as it is** overrides that legacy choice for the named Workspace.
 
 New Bench recipes go in `benches.toml`. Named Workspaces are set in `[workspaces]` in `tiling.toml`. Existing `workspaces.toml` Bench files and `desk-*` commands keep working.
 

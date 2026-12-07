@@ -1,5 +1,5 @@
 import { targetProblem, type Action, type AppId, type Platform } from "../runtime/types";
-import type { OpenWindow, OpenWindows, Placement, Profile, RelativeRect, SavedLayout, WorkspaceDisplay } from "./api";
+import type { DisplayRect, OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
 import { EXCLUDED_LABEL } from "./rules";
 
 export interface LayoutPreset {
@@ -66,20 +66,213 @@ export function sameTopology(left: string[], right: string[]): boolean {
   return true;
 }
 
+const GENERIC_DISPLAY_NAMES = new Set([
+  "", "unknown display", "unknown monitor", "generic pnp monitor", "generic non-pnp monitor",
+  "generic monitor", "plug and play monitor", "built-in display", "built-in retina display", "color lcd", "colour lcd",
+  "generic display", "virtual display", "digital display", "internal display",
+]);
+const CONNECTOR_NAME = /^(displayport|hdmi-a|hdmi-b|hdmi|dvi-d|dvi-i|dvi-a|dvi|edp|dp|vga|lvds|dsi|usb-c|virtual|display|monitor|unknown|screen|default|xwayland|none|dummy|svideo|composite|component|tv|vbox)(?:[- ]?\d+(?:-\d+)*)?$/;
+
+export function realDisplayName(name: string | undefined): string | undefined {
+  const trimmed = name?.trim() ?? "";
+  const key = monitorNameKey(trimmed);
+  if (GENERIC_DISPLAY_NAMES.has(key) || CONNECTOR_NAME.test(key) || key.startsWith("\\\\.\\display") || key.startsWith("\\\\?\\")) return undefined;
+  return trimmed;
+}
+
+function monitorNameKey(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+export function matchSetupDisplays(layout: Pick<SavedLayout, "displays" | "displayNames">, connected: WorkspaceDisplay[]): Map<string, WorkspaceDisplay> {
+  const saved = new Set(layout.displays);
+  const liveById = new Map(connected.map((display) => [display.id, display]));
+  const result = new Map<string, WorkspaceDisplay>();
+  for (const id of saved) {
+    const exact = liveById.get(id);
+    if (exact) {
+      result.set(id, exact);
+      continue;
+    }
+    const name = realDisplayName(savedDisplayName(layout, id));
+    if (!name) continue;
+    const sameName = (value: string | undefined) => {
+      const real = realDisplayName(value);
+      return real !== undefined && monitorNameKey(real) === monitorNameKey(name);
+    };
+    const matches = connected.filter((display) => sameName(display.name));
+    if (matches.length === 1 && !saved.has(matches[0].id)
+      && layout.displays.filter((savedId) => sameName(savedDisplayName(layout, savedId))).length === 1) {
+      result.set(id, matches[0]);
+    }
+  }
+  return result;
+}
+
+type SetupDisplays = Pick<SavedLayout, "displays" | "displayNames" | "displayWorkAreas">;
+
+enum SetupGeometry {
+  Same,
+  Unknown,
+  Different,
+}
+
+function validWorkArea(area: DisplayRect | undefined): area is DisplayRect {
+  return !!area && area.width > 0 && area.height > 0
+    && [area.x, area.y, area.width, area.height].every((value) => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647);
+}
+
+export function savedWorkArea(layout: SetupDisplays, id: string): DisplayRect | undefined {
+  const areas = layout.displayWorkAreas;
+  const area = areas && Object.prototype.hasOwnProperty.call(areas, id) ? areas[id] : undefined;
+  return validWorkArea(area) ? area : undefined;
+}
+
+function compareGeometry(left: (DisplayRect | undefined)[], right: (DisplayRect | undefined)[]): SetupGeometry {
+  if (!left.length || left.length !== right.length || !left.every(validWorkArea) || !right.every(validWorkArea)) return SetupGeometry.Unknown;
+  const dx = left[0].x - right[0].x;
+  const dy = left[0].y - right[0].y;
+  return left.every((area, index) => {
+    const other = right[index];
+    return area.width === other.width && area.height === other.height
+      && area.x - other.x === dx && area.y - other.y === dy;
+  }) ? SetupGeometry.Same : SetupGeometry.Different;
+}
+
+function setupGeometry(layout: SetupDisplays, matched: Map<string, WorkspaceDisplay>, connected: number): SetupGeometry {
+  if (matched.size !== connected || layout.displays.length !== connected) return SetupGeometry.Unknown;
+  return compareGeometry(
+    layout.displays.map((id) => savedWorkArea(layout, id)),
+    layout.displays.map((id) => matched.get(id)?.workArea),
+  );
+}
+
+export function sameSavedSetup(left: SavedLayout, right: SavedLayout): boolean {
+  if (left.platform !== right.platform || !sameTopology(left.displays, right.displays)) return false;
+  if (!Object.keys(left.displayWorkAreas ?? {}).length && !Object.keys(right.displayWorkAreas ?? {}).length) return true;
+  return compareGeometry(left.displays.map((id) => savedWorkArea(left, id)), left.displays.map((id) => savedWorkArea(right, id))) === SetupGeometry.Same;
+}
+
+export function currentSetupMatches(layout: SavedLayout, connected: WorkspaceDisplay[]): boolean {
+  return sameTopology(layout.displays, connected.map(({ id }) => id))
+    && setupGeometry(layout, matchSetupDisplays(layout, connected), connected.length) !== SetupGeometry.Different;
+}
+
+export function setupGeometryLabel(layout: SavedLayout): string {
+  const areas = layout.displays.map((id) => savedWorkArea(layout, id));
+  if (!areas.length || !areas.every(validWorkArea)) return "Display positions not saved";
+  const left = Math.min(...areas.map(({ x }) => x));
+  const top = Math.min(...areas.map(({ y }) => y));
+  return areas.map(({ x, y, width, height }) => `${width} × ${height} at ${x - left}, ${y - top}`).join(" · ");
+}
+
+export function closestSetup(layouts: SavedLayout[], connected: WorkspaceDisplay[]): number | null {
+  const liveIds = new Set(connected.map(({ id }) => id));
+  const ranked = layouts.map((layout, index) => {
+    const matched = matchSetupDisplays(layout, connected);
+    return {
+      index,
+      distance: liveIds.size + new Set(layout.displays).size - 2 * matched.size,
+      exactIds: layout.displays.filter((id) => liveIds.has(id)).length,
+      geometry: setupGeometry(layout, matched, liveIds.size),
+    };
+  }).sort((left, right) => left.distance - right.distance || right.exactIds - left.exactIds || left.geometry - right.geometry);
+  const [first, second] = ranked;
+  return first && (first.distance !== second?.distance || first.exactIds !== second?.exactIds || first.geometry !== second?.geometry) ? first.index : null;
+}
+
+export function preferredDisplays(placement: Placement | undefined): PreferredDisplay[] {
+  if (placement?.preferredDisplays?.length) return placement.preferredDisplays;
+  return placement?.displayId ? [{ id: placement.displayId }] : [];
+}
+
+export function displayPreference(id: string, name: string | undefined): PreferredDisplay {
+  const model = realDisplayName(name);
+  return model && model !== id ? { name: model, id } : { id };
+}
+
+export function sameDisplayPreference(left: PreferredDisplay, right: PreferredDisplay): boolean {
+  if (left.name && right.name) {
+    return monitorNameKey(left.name) === monitorNameKey(right.name) && left.id === right.id;
+  }
+  return !!left.id && left.id === right.id;
+}
+
+export function resolvePreferredDisplay<T extends { id: string; name: string }>(preference: PreferredDisplay, displays: T[]): T | undefined {
+  const byId = displays.find((display) => display.id === preference.id);
+  const name = realDisplayName(preference.name);
+  if (!name) return byId;
+  const matchesName = (value: string) => {
+    const model = realDisplayName(value);
+    return model !== undefined && monitorNameKey(model) === monitorNameKey(name);
+  };
+  const matching = displays.filter((display) => matchesName(display.name));
+  if (matching.length === 1) return matching[0];
+  return byId && (matchesName(byId.name) || !realDisplayName(byId.name)) ? byId : undefined;
+}
+
+export function previewWindows(layout: SavedLayout, live: WorkspaceDisplay[]) {
+  const matched = matchSetupDisplays(layout, live);
+  const screens = layout.displays.map((id) => ({ id, name: matched.get(id)?.name ?? savedDisplayName(layout, id) ?? id }));
+  const aliases = new Map([...matched].map(([savedId, display]) => [display.id, savedId]));
+  return (placement: Placement): { id?: string; fallback: boolean } => {
+    for (const preference of preferredDisplays(placement)) {
+      const id = preference.id ? aliases.get(preference.id) ?? preference.id : undefined;
+      const match = resolvePreferredDisplay({ ...preference, id }, screens);
+      if (match) return { id: match.id, fallback: false };
+    }
+    const saved = placement.displayId && layout.displays.includes(placement.displayId) ? placement.displayId : null;
+    return { id: saved ?? layout.displays[0], fallback: true };
+  };
+}
+
+function promoteDisplay(placement: Placement | undefined, anchor: string, display: { id: string; name: string }): Pick<Placement, "displayId" | "preferredDisplays"> {
+  const chosen = displayPreference(display.id, display.name);
+  const nameKey = chosen.name && monitorNameKey(chosen.name);
+  const alternatives = preferredDisplays(placement).filter(({ id, name }) => {
+    const sameName = (name && monitorNameKey(name)) === nameKey;
+    if (id === chosen.id && (sameName || !placement?.preferredDisplays?.length)) return false;
+    return !(anchor !== chosen.id && id === anchor && nameKey && sameName);
+  });
+  return { displayId: anchor, preferredDisplays: [chosen, ...alternatives] };
+}
+
+export function chooseSetupDisplay(layout: SavedLayout, live: WorkspaceDisplay[], id: string, placement?: Placement): Pick<Placement, "displayId" | "preferredDisplays"> {
+  const matched = matchSetupDisplays(layout, live);
+  const display = matched.get(id) ?? { id, name: savedDisplayName(layout, id) ?? id };
+  return promoteDisplay(placement, id, display);
+}
+
+function captureSetupIndex(layouts: SavedLayout[], platform: Platform, displays: WorkspaceDisplay[]): number {
+  const liveIds = displays.map(({ id }) => id);
+  const complete = displays.length > 0 && displays.every(({ workArea }) => validWorkArea(workArea));
+  const available = layouts.map((layout, index) => ({ layout, index }))
+    .filter(({ layout }) => layout.platform === platform && layout.displays.length === displays.length);
+  const candidates = available.filter(({ layout }) => complete
+    ? setupGeometry(layout, matchSetupDisplays(layout, displays), displays.length) === SetupGeometry.Same
+    : sameTopology(layout.displays, liveIds));
+  const selected = closestSetup(candidates.map(({ layout }) => layout), displays);
+  return selected === null ? -1 : candidates[selected].index;
+}
+
+export function savedDisplayName(layout: Pick<SavedLayout, "displayNames">, id: string): string | undefined {
+  return layout.displayNames && Object.prototype.hasOwnProperty.call(layout.displayNames, id) ? layout.displayNames[id] : undefined;
+}
+
 export function displayLabel(
   id: string,
   layout: Pick<SavedLayout, "displayNames">,
   liveDisplays: WorkspaceDisplay[],
 ): string {
   const live = liveDisplays.find((display) => display.id === id);
-  if (live) return live.name;
-  const saved = layout.displayNames?.[id];
-  return saved && saved.trim() ? saved : id;
+  const saved = savedDisplayName(layout, id);
+  return live?.name || saved?.trim() || id;
 }
 
 export function layoutTopologyLabel(layout: SavedLayout, liveDisplays: WorkspaceDisplay[]): string {
   if (layout.displays.length === 0) return "Empty setup";
-  return layout.displays.map((id) => displayLabel(id, layout, liveDisplays)).join(" + ");
+  const matched = matchSetupDisplays(layout, liveDisplays);
+  return layout.displays.map((id) => matched.get(id)?.name || displayLabel(id, layout, liveDisplays)).join(" + ");
 }
 
 export function appItemsForPlatform(profile: Profile, platform: Platform): Action[] {
@@ -157,8 +350,12 @@ export function layoutProblem(profile: Profile): string | null {
     if (unique.size === 0 || unique.size !== layout.displays.length) {
       return "Each display setup needs a distinct set of displays.";
     }
-    if (seenTopologies.some((other) => other.platform === layout.platform && sameTopology(other.displays, layout.displays))) {
-      return "Each display setup needs a distinct set of displays.";
+    const areas = Object.keys(layout.displayWorkAreas ?? {});
+    if (areas.length && (areas.length !== unique.size || areas.some((id) => !unique.has(id) || !savedWorkArea(layout, id)))) {
+      return "Save a valid work area for each display in the setup.";
+    }
+    if (seenTopologies.some((other) => sameSavedSetup(other, layout))) {
+      return "Each display setup needs a distinct set of displays or work areas.";
     }
     seenTopologies.push(layout);
 
@@ -173,8 +370,12 @@ export function layoutProblem(profile: Profile): string | null {
       if (!target || target.type !== "app") {
         return "Each placement needs a Bench application on its platform.";
       }
-      if (!layout.displays.includes(placement.displayId)) {
+      if (!placement.preferredDisplays?.length && !layout.displays.includes(placement.displayId ?? "")) {
         return "Choose a display from this setup for each placement.";
+      }
+      if (placement.preferredDisplays?.some(({ name, id }) =>
+        (name === undefined && id === undefined) || [name, id].some((part) => part !== undefined && (!part || part.trim() !== part)))) {
+        return "Each preferred display needs a display name or ID.";
       }
       if (placement.desk !== undefined && placement.desk !== null && !placement.desk.trim()) {
         return "Enter a Workspace name for the placement, or omit it.";
@@ -285,16 +486,11 @@ export interface CanvasDisplay {
 
 const CANVAS = { width: 1600, height: 700 };
 
-export function canvasDisplays(layout: Pick<SavedLayout, "displays" | "displayNames">, live: WorkspaceDisplay[]): CanvasDisplay[] {
-  const byId = new Map(live.map((display) => [display.id, display]));
-  const allLive = layout.displays.length > 0 && layout.displays.every((id) => {
-    const display = byId.get(id);
-    return !!display && display.workArea.width > 0 && display.workArea.height > 0;
-  });
-  const rects = layout.displays.map((id, index) => {
-    const display = byId.get(id);
-    return allLive && display ? display.workArea : { x: index * 1800, y: 0, width: 1600, height: 1000 };
-  });
+export function canvasDisplays(layout: SetupDisplays, live: WorkspaceDisplay[]): CanvasDisplay[] {
+  const byId = matchSetupDisplays(layout, live);
+  const workAreas = layout.displays.map((id) => savedWorkArea(layout, id) ?? byId.get(id)?.workArea);
+  const rects = workAreas.every(validWorkArea) ? workAreas
+    : layout.displays.map((_, index) => ({ x: index * 1800, y: 0, width: 1600, height: 1000 }));
   if (!rects.length) return [];
   const minX = Math.min(...rects.map((r) => r.x));
   const minY = Math.min(...rects.map((r) => r.y));
@@ -307,7 +503,7 @@ export function canvasDisplays(layout: Pick<SavedLayout, "displays" | "displayNa
     const r = rects[index];
     return {
       id,
-      name: displayLabel(id, layout, live),
+      name: byId.get(id)?.name ?? displayLabel(id, layout, live),
       connected: byId.has(id),
       left: ((offsetX + (r.x - minX) * scale) / CANVAS.width) * 100,
       top: ((offsetY + (r.y - minY) * scale) / CANVAS.height) * 100,
@@ -322,6 +518,8 @@ export function connectedSetup(platform: SavedLayout["platform"], displays: Work
     platform,
     displays: displays.map((display) => display.id),
     displayNames: Object.fromEntries(displays.map((display) => [display.id, display.name])),
+    ...(displays.length && displays.every(({ workArea }) => validWorkArea(workArea))
+      ? { displayWorkAreas: Object.fromEntries(displays.map(({ id, workArea }) => [id, workArea])) } : {}),
     placements: [],
   };
 }
@@ -334,13 +532,13 @@ export function placeFromWindows(
   addMissing = true,
 ): { layouts: SavedLayout[]; placed: number } {
   const layouts = [...(profile.layouts ?? [])];
-  const ids = displays.map((display) => display.id);
-  let index = layouts.findIndex((layout) => layout.platform === platform && sameTopology(layout.displays, ids));
+  let index = captureSetupIndex(layouts, platform, displays);
   if (index < 0) {
     layouts.push(connectedSetup(platform, displays));
     index = layouts.length - 1;
   }
   const layout = layouts[index];
+  const destination = captureDestination(layout, displays);
   const used = new Set<string>();
   let placed = 0;
   const placements: Placement[] = layout.placements.map((placement) => {
@@ -354,7 +552,7 @@ export function placeFromWindows(
     if (!window) return placement;
     used.add(window.id);
     placed += 1;
-    return { ...placement, displayId: window.displayId, rect: clampRect(window.rect) };
+    return { ...placement, ...destination(window.displayId, placement), rect: clampRect(window.rect) };
   });
   if (addMissing) {
     for (const item of profile.items) {
@@ -364,12 +562,12 @@ export function placeFromWindows(
       if (!window) continue;
       used.add(window.id);
       placed += 1;
-      placements.push({ id: crypto.randomUUID(), itemId: item.id, title: "", displayId: window.displayId, rect: clampRect(window.rect) });
+      placements.push({ id: crypto.randomUUID(), itemId: item.id, title: "", ...destination(window.displayId), rect: clampRect(window.rect) });
     }
   }
   layouts[index] = {
     ...layout,
-    displayNames: { ...(layout.displayNames ?? {}), ...Object.fromEntries(displays.map((display) => [display.id, display.name])) },
+    displayNames: capturedDisplayNames(layout, displays),
     placements,
   };
   return { layouts, placed };
@@ -394,6 +592,22 @@ function orderedCapture(open: OpenWindows, chosen: Set<string>, assignments: boo
   });
   let index = 0;
   return picked.map((window) => captureAssignmentProblem(window, open.windows) ? window : sorted[index++]);
+}
+
+function captureDestination(layout: SavedLayout, displays: WorkspaceDisplay[]) {
+  const matched = matchSetupDisplays(layout, displays);
+  const savedIds = new Map([...matched].map(([saved, display]) => [display.id, saved]));
+  const byId = new Map(displays.map((display) => [display.id, display]));
+  return (id: string, placement?: Placement) => promoteDisplay(
+    placement, savedIds.get(id) ?? id, byId.get(id) ?? { id, name: id },
+  );
+}
+
+function capturedDisplayNames(layout: SavedLayout, displays: WorkspaceDisplay[]): Record<string, string> {
+  return {
+    ...layout.displayNames,
+    ...Object.fromEntries([...matchSetupDisplays(layout, displays)].map(([id, display]) => [id, display.name])),
+  };
 }
 
 export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen: Set<string>, platform: SavedLayout["platform"], assignments: boolean): Profile {
@@ -422,12 +636,13 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
   const layout = captured.layouts[0];
   if (!layout) return { ...profile, items };
   const layouts = [...(profile.layouts ?? [])];
-  const index = layouts.findIndex((other) => other.platform === platform && sameTopology(other.displays, layout.displays));
+  const index = captureSetupIndex(layouts, platform, open.displays);
   if (index < 0) {
     layouts.push({ ...layout, placements: layout.placements.map((placement, row) => ({ ...placement, itemId: owners[row].id, ...(byFolder(row) ? { title: "" } : {}) })) });
     return { ...profile, items, layouts };
   }
   const before = layouts[index];
+  const destination = captureDestination(before, open.displays);
   const placements = [...before.placements];
   const used = new Set<string>();
   const changed: Placement[] = [];
@@ -440,9 +655,10 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
     const peers = open.windows.filter((other) => sameAppIdentity(other.app, window.app));
     const folder = byFolder(row);
     const match = candidates.length === 1 ? candidates[0] : folder ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
-    const next = match ? { ...match, displayId: placement.displayId, rect: placement.rect,
+    const where = destination(window.displayId, match);
+    const next = match ? { ...match, ...where, rect: placement.rect,
       ...(placement.desk ? { desk: placement.desk, title: folder ? match.title : window.title } : {}) }
-      : { ...placement, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
+      : { ...placement, ...where, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
     used.add(next.id);
     if (match) placements[placements.indexOf(match)] = next;
     else placements.push(next);
@@ -452,7 +668,7 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
     }
   });
   let row = 0;
-  layouts[index] = { ...before, displayNames: { ...before.displayNames, ...layout.displayNames },
+  layouts[index] = { ...before, displayNames: capturedDisplayNames(before, open.displays),
     placements: assignments ? placements.map((placement) => reorder.has(placement.id) ? changed[row++] : placement) : placements };
   return { ...profile, items, layouts };
 }
@@ -472,16 +688,34 @@ export function captureItems(open: OpenWindows, chosen: Set<string>, platform: S
   }));
   if (!open.displays.length) return { items, layouts: [] };
   const layout = connectedSetup(platform, open.displays);
+  const destination = captureDestination(layout, open.displays);
   layout.placements = picked.map((window) => {
     const index = groups.findIndex((group) => sameAppIdentity(group.app, window.app));
     return {
       id: crypto.randomUUID(),
       itemId: items[index].id,
       title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 || assignments ? window.title : "",
-      displayId: window.displayId,
+      ...destination(window.displayId),
       rect: clampRect(window.rect),
       ...(assignments && !captureAssignmentProblem(window, open.windows) && window.assignment?.state === "managed" ? { desk: window.assignment.desk } : {}),
     };
   });
   return { items, layouts: [layout] };
+}
+
+export function benchWorkspaces(profile: Profile): string[] {
+  const names = new Set<string>();
+  for (const layout of profile.layouts ?? []) {
+    if (layout.platform !== "macos") continue;
+    for (const { desk } of layout.placements) {
+      if (desk?.trim()) names.add(desk.trim());
+    }
+  }
+  if (profile.landingDesk?.trim()) names.add(profile.landingDesk.trim());
+  return [...names];
+}
+
+export function benchWorkspaceLayout(profile: Profile, name: string): WorkspaceLayoutChoice {
+  const overrides = profile.workspaceLayouts;
+  return (overrides && Object.prototype.hasOwnProperty.call(overrides, name) ? overrides[name] : profile.workspaceLayout) ?? "unchanged";
 }
