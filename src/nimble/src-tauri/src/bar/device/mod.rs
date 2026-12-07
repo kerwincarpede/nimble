@@ -32,7 +32,7 @@ pub(super) use reading_types::Snapshot;
 use reading_types::{BatteryHealth, OutputChoice};
 
 #[cfg(not(target_os = "macos"))]
-pub(super) use desktop::{bar_closed, start};
+pub(super) use desktop::{bar_closed, prepare};
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use macos::deliver_current;
 #[cfg(target_os = "macos")]

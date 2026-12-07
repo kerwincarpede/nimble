@@ -68,7 +68,12 @@ mod runner {
                 let (result, timed_out) = limited(*case);
                 let seconds = started.elapsed().as_secs_f32();
                 let screenshot = screenshot(&folder, name);
-                for leftover in session::close_everything() {
+                let (closed, left) = session::close_everything();
+                let result = match (result, closed) {
+                    (Err(error), Err(killed)) => Err(format!("{error} {killed}")),
+                    (result, closed) => result.and(closed),
+                };
+                for leftover in left {
                     println!("{leftover}");
                     leftovers.push(leftover);
                 }

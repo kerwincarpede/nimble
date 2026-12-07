@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::system::System;
 
 const WAIT: Duration = Duration::from_secs(8);
-const CLOSE_WAIT: Duration = Duration::from_secs(3);
+const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);
 const STALE_ATTEMPTS: usize = 5;
@@ -27,7 +27,7 @@ pub const LEADER_KEY: &str = "F9";
 pub const BENCH: &str = "desktop-tests";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 
-static OPEN: Mutex<Vec<Child>> = Mutex::new(Vec::new());
+static OPEN: Mutex<Vec<(&str, Child)>> = Mutex::new(Vec::new());
 static HOMES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,11 +183,12 @@ fn isolate(command: &mut Command, home: &Path) {
         .env("XDG_STATE_HOME", home.join(".local/state"))
         .env("XDG_SESSION_TYPE", "x11")
         .env("GDK_BACKEND", "x11")
+        .env("MESA_SHADER_CACHE_DISABLE", "true")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("APPIMAGE");
 }
 
-fn start(mut command: Command) -> Result<(u32, ChildStdout), String> {
+fn start(name: &'static str, mut command: Command) -> Result<(u32, ChildStdout), String> {
     let program = command.get_program().to_owned();
     let mut child = command
         .stdin(Stdio::piped())
@@ -195,34 +196,46 @@ fn start(mut command: Command) -> Result<(u32, ChildStdout), String> {
         .spawn()
         .map_err(|error| format!("Could not start {}. {error}", program.display()))?;
     let started = (child.id(), child.stdout.take().expect("a piped output"));
-    lock(&OPEN).push(child);
+    lock(&OPEN).push((name, child));
     Ok(started)
 }
 
 fn tell(pid: u32, line: &str) -> Result<(), String> {
     lock(&OPEN)
         .iter_mut()
-        .find(|child| child.id() == pid)
-        .and_then(|child| child.stdin.as_mut())
+        .find(|(_, child)| child.id() == pid)
+        .and_then(|(_, child)| child.stdin.as_mut())
         .ok_or("The app was closed.")
         .and_then(|input| writeln!(input, "{line}").map_err(|_| "The app stopped listening."))
         .map_err(str::to_owned)
 }
 
-pub fn close_everything() -> Vec<String> {
+pub fn close_everything() -> (Result<(), String>, Vec<String>) {
     let mut children = std::mem::take(&mut *lock(&OPEN));
-    for child in &mut children {
+    for (_, child) in &mut children {
         drop(child.stdin.take());
     }
     let deadline = Instant::now() + CLOSE_WAIT;
-    for child in &mut children {
+    let mut killed = Vec::new();
+    for (name, child) in &mut children {
         while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            killed.push(format!(
+                "{name} did not close within {} seconds and was killed.",
+                CLOSE_WAIT.as_secs()
+            ));
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
-    remove_homes()
+    let closed = if killed.is_empty() {
+        Ok(())
+    } else {
+        Err(killed.join(" "))
+    };
+    (closed, remove_homes())
 }
 
 pub struct TestWindows {
@@ -255,7 +268,7 @@ impl Nimble {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command.env(test_build::PROBE_VAR, "1");
-        let (pid, output) = start(command)?;
+        let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
             output: BufReader::new(output),
@@ -282,7 +295,7 @@ impl Nimble {
         };
         command.arg(count.to_string());
         isolate(&mut command, &self.home);
-        let (pid, output) = start(command)?;
+        let (pid, output) = start("The test app", command)?;
         for number in 1..=count {
             wait_until(&format!("{} is open", title(number)), || {
                 system.frame(&title(number)).map(|frame| frame.is_some())
