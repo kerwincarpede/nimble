@@ -374,9 +374,17 @@ export default function WorkspacesPage({ start = null }: {
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
   const failedHooks = Object.values(snapshot.status.hooks ?? {}).filter((result) => result && !result.ok).length;
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : null;
+  const managed = snapshot.status.ownership !== "unsupported";
   const setupEntries: RailEntry[] = [
     { page: "keys", icon: "key", title: "Keys", summary: keyCount ? `${keyCount} set` : "None set" },
-    { page: "layout", icon: "config", title: "Layout and spacing", summary: `${layoutTitle(tiling?.layout ?? "tiles")}${tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}` },
+    {
+      page: "layout",
+      icon: "config",
+      title: "Layout and spacing",
+      summary: managed
+        ? `${layoutTitle(tiling?.layout ?? "tiles")}${platform === "macos" && tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}`
+        : "Available with window management",
+    },
     { page: "focus", icon: "capture", title: "Focus highlight", summary: "Style and visibility" },
     { page: "rules", icon: "exclude", title: "App rules", summary: ruleCount === null ? `${SHORT_RULE_NAMES.float} and ${SHORT_RULE_NAMES.exclude}` : ruleCount === 0 ? "No rules" : `${ruleCount} ${ruleCount === 1 ? "rule" : "rules"}` },
     { page: "events", icon: "play", title: "Events", summary: failedHooks ? `${failedHooks} failed` : hookCount ? `${hookCount} set` : "None set" },
@@ -399,7 +407,7 @@ export default function WorkspacesPage({ start = null }: {
           openSpacing={() => document.getElementById("ws-accordion-title")?.focus()}
           openAppRules={() => showSetup("rules", "ws-rules-title")}
           openWindowKeys={() => showSetup("keys", "ws-window-keys-title")} />
-        <SpacingSetup {...setupProps} saveStatus={null} />
+        {managed && <SpacingSetup {...setupProps} saveStatus={null} />}
       </>;
       case "keys": return <KeysSetup {...setupProps} />;
       case "rules": return <AppRulesPanel state={rules} platform={platform} overlay={snapshot.overlay} status={snapshot.status} saveStatus={saveStatus}

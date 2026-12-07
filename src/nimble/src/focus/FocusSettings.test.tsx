@@ -384,4 +384,33 @@ describe("FocusSettings", () => {
     expect(await screen.findByText(/drawn solid/)).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Highlight the focused window" })).not.toBeDisabled();
   });
+
+  it.each<{ support: HighlightSupport; text: string; bundleId: boolean }>([
+    {
+      support: { backend: "macos", compositor: null, composited: true },
+      text: "One per line: a bundle ID, program name or window class. Dialogs and system prompts are always skipped.",
+      bundleId: true,
+    },
+    {
+      support: { backend: "windows", compositor: null, composited: true },
+      text: "One per line: a program name, such as Code.exe. Dialogs and system prompts are always skipped.",
+      bundleId: false,
+    },
+    {
+      support: { backend: "x11", compositor: null, composited: true },
+      text: "One per line: a window class. Dialogs and system prompts are always skipped.",
+      bundleId: false,
+    },
+    {
+      support: { backend: "wayland", compositor: "hyprland", composited: true },
+      text: "One per line: a window class. Dialogs and system prompts are always skipped.",
+      bundleId: false,
+    },
+  ])("shows platform-appropriate Skip these apps guidance on $support.backend", ({ support, text, bundleId }) => {
+    start(support);
+    show("When it shows");
+    expect(screen.getByText(text)).toBeInTheDocument();
+    if (bundleId) expect(screen.getByText(/bundle ID/)).toBeInTheDocument();
+    else expect(screen.queryByText(/bundle ID/)).not.toBeInTheDocument();
+  });
 });

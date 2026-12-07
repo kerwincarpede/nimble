@@ -756,6 +756,40 @@ describe("Settings › About", () => {
     expect(screen.getByText("Windows")).toBeInTheDocument();
   });
 
+  it.each<{ platform: Platform; wayland: boolean; pill: string; statement: string }>([
+    {
+      platform: "macos",
+      wayland: false,
+      pill: "macOS",
+      statement: "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight all work on macOS.",
+    },
+    {
+      platform: "windows",
+      wayland: false,
+      pill: "Windows",
+      statement: "Benches, Leader Cuts and the focus highlight work on Windows. Workspaces and the Workspace bar run on macOS.",
+    },
+    {
+      platform: "linux",
+      wayland: false,
+      pill: "Linux · X11",
+      statement: "Benches, Leader Cuts and the focus highlight work on X11. Workspaces and the Workspace bar run on macOS.",
+    },
+    {
+      platform: "linux",
+      wayland: true,
+      pill: "Linux · Wayland",
+      statement: "Bench launching and shortcut Leader Cuts work on Wayland. Window placement, Tap, Hold and Hyper leaders, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.",
+    },
+  ])("says what works on $pill without claiming parity", ({ platform, wayland, pill, statement }) => {
+    backend();
+    settings({ section: "about", platform, wayland });
+    const row = screen.getByText("Running on").closest(".set-row") as HTMLElement;
+    expect(within(row).getByText(pill)).toBeInTheDocument();
+    expect(within(row).getByText(statement)).toBeInTheDocument();
+    expect(screen.queryByText(/works the same/i)).not.toBeInTheDocument();
+  });
+
   it("opens the logs folder and reports when the file manager cannot open it", async () => {
     const revealLogsFolder = vi.fn<() => null>().mockReturnValueOnce(null).mockImplementationOnce(() => {
       throw new Error("File manager unavailable");

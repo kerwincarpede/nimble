@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type CSSProperties } from "rea
 import FileText from "./FileText";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
-import type { BackgroundStatus, ConfigFile, PermissionName, Permissions } from "../runtime/types";
+import type { BackgroundStatus, ConfigFile, PermissionName, Permissions, Platform } from "../runtime/types";
 import MenuSettingsSection from "../leader/MenuSettingsSection";
 import { useLeaders } from "../leader/useLeaders";
 import { useWorkspaces, workspacesSettled } from "../workspace/useWorkspaces";
@@ -572,10 +572,23 @@ function UpdatesSection({ updates }: { updates: Updates }) {
   );
 }
 
-function systemName(platform: string, wayland: boolean): string {
+function systemName(platform: Platform, wayland: boolean): string {
   if (platform === "macos") return "macOS";
   if (platform === "windows") return "Windows";
   return wayland ? "Linux · Wayland" : "Linux · X11";
+}
+
+function systemSummary(platform: Platform, wayland: boolean): string {
+  if (platform === "macos") {
+    return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight all work on macOS.";
+  }
+  if (platform === "windows") {
+    return "Benches, Leader Cuts and the focus highlight work on Windows. Workspaces and the Workspace bar run on macOS.";
+  }
+  if (wayland) {
+    return "Bench launching and shortcut Leader Cuts work on Wayland. Window placement, Tap, Hold and Hyper leaders, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.";
+  }
+  return "Benches, Leader Cuts and the focus highlight work on X11. Workspaces and the Workspace bar run on macOS.";
 }
 
 function About({ version, updates, onUpdates }: { version: string | null; updates: Updates; onUpdates: () => void }) {
@@ -606,7 +619,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
         <div className="set-row">
           <div>
             <b>Running on</b>
-            <p>Nimble works the same on Windows, macOS and Linux, on X11 and Wayland.</p>
+            <p>{systemSummary(platform, wayland)}</p>
           </div>
           <span className="pill">{systemName(platform, wayland)}</span>
         </div>
