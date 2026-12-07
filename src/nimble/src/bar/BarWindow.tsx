@@ -15,7 +15,7 @@ import { FrontAppWidget } from "./front-app/FrontAppWidget";
 import { moveFocus, stepsOut } from "./keyboard";
 import { AiUsageReadings, AiUsageWidget } from "./ai-usage/AiUsageWidget";
 import { SystemReadings, SystemWidget } from "./system/SystemWidget";
-import { WorkspaceButton } from "./WorkspaceButtons";
+import { ManagementOff, WorkspaceButton } from "./WorkspaceButtons";
 import { limitSlots, splitSlots, workspaceSlots } from "./workspaces";
 import { widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
@@ -431,7 +431,7 @@ function Bar() {
           data-bench-fast={benchNotch.fastFlash > 0 || undefined}
           className={workspacesLeft ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
           <div className="bar-workspace-row" inert={benchOpen || undefined}>
-            {workspaces.managing ? left : <span className="bar-status">{rail ? "Off" : "Window management is off"}</span>}
+            {workspaces.managing ? left : <ManagementOff />}
           </div>
           {split && <div className="bar-workspace-row" inert={benchOpen || undefined}>{workspaces.managing && right}</div>}
           {benchInCentre && benchNotch.shown && (
@@ -515,7 +515,7 @@ function Bar() {
               leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
               trailing={<div className="bar-trailing">{rightWidgets}</div>}
               workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
-                workspaces.managing ? left : <span className="bar-status">Window management is off</span>,
+                workspaces.managing ? left : <ManagementOff />,
                 workspaces.managing && right,
               ] : null}
               notched={notched}

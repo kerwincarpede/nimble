@@ -50,6 +50,7 @@ const PATHS = {
   exclude: <><circle cx="8" cy="8" r="5.5" /><path d="M4.2 4.2l7.6 7.6" /></>,
   float: <><rect x="2" y="2.7" width="8" height="6.6" rx="1" strokeDasharray="1.7 1.7" /><rect x="6" y="6.7" width="8" height="6.6" rx="1" /></>,
   tiles: <><rect x="2" y="3" width="5.5" height="10" rx="1" /><rect x="8.5" y="3" width="5.5" height="4.5" rx="1" /><rect x="8.5" y="8.5" width="5.5" height="4.5" rx="1" /></>,
+  tilesOff: <path d="M5.5 3h7A1.5 1.5 0 0 1 14 4.5v7M11 13H3.5A1.5 1.5 0 0 1 2 11.5v-7M8 3v2.5M8 10.5V13M2 2l12 12" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;
