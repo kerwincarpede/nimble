@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Fader, Segmented, Switch } from "./controls";
 
@@ -13,13 +14,14 @@ describe("Segmented", () => {
     vi.unstubAllGlobals();
   });
 
-  it("checks the chosen option and reports a new choice", () => {
+  it("checks the chosen option and reports a new choice", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Segmented label="Count" options={[...options]} value="one" onChange={onChange} />);
     expect(screen.getByRole("radiogroup", { name: "Count" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "One" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Two" })).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(screen.getByRole("radio", { name: "Two" }));
+    await user.click(screen.getByRole("radio", { name: "Two" }));
     expect(onChange).toHaveBeenCalledWith("two");
   });
 
@@ -91,15 +93,16 @@ describe("Segmented", () => {
 });
 
 describe("Switch", () => {
-  it("flips its state when clicked", () => {
+  it("flips its state when clicked", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     const { rerender } = render(<Switch label="Trust" checked={false} onChange={onChange} />);
     const sw = screen.getByRole("switch", { name: "Trust" });
     expect(sw).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(sw);
+    await user.click(sw);
     expect(onChange).toHaveBeenCalledWith(true);
     rerender(<Switch label="Trust" checked onChange={onChange} />);
-    fireEvent.click(sw);
+    await user.click(sw);
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 

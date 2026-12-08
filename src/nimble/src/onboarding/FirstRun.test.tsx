@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import type { View } from "../app/Toolbar";
@@ -134,6 +135,7 @@ describe("FirstRun", () => {
   beforeEach(() => localStorage.clear());
 
   it("walks through every step and saves the chosen main leader", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     const onDone = await show();
     expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
@@ -146,7 +148,7 @@ describe("FirstRun", () => {
     expect(screen.getByText("Allowed")).toBeInTheDocument();
     expect(screen.getByText("Not allowed yet")).toBeInTheDocument();
     expect(requests(calls, "openPermission")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
     expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument();
     expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "inputMonitoring" }]);
@@ -161,10 +163,10 @@ describe("FirstRun", () => {
     expect(tap).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Main leader: Tap Right ⌘. Click, then press a key." })).toHaveTextContent("Right ⌘");
     const shortcut = screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ });
-    fireEvent.click(shortcut);
+    await user.click(shortcut);
     expect(shortcut).toHaveAttribute("aria-pressed", "true");
     const hold = screen.getByRole("button", { name: /^Hold Space/ });
-    fireEvent.click(hold);
+    await user.click(hold);
     expect(hold).toHaveAttribute("aria-pressed", "true");
     expect(tap).toHaveAttribute("aria-pressed", "false");
     expect(screen.getAllByRole("status").some((status) => status.textContent === "Hold Space · click the key to choose another")).toBe(true);
@@ -181,14 +183,14 @@ describe("FirstRun", () => {
     expect(screen.getByText("Set up window management in Workspaces.")).toBeVisible();
     expect(within(sheet()).queryByRole("button", { name: "Skip setup" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Try it now" }));
+    await user.click(screen.getByRole("button", { name: "Try it now" }));
     await waitFor(() => expect(requests(calls, "open")).toHaveLength(1));
     const leaderId = savedConfigs(calls)[1].config.leaders[0].id;
     expect(savedConfigs(calls)[1].basedOn).toBe("r2");
     expect(requests(calls, "open")).toEqual([{ kind: "open", leaderId }]);
 
     expect(setupDismissed()).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Go to Workspaces" }));
+    await user.click(screen.getByRole("button", { name: "Go to Workspaces" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(savedConfigs(calls)).toHaveLength(3);
     expect(localStorage.getItem(SETUP_DISMISSED_KEY)).toBe("1");
@@ -203,6 +205,7 @@ describe("FirstRun", () => {
   });
 
   it("keeps the chosen key when setup is skipped later, or the configuration as it is when that fails", async () => {
+    const user = userEvent.setup();
     const existing: Leader = {
       id: "main",
       name: "Home",
@@ -222,7 +225,7 @@ describe("FirstRun", () => {
     const onDone = await show();
     next("Get started");
     next();
-    fireEvent.click(screen.getByRole("button", { name: /^Hold Space/ }));
+    await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
     next();
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
     next("Skip setup");
@@ -236,6 +239,7 @@ describe("FirstRun", () => {
   });
 
   it("stays on the main leader step and says why when saving fails, and shows an existing leader's key", async () => {
+    const user = userEvent.setup();
     const existing: Leader = {
       id: "main",
       name: "Home",
@@ -267,12 +271,13 @@ describe("FirstRun", () => {
     expect(screen.getByText("Press ⌃K anywhere to open your menu.")).toBeInTheDocument();
 
     fail = true;
-    fireEvent.click(screen.getByRole("button", { name: "Try it now" }));
+    await user.click(screen.getByRole("button", { name: "Try it now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nimble couldn't save your leader.");
     expect(requests(calls, "open")).toHaveLength(0);
   });
 
   it("records a key for the main leader", async () => {
+    const user = userEvent.setup();
     let recordFails = false;
     const calls = backend({
       recordTrigger: () => {
@@ -284,7 +289,7 @@ describe("FirstRun", () => {
     next();
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
 
-    fireEvent.click(cap());
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName("Listening. Press the key you want. Esc to stop."));
     expect(requests(calls, "recordTrigger")).toEqual([{ kind: "recordTrigger", enabled: true }]);
     expect(cap()).toHaveFocus();
@@ -296,7 +301,7 @@ describe("FirstRun", () => {
     expect(sheet()).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
 
-    fireEvent.click(cap());
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
     fireEvent.keyDown(cap(), { key: "k", code: "KeyK" });
     expect(screen.getByRole("alert")).toHaveTextContent("Use Tab, Space, F1 to F19");
@@ -310,26 +315,28 @@ describe("FirstRun", () => {
     fireEvent.keyDown(cap(), { key: "F6", code: "F6" });
     expect(cap()).toHaveAccessibleName("Main leader: Tap F5. Click, then press a key.");
 
-    fireEvent.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
-    fireEvent.click(cap());
+    await user.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
     fireEvent.keyDown(cap(), { key: "Shift", code: "ShiftLeft", shiftKey: true });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(cap()).toHaveAccessibleName(/^Listening/);
     fireEvent.keyDown(cap(), { key: "Unidentified", code: "Unidentified" });
     expect(screen.getByRole("alert")).toHaveTextContent("Press the main key of the shortcut while holding any modifiers.");
-    fireEvent.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
+    await user.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    fireEvent.keyDown(cap(), { key: "j", code: "KeyJ", ctrlKey: true });
+    await user.click(cap());
+    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
+    await user.keyboard("{Control>}j{/Control}");
     expect(cap()).toHaveAccessibleName("Main leader: ⌃J. Click, then press a key.");
 
-    fireEvent.click(cap());
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
     fireEvent.blur(cap());
     expect(cap()).toHaveAccessibleName("Main leader: ⌃J. Click, then press a key.");
 
     recordFails = true;
-    fireEvent.click(cap());
+    await user.click(cap());
     expect(await screen.findByRole("alert")).toHaveTextContent("Recording is busy");
 
     next();
@@ -338,24 +345,26 @@ describe("FirstRun", () => {
   });
 
   it("records Right ⌘ independently of the backend's default trigger", async () => {
+    const user = userEvent.setup();
     backend();
     await show();
     next("Get started");
     next();
-    fireEvent.click(screen.getByRole("button", { name: /^Hold Space/ }));
+    await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
-    fireEvent.click(cap());
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
     fireEvent.keyDown(cap(), { key: "Meta", code: "MetaRight", metaKey: true });
     expect(cap()).toHaveAccessibleName("Main leader: Hold Right ⌘. Click, then press a key.");
   });
 
   it("records F24 on Windows from first-run setup", async () => {
+    const user = userEvent.setup();
     backend();
     await show({ platform: "windows", wayland: false });
     next("Get started");
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
-    fireEvent.click(cap());
+    await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
     fireEvent.keyDown(cap(), { key: "F24", code: "F24" });
     expect(cap()).toHaveAccessibleName("Main leader: Hold F24. Click, then press a key.");
@@ -389,6 +398,7 @@ describe("FirstRun", () => {
   });
 
   it("shows a permission that cannot be opened", async () => {
+    const user = userEvent.setup();
     backend({
       openPermission: () => {
         throw new Error("System Settings is not available");
@@ -396,11 +406,12 @@ describe("FirstRun", () => {
     });
     await show();
     next("Get started");
-    fireEvent.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
   });
 
   it("goes to Benches after making the first Bench", async () => {
+    const user = userEvent.setup();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
     const calls = backend();
     const onDone = await show();
@@ -409,22 +420,22 @@ describe("FirstRun", () => {
     next();
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /From what's open now/ }));
+    await user.click(screen.getByRole("button", { name: /From what's open now/ }));
     expect(screen.getByRole("dialog", { name: "Keep what you have open" })).toBeInTheDocument();
     expect(await screen.findByText(/Capture needs Accessibility\./)).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Keep what you have open" })).getByRole("button", { name: "Close" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Keep what you have open" })).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Keep what you have open" })).not.toBeInTheDocument();
     expect(sheet()).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Start blank/ }));
+    await user.click(screen.getByRole("button", { name: /Start blank/ }));
     const dialog = screen.getByRole("dialog", { name: "Untitled Bench" });
     expect(within(dialog).queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Writing" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: /Next/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: /Website/ }));
+    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
+    await user.click(within(dialog).getByRole("button", { name: /Website/ }));
     fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "https://docs.example.com" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add website" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create Bench" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add website" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create Bench" }));
 
     expect(screen.getAllByRole("dialog")).toEqual([sheet()]);
     expect(rail("Step 5 of 5: Done")).toBeInTheDocument();
@@ -461,9 +472,10 @@ describe("FirstRun", () => {
   });
 
   it("skips setup from the close button or Esc, but not from a click outside", async () => {
+    const user = userEvent.setup();
     backend();
     const onDone = await show();
-    fireEvent.click(screen.getByTestId("scrim"));
+    await user.click(screen.getByTestId("scrim"));
     expect(onDone).not.toHaveBeenCalled();
     fireEvent.keyDown(sheet(), { key: "Escape" });
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
@@ -486,6 +498,7 @@ describe("FirstRun", () => {
   });
 
   it("marks steps as current, completed or upcoming, reopens completed ones and moves focus to each step", async () => {
+    const user = userEvent.setup();
     backend();
     await show();
     expect(screen.getByText(", current step").parentElement).toHaveAttribute("aria-current", "step");
@@ -500,16 +513,17 @@ describe("FirstRun", () => {
     const steps = rail("Step 3 of 5: Main leader");
     expect(within(steps).getAllByRole("button").map((button) => button.textContent)).toEqual(["Welcome, completed", "Permissions, completed"]);
 
-    fireEvent.click(within(steps).getByRole("button", { name: /^Welcome/ }));
+    await user.click(within(steps).getByRole("button", { name: /^Welcome/ }));
     expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Welcome to Nimble" })).toHaveFocus();
     expect(within(rail("Step 1 of 5: Welcome")).getAllByRole("button")).toHaveLength(1);
-    fireEvent.click(within(rail("Step 1 of 5: Welcome")).getByRole("button", { name: /^Permissions/ }));
+    await user.click(within(rail("Step 1 of 5: Welcome")).getByRole("button", { name: /^Permissions/ }));
     expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toHaveFocus();
   });
 
   it("checks permissions again on return and says when a check fails", async () => {
+    const user = userEvent.setup();
     let fail = false;
     const calls = backend({
       permissions: { accessibility: "needed", inputMonitoring: "needed" },
@@ -522,7 +536,7 @@ describe("FirstRun", () => {
     expect(screen.getAllByText("Not allowed yet")).toHaveLength(2);
     expect(screen.getByText(/allow them later in Settings → Permissions/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open System Settings for Accessibility" }));
+    await user.click(screen.getByRole("button", { name: "Open System Settings for Accessibility" }));
     await waitFor(() => expect(screen.getAllByText("Not allowed yet")).toHaveLength(1));
 
     const before = requests(calls, "permissions").length;
@@ -530,14 +544,14 @@ describe("FirstRun", () => {
     await waitFor(() => expect(requests(calls, "permissions")).toHaveLength(before + 1));
 
     fail = true;
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't read permissions");
     fail = false;
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 
     expect(screen.getByText(/Nimble checks again when you return\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
     fireEvent.focus(window);
     await waitFor(() => expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument());

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
@@ -153,25 +154,27 @@ describe("Items", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("removes an item", () => {
+  it("removes an item", async () => {
+    const user = userEvent.setup();
     const onRemove = vi.fn();
     render(<Harness initial={[figma, notes]} onRemove={onRemove} />);
-    fireEvent.click(screen.getByRole("button", { name: "Remove Notes" }));
+    await user.click(screen.getByRole("button", { name: "Remove Notes" }));
     expect(onRemove).toHaveBeenCalledWith(notes);
   });
 
-  it("edits this computer's target and renames the item quietly", () => {
+  it("edits this computer's target and renames the item quietly", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={[notes, docs]} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Edit Notes" }));
+    await user.click(screen.getByRole("button", { name: "Edit Notes" }));
     expect(screen.queryByRole("button", { name: /Other computers/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Done editing Notes" }));
+    await user.click(screen.getByRole("button", { name: "Done editing Notes" }));
 
     const toggle = screen.getByRole("button", { name: "Edit Docs" });
     expect(toggle).toHaveTextContent("Edit");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    fireEvent.click(toggle);
+    await user.click(toggle);
     const done = screen.getByRole("button", { name: "Done editing Docs" });
     expect(done).toHaveAttribute("aria-expanded", "true");
     expect(done).toHaveTextContent("Done");
@@ -182,18 +185,20 @@ describe("Items", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Team docs" } });
     expect(onChange).toHaveBeenLastCalledWith([notes, { ...docs, label: "Team docs" }], { quiet: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Done editing Team docs" }));
+    await user.click(screen.getByRole("button", { name: "Done editing Team docs" }));
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
-  it("sets up an item that is skipped here", () => {
+  it("sets up an item that is skipped here", async () => {
+    const user = userEvent.setup();
     render(<Harness initial={[action("docs", "Docs", {})]} health={() => ({ kind: "off", text: "Not set up on macOS" })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Set it up" }));
+    await user.click(screen.getByRole("button", { name: "Set it up" }));
     expect(screen.queryByRole("button", { name: "Set it up" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("macOS (this computer)")).toHaveTextContent("Not set up");
   });
 
   it("offers another app when this one isn't installed", async () => {
+    const user = userEvent.setup();
     const calls = mockCommands({
       workspace_request: ({ request }) => {
         if (request.kind !== "apps") throw new Error(`unexpected ${request.kind}`);
@@ -204,10 +209,10 @@ describe("Items", () => {
     render(<Harness initial={[figma]} onChange={onChange} health={() => ({ kind: "missing", text: "Not installed on this Mac" })} />);
     expect(screen.getByText("Figma isn't installed on this Mac. Nimble skips it when you launch.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose another app" }));
+    await user.click(screen.getByRole("button", { name: "Choose another app" }));
     expect(screen.queryByText(/isn't installed/)).not.toBeInTheDocument();
     expect(screen.getByText("Choose another app")).toBeInTheDocument();
-    fireEvent.click(await screen.findByText("Sketch"));
+    await user.click(await screen.findByText("Sketch"));
 
     expect(onChange).toHaveBeenCalledWith(
       [{ ...figma, label: "Sketch", targets: { ...figma.targets, macos: { type: "app", app: { kind: "bundleId", id: "com.bohemiancoding.sketch3" } } } }],
@@ -218,23 +223,25 @@ describe("Items", () => {
   });
 
   it("closes the app picker, and removes the missing app from its warning", async () => {
+    const user = userEvent.setup();
     mockCommands({ workspace_request: () => [] });
     const onRemove = vi.fn();
     render(<Harness initial={[figma]} onRemove={onRemove} health={() => ({ kind: "missing", text: "Not installed on this Mac" })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Choose another app" }));
+    await user.click(screen.getByRole("button", { name: "Choose another app" }));
     await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByText("Figma isn't installed on this Mac. Nimble skips it when you launch.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledWith(figma);
   });
 
-  it("uses this computer's name and platform from the host", () => {
+  it("uses this computer's name and platform from the host", async () => {
+    const user = userEvent.setup();
     const app = action("code", "Code", { windows: { type: "app", app: { kind: "exe", path: "C:\\Code.exe" } } });
     render(<Harness initial={[app]} host={{ platform: "windows", wayland: false }} health={() => ({ kind: "missing", text: "Not installed on this PC" })} />);
     expect(screen.getByText("Code isn't installed on this PC. Nimble skips it when you launch.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit Code" }));
+    await user.click(screen.getByRole("button", { name: "Edit Code" }));
     expect(screen.getByLabelText("Windows (this computer)")).toHaveTextContent("App");
     expect(screen.queryByRole("button", { name: /Other computers/ })).not.toBeInTheDocument();
   });
@@ -249,18 +256,19 @@ describe("Items", () => {
     expect(calls).toEqual([]);
   });
 
-  it("shows the switch rerun toggle and badge for non-app items only", () => {
+  it("shows the switch rerun toggle and badge for non-app items only", async () => {
+    const user = userEvent.setup();
     const onToggleRerun = vi.fn();
     render(<Harness initial={[figma, docs]} rerunOnSwitch={["docs"]} onToggleRerun={onToggleRerun} />);
     expect(screen.getByText("Reruns on switch")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Figma" }));
+    await user.click(screen.getByRole("button", { name: "Edit Figma" }));
     expect(screen.queryByRole("checkbox", { name: "Rerun when switching to this Bench" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Docs" }));
+    await user.click(screen.getByRole("button", { name: "Edit Docs" }));
     const checkbox = screen.getByRole("checkbox", { name: "Rerun when switching to this Bench" });
     expect(checkbox).toBeChecked();
-    fireEvent.click(checkbox);
+    await user.click(checkbox);
     expect(onToggleRerun).toHaveBeenCalledWith("docs", false);
   });
 });

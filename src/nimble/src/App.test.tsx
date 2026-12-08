@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { UpdateInfo } from "./app/updates";
@@ -9,6 +10,7 @@ import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Platform } from "./runtime/types";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
+import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
 const MAIN: Leader = {
@@ -46,7 +48,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
   let revision = 1;
   let scale = textScale;
-  let benches = initialBenches;
+  const config = mockWorkspaceConfig({ benches: initialBenches });
   return mockCommands({
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
     text_scale: () => scale,
@@ -79,23 +81,11 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
           throw new Error(`Unexpected runtime ${request.kind}`);
       }
     },
-    live_workspace_request: ({ request }) => {
-      if (request.kind === "load") return {
-        folder: WORKSPACES.folder, revision: "r1", upgraded: false, upgradeError: null,
-        problem: null, notice: null, benches: [], workspaces: [], overlay: "",
-        tiling: null, leaderKeys: [], status: { ownership: "unsupported", displays: [] },
-      };
-      throw new Error(`Unexpected live Workspace ${request.kind}`);
-    },
-    workspace_request: ({ request }) => {
+    live_workspace_request: config.workspaces,
+    workspace_request: config.benches(({ request }) => {
       switch (request.kind) {
         case "displays":
           return { platform, displays: [], wayland: false, unavailable: null };
-        case "load":
-          return benches;
-        case "save":
-          benches = { ...benches, config: request.config, revision: "w2" };
-          return benches;
         case "checkApps":
           return request.apps.map(() => true);
         case "appRules":
@@ -111,7 +101,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
         default:
           throw new Error(`Unexpected workspace ${request.kind}`);
       }
-    },
+    }),
     leader_request: ({ request }) => {
       switch (request.kind) {
         case "load":
@@ -156,6 +146,7 @@ it("opens Workspaces when the bar's overflow button reopens Nimble", async () =>
 });
 
 it("selects the requested Bench on bar-open-benches and clears the handoff when leaving the page", async () => {
+  const user = userEvent.setup();
   const twoBenches: WorkspaceSnapshot = {
     ...WORKSPACES,
     config: {
@@ -173,10 +164,10 @@ it("selects the requested Bench on bar-open-benches and clears the handoff when 
   await act(() => emit(BAR_OPEN_BENCHES_EVENT, "writing"));
   expect(screen.getByRole("button", { name: /^Writing,/ })).toHaveAttribute("aria-current", "true");
 
-  fireEvent.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
   expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeInTheDocument();
 
-  fireEvent.click(within(sections()).getByRole("button", { name: "Benches" }));
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
   expect(await screen.findByRole("button", { name: /^Client work,/ })).toHaveAttribute("aria-current", "true");
 
   await act(() => emit(BAR_OPEN_BENCHES_EVENT, "writing"));
@@ -220,16 +211,17 @@ describe("App", () => {
   beforeEach(() => localStorage.clear());
 
   it("opens on Benches and moves between the two places", async () => {
+    const user = userEvent.setup();
     backend();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
     expect(within(sections()).getByRole("button", { name: "Benches" })).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+    await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
     expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeInTheDocument();
     expect(within(sections()).getByRole("button", { name: "Leader Cuts" })).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(within(sections()).getByRole("button", { name: "Benches" }));
+    await user.click(within(sections()).getByRole("button", { name: "Benches" }));
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
   });
 
@@ -245,64 +237,70 @@ describe("App", () => {
   });
 
   it("shows each saved leader's key in the toolbar and opens that leader in Leader Cuts", async () => {
+    const user = userEvent.setup();
     backend();
     render(<App />);
     const group = await screen.findByRole("group", { name: "Your leaders" });
     expect(within(group).getByRole("button", { name: "Main leader, Ctrl+Alt+Space" })).toHaveTextContent("Ctrl+Alt+Space");
-    fireEvent.click(within(group).getByRole("button", { name: "Dev leader, F5" }));
+    await user.click(within(group).getByRole("button", { name: "Dev leader, F5" }));
     const list = await screen.findByRole("list", { name: "Leaders" });
     expect(within(list).getByRole("button", { name: /^(?!Edit ).*Dev/ })).toHaveAttribute("aria-current", "true");
     expect(within(list).getByRole("button", { name: /^(?!Edit ).*Main/ })).toHaveAttribute("aria-current", "false");
   });
 
   it("marks the window while Leader Cuts has unsaved changes", async () => {
+    const user = userEvent.setup();
     resetSettings({ autosave: false });
     backend();
     const { container } = render(<App />);
-    fireEvent.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Add leader" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Add leader" })).getByRole("button", { name: "Add leader" }));
+    await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+    await user.click(await screen.findByRole("button", { name: "Add leader" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Add leader" })).getByRole("button", { name: "Add leader" }));
     expect(container.querySelector(".app")).toHaveClass("dirty");
     expect(screen.getByRole("region", { name: "Unsaved changes" })).toHaveAttribute("aria-hidden", "false");
     resetSettings();
   });
 
   it("opens Settings from the gear and closes it", async () => {
+    const user = userEvent.setup();
     backend();
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("heading", { name: "General" })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
 
   it("opens Settings with Ctrl , on Linux", async () => {
+    const user = userEvent.setup();
     backend({ platform: "linux" });
     render(<App />);
     await ready("Ctrl ,");
-    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    await user.keyboard("{Meta>},{/Meta}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await user.keyboard("{Control>}k{/Control}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    await user.keyboard("{Control>},{/Control}");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("opens Settings with ⌘ , on macOS, keeping the section already open", async () => {
+    const user = userEvent.setup();
     backend({ platform: "macos" });
     render(<App />);
     await ready("⌘ ,");
-    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    await user.keyboard("{Control>},{/Control}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    await user.keyboard("{Meta>},{/Meta}");
     const dialog = screen.getByRole("dialog", { name: "Settings" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Updates" }));
-    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    await user.click(within(dialog).getByRole("button", { name: "Updates" }));
+    await user.keyboard("{Meta>},{/Meta}");
     expect(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("heading", { name: "Updates" })).toBeInTheDocument();
   });
 
   it("opens Workspaces after skipping setup, saves the leaders and remembers dismissal", async () => {
+    const user = userEvent.setup();
     const calls = backend({ firstRun: true });
     const { unmount } = render(<App />);
     const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
@@ -310,7 +308,7 @@ describe("App", () => {
     expect(screen.getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
     await waitFor(() => expect(leaderRequests(calls, "load")).toHaveLength(1));
     await waitFor(() => expect(leaderRequests(calls, "status")).toHaveLength(1));
-    fireEvent.click(within(setup).getByRole("button", { name: "Skip setup" }));
+    await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
     expect(await screen.findByText("No Workspaces yet")).toBeVisible();
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
@@ -334,11 +332,12 @@ describe("App", () => {
   });
 
   it("remembers skipping setup when the configuration can't be saved", async () => {
+    const user = userEvent.setup();
     backend({ firstRun: true, saveFails: true });
     const { unmount } = render(<App />);
     const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
     await ready("Ctrl ,");
-    fireEvent.click(within(setup).getByRole("button", { name: "Skip setup" }));
+    await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
 
     unmount();
@@ -349,94 +348,122 @@ describe("App", () => {
   });
 
   it("goes to the page first-run setup ends on", async () => {
+    const user = userEvent.setup();
     backend({ firstRun: true });
     render(<App />);
     await ready("Ctrl ,");
-    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    await user.click(await screen.findByRole("button", { name: "Get started" }));
     expect(await screen.findByRole("heading", { name: "Choose your main leader" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Go to Workspaces" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    await user.click(await screen.findByRole("button", { name: "Go to Workspaces" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
     expect(await screen.findByText("No Workspaces yet")).toBeVisible();
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("still opens Benches when setup created a Bench", async () => {
-    const calls = backend({ firstRun: true });
+  it("creates a Bench in setup and finds it again in Benches", async () => {
+    const user = userEvent.setup();
+    backend({ firstRun: true });
     render(<App />);
     await ready("Ctrl ,");
-    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Get started" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Make your first Bench" });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Set up Nimble" })).getByRole("button", { name: /Start blank/ }));
+    await user.click(within(screen.getByRole("dialog", { name: "Set up Nimble" })).getByRole("button", { name: /Start blank/ }));
     const dialog = screen.getByRole("dialog", { name: "Untitled Bench" });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Writing" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: /Next/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: /Website/ }));
-    fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "https://docs.example.com" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add website" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create Bench" }));
-    await waitFor(() => expect(calls.some((call) => call.cmd === "workspace_request"
-      && (call.payload as { request: { kind: string } }).request.kind === "save")).toBe(true));
-    fireEvent.click(await screen.findByRole("button", { name: "Go to Benches" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
-    expect(within(sections()).getByRole("button", { name: "Benches" })).toHaveAttribute("aria-current", "page");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Writing");
+    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
+    await user.click(within(dialog).getByRole("button", { name: /Website/ }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Address" }), "https://docs.example.com");
+    await user.click(within(dialog).getByRole("button", { name: "Add website" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create Bench" }));
+    await user.click(await screen.findByRole("button", { name: "Go to Benches" }));
+    expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
+
+    await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+    expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeVisible();
+    await user.click(within(sections()).getByRole("button", { name: "Benches" }));
     expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
   });
 
+  it("creates a Workspace and finds it again after returning from Benches", async () => {
+    const user = userEvent.setup();
+    backend();
+    render(<App />);
+    await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
+    expect(await screen.findByText("No Workspaces yet")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Add a Workspace/ }));
+    const dialog = within(screen.getByRole("dialog", { name: "New Workspace" }));
+    await user.type(dialog.getByRole("textbox", { name: "Name" }), "Research");
+    await user.click(dialog.getByRole("button", { name: "Create" }));
+    const workspace = () => within(screen.getByRole("listbox", { name: "Workspaces" })).getByRole("option", { name: /Research/ });
+    await waitFor(() => expect(workspace()).toBeVisible());
+
+    await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+    expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeVisible();
+    await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
+    await waitFor(() => expect(workspace()).toBeVisible());
+    await user.click(workspace());
+    expect(await screen.findByRole("button", { name: "Rename Research" })).toBeVisible();
+  });
+
   it("never opens anything for an update a check found, but offers it in the toolbar", async () => {
+    const user = userEvent.setup();
     backend({ update: "0.5.0" });
     render(<App />);
     const chip = await screen.findByRole("button", { name: "Update available: Nimble 0.5.0" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(chip);
+    await user.click(chip);
     const dialog = screen.getByRole("dialog", { name: "Updates" });
     expect(within(dialog).getByText("Nimble 0.5.0 is available")).toBeInTheDocument();
     expect(within(dialog).getByRole("region", { name: "Changes in 0.5.0" })).toHaveTextContent("Choose a text size");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Later" }));
+    await user.click(within(dialog).getByRole("button", { name: "Later" }));
     expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update available: Nimble 0.5.0" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
     expect(screen.getByText("Nimble 0.5.0 is available")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Install…" }));
+    await user.click(screen.getByRole("button", { name: "Install…" }));
     expect(screen.getByRole("dialog", { name: "Updates" })).toBeInTheDocument();
   });
 
   it("opens the Updates dialog for Check now in Settings", async () => {
+    const user = userEvent.setup();
     backend({ update: null });
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
+    await user.click(await screen.findByRole("button", { name: "Check now" }));
     const dialog = screen.getByRole("dialog", { name: "Updates" });
     expect(await within(dialog).findByText("Nimble is up to date")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("changes the text size with Ctrl +, - and 0, and Settings follows", async () => {
+    const user = userEvent.setup();
     const calls = backend({ platform: "linux" });
     render(<App />);
     await ready("Ctrl ,");
-    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
-    fireEvent.keyDown(window, { key: "=", metaKey: true });
-    fireEvent.keyDown(window, { key: "-", ctrlKey: true, altKey: true });
+    await user.keyboard("{Control>}={/Control}");
+    await user.keyboard("{Meta>}={/Meta}");
+    await user.keyboard("{Control>}{Alt>}-{/Alt}{/Control}");
     await waitFor(() => expect(calls.filter((call) => call.cmd === "step_text_scale")).toHaveLength(1));
-    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Appearance" }));
+    await user.keyboard("{Control>},{/Control}");
+    await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Appearance" }));
     await waitFor(() => expect(screen.getByRole("slider", { name: "Text size" })).toHaveValue("115"));
-    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    await user.keyboard("{Control>}-{/Control}");
     await waitFor(() => expect(screen.getByRole("slider", { name: "Text size" })).toHaveValue("110"));
-    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    await user.keyboard("{Control>}0{/Control}");
     const field = document.createElement("input");
     document.body.append(field);
     field.addEventListener("keydown", (event) => event.preventDefault());
-    fireEvent.keyDown(field, { key: "-", ctrlKey: true });
+    field.focus();
+    await user.keyboard("{Control>}-{/Control}");
     field.remove();
     expect(calls.filter((call) => call.cmd === "step_text_scale").map((call) => call.payload)).toEqual([
       { step: "bigger" },
@@ -446,27 +473,29 @@ describe("App", () => {
   });
 
   it("offers nothing when Nimble is up to date", async () => {
+    const user = userEvent.setup();
     backend({ update: null });
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Updates" }));
     expect(await screen.findByText("Up to date")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
   });
 
   it("shows the version and channel right of Settings in both views, which opens Updates", async () => {
+    const user = userEvent.setup();
     const calls = backend({ update: null });
     render(<App />);
     const badge = await screen.findByRole("button", { name: "Nimble 0.4.0, Stable channel" });
     expect(screen.getByRole("button", { name: "Settings" }).nextElementSibling).toBe(badge);
-    fireEvent.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+    await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
     expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Settings" }).nextElementSibling).toBe(screen.getByRole("button", { name: "Nimble 0.4.0, Stable channel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Nimble 0.4.0, Stable channel" }));
+    await user.click(screen.getByRole("button", { name: "Nimble 0.4.0, Stable channel" }));
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("heading", { name: "Updates" })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Edge" }));
+    await user.click(within(dialog).getByRole("radio", { name: "Edge" }));
     expect(await screen.findByRole("button", { name: "Nimble 0.4.0, Edge channel" })).toBeInTheDocument();
     expect(calls).toContainEqual({ cmd: "set_update_channel", payload: { channel: "edge" } });
     await waitFor(() => expect(calls.filter((call) => call.cmd === "check_update")).toHaveLength(2));

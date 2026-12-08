@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import DesktopMap from "./DesktopMap";
@@ -17,26 +18,28 @@ const row = (name: string, display: string): NamedWorkspace =>
 const rows = [row("Mail", ""), row("Design", "DELL")];
 
 describe("DesktopMap", () => {
-  it("names every part and selects it", () => {
+  it("names every part and selects it", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<DesktopMap status={status} rows={rows} tiling={{ displays: [{ id: "2", layout: "accordion" }] }} platform="macos"
       selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name: "DELL" }));
+    await user.click(screen.getByRole("button", { name: "DELL" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "display", display: "2" });
-    fireEvent.click(screen.getByRole("button", { name: "Workspace bar on DELL" }));
+    await user.click(screen.getByRole("button", { name: "Workspace bar on DELL" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "bar", display: "2" });
-    fireEvent.click(screen.getByRole("button", { name: "Clock on DELL" }));
+    await user.click(screen.getByRole("button", { name: "Clock on DELL" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "barPart", part: "clock", display: "2" });
-    fireEvent.click(screen.getAllByRole("button", { name: "Focus highlight" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Focus highlight" })[0]);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "focus" });
-    fireEvent.click(screen.getByRole("button", { name: "Layout on DELL" }));
+    await user.click(screen.getByRole("button", { name: "Layout on DELL" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "layout", display: "2" });
-    fireEvent.click(screen.getByRole("button", { name: "Design, Workspace 2" }));
+    await user.click(screen.getByRole("button", { name: "Design, Workspace 2" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "Design", index: 1 });
     expect(screen.getByRole("list", { name: "Workspaces on Built-in" })).toHaveTextContent("Mail");
   });
 
-  it("shows a Workspace's number only once when it matches its name", () => {
+  it("shows a Workspace's number only once when it matches its name", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<DesktopMap status={status} rows={[rows[0], row("2", ""), row("7", "")]} tiling={null}
       platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} />);
@@ -44,7 +47,7 @@ describe("DesktopMap", () => {
     const numbered = shelf.getByRole("button", { name: "Workspace 2" });
     expect(numbered).toHaveTextContent(/^2$/);
     expect(shelf.getByRole("button", { name: "7, Workspace 3" })).toHaveTextContent("7");
-    fireEvent.click(numbered);
+    await user.click(numbered);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "2", index: 1 });
   });
 
@@ -72,11 +75,12 @@ describe("DesktopMap", () => {
     expect(screen.getByRole("button", { name: "Workspace numbers on DELL" })).toHaveTextContent("2");
   });
 
-  it("draws a dashed strip while the bar is off and hides the bar off macOS", () => {
+  it("draws a dashed strip while the bar is off and hides the bar off macOS", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     const { rerender } = render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos"
       selection={{ kind: "focus" }} barOn={false} paused onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name: /Workspace bar is off on DELL/ }));
+    await user.click(screen.getByRole("button", { name: /Workspace bar is off on DELL/ }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "bar", display: "2" });
     expect(screen.getAllByRole("button", { name: "Focus highlight" })[0]).toHaveClass("paused");
     rerender(<DesktopMap status={status} rows={rows} tiling={null} platform="windows"
@@ -140,36 +144,38 @@ describe("DesktopMap with live windows", () => {
 });
 
 describe("DesktopMap around the displays", () => {
-  it("dims hidden readings, sums up the displays and clears the selection", () => {
+  it("dims hidden readings, sums up the displays and clears the selection", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "focus" }} barOn paused={false}
       onSelect={onSelect} hiddenReadings={{ "2": ["memory"] }} />);
     expect(screen.getByRole("button", { name: "Memory on DELL, hidden" })).toHaveClass("off");
     expect(screen.getByRole("button", { name: "Memory on Built-in" })).not.toHaveClass("off");
     expect(screen.getByText("2 displays · Built-in is main")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "desktop" });
   });
 
-  it("goes to the parts the map doesn't draw, and keeps the selection when a key or shortcut is pressed", () => {
+  it("goes to the parts the map doesn't draw, and keeps the selection when a key or shortcut is pressed", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     const onCreate = vi.fn();
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "desktop" }} barOn={false} paused={false}
       onSelect={onSelect} onCreate={onCreate} />);
     expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
     const nav = within(screen.getByRole("navigation", { name: "Next actions" }));
-    fireEvent.click(nav.getByRole("button", { name: "Workspace bar · Off" }));
+    await user.click(nav.getByRole("button", { name: "Workspace bar · Off" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "bar", display: null });
-    fireEvent.click(nav.getByRole("button", { name: "Focus highlight" }));
+    await user.click(nav.getByRole("button", { name: "Focus highlight" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "focus" });
     for (const [name, page] of [["Layout and spacing", "layout"], ["Keys", "keys"], ["App rules", "rules"], ["Events", "events"]] as const) {
-      fireEvent.click(nav.getByRole("button", { name }));
+      await user.click(nav.getByRole("button", { name }));
       expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page });
     }
-    fireEvent.click(nav.getByRole("button", { name: "New Workspace" }));
+    await user.click(nav.getByRole("button", { name: "New Workspace" }));
     expect(onCreate).toHaveBeenLastCalledWith({});
-    fireEvent.click(screen.getByRole("button", { name: "Workspace keys" }));
-    fireEvent.click(screen.getByRole("button", { name: "⌥3: free" }));
+    await user.click(screen.getByRole("button", { name: "Workspace keys" }));
+    await user.click(screen.getByRole("button", { name: "⌥3: free" }));
     expect(onCreate).toHaveBeenLastCalledWith({ digit: "3" });
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "events" });
   });
@@ -184,15 +190,16 @@ describe("DesktopMap around the displays", () => {
 describe("MapPane", () => {
   const base = { status, rows, tiling: null, macos: true, saveStatus: null, onCreate: vi.fn() };
   it("opens a guide-first pane for each part", async () => {
+    const user = userEvent.setup();
     mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, preset: "Default", presets: [], displays: [
       { id: "2", name: "DELL", notched: false, layout: "auto", widgets: [] },
     ] }) });
     const onSelect = vi.fn();
     const { rerender } = render(<MapPane {...base} selection={{ kind: "display", display: "2" }} onSelect={onSelect} />);
     expect(screen.getByRole("heading", { name: "DELL" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Design/ }));
+    await user.click(screen.getByRole("button", { name: /Design/ }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "Design", index: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "+ New Workspace" }));
+    await user.click(screen.getByRole("button", { name: "+ New Workspace" }));
     expect(base.onCreate).toHaveBeenLastCalledWith({ display: "2" });
     expect(screen.getByRole("radio", { name: "Global default · Tiles" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Tiles" })).toBeDisabled();
@@ -215,21 +222,22 @@ describe("MapPane", () => {
     const saveTiling = vi.fn();
     rerender(<MapPane {...base} selection={{ kind: "layout", display: "1" }} onSelect={onSelect} saveTiling={saveTiling} />);
     expect(screen.getByText(/^Shared gaps:/)).toBeVisible();
-    fireEvent.click(screen.getByRole("switch", { name: "Own gaps for Built-in" }));
+    await user.click(screen.getByRole("switch", { name: "Own gaps for Built-in" }));
     expect(saveTiling.mock.calls[0][0]({})).toEqual({ displays: [{ name: "Built-in", inner: { horizontal: 8 } }] });
     rerender(<MapPane {...base} tiling={{ displays: [{ name: "Built-in", outer: { top: 30 } }] }} selection={{ kind: "layout", display: "1" }}
       onSelect={onSelect} saveTiling={saveTiling} />);
     expect(screen.getByRole("spinbutton", { name: "Built-in Top" })).toHaveValue(30);
-    fireEvent.click(screen.getByRole("switch", { name: "Own gaps for Built-in" }));
+    await user.click(screen.getByRole("switch", { name: "Own gaps for Built-in" }));
     expect(saveTiling.mock.calls[1][0]({ displays: [{ name: "Built-in", outer: { top: 30 } }] })).toEqual({});
     rerender(<MapPane {...base} selection={{ kind: "desktop" }} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name: "New Workspace" }));
+    await user.click(screen.getByRole("button", { name: "New Workspace" }));
     expect(base.onCreate).toHaveBeenCalled();
   });
 });
 
 describe("Workspace keys", () => {
-  it("opens from the map header and shows each key and both modes", () => {
+  it("opens from the map header and shows each key and both modes", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     const onCreate = vi.fn();
     render(<DesktopMap status={status} rows={rows} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} onCreate={onCreate}
@@ -246,18 +254,18 @@ describe("Workspace keys", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("dialog", { name: "Workspace keys" })).toHaveFocus();
     expect(keys.getByRole("button", { name: "⌥2: switch to Design" })).toHaveTextContent("Design");
-    fireEvent.click(keys.getByRole("button", { name: "⌥2: switch to Design" }));
+    await user.click(keys.getByRole("button", { name: "⌥2: switch to Design" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "Design", index: 1 });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(open().getByRole("button", { name: "⌥0 evens out window sizes" }));
+    await user.click(open().getByRole("button", { name: "⌥0 evens out window sizes" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
-    fireEvent.click(open().getByRole("button", { name: "⌥1: free" }));
+    await user.click(open().getByRole("button", { name: "⌥1: free" }));
     expect(onCreate).toHaveBeenLastCalledWith({ digit: "1" });
     keys = open();
-    fireEvent.click(keys.getByRole("radio", { name: "Send and follow" }));
+    await user.click(keys.getByRole("radio", { name: "Send and follow" }));
     expect(keys.getByRole("button", { name: "⌥⇧1: send the window to Mail" })).toHaveTextContent("Mail");
     expect(keys.getByText("Option Shift")).toBeInTheDocument();
-    fireEvent.click(keys.getByRole("button", { name: "Edit shortcuts" }));
+    await user.click(keys.getByRole("button", { name: "Edit shortcuts" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
   });
 
@@ -273,11 +281,12 @@ describe("Workspace keys", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("opens Keys for a free key when New Workspace isn't available", () => {
+  it("opens Keys for a free key when New Workspace isn't available", async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name: "Workspace keys" }));
-    fireEvent.click(screen.getByRole("button", { name: "⌥0: free" }));
+    await user.click(screen.getByRole("button", { name: "Workspace keys" }));
+    await user.click(screen.getByRole("button", { name: "⌥0: free" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
   });
 });

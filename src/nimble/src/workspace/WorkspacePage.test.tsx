@@ -1,5 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { resetSettings } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
@@ -223,9 +224,7 @@ const inspector = () => screen.getByRole("region", { name: "Selected Bench" });
 const list = () => screen.getByRole("list", { name: "Bench list" });
 
 function row(name: string): HTMLElement {
-  const found = within(list()).getAllByRole("button").find((button) => button.querySelector("b")?.textContent === name);
-  if (!found) throw new Error(`No row for ${name}`);
-  return found;
+  return within(list()).getByRole("button", { name: (label) => label.startsWith(`${name}, `) });
 }
 
 async function loaded() {
@@ -240,6 +239,7 @@ beforeEach(() => {
 
 describe("WorkspacePage", () => {
   it("says it is loading, then shows a failed load with Try again", async () => {
+    const user = userEvent.setup();
     const calls = backend({
       load: (count) => {
         if (count === 1) throw new Error("disk is busy");
@@ -249,7 +249,7 @@ describe("WorkspacePage", () => {
     renderPage();
     expect(screen.getByText("Loading Benches…")).toHaveAttribute("role", "status");
     expect(await screen.findByText(/disk is busy/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Benches" })).toBeInTheDocument();
     expect(requests(calls, "load")).toHaveLength(2);
   });
@@ -273,6 +273,7 @@ describe("WorkspacePage", () => {
   });
 
   it("keeps the library on the left and opens an item sheet at the narrow breakpoint", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
@@ -294,17 +295,17 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("separator", { name: "Resize library" })).not.toBeInTheDocument();
     const item = orderItem("Figma");
     item.focus();
-    fireEvent.click(item);
+    await user.keyboard("{Enter}");
     const sheet = itemDetails();
     await waitFor(() => expect(within(sheet).getByRole("heading", { name: "Figma" })).toHaveFocus());
     expect(within(sheet).getByRole("button", { name: "Expand details" })).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(within(sheet).getByRole("button", { name: "Expand details" }));
+    await user.click(within(sheet).getByRole("button", { name: "Expand details" }));
     expect(within(sheet).getByRole("button", { name: "Shrink details" })).toHaveAttribute("aria-expanded", "true");
     expect(item.closest("[inert]")).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("list", { name: "Things to open" })).not.toBeInTheDocument();
     expect(within(modes).getByRole("button", { name: "Switch" })).not.toHaveAttribute("tabindex", "-1");
     const more = within(modes).getByRole("button", { name: "More for Client work" });
-    fireEvent.click(more);
+    await user.click(more);
     const menu = screen.getByRole("menu", { name: "More for Client work" });
     await waitFor(() => expect(within(menu).getByRole("menuitem", { name: "Rename" })).toHaveFocus());
     fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "Bench settings" }), { key: "Escape" });
@@ -315,10 +316,10 @@ describe("WorkspacePage", () => {
     expect(item.closest("[inert]")).toBeNull();
     await waitFor(() => expect(item).toHaveFocus());
 
-    fireEvent.click(within(inspector()).getByRole("button", { name: "More for Client work" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Bench settings" }));
+    await user.click(within(inspector()).getByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Bench settings" }));
     expect(within(settings()).getByLabelText("Landing Workspace")).toBeInTheDocument();
-    fireEvent.click(within(settings()).getByRole("button", { name: "Done" }));
+    await user.click(within(settings()).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("complementary", { name: "Bench settings" })).not.toBeInTheDocument();
     expect(requests(calls, "activate")).toHaveLength(0);
   });
@@ -335,6 +336,7 @@ describe("WorkspacePage", () => {
   });
 
   it("filters the opening order by display and position while keeping original numbers", async () => {
+    const user = userEvent.setup();
     const extra = Array.from({ length: 7 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
     const calls = backend({ profiles: [{ ...clientWork, items: [slack, figma, ...extra] }] });
     renderPage();
@@ -351,7 +353,7 @@ describe("WorkspacePage", () => {
     expect(within(openingOrder()).getAllByRole("listitem")).toHaveLength(9);
     fireEvent.change(search, { target: { value: "unmatched" } });
     expect(screen.getByText("No matching items.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
   });
 
@@ -381,24 +383,26 @@ describe("WorkspacePage", () => {
   });
 
   it("moves the selected item directly to either end from its details", async () => {
+    const user = userEvent.setup();
     const extra = Array.from({ length: 6 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
     const calls = backend({ profiles: [{ ...clientWork, items: [slack, notes, figma, ...extra] }] });
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Notes"));
+    await user.click(orderItem("Notes"));
     const details = itemDetails();
     const order = within(details).getByRole("region", { name: "Opening order" });
-    fireEvent.click(within(order).getByRole("button", { name: "Move to last" }));
+    await user.click(within(order).getByRole("button", { name: "Move to last" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ id }) => id)).toEqual(["slack", "figma", ...extra.map(({ id }) => id), "notes"]));
     expect(within(order).getByRole("status")).toHaveTextContent("9th of 9");
     expect(within(order).getByRole("button", { name: "Move to last" })).toBeDisabled();
-    fireEvent.click(within(order).getByRole("button", { name: "Move to first" }));
+    await user.click(within(order).getByRole("button", { name: "Move to first" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ id }) => id)).toEqual(["notes", "slack", "figma", ...extra.map(({ id }) => id)]));
     expect(within(order).getByRole("status")).toHaveTextContent("1st of 9");
     expect(orderItem("Notes")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("prefers the connected setup and keeps other saved layouts as previews", async () => {
+    const user = userEvent.setup();
     const studio: SavedLayout = { ...desk, displays: ["d2"], displayNames: { d2: "Studio Display" },
       placements: [{ ...desk.placements[0], id: "studio-figma", displayId: "d2" }] };
     const calls = backend({ profiles: [{ ...clientWork, layouts: [studio, desk] }] });
@@ -412,15 +416,16 @@ describe("WorkspacePage", () => {
     expect(screen.getByText("Runs use Built-in with these displays connected.")).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Adjust…" }));
+    await user.click(screen.getByRole("button", { name: "Adjust…" }));
     const dialog = screen.getByRole("dialog", { name: "Client work" });
     expect(within(dialog).getByRole("tab", { name: /Studio Display/ })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "false");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts).toEqual([desk]));
   });
 
   it("keeps same-ID setups distinct when choosing a map preview or editing it in Arrange", async () => {
+    const user = userEvent.setup();
     const smaller: SavedLayout = { ...desk, displayWorkAreas: { d1: { ...builtIn.workArea, width: 1280 } },
       placements: [{ ...desk.placements[0], id: "small", title: "Smaller setup" }] };
     const calls = backend({ profiles: [{ ...clientWork, layouts: [smaller, measuredDesk] }] });
@@ -428,16 +433,17 @@ describe("WorkspacePage", () => {
     const setup = await screen.findByRole("combobox", { name: "Display setup" });
     choose(setup, /Built-in.*Saved preview.*1280/);
     expect(orderItem("Figma")).toHaveAccessibleName(/Smaller setup/);
-    fireEvent.click(screen.getByRole("button", { name: "Adjust…" }));
+    await user.click(screen.getByRole("button", { name: "Adjust…" }));
     const dialog = screen.getByRole("dialog", { name: "Client work" });
     expect(within(dialog).getByRole("tab", { name: /Built-in.*1280/ })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: /Built-in.*1512/ })).toHaveAttribute("aria-selected", "false");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Figma window" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Right half" }));
+    await user.click(within(dialog).getByRole("button", { name: "Figma window" }));
+    await user.click(within(dialog).getByRole("button", { name: "Right half" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.map(({ placements }) => placements[0].rect.x)).toEqual([50, 0]));
   });
 
   it("starts with the unique closest setup if no saved setup exactly matches", async () => {
+    const user = userEvent.setup();
     const distant: SavedLayout = { ...desk, displays: ["d2", "d3"], displayNames: { d2: "Studio", d3: "External" },
       placements: [{ ...desk.placements[0], id: "studio", displayId: "d2" }] };
     const close: SavedLayout = { ...desk, displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" } };
@@ -445,11 +451,12 @@ describe("WorkspacePage", () => {
     renderPage();
     const setup = await screen.findByRole("combobox", { name: "Display setup" });
     await waitFor(() => expect(setup).toHaveTextContent("Built-in + Studio"));
-    fireEvent.click(setup);
+    await user.click(setup);
     expect(screen.getByRole("option", { name: /Built-in \+ Studio.*Closest setup for runs/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("lets you choose a titled placement from a stack and updates the preview beside the order", async () => {
+    const user = userEvent.setup();
     const layout = { ...desk, placements: [
       { ...desk.placements[0], title: "Design" },
       { ...desk.placements[0], id: "p2", title: "Assets" },
@@ -457,43 +464,44 @@ describe("WorkspacePage", () => {
     ] };
     const calls = backend({ profiles: [{ ...clientWork, layouts: [layout] }] });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "2 windows at Left half · Built-in" }));
+    await user.click(await screen.findByRole("button", { name: "2 windows at Left half · Built-in" }));
     const picker = screen.getByRole("dialog");
     expect(screen.getByRole("region", { name: "Windows" })).not.toContainElement(picker);
     expect(inspector()).not.toContainElement(picker);
     expect(within(picker).getAllByRole("listitem")).toHaveLength(2);
-    fireEvent.click(within(picker).getByRole("button", { name: /Figma · Assets/ }));
+    await user.click(within(picker).getByRole("button", { name: /Figma · Assets/ }));
     expect(orderItem("Figma")).toHaveAttribute("aria-pressed", "true");
     const pane = itemDetails();
     expect(within(pane).getByLabelText("Window for Figma")).toHaveTextContent("Assets");
     expect(within(pane).getByRole("img", { name: "Saved window position: Built-in · Left half" })).toBeInTheDocument();
-    fireEvent.click(within(pane).getByRole("button", { name: "Right half" }));
+    await user.click(within(pane).getByRole("button", { name: "Right half" }));
     expect(within(pane).getByRole("img", { name: "Saved window position: Built-in · Right half" })).toBeInTheDocument();
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements[1].rect.x).toBe(50));
     expect(lastSaved(calls)[0].layouts?.[0].placements[0].rect.x).toBe(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose from all 3 windows on Built-in" }));
+    await user.click(screen.getByRole("button", { name: "Choose from all 3 windows on Built-in" }));
     const all = screen.getByRole("dialog", { name: "Built-in" });
     expect(within(all).getAllByRole("listitem")).toHaveLength(3);
-    fireEvent.click(within(all).getByRole("button", { name: /Slack/ }));
+    await user.click(within(all).getByRole("button", { name: /Slack/ }));
     expect(orderItem("Slack")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("changes the app in a dialog and leaves other platforms' targets alone", async () => {
+    const user = userEvent.setup();
     const windows: Target = { type: "app", app: { kind: "exe", path: "C:/Apps/Figma.exe" } };
     const calls = backend({ profiles: [{ ...clientWork, items: [{ ...figma, targets: { ...figma.targets, windows } }, slack] }] });
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Figma"));
+    await user.click(orderItem("Figma"));
     expect(within(itemDetails()).queryByText("Other computers")).not.toBeInTheDocument();
-    fireEvent.click(within(editApp("Figma")).getByRole("button", { name: "Change the app for Figma" }));
+    await user.click(within(editApp("Figma")).getByRole("button", { name: "Change the app for Figma" }));
     const dialog = screen.getByRole("dialog", { name: "Choose an app" });
     expect(itemDetails()).not.toContainElement(dialog);
     expect(within(dialog).getByRole("button", { name: "Enter an app ID by hand" })).toBeInTheDocument();
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Linear" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Linear" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0]).toMatchObject({ label: "Linear", targets: { macos: { type: "app", app: LINEAR }, windows } }));
     expect(within(screen.getByRole("dialog", { name: "Edit app" })).getByRole("button", { name: "Change the app for Linear" })).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -526,15 +534,16 @@ describe("WorkspacePage", () => {
   });
 
   it("opens compact app details from the row's More menu", async () => {
+    const user = userEvent.setup();
     window.innerWidth = 480;
     backend();
     renderPage();
     await loaded();
     const menu = within(openingOrder()).getByRole("button", { name: "More for Figma" });
-    fireEvent.click(menu);
-    fireEvent.click(screen.getByRole("menuitem", { name: "App details" }));
+    await user.click(menu);
+    await user.click(screen.getByRole("menuitem", { name: "App details" }));
     expect(within(itemDetails()).getByRole("switch", { name: "Include Figma when this Bench runs" })).toBeChecked();
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Done" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(menu).toHaveFocus());
   });
 
@@ -579,6 +588,7 @@ describe("WorkspacePage", () => {
   });
 
   it("draws the connected displays before anything has a place, and saves one with one click", async () => {
+    const user = userEvent.setup();
     const calls = backend({ profiles: [{ ...clientWork, items: [slack], layouts: undefined }] });
     renderPage();
     const windows = await screen.findByRole("region", { name: "Windows" });
@@ -586,23 +596,24 @@ describe("WorkspacePage", () => {
     expect(within(windows).queryByRole("button", { name: "Window arrangement" })).not.toBeInTheDocument();
     expect(within(windows).getByText("Nothing has a saved place yet")).toBeInTheDocument();
     expect(await within(windows).findByText("No windows saved here")).toBeInTheDocument();
-    fireEvent.click(within(windows).getByRole("button", { name: "Place Slack" }));
+    await user.click(within(windows).getByRole("button", { name: "Place Slack" }));
     expect(requests(calls, "save")).toHaveLength(0);
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Right half" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Right half" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts).toMatchObject([{ displays: ["d1"], placements: [{ itemId: "slack", displayId: "d1", rect: { x: 50, width: 50 } }] }]));
     expect(within(windows).getByRole("button", { name: /^Slack window, Right half/ })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Remove Built-in" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove Built-in" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements).toEqual([]));
   });
 
   it("uses a compositor command instead of drawing windows on Wayland", async () => {
+    const user = userEvent.setup();
     backend({ profiles: [{ ...clientWork, waylandCommand: newShellCommand("niri msg action focus") }] });
     renderPage({ platform: "linux", wayland: true });
     const windows = await screen.findByRole("region", { name: "Windows" });
     expect(within(windows).getByText("niri msg action focus")).toBeInTheDocument();
     expect(within(windows).queryByLabelText("Display layout")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /on map/ })).not.toBeInTheDocument();
-    fireEvent.click(within(windows).getByRole("button", { name: "Change command…" }));
+    await user.click(within(windows).getByRole("button", { name: "Change command…" }));
     expect(await screen.findByRole("dialog", { name: /Client work/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Command")).toHaveValue("niri msg action focus");
   });
@@ -629,30 +640,32 @@ describe("WorkspacePage", () => {
   });
 
   it("starts empty and opens the New Bench dialog either way", async () => {
+    const user = userEvent.setup();
     backend({ profiles: [] });
     renderPage();
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start blank" }));
+    await user.click(screen.getByRole("button", { name: "Start blank" }));
     expect(screen.getByRole("dialog", { name: "Untitled Bench" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "From what's open now" }));
+    await user.click(screen.getByRole("button", { name: "From what's open now" }));
     expect(screen.getByRole("dialog", { name: "Keep what you have open" })).toBeInTheDocument();
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
   });
 
   it("creates a bench from what's open and selects it", async () => {
+    const user = userEvent.setup();
     const calls = backend({ profiles: [writing] });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "New" }));
+    await user.click(await screen.findByRole("button", { name: "New" }));
     const dialog = screen.getByRole("dialog", { name: "How do you want to start?" });
-    fireEvent.click(within(dialog).getByRole("button", { name: /From what's open now/ }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Figma/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await user.click(within(dialog).getByRole("button", { name: /From what's open now/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /Figma/ }));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Design" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create Bench" }));
+    await user.click(screen.getByRole("button", { name: "Create Bench" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Writing", "Design"]));
@@ -662,6 +675,7 @@ describe("WorkspacePage", () => {
   });
 
   it("lists benches with their keys and health, and selects one", async () => {
+    const user = userEvent.setup();
     backend({ installed: (a) => a.kind !== "bundleId" || a.id !== "com.tinyspeck.slackmacgap" });
     renderPage();
     await loaded();
@@ -672,12 +686,12 @@ describe("WorkspacePage", () => {
     expect(await within(work).findByText("c")).toBeInTheDocument();
     expect(screen.getByText("2 Benches · recipes you run")).toBeInTheDocument();
 
-    fireEvent.click(row("Writing"));
+    await user.click(row("Writing"));
     expect(within(inspector()).getByRole("button", { name: "Writing. Rename" })).toBeInTheDocument();
     expect(row("Writing")).toHaveAttribute("aria-current", "true");
 
     const health = await screen.findByRole("button", { name: "1 Bench needs attention" });
-    fireEvent.click(health);
+    await user.click(health);
     expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
     expect(within(inspector()).getByText("Not installed")).toBeInTheDocument();
   });
@@ -706,9 +720,10 @@ describe("WorkspacePage", () => {
   });
 
   it("renames in place and refuses a name another bench has", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Client work. Rename" }));
+    await user.click(await screen.findByRole("button", { name: "Client work. Rename" }));
     const input = screen.getByRole("textbox", { name: "Bench name" });
 
     fireEvent.change(input, { target: { value: " writing " } });
@@ -724,18 +739,19 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("textbox", { name: "Bench name" })).not.toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Client work. Rename" }));
+    await user.click(screen.getByRole("button", { name: "Client work. Rename" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Client projects" } });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Bench name" }), { key: "Enter" });
     await waitFor(() => expect(lastSaved(calls)[0].name).toBe("Client projects"));
     expect(within(inspector()).getByRole("button", { name: "Client projects. Rename" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Client projects. Rename" }));
+    await user.click(screen.getByRole("button", { name: "Client projects. Rename" }));
     fireEvent.blur(screen.getByRole("textbox", { name: "Bench name" }));
     expect(requests(calls, "save")).toHaveLength(1);
   });
 
   it("launches in place, shows progress, then finishes and shows the activity", async () => {
+    const user = userEvent.setup();
     let now: Activation | null = null;
     let launched = false;
     const calls = backend({
@@ -751,14 +767,14 @@ describe("WorkspacePage", () => {
     const launch = await within(inspector()).findByRole("button", { name: "Launch" });
     expect(within(settings()).queryByText("Recent runs")).not.toBeInTheDocument();
     expect(requests(calls, "activity")).toHaveLength(0);
-    fireEvent.click(launch);
+    await user.click(launch);
 
     expect(await screen.findByText(/Launching Client work… 0 of 2/)).toBeInTheDocument();
     expect(requests(calls, "activate")).toEqual([{ kind: "activate", profileId: "work", folder: "/config", basedOn: "r1" }]);
     const progress = screen.getByRole("region", { name: "Launch progress" });
     const disclosure = within(progress).getByText("Step results (2)");
     expect(disclosure.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(disclosure);
+    await user.click(disclosure);
     expect(disclosure.closest("details")).toHaveAttribute("open");
     expect(within(within(progress).getByRole("list", { name: "Things opening" })).getByText("Opening…")).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Launch" })).toBeDisabled();
@@ -769,14 +785,15 @@ describe("WorkspacePage", () => {
     expect(await screen.findByText("Client work is ready · 2 of 2", undefined, { timeout: 2000 })).toBeInTheDocument();
     const history = recentRuns();
     expect(await within(history).findByText("Launched · 2 of 2 ready")).toBeInTheDocument();
-    fireEvent.click(within(history).getByRole("button", { name: "Close" }));
+    await user.click(within(history).getByRole("button", { name: "Close" }));
     expect(within(inspector()).getByRole("button", { name: "Launch" })).toBeEnabled();
 
-    fireEvent.click(within(progress).getByRole("button", { name: "Done" }));
+    await user.click(within(progress).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
   });
 
   it("launches from the list and cancels a run", async () => {
+    const user = userEvent.setup();
     let now: Activation | null = null;
     const calls = backend({
       activation: () => now,
@@ -790,20 +807,21 @@ describe("WorkspacePage", () => {
       },
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Launch Client work" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await user.click(await screen.findByRole("button", { name: "Launch Client work" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText(/Cancelled · 1 opened, 1 skipped/)).toBeInTheDocument();
     expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]);
   });
 
   it("leaves progress to the Workspace bar but keeps Stop on the page", async () => {
+    const user = userEvent.setup();
     let now: Activation = running("running", { inBar: true });
     const calls = backend({ activation: () => now, cancel: () => { now = running("cancelling", { inBar: true }); return now; } });
     renderPage();
     await loaded();
     const stop = await within(inspector()).findByRole("button", { name: "Stop" });
     expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
-    fireEvent.click(stop);
+    await user.click(stop);
     await waitFor(() => expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]));
     await waitFor(() => expect(stop).toBeDisabled());
 
@@ -821,6 +839,7 @@ describe("WorkspacePage", () => {
   });
 
   it("shows a launch that fails to start", async () => {
+    const user = userEvent.setup();
     backend({
       activate: () => {
         throw new Error("profile changed");
@@ -828,13 +847,14 @@ describe("WorkspacePage", () => {
     });
     renderPage();
     await loaded();
-    fireEvent.click(await within(inspector()).findByRole("button", { name: "Launch" }));
+    await user.click(await within(inspector()).findByRole("button", { name: "Launch" }));
     const alert = await within(inspector()).findByRole("alert");
     expect(alert).toHaveTextContent("profile changed");
     expect(orderItem("Figma").closest(".wi-scroll")).not.toContainElement(alert);
   });
 
   it("shows a launch that fails to start while the narrow details sheet is expanded", async () => {
+    const user = userEvent.setup();
     window.innerWidth = 480;
     backend({
       activate: () => {
@@ -843,9 +863,10 @@ describe("WorkspacePage", () => {
     });
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Figma"));
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Expand details" }));
-    fireEvent.click(within(inspector()).getByRole("button", { name: "Launch" }));
+    orderItem("Figma").focus();
+    await user.keyboard("{Enter}");
+    await user.click(within(itemDetails()).getByRole("button", { name: "Expand details" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
     const alert = await within(inspector()).findByRole("alert");
     expect(alert).toHaveTextContent("profile changed");
     expect(alert.closest("[inert]")).toBeNull();
@@ -853,6 +874,7 @@ describe("WorkspacePage", () => {
   });
 
   it("explains when Rearrange is unavailable and keeps another Bench’s run visible", async () => {
+    const user = userEvent.setup();
     let now: Activation | null = null;
     const calls = backend({
       activation: () => now,
@@ -863,11 +885,11 @@ describe("WorkspacePage", () => {
     });
     renderPage();
     await loaded();
-    fireEvent.click(await within(inspector()).findByRole("button", { name: "Rearrange" }));
+    await user.click(await within(inspector()).findByRole("button", { name: "Rearrange" }));
     await waitFor(() => expect(requests(calls, "restore")).toEqual([{ kind: "restore", profileId: "work", folder: "/config", basedOn: "r1" }]));
     expect(await screen.findByText(/Rearranging Client work…/)).toBeInTheDocument();
 
-    fireEvent.click(row("Writing"));
+    await user.click(row("Writing"));
     const unavailable = within(inspector()).getByRole("button", { name: "Rearrange" });
     expect(unavailable).toBeDisabled();
     expect(unavailable).toHaveAccessibleDescription("Add an app first.");
@@ -875,6 +897,7 @@ describe("WorkspacePage", () => {
   });
 
   it("switches in place from the inspector", async () => {
+    const user = userEvent.setup();
     let now: Activation | null = null;
     const calls = backend({
       activation: () => now,
@@ -885,7 +908,7 @@ describe("WorkspacePage", () => {
     });
     renderPage();
     await loaded();
-    fireEvent.click(await within(inspector()).findByRole("button", { name: "Switch" }));
+    await user.click(await within(inspector()).findByRole("button", { name: "Switch" }));
     await waitFor(() => expect(requests(calls, "switch")).toEqual([{ kind: "switch", profileId: "work", folder: "/config", basedOn: "r1" }]));
     expect(await screen.findByText(/Switching to Client work…/)).toBeInTheDocument();
   });
@@ -898,35 +921,37 @@ describe("WorkspacePage", () => {
   });
 
   it("duplicates from the overflow menu and deletes after confirming", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     const more = await screen.findByRole("button", { name: "More for Client work" });
-    fireEvent.click(more);
+    await user.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Client work", "Writing", "Client work 2"]));
     expect(within(toasts()).getByText("Duplicated as Client work 2")).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Client work 2. Rename" })).toBeInTheDocument();
 
-    fireEvent.click(row("Client work"));
-    fireEvent.click(screen.getByRole("button", { name: "More for Client work" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(row("Client work"));
+    await user.click(screen.getByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Delete Client work? Its Leader Cuts keys stop working.");
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "More for Client work" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Writing", "Client work 2"]));
     expect(within(inspector()).getByRole("button", { name: "Writing. Rename" })).toBeInTheDocument();
   });
 
   it("keeps save recovery and Stop after deleting the last Bench fails", async () => {
+    const user = userEvent.setup();
     let active = running();
     const calls = backend({
       profiles: [clientWork],
@@ -936,19 +961,19 @@ describe("WorkspacePage", () => {
     });
     renderPage();
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "More for Client work" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
 
     expect(screen.queryByRole("list", { name: "Bench list" })).not.toBeInTheDocument();
     expect(await screen.findByText(/not saved:.*Disk full/)).toBeInTheDocument();
     expect(within(toasts()).queryByText("Deleted Client work")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: active.id }]));
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    await user.click(screen.getByRole("button", { name: "Retry save" }));
     await waitFor(() => expect(requests(calls, "save")).toHaveLength(2));
-    fireEvent.click(await screen.findByRole("button", { name: "Discard unsaved edits" }));
+    await user.click(await screen.findByRole("button", { name: "Discard unsaved edits" }));
     await loaded();
     expect(row("Client work")).toBeInTheDocument();
   });
@@ -964,16 +989,18 @@ describe("WorkspacePage", () => {
   });
 
   it("says a workspace with no keys can't be undeleted", async () => {
+    const user = userEvent.setup();
     backend();
     renderPage();
     await loaded();
-    fireEvent.click(row("Writing"));
-    fireEvent.click(screen.getByRole("button", { name: "More for Writing" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(row("Writing"));
+    await user.click(screen.getByRole("button", { name: "More for Writing" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Delete Writing? This can't be undone.");
   });
 
   it("adds several selected apps in one save", async () => {
+    const user = userEvent.setup();
     const calls = backend({ apps: [
       { name: "Linear", app: LINEAR },
       { name: "Notes", app: { kind: "bundleId", id: "com.apple.Notes" } },
@@ -981,23 +1008,24 @@ describe("WorkspacePage", () => {
     ] });
     renderPage();
     const order = await screen.findByRole("region", { name: "What opens" });
-    fireEvent.click(within(order).getByRole("button", { name: "Add" }));
-    fireEvent.click(within(order).getByRole("menuitem", { name: /An app/ }));
+    await user.click(within(order).getByRole("button", { name: "Add" }));
+    await user.click(within(order).getByRole("menuitem", { name: /An app/ }));
     const installed = await screen.findByRole("list", { name: "Installed apps" });
     expect(await within(installed).findByRole("button", { name: /Figma/ })).toBeDisabled();
     const linear = within(installed).getByRole("button", { name: "Linear" });
-    fireEvent.click(within(installed).getByRole("button", { name: "Notes" }));
-    fireEvent.click(linear);
+    await user.click(within(installed).getByRole("button", { name: "Notes" }));
+    await user.click(linear);
     expect(linear).toHaveAttribute("aria-pressed", "true");
     expect(requests(calls, "save")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add 2 apps" }));
+    await user.click(screen.getByRole("button", { name: "Add 2 apps" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ label }) => label)).toEqual(["Figma", "Slack", "Notes", "Linear"]));
     expect(requests(calls, "save")).toHaveLength(1);
     expect(screen.queryByRole("list", { name: "Installed apps" })).not.toBeInTheDocument();
   });
 
   it("adds an app, a folder, a website and a command from Add", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     const section = await screen.findByRole("region", { name: "What opens" });
@@ -1007,30 +1035,30 @@ describe("WorkspacePage", () => {
     };
 
     add(/An app/);
-    fireEvent.click(await screen.findByText("Linear"));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 app" }));
+    await user.click(await screen.findByText("Linear"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 app" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Figma", "Slack", "Linear"]));
     expect(within(toasts()).getByText("Added 1 app to Client work")).toBeInTheDocument();
 
     add(/A folder/);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Choose folder…" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByLabelText("Folder")).toHaveValue("/Users/me/Projects"));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add folder" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add folder" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toEqual({ type: "folder", path: "/Users/me/Projects" }));
 
     add(/A website/);
     fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Address"), { target: { value: "https://linear.app/acme" } });
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add website" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add website" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toEqual({ type: "url", url: "https://linear.app/acme" }));
 
     add(/A command/);
     fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Command"), { target: { value: "docker compose up" } });
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add command" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add command" }));
     await waitFor(() => expect(lastItem(calls)?.label).toBe("docker compose up"));
     expect(within(section).getByText("6", { selector: ".count" })).toBeInTheDocument();
 
     add(/A website/);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
   });
 
@@ -1049,12 +1077,13 @@ describe("WorkspacePage", () => {
   });
 
   it("returns focus to Change… and goes back with Esc from the page body, but not from under an open layer", async () => {
+    const user = userEvent.setup();
     backend();
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Figma"));
+    await user.click(orderItem("Figma"));
     const edit = editApp("Figma");
-    fireEvent.click(within(edit).getByRole("button", { name: "Change the app for Figma" }));
+    await user.click(within(edit).getByRole("button", { name: "Change the app for Figma" }));
     const search = screen.getByRole("searchbox", { name: "Search apps" });
     expect(search).toHaveFocus();
     const escape = () => {
@@ -1070,15 +1099,15 @@ describe("WorkspacePage", () => {
     expect(within(itemDetails()).getByRole("button", { name: "Edit Figma" })).toHaveFocus();
 
     const more = screen.getByRole("button", { name: "More for Client work" });
-    fireEvent.click(more);
+    await user.click(more);
     escape();
     expect(itemDetails()).toBeInTheDocument();
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: "Client work. Rename" }));
+    await user.click(more);
+    await user.click(screen.getByRole("button", { name: "Client work. Rename" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "" } });
     escape();
     expect(itemDetails()).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     escape();
     expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
     expect(settings()).toBeInTheDocument();
@@ -1114,17 +1143,18 @@ describe("WorkspacePage", () => {
   });
 
   it("turns items off without losing them, and can't run with every item off", async () => {
+    const user = userEvent.setup();
     const calls = backend({ installed: () => false });
     renderPage();
     await loaded();
     await screen.findByRole("button", { name: "1 Bench needs attention" });
-    fireEvent.click(orderItem("Figma"));
-    fireEvent.click(within(itemDetails()).getByRole("switch", { name: "Include Figma when this Bench runs" }));
+    await user.click(orderItem("Figma"));
+    await user.click(within(itemDetails()).getByRole("switch", { name: "Include Figma when this Bench runs" }));
     await waitFor(() => expect(lastSaved(calls)[0]).toMatchObject({ disabledItems: ["figma"], items: [figma, slack], layouts: [desk] }));
     expect(orderItem("Figma")).toHaveAccessibleName(/, Off$/);
     expect(row("Client work")).toHaveAttribute("aria-current", "true");
-    fireEvent.click(orderItem("Slack"));
-    fireEvent.click(within(itemDetails()).getByRole("switch", { name: "Include Slack when this Bench runs" }));
+    await user.click(orderItem("Slack"));
+    await user.click(within(itemDetails()).getByRole("switch", { name: "Include Slack when this Bench runs" }));
     await waitFor(() => expect(lastSaved(calls)[0].disabledItems).toEqual(["figma", "slack"]));
     expect(row("Client work")).toHaveTextContent("2 things · 2 off");
     expect(screen.queryByRole("button", { name: /needs attention/ })).not.toBeInTheDocument();
@@ -1134,19 +1164,20 @@ describe("WorkspacePage", () => {
   });
 
   it("saves an app's folder and arguments from Edit app", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Figma"));
+    await user.click(orderItem("Figma"));
     const edit = within(editApp("Figma"));
-    fireEvent.click(edit.getByRole("button", { name: "Choose the folder to open" }));
+    await user.click(edit.getByRole("button", { name: "Choose the folder to open" }));
     const target = (patch: object) => ({ type: "app", app: FIGMA, ...patch });
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects" })), { timeout: 2000 });
     expect(orderItem("Figma")).toHaveAccessibleName(/folder Projects/);
     expect(edit.queryByText("Advanced")).not.toBeInTheDocument();
     fireEvent.change(edit.getByLabelText("Arguments, one per line (optional)"), { target: { value: "--profile\nWork" } });
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work"] })), { timeout: 2000 });
-    fireEvent.click(edit.getByRole("button", { name: "Clear the folder to open" }));
+    await user.click(edit.getByRole("button", { name: "Clear the folder to open" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ args: ["--profile", "Work"] })), { timeout: 2000 });
   });
 
@@ -1176,29 +1207,32 @@ describe("WorkspacePage", () => {
   });
 
   it("offers the four kinds only for an item that isn't set up here", async () => {
+    const user = userEvent.setup();
     const calls = backend({ profiles: [{ ...writing, items: [{ ...notes, targets: { ...notes.targets, macos: OFF } }] }] });
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Notes"));
-    fireEvent.click(within(within(itemDetails()).getByRole("group", { name: "Set up on this Mac" })).getByRole("button", { name: "Command" }));
+    await user.click(orderItem("Notes"));
+    await user.click(within(within(itemDetails()).getByRole("group", { name: "Set up on this Mac" })).getByRole("button", { name: "Command" }));
     fireEvent.change(within(itemDetails()).getByLabelText("Command"), { target: { value: "ls" } });
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Choose the folder to run in" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Choose the folder to run in" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toMatchObject({ type: "command", command: { script: "ls", cwd: "/Users/me/Projects" } }), { timeout: 2000 });
     expect(within(itemDetails()).queryByRole("group", { name: "Set up on this Mac" })).not.toBeInTheDocument();
   });
 
   it("says what Launch does with and without saved places and apps", async () => {
+    const user = userEvent.setup();
     backend({ profiles: [clientWork, { ...clientWork, id: "loose", name: "Loose", layouts: [] }, writing] });
     renderPage();
     await loaded();
     expect(screen.getByText(/then puts each window in its saved place/)).toBeInTheDocument();
-    fireEvent.click(row("Loose"));
+    await user.click(row("Loose"));
     expect(screen.getByText("Opens everything in order. Windows open wherever their apps put them.")).toBeInTheDocument();
-    fireEvent.click(row("Writing"));
+    await user.click(row("Writing"));
     expect(screen.getByText("Opens everything in order.")).toBeInTheDocument();
   });
 
   it("removes an item and its placements, and saves a quiet rename", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
@@ -1209,15 +1243,15 @@ describe("WorkspacePage", () => {
     fireEvent.keyDown(edit, { key: "ArrowDown" });
     const remove = screen.getByRole("menuitem", { name: "Remove from Bench" });
     expect(remove).toHaveFocus();
-    fireEvent.click(remove);
+    await user.click(remove);
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Slack"]));
     expect(lastSaved(calls)[0].layouts?.[0].placements).toEqual([]);
     expect(within(toasts()).getByText("Removed Figma")).toBeInTheDocument();
-    fireEvent.click(within(toasts()).getByRole("button", { name: "Undo" }));
+    await user.click(within(toasts()).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements).toEqual(desk.placements));
     expect(orderItem("Figma")).toBeInTheDocument();
 
-    fireEvent.click(orderItem("Slack"));
+    await user.click(orderItem("Slack"));
     fireEvent.change(within(editApp("Slack")).getByLabelText("Name"), { target: { value: "Slack chat" } });
     expect(within(inspector()).getByText("Saving…")).toBeInTheDocument();
     await waitFor(() => expect(lastSaved(calls)[0].items[1].label).toBe("Slack chat"), { timeout: 2000 });
@@ -1225,16 +1259,18 @@ describe("WorkspacePage", () => {
   });
 
   it("shows why a change is not saved yet", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Slack"));
+    await user.click(orderItem("Slack"));
     fireEvent.change(within(editApp("Slack")).getByLabelText("Name"), { target: { value: "" } });
     expect(await within(inspector()).findByText("not saved yet: Give each thing a name.", undefined, { timeout: 2000 })).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
   });
 
   it("shows a failed save", async () => {
+    const user = userEvent.setup();
     const calls = mockCommands({
       workspace_request: ({ request }) => {
         if (request.kind === "load") return { folder: "/config", revision: "r1", recoveredFrom: null, config: { profiles: [writing] }, profileErrors: {} };
@@ -1253,18 +1289,19 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     expect(await within(inspector()).findByText(/status down/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Writing. Rename" }));
+    await user.click(screen.getByRole("button", { name: "Writing. Rename" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Prose" } });
     fireEvent.blur(screen.getByRole("textbox", { name: "Bench name" }));
     expect(await within(inspector()).findByText(/^not saved: .*changed outside Nimble/)).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Prose. Rename" })).toBeInTheDocument();
     expect(requests(calls, "load").length).toBeGreaterThanOrEqual(2);
     expect(within(settings()).getByRole("button", { name: "Add a key in Leader Cuts" })).toBeDisabled();
-    fireEvent.click(within(inspector()).getByRole("button", { name: "Discard unsaved edits" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Discard unsaved edits" }));
     expect(await within(inspector()).findByRole("button", { name: "Writing. Rename" })).toBeInTheDocument();
   });
 
   it("captures and updates window positions from what's open", async () => {
+    const user = userEvent.setup();
     let open: () => OpenWindows = () => openWindows();
     const calls = backend({ profiles: [{ ...clientWork, layouts: [measuredDesk] }, writing], open: () => open() });
     renderPage();
@@ -1273,50 +1310,52 @@ describe("WorkspacePage", () => {
     expect(within(windows).queryByRole("combobox", { name: "Display setup" })).not.toBeInTheDocument();
 
     open = () => ({ ...openWindows(), available: false, reason: "Grant Accessibility first." });
-    fireEvent.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await within(toasts()).findByText("Grant Accessibility first.")).toBeInTheDocument();
 
     open = () => openWindows([]);
-    fireEvent.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await screen.findByText("No windows are open.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     open = () => {
       throw new Error("capture failed");
     };
-    fireEvent.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await within(toasts()).findByText(/capture failed/)).toBeInTheDocument();
 
     open = () => openWindows([
       { id: "w1", app: FIGMA, appName: "Figma", title: "", displayId: "d1", rect: { x: 0, y: 0, width: 60, height: 100 } },
       { id: "w2", app: SLACK, appName: "Slack", title: "", displayId: "d1", rect: { x: 60, y: 0, width: 40, height: 100 } },
     ]);
-    fireEvent.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Slack/ })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Save chosen windows" }));
+    await user.click(screen.getByRole("button", { name: "Save chosen windows" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements.map((p) => p.rect.width)).toEqual([60, 40]));
 
-    fireEvent.click(row("Writing"));
+    await user.click(row("Writing"));
     const empty = screen.getByRole("region", { name: "Windows" });
     expect(within(empty).getByText("Nothing has a saved place yet")).toBeInTheDocument();
     open = () => openWindows();
-    fireEvent.click(within(empty).getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(within(empty).getByRole("button", { name: /^Update from what's open/ }));
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
   });
 
   it("keeps a delayed capture dialog keyboard accessible above the narrow details sheet", async () => {
+    const user = userEvent.setup();
     window.innerWidth = 480;
     let answer!: (value: OpenWindows) => void;
     const pending = new Promise<OpenWindows>((resolve) => { answer = resolve; });
     backend({ open: () => pending });
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
-    fireEvent.click(orderItem("Figma"));
+    await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    orderItem("Figma").focus();
+    await user.keyboard("{Enter}");
     const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });
     await waitFor(() => expect(heading).toHaveFocus());
 
@@ -1336,12 +1375,13 @@ describe("WorkspacePage", () => {
   });
 
   it("keeps captured positions visible without claiming a failed capture was saved", async () => {
+    const user = userEvent.setup();
     const calls = backend({ refuse: "Disk full" });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByRole("checkbox", { name: /Figma/ })).toBeChecked();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save chosen windows" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save chosen windows" }));
 
     expect(await within(inspector()).findByText(/not saved:.*Disk full/)).toBeInTheDocument();
     expect(orderItem("Figma")).toHaveAccessibleName(/Custom position/);
@@ -1350,6 +1390,7 @@ describe("WorkspacePage", () => {
   });
 
   it("saves workspace edits, landing and opt-in capture without touching unticked windows", async () => {
+    const user = userEvent.setup();
     const untouched = { ...desk.placements[0], id: "p2", itemId: "slack", desk: "Mail" };
     const calls = backend({ profiles: [{ ...clientWork, landingDesk: "Old", layouts: [{ ...measuredDesk, placements: [...desk.placements, untouched] }] }], open: () => openWindows([
       { ...openWindows().windows[0], assignment: { state: "managed", desk: "Code", order: 0 } },
@@ -1359,63 +1400,66 @@ describe("WorkspacePage", () => {
     expect(await screen.findByText("Workspace “Old” is no longer configured.")).toBeInTheDocument();
     choose(screen.getByLabelText("Landing Workspace"), "Code");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBe("Code"));
-    fireEvent.click(orderItem("Figma"));
+    await user.click(orderItem("Figma"));
     choose(screen.getByLabelText("Workspace"), "Mail");
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBe("Mail"));
     choose(screen.getByLabelText("Workspace"), "None, use the position below");
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: /^Update from what's open/ }));
+    await user.click(screen.getByRole("button", { name: /^Update from what's open/ }));
     const row = await screen.findByRole("checkbox", { name: /Slack/ });
     expect(row).toBeChecked();
-    fireEvent.click(row);
-    fireEvent.click(screen.getByLabelText("Capture Workspace and order"));
+    await user.click(row);
+    await user.click(screen.getByLabelText("Capture Workspace and order"));
     expect(screen.getByText("Code · position 1")).toBeInTheDocument();
     expect(screen.getByText("Unmanaged window")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save chosen windows" }));
+    await user.click(screen.getByRole("button", { name: "Save chosen windows" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBe("Code"));
     expect(lastSaved(calls)[0].layouts![0].placements[1]).toEqual(untouched);
     expect(lastSaved(calls)[0].landingDesk).toBe("Code");
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Back to Client work settings" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Back to Client work settings" }));
     choose(screen.getByLabelText("Landing Workspace"), "Stay where you are");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());
   });
 
   it("opens the arrange dialog from the More menu", async () => {
+    const user = userEvent.setup();
     backend();
     renderPage();
     await loaded();
     arrange();
     const dialog = screen.getByRole("dialog", { name: "Client work" });
     expect(within(dialog).getByText("Changes save as you go.")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows the Leader Cuts key, and adds one for a Bench without any", async () => {
+    const user = userEvent.setup();
     resetSettings();
     const calls = backend();
     const { onShowLeader } = renderPage();
     const keys = await screen.findByRole("region", { name: "Keys" });
     expect(await within(keys).findByText("launches it")).toBeInTheDocument();
-    fireEvent.click(within(keys).getByRole("button", { name: "Show in Leader Cuts" }));
+    await user.click(within(keys).getByRole("button", { name: "Show in Leader Cuts" }));
     expect(onShowLeader).toHaveBeenCalledWith({ leaderId: "main", keys: ["c"] });
 
-    fireEvent.click(row("Writing"));
-    fireEvent.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
+    await user.click(row("Writing"));
+    await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
     expect(onShowLeader).toHaveBeenLastCalledWith({ leaderId: "main", keys: ["w"] });
     const leaderSaves = () => calls.filter(({ cmd, payload }) => cmd === "leader_request" && (payload as { request: { kind: string } }).request.kind === "saveConfig");
     await waitFor(() => expect(leaderSaves()).toHaveLength(1), { timeout: 2000 });
   });
 
   it("shows what blocks autosave in the save bar", async () => {
+    const user = userEvent.setup();
     resetSettings();
     const stale: Leader = { ...mainLeader, items: [...mainLeader.items, { type: "workspace", key: "g", label: "Launch Gone", profileId: "gone", mode: "activate" }] };
     const calls = backend({ leaders: [stale] });
     renderPage();
     const keys = await screen.findByRole("region", { name: "Keys" });
     await within(keys).findByText("launches it");
-    fireEvent.click(row("Writing"));
-    fireEvent.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
+    await user.click(row("Writing"));
+    await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
 
     const bar = await screen.findByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByRole("alert")).toHaveTextContent("Launch Gone");

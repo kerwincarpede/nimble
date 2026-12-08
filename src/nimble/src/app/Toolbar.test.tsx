@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
 import type { Leader, LeaderConfig, LeaderStatus } from "../leader/types";
@@ -49,12 +50,13 @@ function toolbar({ platform = "linux", saved = null, status = null, view = "work
 const STATUS: LeaderStatus = { error: null, suggestions: [], nativeInput: true, portal: { state: "notUsed" } };
 
 describe("Toolbar", () => {
-  it("marks the current place and moves between Benches and Leader Cuts", () => {
+  it("marks the current place and moves between Benches and Leader Cuts", async () => {
+    const user = userEvent.setup();
     const { onView } = toolbar({ view: "workspaces" });
     const nav = screen.getByRole("navigation", { name: "Sections" });
     expect(within(nav).getByRole("button", { name: "Benches" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("button", { name: "Leader Cuts" })).not.toHaveAttribute("aria-current");
-    fireEvent.click(within(nav).getByRole("button", { name: "Leader Cuts" }));
+    await user.click(within(nav).getByRole("button", { name: "Leader Cuts" }));
     expect(onView).toHaveBeenCalledWith("leaders");
   });
 
@@ -69,7 +71,8 @@ describe("Toolbar", () => {
     expect(screen.queryByRole("group", { name: "Your leaders" })).not.toBeInTheDocument();
   });
 
-  it("shows each saved leader's key as this platform writes it, and opens that leader", () => {
+  it("shows each saved leader's key as this platform writes it, and opens that leader", async () => {
+    const user = userEvent.setup();
     const saved = { leaders: [leaderOf("main", "Main", "Control+Alt+Space"), leaderOf("dev", "Dev", "Tab", "hold"), leaderOf("new", "Draft", "")] };
     const { onLeader } = toolbar({ saved, status: STATUS });
     const group = screen.getByRole("group", { name: "Your leaders" });
@@ -79,17 +82,18 @@ describe("Toolbar", () => {
     const draft = within(group).getByRole("button", { name: "Draft leader, No key yet" });
     expect(draft).toHaveTextContent("—");
     expect(draft.querySelector(".live")).toHaveClass("off");
-    fireEvent.click(main);
+    await user.click(main);
     expect(onLeader).toHaveBeenCalledWith("main");
   });
 
-  it("gives Hyper a decorative mark without changing its accessible name or action", () => {
+  it("gives Hyper a decorative mark without changing its accessible name or action", async () => {
+    const user = userEvent.setup();
     const { onLeader } = toolbar({ saved: { leaders: [leaderOf("hyper", "Hyper shortcuts", "Hyper", "hyper")] }, status: STATUS });
     const hyper = screen.getByRole("button", { name: "Hyper Key leader, Hyper" });
     expect(hyper).toHaveTextContent("Hyper");
     expect(hyper.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(within(hyper).queryByRole("img")).not.toBeInTheDocument();
-    fireEvent.click(hyper);
+    await user.click(hyper);
     expect(onLeader).toHaveBeenCalledWith("hyper");
   });
 
@@ -125,11 +129,12 @@ describe("Toolbar", () => {
     expect(button.querySelector(".live")).toHaveClass("live", { exact: true });
   });
 
-  it("opens Settings from the gear, naming the shortcut for this platform", () => {
+  it("opens Settings from the gear, naming the shortcut for this platform", async () => {
+    const user = userEvent.setup();
     const { onSettings } = toolbar({ platform: "macos" });
     const gear = screen.getByRole("button", { name: "Settings" });
     expect(gear).toHaveAttribute("title", "Settings (⌘ ,)");
-    fireEvent.click(gear);
+    await user.click(gear);
     expect(onSettings).toHaveBeenCalledOnce();
   });
 
@@ -144,7 +149,8 @@ describe("Toolbar", () => {
       expect(screen.queryByRole("button", { name: /^Nimble / })).not.toBeInTheDocument();
     });
 
-    it("shows the version and Stable immediately right of Settings in both views, and opens Updates", () => {
+    it("shows the version and Stable immediately right of Settings in both views, and opens Updates", async () => {
+      const user = userEvent.setup();
       for (const view of ["workspaces", "leaders"] as const) {
         const { onUpdates } = toolbar({ view, updates: { ...NO_VERSION, version: "0.9.2", channel: "stable" } });
         const settings = screen.getAllByRole("button", { name: "Settings" }).pop()!;
@@ -152,7 +158,7 @@ describe("Toolbar", () => {
         expect(badge).toHaveTextContent("0.9.2Stable");
         expect(settings.nextElementSibling).toBe(badge);
         expect(badge.closest(".tb-right")).not.toBeNull();
-        fireEvent.click(badge);
+        await user.click(badge);
         expect(onUpdates).toHaveBeenCalledOnce();
       }
     });
@@ -162,7 +168,8 @@ describe("Toolbar", () => {
       expect(screen.getByRole("button", { name: "Nimble 0.9.2, Edge channel" })).toHaveTextContent("Edge");
     });
 
-    it("becomes an Update available chip immediately right of Settings that opens the Updates dialog", () => {
+    it("becomes an Update available chip immediately right of Settings that opens the Updates dialog", async () => {
+      const user = userEvent.setup();
       const openDialog = vi.fn();
       const { onUpdates } = toolbar({ view: "leaders", updates: { ...NO_VERSION, version: "0.9.2", channel: "edge", available: OFFER, openDialog } });
       expect(screen.queryByRole("button", { name: /Edge channel/ })).not.toBeInTheDocument();
@@ -171,7 +178,7 @@ describe("Toolbar", () => {
       expect(chip).toHaveTextContent("Update available");
       expect(settings.nextElementSibling).toBe(chip);
       expect(chip.closest(".tb-right")).not.toBeNull();
-      fireEvent.click(chip);
+      await user.click(chip);
       expect(openDialog).toHaveBeenCalledOnce();
       expect(onUpdates).not.toHaveBeenCalled();
     });

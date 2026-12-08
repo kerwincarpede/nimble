@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { resetSettings } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ToastProvider } from "../app/toasts";
@@ -70,6 +71,7 @@ describe("SaveBar with autosave off", () => {
   beforeEach(() => resetSettings({ autosave: false }));
 
   it("stays hidden until an edit, then saves it against the loaded revision", async () => {
+    const user = userEvent.setup();
     const { requests } = start(() => ({ revision: "rev-2" }));
     await screen.findByDisplayValue("Main");
     expect(bar()).not.toBeInTheDocument();
@@ -80,28 +82,30 @@ describe("SaveBar with autosave off", () => {
     expect(screen.getByText("Unsaved changes to Leader Cuts")).toBeInTheDocument();
     expect(screen.getByText("Your Leader Cuts changes are not saved yet.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Leader Cuts saved")).toBeInTheDocument();
     expect(requests()).toContainEqual({ kind: "saveConfig", config: { leaders: [leader("Code")] }, basedOn: "rev-1" });
     expect(bar()).not.toBeInTheDocument();
   });
 
   it("says what blocks saving, and Discard goes back to what is saved", async () => {
+    const user = userEvent.setup();
     start(() => ({ revision: "rev-2" }));
     await rename("");
     expect(screen.getByRole("alert")).toHaveTextContent("Name each leader.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.getByLabelText("Leader name")).toHaveValue("Main");
     expect(bar()).not.toBeInTheDocument();
   });
 
   it("shows Saving… while the save runs", async () => {
+    const user = userEvent.setup();
     let finish: (value: { revision: string }) => void = () => {};
     start(() => new Promise((resolve) => (finish = resolve)));
     await rename("Code");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
     await act(async () => finish({ revision: "rev-2" }));
@@ -109,26 +113,28 @@ describe("SaveBar with autosave off", () => {
   });
 
   it("shows a failed save's reason and keeps the edits", async () => {
+    const user = userEvent.setup();
     start(() => {
       throw new Error("The disk is full.");
     });
     await rename("Code");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full.");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     expect(screen.queryByText("Leader Cuts saved")).not.toBeInTheDocument();
   });
 
   it("offers Reload after the file changed outside Nimble", async () => {
+    const user = userEvent.setup();
     const { requests } = start(() => {
       throw new Error("The configuration changed outside Nimble.");
     }, [loaded("Main", "rev-1"), loaded("Outside", "rev-5")]);
     await rename("Code");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The configuration changed outside Nimble. Reload to get the latest");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(await screen.findByDisplayValue("Outside")).toBeInTheDocument();
     await waitFor(() => expect(bar()).not.toBeInTheDocument());
     expect(requests().filter(({ kind }) => kind === "load")).toHaveLength(2);
@@ -205,6 +211,7 @@ describe("SaveBar with autosave on", () => {
   });
 
   it("offers Reload by the status after the file changed outside Nimble", async () => {
+    const user = userEvent.setup();
     const { requests } = start(() => {
       throw new Error("The configuration changed outside Nimble.");
     }, [loaded("Main", "rev-1"), loaded("Outside", "rev-5")]);
@@ -214,7 +221,7 @@ describe("SaveBar with autosave on", () => {
     expect(saves(requests)).toHaveLength(1);
     expect(bar()).not.toBeInTheDocument();
 
-    fireEvent.click(within(saveState() as HTMLElement).getByRole("button", { name: "Reload" }));
+    await user.click(within(saveState() as HTMLElement).getByRole("button", { name: "Reload" }));
     expect(await screen.findByDisplayValue("Outside")).toBeInTheDocument();
     await waitFor(() => expect(saveState()).toBeNull());
   });

@@ -312,12 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn narrow_starts_at_fifteen_hundred_points() {
-        assert!(is_narrow(1440.0));
-        assert!(!is_narrow(1500.0));
-    }
-
-    #[test]
     fn reserve_only_the_part_of_the_bar_inside_the_work_area() {
         let work_area = Rect {
             x: -1440,

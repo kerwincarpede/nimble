@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
 import { mockCommands } from "../../test/mockCommands";
@@ -19,6 +20,7 @@ function ring(onClick = () => {}) {
 }
 
 it("shows the lowest balance as a ring and a percentage", async () => {
+  const user = userEvent.setup();
   const calls = mockCommands({ ai_usage: () => usage() });
   const onClick = vi.fn();
   ring(onClick);
@@ -27,7 +29,7 @@ it("shows the lowest balance as a ring and a percentage", async () => {
   expect(button).toHaveAttribute("data-state", "live");
   expect(button).toHaveAttribute("data-tone", "ok");
   expect(button.querySelector(".bar-ai-arc")).not.toBeNull();
-  fireEvent.click(button);
+  await user.click(button);
   expect(onClick).toHaveBeenCalledTimes(1);
   expect(calls.map(({ cmd }) => cmd)).not.toContain("ai_usage_refresh");
 });
@@ -75,6 +77,7 @@ const balances = [
 ] as const;
 
 it("shows each provider's mark and lowest balance in provider-id order By provider", async () => {
+  const user = userEvent.setup();
   const onClick = vi.fn();
   mockCommands({ ai_usage: () => usage({ display: "byProvider", summary: { ...usage().summary, balances: [...balances] } }) });
   ring(onClick);
@@ -90,7 +93,7 @@ it("shows each provider's mark and lowest balance in provider-id order By provid
   expect(items[0].querySelector("svg.bar-ai-mark")).not.toBeNull();
   expect(items[3].querySelector(".bar-ai-monogram")).toHaveTextContent("Z");
   expect(button.querySelector(".bar-ai-ring")).toBeNull();
-  fireEvent.click(button);
+  await user.click(button);
   expect(onClick).toHaveBeenCalledTimes(1);
 });
 

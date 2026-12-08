@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
@@ -57,6 +58,7 @@ describe("AppTile", () => {
 
 describe("AppPicker", () => {
   it("lists installed apps, filters them and picks one", async () => {
+    const user = userEvent.setup();
     backend();
     const onPick = vi.fn();
     render(<AppPicker platform="macos" title="Choose an app" onPick={onPick} onClose={() => {}} />);
@@ -66,7 +68,7 @@ describe("AppPicker", () => {
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search apps" }), { target: { value: "sla" } });
     expect(within(screen.getByRole("list", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
-    fireEvent.click(await appButton("Slack"));
+    await user.click(await appButton("Slack"));
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
   });
 
@@ -100,36 +102,38 @@ describe("AppPicker", () => {
   });
 
   it("asks for an ID by hand when the apps cannot be listed, and closes", async () => {
+    const user = userEvent.setup();
     backend({}, new Error("no apps"));
     const onClose = vi.fn();
     render(<AppPicker platform="linux" title="Pick" onPick={() => {}} onClose={onClose} />);
     expect(await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.")).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this computer");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
   });
 
   it("adds an app entered by hand once it has an ID and a name", async () => {
+    const user = userEvent.setup();
     backend({}, []);
     const onPick = vi.fn();
     render(<AppPicker platform="windows" title="Pick" onPick={onPick} onClose={() => {}} />);
     const toggle = screen.getByRole("button", { name: "Enter an app ID by hand" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(toggle);
+    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Add app" }));
+    await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an app, or enter its ID.");
 
     fireEvent.change(screen.getByLabelText("App ID or the path to its .exe"), { target: { value: "C:\\Tools\\tool.exe" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add app" }));
+    await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Give the app a name.");
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "  Tool  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Add app" }));
+    await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(onPick).toHaveBeenCalledWith("Tool", { kind: "exe", path: "C:\\Tools\\tool.exe" });
 
-    fireEvent.click(toggle);
+    await user.click(toggle);
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.");
   });
@@ -175,10 +179,11 @@ describe("TargetFields", () => {
     expect(screen.getByText("Enter a command to run.")).toBeInTheDocument();
   });
 
-  it("opens several websites in the order given", () => {
+  it("opens several websites in the order given", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Editable start={{ type: "url", url: "https://a.example" }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add another website" }));
+    await user.click(screen.getByRole("button", { name: "Add another website" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "urls", urls: ["https://a.example", ""] });
     expect(screen.getByRole("combobox", { name: "macOS (this computer)" })).toHaveValue("url");
     expect(screen.getByLabelText("Address 2")).toHaveFocus();
@@ -186,10 +191,10 @@ describe("TargetFields", () => {
     fireEvent.change(screen.getByLabelText("Address 2"), { target: { value: "https://b.example" } });
     expect(screen.getByText("They open one after another, in this order, as tabs in your browser.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Move address 2 up" }));
+    await user.click(screen.getByRole("button", { name: "Move address 2 up" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "urls", urls: ["https://b.example", "https://a.example"] });
     expect(screen.getByRole("button", { name: "Move address 1 up" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Move address 1 down" }));
+    await user.click(screen.getByRole("button", { name: "Move address 1 down" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "urls", urls: ["https://a.example", "https://b.example"] });
 
     fireEvent.paste(screen.getByLabelText("Address 2"), { clipboardData: { getData: () => "https://c.example\n\n https://d.example \r\n" } });
@@ -197,8 +202,8 @@ describe("TargetFields", () => {
     fireEvent.paste(screen.getByLabelText("Address 1"), { clipboardData: { getData: () => "https://e.example" } });
     expect(onChange).toHaveBeenCalledTimes(5);
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove address 3" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove address 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove address 3" }));
+    await user.click(screen.getByRole("button", { name: "Remove address 1" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "url", url: "https://c.example" });
     expect(screen.getByLabelText("Address")).toHaveValue("https://c.example");
     expect(screen.queryByRole("button", { name: /Remove address/ })).not.toBeInTheDocument();
@@ -211,6 +216,7 @@ describe("TargetFields", () => {
   });
 
   it("edits an app ID and picks from the installed apps on this computer", async () => {
+    const user = userEvent.setup();
     backend();
     const onChange = vi.fn();
     render(<Editable start={blankTarget("app", "macos")} onChange={onChange} />);
@@ -221,13 +227,13 @@ describe("TargetFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.apple.Terminal" } });
     expect(id).toHaveAttribute("aria-invalid", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose from your apps…" }));
-    fireEvent.click(await appButton("Figma"));
+    await user.click(screen.getByRole("button", { name: "Choose from your apps…" }));
+    await user.click(await appButton("Figma"));
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.figma.Desktop" } }, "Figma");
     expect(screen.getByLabelText("Bundle ID")).toHaveValue("com.figma.Desktop");
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose from your apps…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Choose from your apps…" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByRole("button", { name: "Choose from your apps…" })).toBeInTheDocument();
   });
 
@@ -244,13 +250,14 @@ describe("TargetFields", () => {
   });
 
   it("chooses a folder with the system picker on this computer", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     const onChange = vi.fn();
     render(<Editable start={{ type: "folder", path: "" }} onChange={onChange} />);
     expect(screen.getByText("Choose a folder.")).toBeInTheDocument();
     expect(screen.getByText("It opens in Finder.")).toBeInTheDocument();
     expect(screen.getByLabelText("Folder")).toHaveAttribute("placeholder", "~/Projects");
-    fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ type: "folder", path: "/Users/me/Projects" }));
     expect(requests(calls, "pickFolder")).toEqual([{ kind: "pickFolder" }]);
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/tmp" } });
@@ -258,6 +265,7 @@ describe("TargetFields", () => {
   });
 
   it("keeps the folder when the picker is cancelled or fails", async () => {
+    const user = userEvent.setup();
     let fail = false;
     const calls = mockCommands({
       runtime_request: () => {
@@ -269,10 +277,10 @@ describe("TargetFields", () => {
     render(<Editable start={{ type: "folder", path: "" }} platform="windows" onChange={onChange} />);
     expect(screen.getByLabelText("Folder")).toHaveAttribute("placeholder", "C:\\Users\\you\\Projects");
     expect(screen.getByText("It opens in File Explorer.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(calls).toHaveLength(1));
     fail = true;
-    fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(calls).toHaveLength(2));
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();

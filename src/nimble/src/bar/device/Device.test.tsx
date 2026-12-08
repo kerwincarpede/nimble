@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { HostContext } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
@@ -144,6 +145,7 @@ it.each(["no battery", "battery widget off"] as const)("still shows the cup with
 });
 
 it("ends the right group with the cup when every Device widget is off", async () => {
+  const user = userEvent.setup();
   const initial = state("full");
   initial.display.widgets = ["clock", "battery", "volume"].map((id) => ({ id, enabled: false }));
   const calls = mockCommands({
@@ -155,7 +157,7 @@ it("ends the right group with the cup when every Device widget is off", async ()
   const cup = await screen.findByRole("button", { name: "Let the display sleep" });
   expect(screen.queryByRole("button", { name: /^(Clock|Battery|Volume):/ })).not.toBeInTheDocument();
   expect(cup.nextElementSibling).toBeNull();
-  fireEvent.click(cup);
+  await user.click(cup);
   expect(calls).toContainEqual({ cmd: "set_display_awake", payload: { enabled: false } });
 });
 
@@ -204,6 +206,7 @@ it("moves the date to the panel on a narrow display and omits a missing battery"
 });
 
 it("shows the same pushed readings in the bar and panel even if an older reply arrives later", async () => {
+  const user = userEvent.setup();
   const volumeWrite = pendingWrite();
   const muteWrite = pendingWrite();
   const calls = mockCommands({
@@ -219,13 +222,13 @@ it("shows the same pushed readings in the bar and panel even if an older reply a
   const clock = screen.getByRole("button", { name: /^Clock:/ });
   expect(clock).toHaveTextContent(clockDate(reading.clock));
   expect(slider).toHaveValue("45");
-  workspace.mockClear();
   fireEvent.change(slider, { target: { value: "61" } });
-  fireEvent.click(mute);
+  await user.click(mute);
   expect(calls).toContainEqual({ cmd: "set_volume", payload: { outputId: 12, percent: 61 } });
   expect(calls).toContainEqual({ cmd: "set_muted", payload: { outputId: 12, muted: true } });
   await waitFor(() => expect(slider).toHaveValue("61"));
   expect(screen.getByRole("button", { name: "Volume: 45%" })).toBeInTheDocument();
+  workspace.mockClear();
   const latest: DeviceReading = { ...audioSample(3, { volume: 61, muted: true }), battery: { percent: 83, power: { kind: "charging", minutes: 25 } } };
   await act(() => emit(deviceReadingEvent("bar-local"), latest));
   await act(async () => {
@@ -242,6 +245,7 @@ it("shows the same pushed readings in the bar and panel even if an older reply a
 });
 
 it("keeps newer device events if the initial reply arrives late and shows setter errors", async () => {
+  const user = userEvent.setup();
   let deliver: (sample: DeviceReading) => void = () => {};
   const initial = new Promise<DeviceReading>((resolve) => { deliver = resolve; });
   const calls = mockCommands({
@@ -259,7 +263,7 @@ it("keeps newer device events if the initial reply arrives late and shows setter
   fireEvent.change(slider, { target: { value: "49" } });
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not change volume");
   expect(slider).toHaveValue("80");
-  fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+  await user.click(screen.getByRole("button", { name: "Mute" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not change mute"));
 });
 
@@ -329,6 +333,7 @@ it("never acknowledges a return to the old volume from a clock event or a timer"
 });
 
 it("reverses a pending mute on the second click without waiting for a pushed event", async () => {
+  const user = userEvent.setup();
   const first = pendingWrite();
   const last = pendingWrite();
   const muted = audioSample(2, { muted: true });
@@ -339,9 +344,9 @@ it("reverses a pending mute on the second click without waiting for a pushed eve
   });
   render(<BarWindow />);
   const button = await screen.findByRole("button", { name: "Mute" });
-  fireEvent.click(button);
+  await user.click(button);
   await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
-  fireEvent.click(button);
+  await user.click(button);
   await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "false"));
   await act(async () => first.resolve(muted));
   expect(button).toHaveAttribute("aria-pressed", "false");
@@ -508,6 +513,7 @@ it("shows unavailable readings in the Battery and Clock panels", async () => {
 });
 
 it("pages the Clock panel between months with ISO week numbers across the year", async () => {
+  const user = userEvent.setup();
   mockCommands({ bar_state: () => ({ ...state("full"), panel: panelFor("clock") }), device_reading: () => reading });
   render(<BarWindow />);
   const calendar = within(await screen.findByRole("dialog", { name: "Clock" })).getByRole("region", { name: "Calendar" });
@@ -519,7 +525,7 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   const december = grid();
   expect(december).toHaveClass("bar-device-month-fade");
 
-  fireEvent.click(within(calendar).getByRole("button", { name: "Next month" }));
+  await user.click(within(calendar).getByRole("button", { name: "Next month" }));
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock, 1).title);
   expect(rows()[0]).toHaveTextContent("53");
   expect(rows()).toHaveLength(6);
@@ -528,13 +534,13 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   expect(within(calendar).getByRole("heading")).toHaveClass("bar-device-month-fade");
   expect(within(calendar).queryByRole("cell", { current: "date" })).not.toBeInTheDocument();
   expect(today).toBeEnabled();
-  fireEvent.click(within(calendar).getByRole("button", { name: "Previous month" }));
-  fireEvent.click(within(calendar).getByRole("button", { name: "Previous month" }));
+  await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
+  await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock, -1).title);
   expect(rows()[0]).toHaveTextContent("44");
   expect(rows()).toHaveLength(6);
 
-  fireEvent.click(today);
+  await user.click(today);
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock).title);
   expect(within(calendar).getByRole("cell", { current: "date" })).toHaveTextContent("3");
   expect(today).toBeDisabled();
@@ -594,6 +600,7 @@ it("shows missing battery health as dashes", async () => {
 });
 
 it("switches between output devices from the Volume panel and follows the new default", async () => {
+  const user = userEvent.setup();
   let fail = false;
   const calls = mockCommands({
     bar_state: () => ({ ...state("full"), panel }),
@@ -609,16 +616,16 @@ it("switches between output devices from the Volume panel and follows the new de
   expect(airpods).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("slider", { name: "Volume" })).toHaveFocus();
 
-  fireEvent.click(speakers);
+  await user.click(speakers);
   expect(calls.some(({ cmd }) => cmd === "set_audio_output")).toBe(false);
-  fireEvent.click(airpods);
+  await user.click(airpods);
   await waitFor(() => expect(calls).toContainEqual({ cmd: "set_audio_output", payload: { outputId: 25 } }));
   await act(() => emit(deviceReadingEvent("bar-local"), audioSample(2, { outputId: 25, name: "AirPods Pro", volume: 30 })));
   expect(within(outputs).getByRole("button", { name: /AirPods Pro/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("slider", { name: "Volume" })).toHaveValue("30");
 
   fail = true;
-  fireEvent.click(within(outputs).getByRole("button", { name: /MacBook Pro Speakers/ }));
+  await user.click(within(outputs).getByRole("button", { name: /MacBook Pro Speakers/ }));
   expect(await within(outputs).findByRole("alert")).toHaveTextContent("There is no default sound output.");
 });
 

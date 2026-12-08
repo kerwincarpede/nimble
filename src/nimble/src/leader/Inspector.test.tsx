@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
@@ -175,17 +176,19 @@ describe("LeaderSettings", () => {
   });
 
   it("names the Linux keys Tap and Hold can use", async () => {
+    const user = userEvent.setup();
     backend();
     showLeader({ leader: { ...main, trigger: { key: "", mode: "hold", holdMs: 300 } } }, { platform: "linux", wayland: false });
     expect(screen.getByText("No key yet. Click the key to record one.")).toBeInTheDocument();
     expect(bigKey()).toHaveTextContent("—");
-    fireEvent.click(screen.getByRole("button", { name: "Change key" }));
+    await user.click(screen.getByRole("button", { name: "Change key" }));
     const key = await screen.findByRole("button", { name: /^Listening/ });
     fireEvent.keyDown(key, { code: "KeyQ", key: "q" });
     expect(screen.getByRole("alert")).toHaveTextContent("Use Tab, Space, F1 to F24, Right Super, Right Alt, Right Ctrl, Menu, Insert, Pause or Scroll Lock.");
   });
 
   it("shows why recording could not start", async () => {
+    const user = userEvent.setup();
     backend({
       leader_request: ({ request }) => {
         if (request.kind === "recordTrigger") throw new Error("The keyboard is busy");
@@ -193,20 +196,21 @@ describe("LeaderSettings", () => {
       },
     });
     showLeader();
-    fireEvent.click(bigKey());
+    await user.click(bigKey());
     expect(await screen.findByRole("alert")).toHaveTextContent("The keyboard is busy");
     expect(bigKey()).toHaveAccessibleName(/Main leader key/);
   });
 
-  it("switches between Tap, Hold and Shortcut and sets how long to hold", () => {
+  it("switches between Tap, Hold and Shortcut and sets how long to hold", async () => {
+    const user = userEvent.setup();
     backend();
     const { onChange, rerender } = showLeader();
     const modes = screen.getByRole("radiogroup", { name: "How it opens" });
     expect(within(modes).getByRole("radio", { name: "Tap" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText(/Press and release the key on its own/)).toBeInTheDocument();
-    fireEvent.click(within(modes).getByRole("radio", { name: "Hold" }));
+    await user.click(within(modes).getByRole("radio", { name: "Hold" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, mode: "hold" } });
-    fireEvent.click(within(modes).getByRole("radio", { name: "Shortcut" }));
+    await user.click(within(modes).getByRole("radio", { name: "Shortcut" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, mode: "shortcut", key: "" } });
     expect(screen.queryByLabelText("Hold for")).not.toBeInTheDocument();
 
@@ -219,17 +223,18 @@ describe("LeaderSettings", () => {
     expect(screen.getByText("Hold Tab for 0.35 s anywhere to open this menu.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Hold for"), { target: { value: "500" } });
     expect(onChange).toHaveBeenLastCalledWith({ ...held, trigger: { ...held.trigger, holdMs: 500 } });
-    fireEvent.click(screen.getByRole("radio", { name: "Shortcut" }));
+    await user.click(screen.getByRole("radio", { name: "Shortcut" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...held, trigger: { ...held.trigger, mode: "shortcut" } });
   });
 
-  it("sets when key hints show", () => {
+  it("sets when key hints show", async () => {
+    const user = userEvent.setup();
     backend();
     const { onChange, rerender } = showLeader();
     expect(screen.getByLabelText("Show after")).toHaveValue("2000");
     fireEvent.change(screen.getByLabelText("Show after"), { target: { value: "3000" } });
     expect(onChange).toHaveBeenLastCalledWith({ ...main, helpDelayMs: 3000 });
-    fireEvent.click(screen.getByRole("radio", { name: "Always" }));
+    await user.click(screen.getByRole("radio", { name: "Always" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, helpMode: "always" });
     rerender(
       <HostContext.Provider value={{ platform: "macos", wayland: false }}>
@@ -240,10 +245,11 @@ describe("LeaderSettings", () => {
   });
 
   it("tries the saved leader, and says why it cannot try one with edits", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     const { rerender } = showLeader();
     expect(screen.queryByText("Save Leader Cuts to try your changes.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try it" }));
+    await user.click(screen.getByRole("button", { name: "Try it" }));
     await waitFor(() => expect(calls).toContainEqual({ cmd: "leader_request", payload: { request: { kind: "open", leaderId: "main" } } }));
 
     rerender(
@@ -257,6 +263,7 @@ describe("LeaderSettings", () => {
   });
 
   it("shows a toast when Try it fails", async () => {
+    const user = userEvent.setup();
     backend({
       leader_request: ({ request }) => {
         if (request.kind === "open") throw new Error("The overlay is not ready");
@@ -264,19 +271,20 @@ describe("LeaderSettings", () => {
       },
     });
     showLeader();
-    fireEvent.click(screen.getByRole("button", { name: "Try it" }));
+    await user.click(screen.getByRole("button", { name: "Try it" }));
     expect(await screen.findByText(/The overlay is not ready/)).toBeInTheDocument();
   });
 
-  it("removes a leader only after you confirm, and never the only one", () => {
+  it("removes a leader only after you confirm, and never the only one", async () => {
+    const user = userEvent.setup();
     backend();
     const { onRemove, rerender } = showLeader();
-    fireEvent.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader" }));
     expect(screen.getByText("Remove Main and its menu?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onRemove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove leader" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledOnce();
 
     rerender(
@@ -304,9 +312,10 @@ describe("LeaderSettings", () => {
   });
 
   it("asks for Input Monitoring on macOS and opens Settings at Permissions", async () => {
+    const user = userEvent.setup();
     const calls = backend({}, { accessibility: "allowed", inputMonitoring: "needed" });
     const { openSettings } = showLeader({ status: { ...status, error: "Nimble could not watch the keyboard." } });
-    fireEvent.click(await screen.findByRole("button", { name: "Allow it in Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Allow it in Settings" }));
     expect(openSettings).toHaveBeenCalledWith("permissions");
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "permissions" } } });
     expect(screen.getByRole("alert")).toHaveTextContent("Nimble could not watch the keyboard.");
@@ -350,7 +359,8 @@ describe("LeaderSettings", () => {
     }
   });
 
-  it("offers Tab and the other native keys in one click for Tap and Hold", () => {
+  it("offers Tab and the other native keys in one click for Tap and Hold", async () => {
+    const user = userEvent.setup();
     backend();
     const { onChange, rerender } = showLeader();
     const quick = screen.getByRole("group", { name: "Or choose a key" });
@@ -359,7 +369,7 @@ describe("LeaderSettings", () => {
     }
     expect(within(quick).queryByRole("button", { name: "F20" })).not.toBeInTheDocument();
     expect(within(quick).getByRole("button", { name: "Right ⌘" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(within(quick).getByRole("button", { name: "Tab" }));
+    await user.click(within(quick).getByRole("button", { name: "Tab" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, key: "Tab" } });
 
     rerender(
@@ -404,12 +414,13 @@ describe("LeaderSettings", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("offers Caps Lock for Tap once Caps Lock as Hyper is on", () => {
+  it("offers Caps Lock for Tap once Caps Lock as Hyper is on", async () => {
+    const user = userEvent.setup();
     backend();
     const hyper = { supported: true, enabled: true, active: true, error: null };
     const { onChange } = showLeader({ status: { ...status, hyper } });
     const quick = screen.getByRole("group", { name: "Or choose a key" });
-    fireEvent.click(within(quick).getByRole("button", { name: "⇪ Caps Lock" }));
+    await user.click(within(quick).getByRole("button", { name: "⇪ Caps Lock" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, key: "CapsLock" } });
     expect(screen.queryByRole("switch", { name: /Caps Lock/ })).not.toBeInTheDocument();
   });
@@ -471,13 +482,14 @@ function showItem(props: Partial<ItemProps> = {}, host: Host = { platform: "linu
 
 describe("ItemSettings", () => {
   it("uses installed names for a picker choice and a typed local ID", async () => {
+    const user = userEvent.setup();
     forgetInstalledApps();
     const app = { kind: "desktopId", id: "com.example.Password" } as const;
     mockCommands({ workspace_request: () => [{ name: "1Password", app }] });
     const item: MenuItem = { ...slack, action: { ...slack.action, label: "Open app", targets: { ...unavailableTargets(), linux: { type: "app", app: { kind: "desktopId", id: "" } } } } };
     const { onChange } = showItem({ item });
-    fireEvent.click(screen.getByRole("button", { name: /Choose from your apps/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "1Password" }));
+    await user.click(screen.getByRole("button", { name: /Choose from your apps/ }));
+    await user.click(await screen.findByRole("button", { name: "1Password" }));
     fireEvent.change(screen.getByLabelText("Desktop entry ID on Linux (this computer)"), { target: { value: app.id } });
     expect(onChange.mock.calls).toHaveLength(2);
     for (const [next] of onChange.mock.calls) expect(next).toMatchObject({ autoLabel: true, action: { label: "1Password" } });
@@ -502,12 +514,13 @@ describe("ItemSettings", () => {
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ autoLabel: follows, label: follows ? "New menu" : label });
   });
 
-  it("records a new key and refuses the reserved ones", () => {
+  it("records a new key and refuses the reserved ones", async () => {
+    const user = userEvent.setup();
     const { onChange } = showItem();
     const key = screen.getByRole("button", { name: "Key a. Click, then press a new key." });
     fireEvent.keyDown(key, { key: "z" });
     expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(key);
+    await user.click(key);
     const listening = screen.getByRole("button", { name: "Listening. Press the key you want. Esc to stop." });
     expect(screen.getByText("Press the key you want. Esc to stop.")).toBeInTheDocument();
     fireEvent.keyDown(listening, { key: "Shift" });
@@ -545,12 +558,13 @@ describe("ItemSettings", () => {
     expect(screen.getByLabelText("Key path")).toHaveTextContent("a");
   });
 
-  it("stops recording on Esc and on blur", () => {
+  it("stops recording on Esc and on blur", async () => {
+    const user = userEvent.setup();
     const { onChange } = showItem();
-    fireEvent.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
     fireEvent.keyDown(screen.getByRole("button", { name: /^Listening/ }), { key: "Escape" });
     expect(screen.getByRole("button", { name: /^Key a/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
     fireEvent.blur(screen.getByRole("button", { name: /^Listening/ }));
     expect(screen.getByRole("button", { name: /^Key a/ })).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
@@ -710,36 +724,39 @@ describe("ItemSettings", () => {
     expect(screen.getByText("Make a Bench first, then choose it here.")).toBeInTheDocument();
   });
 
-  it("opens a menu and deletes it with its items after you confirm", () => {
+  it("opens a menu and deletes it with its items after you confirm", async () => {
+    const user = userEvent.setup();
     const { onOpen, onDelete } = showItem({ item: tools, path: ["m"] });
     expect(screen.getByText("Holds 1 item.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Kit" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
     expect(onOpen).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("Ctrl+Alt+Km");
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onDelete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete with 1 item" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete with 1 item" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
-  it("counts a menu's items and deletes a plain item", () => {
+  it("counts a menu's items and deletes a plain item", async () => {
+    const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [slack, desk] }, path: ["m"], leader: { ...owner, trigger: { ...owner.trigger, key: "" } } });
     expect(screen.getByText("Holds 2 items.")).toBeInTheDocument();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("—m");
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete with 2 items" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete with 2 items" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
-  it("deletes an empty menu without counting", () => {
+  it("deletes an empty menu without counting", async () => {
+    const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [] }, path: ["m"] });
     expect(screen.getByText("Holds 0 items.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
 });

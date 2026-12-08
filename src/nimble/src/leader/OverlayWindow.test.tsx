@@ -1,5 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Platform } from "../runtime/types";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
@@ -66,6 +67,7 @@ describe("OverlayWindow", () => {
   });
 
   it("follows the leader and path each activation names, and runs with its revision", async () => {
+    const user = userEvent.setup();
     const { leaderRequests } = start(() => loaded([leader("main", "Main")]));
     await screen.findByRole("dialog", { name: "Main leader menu" });
     await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: ["m"] }));
@@ -78,7 +80,7 @@ describe("OverlayWindow", () => {
     expect(screen.getByRole("dialog", { name: "Code leader menu" })).toBeInTheDocument();
     expect(leaderRequests()).toEqual([{ kind: "load" }]);
 
-    fireEvent.click(screen.getByRole("button", { name: /Desk/ }));
+    await user.click(screen.getByRole("button", { name: /Desk/ }));
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9" }));
   });
 

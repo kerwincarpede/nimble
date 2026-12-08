@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import MapActions from "./MapActions";
 
-it("offers actions for the selected display, Workspace or bar instead of repeating the current pane", () => {
+it("offers actions for the selected display, Workspace or bar instead of repeating the current pane", async () => {
+  const user = userEvent.setup();
   const onSelect = vi.fn();
   const onCreate = vi.fn();
   const props = { macos: true, barOn: true, onSelect, onCreate };
@@ -11,16 +13,16 @@ it("offers actions for the selected display, Workspace or bar instead of repeati
   const nav = within(screen.getByRole("navigation", { name: "Next actions" }));
   const layout = nav.getByRole("button", { name: "Layout and spacing" });
   expect(layout).toHaveAccessibleDescription("Arrange windows on Studio.");
-  fireEvent.click(layout);
+  await user.click(layout);
   expect(onSelect).toHaveBeenCalledWith({ kind: "layout", display: "s" });
-  fireEvent.click(nav.getByRole("button", { name: "New Workspace" }));
+  await user.click(nav.getByRole("button", { name: "New Workspace" }));
   expect(onCreate).toHaveBeenCalledWith({ display: "s" });
   rerender(<MapActions {...props} selection={{ kind: "workspace", workspace: "Writing", index: 1 }} />);
   expect(nav.getByRole("heading")).toHaveTextContent("Writing");
   expect(nav.getByRole("button", { name: "Keys" })).toBeVisible();
   expect(nav.queryByRole("button", { name: "New Workspace" })).toBeNull();
   rerender(<MapActions {...props} display={display} selection={{ kind: "bar", display: "s" }} />);
-  fireEvent.click(nav.getByRole("button", { name: "Workspace numbers" }));
+  await user.click(nav.getByRole("button", { name: "Workspace numbers" }));
   expect(onSelect).toHaveBeenLastCalledWith({ kind: "barPart", part: "numbers", display: "s" });
   expect(nav.queryByRole("button", { name: "Workspace bar" })).toBeNull();
 });

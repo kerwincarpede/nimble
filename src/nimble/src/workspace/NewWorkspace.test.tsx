@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Action } from "../runtime/types";
@@ -51,28 +52,29 @@ function show(start: Start | undefined, profiles: Profile[] = existing) {
   return { onCreate, onClose };
 }
 
-const footer = () => screen.getByRole("dialog").querySelector(".dlg-foot [role=status]") as HTMLElement;
 const create = () => screen.getByRole("button", { name: "Create Bench" });
 const tab = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 
 describe("NewWorkspace", () => {
   it("offers both starts and counts what is open now", async () => {
+    const user = userEvent.setup();
     backend();
     const { onClose } = show(undefined);
     expect(screen.getByRole("dialog", { name: "How do you want to start?" })).toBeInTheDocument();
     expect(screen.getByText("Looking…")).toBeInTheDocument();
     expect(await screen.findByText("3 windows open")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Blank/ }));
+    await user.click(screen.getByRole("button", { name: /Blank/ }));
     expect(screen.getByRole("dialog", { name: "Untitled Bench" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("dialog", { name: "How do you want to start?" })).toBeInTheDocument();
     await act(async () => {});
   });
 
   it("walks a blank bench through Name, What opens and Arrange windows", async () => {
+    const user = userEvent.setup();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
     backend();
     const { onCreate } = show("blank");
@@ -80,77 +82,80 @@ describe("NewWorkspace", () => {
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
     expect(create()).toBeDisabled();
     expect(create()).toHaveAttribute("title", "Name this Bench to create it.");
-    expect(footer()).toHaveTextContent("Name this Bench to create it.");
+    expect(screen.getByText("Name this Bench to create it.")).toBeVisible();
     expect(tab(/Name/)).toHaveTextContent("Needs a name");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    fireEvent.change(name, { target: { value: " client WORK " } });
+    await user.type(name, " client WORK ");
     expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “client WORK”.");
     expect(name).toHaveAttribute("aria-invalid", "true");
     expect(tab(/Name/)).toHaveTextContent("Name already used");
 
-    fireEvent.change(name, { target: { value: "" } });
+    await user.clear(name);
     expect(screen.getByRole("alert")).toHaveTextContent("Name this Bench to create it.");
 
-    fireEvent.change(name, { target: { value: " Writing " } });
+    await user.type(name, " Writing ");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Writing" })).toBeInTheDocument();
     expect(tab(/Name/)).toHaveTextContent("Writing");
-    expect(footer()).toHaveTextContent("Add something to open first.");
+    expect(screen.getByText("Add something to open first.")).toBeVisible();
 
     const colours = screen.getByRole("radiogroup", { name: "Colour" });
     expect(within(colours).getByRole("radio", { name: "Teal" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(colours).getByRole("radio", { name: "Ochre" }));
+    await user.click(within(colours).getByRole("radio", { name: "Ochre" }));
     expect(within(colours).getByRole("radio", { name: "Ochre" })).toHaveAttribute("aria-checked", "true");
     const marks = screen.getByRole("radiogroup", { name: "Mark" });
     expect(within(marks).getByRole("radio", { name: "Ring" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(marks).getByRole("radio", { name: "Diamond" }));
+    await user.click(within(marks).getByRole("radio", { name: "Diamond" }));
     expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.keyDown(name, { key: "Enter" });
+    name.focus();
+    await user.keyboard("{Enter}");
     expect(screen.getByRole("heading", { name: "What should open?" })).toBeInTheDocument();
     expect(tab(/What opens/)).toHaveTextContent("Nothing yet");
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
 
     const website = screen.getByRole("button", { name: /Website/ });
-    fireEvent.click(website);
+    await user.click(website);
     expect(website).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(website);
+    await user.click(website);
     expect(website).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(website);
-    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "https://linear.app/acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add website" }));
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app/acme");
+    await user.click(screen.getByRole("button", { name: "Add website" }));
     expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Things to open" });
     expect(within(list).getByText("linear.app")).toBeInTheDocument();
     expect(tab(/What opens/)).toHaveTextContent("1 thing");
-    expect(footer()).toHaveTextContent("Ready to create");
+    expect(screen.getByText("Ready to create")).toBeVisible();
     expect(create()).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove linear.app" }));
-    expect(footer()).toHaveTextContent("Add something to open first.");
-    fireEvent.click(screen.getByRole("button", { name: /Folder/ }));
-    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "~/Writing" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
-    fireEvent.click(screen.getByRole("button", { name: /Command/ }));
-    fireEvent.click(within(screen.getByText("Add a command").closest(".adder") as HTMLElement).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Remove linear.app" }));
+    expect(screen.getByText("Add something to open first.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Folder/ }));
+    await user.type(screen.getByLabelText("Folder"), "~/Writing");
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    await user.click(screen.getByRole("button", { name: /Command/ }));
+    expect(screen.getByRole("textbox", { name: "Command" })).toHaveFocus();
+    await user.tab({ shift: true });
+    await user.keyboard("{Enter}");
     expect(screen.queryByText("Add a command")).not.toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Things to open" })).getByText("Writing")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    await user.click(screen.getByRole("button", { name: /Next/ }));
     expect(screen.getByRole("heading", { name: "Arrange windows" })).toBeInTheDocument();
     expect(tab(/Arrange windows/)).toHaveTextContent("Optional");
     expect(screen.queryByRole("button", { name: /Next/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    await user.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(tab(/Arrange windows/)).toHaveTextContent("1 setup · 0 windows");
 
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("heading", { name: "What should open?" })).toBeInTheDocument();
-    fireEvent.click(tab(/Name/));
+    await user.click(tab(/Name/));
     expect(tab(/Name/)).toHaveAttribute("aria-current", "step");
     expect(screen.getByLabelText("Name")).toHaveValue(" Writing ");
 
-    fireEvent.click(create());
+    await user.click(create());
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Writing",
@@ -171,6 +176,7 @@ describe("NewWorkspace", () => {
   });
 
   it("keeps the ticked windows from what's open now", async () => {
+    const user = userEvent.setup();
     let n = 0;
     vi.spyOn(crypto, "randomUUID").mockImplementation(() => `0-0-0-0-${(n += 1)}`);
     const calls = backend();
@@ -183,39 +189,39 @@ describe("NewWorkspace", () => {
     expect(boxes).toHaveLength(3);
     for (const box of boxes) {
       expect(box).toHaveAttribute("aria-checked", "false");
-      fireEvent.click(box);
+      await user.click(box);
     }
     expect(screen.getByLabelText("Capture Workspace and order")).not.toBeChecked();
     expect(boxes[0]).toHaveTextContent("Homepage · Built-in");
     expect(boxes[2]).not.toHaveTextContent("·");
     expect(screen.getByRole("button", { name: "Continue with 2 things" })).toBeEnabled();
 
-    fireEvent.click(boxes[2]);
+    await user.click(boxes[2]);
     expect(boxes[2]).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: "Continue with 1 thing" })).toBeEnabled();
-    fireEvent.click(boxes[0]);
-    fireEvent.click(boxes[1]);
+    await user.click(boxes[0]);
+    await user.click(boxes[1]);
     expect(screen.getByRole("button", { name: "Continue with 0 things" })).toBeDisabled();
-    fireEvent.click(boxes[1]);
-    fireEvent.click(boxes[2]);
+    await user.click(boxes[1]);
+    await user.click(boxes[2]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
     expect(screen.getByRole("dialog", { name: "Untitled Bench" })).toBeInTheDocument();
     expect(tab(/What opens/)).toHaveTextContent("2 things");
     expect(tab(/Arrange windows/)).toHaveTextContent("1 setup · 2 windows");
 
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     const again = await screen.findByRole("list", { name: "Open now" });
     expect(within(again).getAllByRole("checkbox").map((box) => box.getAttribute("aria-checked"))).toEqual(["false", "true", "true"]);
-    fireEvent.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Design" } });
-    fireEvent.click(tab(/What opens/));
+    await user.type(screen.getByLabelText("Name"), "Design");
+    await user.click(tab(/What opens/));
     const items = screen.getByRole("list", { name: "Things to open" });
     expect(within(items).getByText("Figma")).toBeInTheDocument();
     expect(within(items).getByText("Slack")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove Slack" }));
-    fireEvent.click(create());
+    await user.click(screen.getByRole("button", { name: "Remove Slack" }));
+    await user.click(create());
     const made = onCreate.mock.lastCall?.[0];
     expect(made?.name).toBe("Design");
     expect(made?.items.map((item) => item.label)).toEqual(["Figma"]);
@@ -225,24 +231,26 @@ describe("NewWorkspace", () => {
   });
 
   it("captures workspace and order only for ticked rows when opted in", async () => {
+    const user = userEvent.setup();
     backend(() => ({ ...windowsOpen, windows: windowsOpen.windows.map((window, index) => ({ ...window, assignment: { state: "managed", desk: "Code", order: 2 - index } })) }));
     const { onCreate } = show("capture");
     const rows = within(await screen.findByRole("list", { name: "Open now" })).getAllByRole("checkbox");
-    fireEvent.click(rows[0]);
-    fireEvent.click(rows[1]);
-    fireEvent.click(screen.getByLabelText("Capture Workspace and order"));
-    fireEvent.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Coding" } });
-    fireEvent.click(create());
+    await user.click(rows[0]);
+    await user.click(rows[1]);
+    await user.click(screen.getByLabelText("Capture Workspace and order"));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await user.type(screen.getByLabelText("Name"), "Coding");
+    await user.click(create());
     expect(onCreate.mock.lastCall?.[0].layouts?.[0].placements.map((p) => [p.title, p.desk])).toEqual([["Icons", "Code"], ["Homepage", "Code"]]);
   });
 
   it("goes from the capture screen back to the start screen", async () => {
+    const user = userEvent.setup();
     backend();
     show(undefined);
-    fireEvent.click(await screen.findByRole("button", { name: /From what's open now/ }));
+    await user.click(await screen.findByRole("button", { name: /From what's open now/ }));
     await screen.findByRole("list", { name: "Open now" });
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("dialog", { name: "How do you want to start?" })).toBeInTheDocument();
     await act(async () => {});
   });
@@ -255,15 +263,16 @@ describe("NewWorkspace", () => {
   });
 
   it("explains why capture is unavailable and offers to start blank", async () => {
+    const user = userEvent.setup();
     backend(() => ({ available: false, reason: "Wayland doesn't share window positions.", displays: [], windows: [] }));
     show(undefined);
     expect(await screen.findByText("Not available here")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /From what's open now/ }));
+    await user.click(screen.getByRole("button", { name: /From what's open now/ }));
     expect(await screen.findByText(/Wayland doesn't share window positions\./)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Open now" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Start blank" }));
+    await user.click(screen.getByRole("button", { name: "Start blank" }));
     expect(screen.getByRole("dialog", { name: "Untitled Bench" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("dialog", { name: "How do you want to start?" })).toBeInTheDocument();
     await act(async () => {});
   });

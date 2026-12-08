@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { choose } from "../test/choose";
@@ -37,7 +38,8 @@ describe("workspace destinations", () => {
     expect(change).toHaveBeenLastCalledWith({ preferredDisplays: [{ id: "gone" }, { name: "Laptop", id: "live" }] });
   });
 
-  it("adds an offline name, moves it ahead of the legacy ID and removes each preference", () => {
+  it("adds an offline name, moves it ahead of the legacy ID and removes each preference", async () => {
+    const user = userEvent.setup();
     const change = vi.fn();
     function Harness() {
       const [saved, setSaved] = useState<Placement | undefined>(placement);
@@ -54,10 +56,10 @@ describe("workspace destinations", () => {
     fireEvent.change(name, { target: { value: "  HISENSE  " } });
     fireEvent.keyDown(name, { key: "Enter" });
     expect(change).toHaveBeenLastCalledWith([{ id: "gone" }, { name: "HISENSE" }]);
-    fireEvent.click(within(preferences).getByRole("button", { name: "Move HISENSE up" }));
+    await user.click(within(preferences).getByRole("button", { name: "Move HISENSE up" }));
     expect(change).toHaveBeenLastCalledWith([{ name: "HISENSE" }, { id: "gone" }]);
-    fireEvent.click(within(preferences).getByRole("button", { name: "Remove Office" }));
-    fireEvent.click(within(preferences).getByRole("button", { name: "Remove HISENSE" }));
+    await user.click(within(preferences).getByRole("button", { name: "Remove Office" }));
+    await user.click(within(preferences).getByRole("button", { name: "Remove HISENSE" }));
     expect(change).toHaveBeenLastCalledWith([]);
     expect(within(preferences).getByText("Wherever the app opens it")).toBeInTheDocument();
   });

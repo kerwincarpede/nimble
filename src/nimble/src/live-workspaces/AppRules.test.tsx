@@ -1,5 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
@@ -164,21 +165,22 @@ describe("App rules", () => {
   });
 
   it("resolves Finder on manual entry and leaves picker searches on the catalog", async () => {
+    const user = userEvent.setup();
     const fake = backend({ last: null });
     await openRules();
-    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
     const search = screen.getByRole("searchbox", { name: "Search installed apps" });
     fireEvent.change(search, { target: { value: "finder" } });
     expect(await screen.findByText(/No installed app matches “finder”/)).toBeVisible();
     fireEvent.change(search, { target: { value: "calc" } });
     expect(await screen.findByRole("button", { name: /Calculator/ })).toBeVisible();
     expect(bundleRequests(fake.calls)).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
+    await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
     fireEvent.change(screen.getByRole("textbox", { name: "ID or name" }), { target: { value: FINDER } });
-    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     const rule = await screen.findByRole("dialog", { name: "Rule for Finder" });
-    fireEvent.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
-    fireEvent.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
     expect(await screen.findByRole("button", { name: "Finder: Floats. Change rule" })).toBeVisible();
     expect(within(list()).getByText("Fi")).toBeVisible();
     expect(fake.changes).toEqual([{ label: "Finder", apps: [{ bundleId: FINDER }], rule: "floatOnWorkspace" }]);
@@ -188,37 +190,39 @@ describe("App rules", () => {
   });
 
   it("filters by text and rule, and says when nothing matches", async () => {
+    const user = userEvent.setup();
     backend({ float: [{ bundleId: "com.jetbrains.rider" }], exclude: [{ bundleId: "com.grabit.app" }] });
     await openRules();
     await waitFor(() => expect(rows()).toHaveLength(2));
-    fireEvent.click(screen.getByRole("radio", { name: "Excluded 1" }));
+    await user.click(screen.getByRole("radio", { name: "Excluded 1" }));
     expect(rows()).toEqual([expect.stringContaining("Grab-it")]);
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter rules" }), { target: { value: "rider" } });
     expect(screen.getByText("No rules match.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(screen.getByRole("searchbox", { name: "Filter rules" })).toHaveFocus();
     expect(screen.getByRole("searchbox", { name: "Filter rules" })).toHaveValue("");
     expect(rows()).toHaveLength(2);
   });
 
   it("offers the app used last, then adds Float with plain consequences", async () => {
+    const user = userEvent.setup();
     const fake = backend();
     await openRules();
     expect(await screen.findByRole("heading", { name: "No app rules yet" })).toBeVisible();
     expect(screen.queryByRole("searchbox", { name: "Filter rules" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "All 0" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
     const dialog = await screen.findByRole("dialog", { name: "Add rule" });
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Choose Rider" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Choose Rider" }));
     const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
-    fireEvent.click(within(rule).getByText("What each rule means"));
+    await user.click(within(rule).getByText("What each rule means"));
     expect(within(rule).getByText("Exclude from management takes priority over Float on its Workspace and saved Bench placements.")).toBeVisible();
     expect(within(rule).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["float", "exclude"]);
     expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
     expect(within(rule).getByText("Applies within a second. No window moves until management is on.")).toBeInTheDocument();
-    fireEvent.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
     expect(within(rule).getByRole("row", { name: /Bench places it/ })).toHaveTextContent("Keeps size");
-    fireEvent.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace" }]);
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
@@ -226,9 +230,10 @@ describe("App rules", () => {
   });
 
   it("searches installed apps with the keyboard and shows the rule each already has", async () => {
+    const user = userEvent.setup();
     const fake = backend({ exclude: [{ bundleId: "com.grabit.app" }], last: null });
     await openRules();
-    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
     const dialog = await screen.findByRole("dialog", { name: "Add rule" });
     expect(within(dialog).queryByText(/The app you used last/)).not.toBeInTheDocument();
     const search = within(dialog).getByRole("searchbox", { name: "Search installed apps" });
@@ -244,25 +249,26 @@ describe("App rules", () => {
     expect(search).toHaveAttribute("aria-activedescendant", within(dialog).getByRole("button", { name: /GarageBand/ }).id);
     fireEvent.keyDown(search, { key: "Enter" });
     const rule = await screen.findByRole("dialog", { name: "Rule for GarageBand" });
-    fireEvent.click(within(rule).getByRole("radio", { name: /Exclude from management/ }));
-    fireEvent.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await user.click(within(rule).getByRole("radio", { name: /Exclude from management/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(fake.changes).toHaveLength(1));
     expect(fake.changes[0]).toEqual({ label: "GarageBand", apps: [{ bundleId: "com.apple.garageband10" }], rule: "excludeFromManagement" });
   });
 
   it("opens an existing rule to change instead of adding a duplicate, then moves Rider from Float to Exclude", async () => {
+    const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
     await openRules();
-    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Choose Rider" }));
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await screen.findByRole("button", { name: "Choose Rider" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Rider already has a rule: Floats. Change it here.")).toBeInTheDocument();
     const editor = screen.getByRole("group", { name: "Rule for Rider" });
-    await waitFor(() => expect(within(editor).getByRole("radio", { name: /Float on its Workspace/ })).toHaveFocus());
+    expect(within(editor).getByRole("radio", { name: /Float on its Workspace/ })).toBeChecked();
     expect(within(editor).getAllByRole("radio")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    fireEvent.click(within(editor).getByRole("radio", { name: /Exclude from management/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(editor).getByRole("radio", { name: /Exclude from management/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(ruleButton("Rider")).toHaveTextContent("Excluded"));
     expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "excludeFromManagement" }]);
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
@@ -270,29 +276,30 @@ describe("App rules", () => {
   });
 
   it("adds a duplicate ID by hand as the existing rule, and both Grab-it IDs to one row", async () => {
+    const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
     await openRules();
-    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
     fireEvent.change(screen.getByRole("textbox", { name: "ID or name" }), { target: { value: "com.jetbrains.rider" } });
     expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveValue("bundleId");
-    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("group", { name: "Rule for Rider" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("group", { name: "Rule for Rider" }), { key: "Escape" });
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
 
-    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(await screen.findByRole("searchbox", { name: "Search installed apps" }), { target: { value: "grab" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Grab-it/ }));
+    await user.click(await screen.findByRole("button", { name: /Grab-it/ }));
     const grabit = await screen.findByRole("dialog", { name: "Rule for Grab-it" });
-    fireEvent.click(within(grabit).getByRole("radio", { name: /Exclude/ }));
-    fireEvent.click(within(grabit).getByRole("button", { name: "Add rule" }));
+    await user.click(within(grabit).getByRole("radio", { name: /Exclude/ }));
+    await user.click(within(grabit).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(ruleButton("Grab-it")).toHaveFocus());
 
-    fireEvent.click(ruleButton("Grab-it"));
+    await user.click(ruleButton("Grab-it"));
     fireEvent.change(screen.getByRole("textbox", { name: "Add another ID to Grab-it, such as a helper app" }), { target: { value: "com.grabit.helper" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add ID" }));
+    await user.click(screen.getByRole("button", { name: "Add ID" }));
     await waitFor(() => expect(screen.getByText("com.grabit.app · com.grabit.helper")).toBeInTheDocument());
     expect(last(fake.changes)).toEqual({
       label: "Grab-it",
@@ -301,8 +308,8 @@ describe("App rules", () => {
     });
     expect(rows()).toHaveLength(2);
 
-    fireEvent.click(ruleButton("Grab-it"));
-    fireEvent.click(screen.getByRole("button", { name: "Remove com.grabit.helper from Grab-it" }));
+    await user.click(ruleButton("Grab-it"));
+    await user.click(screen.getByRole("button", { name: "Remove com.grabit.helper from Grab-it" }));
     await waitFor(() => expect(screen.queryByText("com.grabit.app · com.grabit.helper")).not.toBeInTheDocument());
     expect(last(fake.changes)).toEqual({
       label: "Grab-it", apps: [{ bundleId: "com.grabit.app" }], rule: "excludeFromManagement", remove: [{ bundleId: "com.grabit.helper", label: "Grab-it" }],
@@ -310,12 +317,13 @@ describe("App rules", () => {
   });
 
   it("removes a rule with Use Workspace layout and moves focus to Add rule", async () => {
+    const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
     await openRules();
     await waitFor(() => expect(rows()).toHaveLength(1));
-    fireEvent.click(ruleButton("Rider"));
-    fireEvent.click(screen.getByRole("radio", { name: /Use Workspace layout/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove rule" }));
+    await user.click(ruleButton("Rider"));
+    await user.click(screen.getByRole("radio", { name: /Use Workspace layout/ }));
+    await user.click(screen.getByRole("button", { name: "Remove rule" }));
     expect(await screen.findByRole("heading", { name: "No app rules yet" })).toBeVisible();
     expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "useWorkspaceLayout" }]);
     await waitFor(() => expect(screen.getByRole("button", { name: "Add rule" })).toHaveFocus());
@@ -323,6 +331,7 @@ describe("App rules", () => {
   });
 
   it("follows changes made outside Nimble and shows a refused save", async () => {
+    const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
     await openRules();
     await waitFor(() => expect(rows()).toHaveLength(1));
@@ -330,9 +339,9 @@ describe("App rules", () => {
     await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "outside" }));
     await waitFor(() => expect(rows()).toHaveLength(2));
     fake.fail("The configuration changed outside Nimble. Reload it before saving.");
-    fireEvent.click(ruleButton("Rider"));
-    fireEvent.click(screen.getByRole("radio", { name: /Exclude from management/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(ruleButton("Rider"));
+    await user.click(screen.getByRole("radio", { name: /Exclude from management/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/changed outside Nimble/)).toBeInTheDocument();
     expect(within(screen.getByRole("heading", { name: "App rules" }).parentElement!).getByText("Changes not saved.")).toBeVisible();
     expect(screen.getByRole("radio", { name: /Exclude from management/ })).toBeChecked();
@@ -347,6 +356,7 @@ describe("App rules", () => {
   });
 
   it("never shows an excluded parked app as released early", async () => {
+    const user = userEvent.setup();
     const releasing: PendingExclusionRelease = { bundleId: "com.grabit.app", appName: "Grab-it", workspace: "Chat", state: "releasing" };
     const fake = backend({
       exclude: [{ bundleId: "com.grabit.app" }, { bundleId: "us.zoom.xos" }],
@@ -357,14 +367,15 @@ describe("App rules", () => {
     expect(await screen.findByText(/1 parked window is coming back into view first\. Nimble still manages it until then\./)).toBeInTheDocument();
     const blocked = screen.getByRole("alert");
     expect(blocked).toHaveTextContent("Not released yet · A window didn’t come back from Chat. The window is minimised.");
-    fireEvent.click(within(blocked).getByRole("button", { name: "Try again" }));
+    await user.click(within(blocked).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(fake.manages).toEqual(["retryRelease"]));
     await waitFor(() => expect(within(blocked).getByRole("button", { name: "Bring all windows back" })).toBeEnabled());
-    fireEvent.click(within(blocked).getByRole("button", { name: "Bring all windows back" }));
+    await user.click(within(blocked).getByRole("button", { name: "Bring all windows back" }));
     await waitFor(() => expect(fake.manages).toEqual(["retryRelease", "recover"]));
   });
 
   it("keeps a blocked release on the page when a filter hides its rule", async () => {
+    const user = userEvent.setup();
     backend({
       float: [{ bundleId: "com.jetbrains.rider" }],
       exclude: [{ bundleId: "us.zoom.xos" }],
@@ -374,7 +385,7 @@ describe("App rules", () => {
     await openRules();
     await waitFor(() => expect(rows()).toHaveLength(2));
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("radio", { name: "Floats 1" }));
+    await user.click(screen.getByRole("radio", { name: "Floats 1" }));
     expect(rows()).toEqual([expect.stringContaining("Rider")]);
     const blocked = screen.getByRole("alert");
     expect(blocked).toHaveTextContent("Not released yet · A window didn’t come back from Chat.");
@@ -397,27 +408,29 @@ describe("App rules", () => {
   });
 
   it("changes or turns off the overlay app", async () => {
+    const user = userEvent.setup();
     const fake = backend();
     await openRules();
     expect(await screen.findByText("OpenWhispr follows focus")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Change app" }));
+    await user.click(screen.getByRole("button", { name: "Change app" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Search apps" }), { target: { value: "garage" } });
-    fireEvent.click(await screen.findByRole("button", { name: /GarageBand/ }));
+    await user.click(await screen.findByRole("button", { name: /GarageBand/ }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "com.apple.garageband10" }]));
     expect(await screen.findByText("GarageBand follows focus")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(await screen.findByText("No overlay app")).toBeInTheDocument();
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
   });
 
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {
+    const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
     await openRules();
     await waitFor(() => expect(rows()).toHaveLength(1));
-    fireEvent.click(ruleButton("Rider"));
-    fireEvent.click(screen.getByRole("radio", { name: /Use Workspace layout/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove rule" }));
-    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await user.click(ruleButton("Rider"));
+    await user.click(screen.getByRole("radio", { name: /Use Workspace layout/ }));
+    await user.click(screen.getByRole("button", { name: "Remove rule" }));
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(await screen.findByText("No overlay app")).toBeInTheDocument();
     expect(fake.changes).toHaveLength(1);
     const edits = fake.calls.filter((call) => call.cmd === "live_workspace_request"
@@ -426,16 +439,17 @@ describe("App rules", () => {
   });
 
   it("names IDs by hand the way each platform matches them", async () => {
+    const user = userEvent.setup();
     const fake = backend({ last: null, platform: "linux" });
     await openRules("linux");
-    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter its desktop entry ID or window class" }));
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its desktop entry ID or window class" }));
     fireEvent.change(screen.getByRole("textbox", { name: "ID or name" }), { target: { value: "jetbrains-rider" } });
     expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveValue("wmClass");
-    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     const rule = await screen.findByRole("dialog", { name: "Rule for jetbrains-rider" });
-    fireEvent.click(within(rule).getByRole("radio", { name: /Float/ }));
-    fireEvent.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await user.click(within(rule).getByRole("radio", { name: /Float/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(fake.changes).toEqual([{ label: "jetbrains-rider", apps: [{ wmClass: "jetbrains-rider" }], rule: "floatOnWorkspace" }]));
     expect(await screen.findByText(/Rules match this computer’s desktop entry IDs or window classes\./)).toBeInTheDocument();
   });

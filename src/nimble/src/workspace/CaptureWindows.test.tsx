@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import CaptureWindows from "./CaptureWindows";
@@ -9,7 +10,8 @@ const open: OpenWindows = { available: true, reason: null, displays: [], windows
   { id: "two", app: { kind: "bundleId", id: "chat" }, appName: "Chat", title: "General", displayId: "a", rect: { x: 50, y: 0, width: 50, height: 100 }, assignment: { state: "skipped", reason: "Window management is disabled." } },
 ] };
 
-it("offers workspace capture separately and reports selected and skipped assignments", () => {
+it("offers workspace capture separately and reports selected and skipped assignments", async () => {
+  const user = userEvent.setup();
   function Harness() {
     const [chosen, choose] = useState(new Set<string>());
     const [assignments, setAssignments] = useState(false);
@@ -18,15 +20,15 @@ it("offers workspace capture separately and reports selected and skipped assignm
   render(<Harness />);
   const rows = within(screen.getByRole("list", { name: "Open now" })).getAllByRole("checkbox");
   expect(rows[0]).not.toBeChecked();
-  fireEvent.click(rows[0]);
+  await user.click(rows[0]);
   expect(rows[0]).toBeChecked();
-  fireEvent.click(rows[0]);
+  await user.click(rows[0]);
   expect(rows[0]).not.toBeChecked();
   expect(screen.queryByText("Work · position 2")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText("Capture Workspace and order"));
+  await user.click(screen.getByLabelText("Capture Workspace and order"));
   expect(screen.getByText("Work · position 2")).toBeInTheDocument();
   expect(screen.getByText("Window management is disabled.")).toBeInTheDocument();
-  fireEvent.click(rows[1]);
+  await user.click(rows[1]);
   expect(rows[1]).toBeChecked();
 });
 
@@ -38,7 +40,8 @@ describe("empty capture", () => {
 });
 
 describe("excluded capture rows", () => {
-  it("marks excluded windows without letting them be ticked or saving frames", () => {
+  it("marks excluded windows without letting them be ticked or saving frames", async () => {
+    const user = userEvent.setup();
     const withExcluded: OpenWindows = {
       ...open,
       windows: [
@@ -65,7 +68,7 @@ describe("excluded capture rows", () => {
     expect(rows[1]).toHaveAttribute("aria-checked", "false");
     expect(rows[1]).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Excluded · frame not saved")).toBeInTheDocument();
-    fireEvent.click(rows[1]);
+    await user.click(rows[1]);
     expect(rows[1]).toHaveAttribute("aria-checked", "false");
   });
 });

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { setting } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
@@ -9,6 +10,10 @@ import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
 
 function section({ wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = false }: { wayland?: boolean; saved?: MenuSettings; refuse?: boolean } = {}) {
   const calls = mockCommands({
+    runtime_request: ({ request }) => {
+      if (request.kind === "setSetting") return null;
+      throw new Error(`Unexpected ${request.kind}`);
+    },
     leader_request: ({ request }) => {
       if (request.kind === "menuSettings") return saved;
       if (request.kind === "setMenuSettings") {
@@ -34,14 +39,15 @@ function section({ wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = fals
 describe("Settings › Leader menu", () => {
   beforeEach(() => localStorage.removeItem("nimble.leaderCuts.autosave"));
 
-  it("controls Save changes automatically for Leader Cuts and remembers it", () => {
+  it("controls Save changes automatically for Leader Cuts and remembers it", async () => {
+    const user = userEvent.setup();
     section();
     const toggle = screen.getByRole("switch", { name: "Save changes automatically" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(toggle);
+    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(setting("autosave")).toBe(false);
-    fireEvent.click(toggle);
+    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(setting("autosave")).toBe(true);
   });
@@ -59,44 +65,47 @@ describe("Settings › Leader menu", () => {
   });
 
   it("saves each change on this computer", async () => {
+    const user = userEvent.setup();
     const { saves } = section();
-    fireEvent.click(await screen.findByRole("radio", { name: "Top right" }));
+    await user.click(await screen.findByRole("radio", { name: "Top right" }));
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]).toEqual({ ...DEFAULT_MENU_SETTINGS, place: "topRight" });
     expect(screen.getByRole("radio", { name: "Top right" })).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(screen.getByRole("radio", { name: "At the pointer" }));
+    await user.click(screen.getByRole("radio", { name: "At the pointer" }));
     expect(screen.getByText("Centred on the pointer, kept on its screen.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Main screen" }));
+    await user.click(screen.getByRole("radio", { name: "Main screen" }));
     fireEvent.change(screen.getByRole("slider", { name: "See-through" }), { target: { value: "55" } });
     fireEvent.change(screen.getByRole("slider", { name: "Roundness" }), { target: { value: "4" } });
-    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
+    await user.click(screen.getByRole("radio", { name: "Off" }));
     await waitFor(() => expect(saves()[saves().length - 1]).toEqual({ style: "glassList", place: "pointer", screen: "main", seeThrough: 55, roundness: 4, motion: "off", toggleApps: true }));
     expect(screen.getByText("55%")).toBeInTheDocument();
     expect(screen.getByText("The menu appears at once.")).toBeInTheDocument();
   });
 
   it("turns hiding apps already in front off and on", async () => {
+    const user = userEvent.setup();
     const { saves } = section();
     const toggle = await screen.findByRole("switch", { name: "Hide apps already in front" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(toggle);
+    await user.click(toggle);
     await waitFor(() => expect(saves()).toEqual([{ ...DEFAULT_MENU_SETTINGS, toggleApps: false }]));
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
   it("picks one of four styles", async () => {
+    const user = userEvent.setup();
     const { saves } = section();
     const styles = await screen.findByRole("radiogroup", { name: "Style" });
     expect(within(styles).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Glass list", "Key grid", "Dock", "Ring"]);
     expect(screen.getByText("A row for each key, with its label and type.")).toBeInTheDocument();
-    fireEvent.click(within(styles).getByRole("radio", { name: "Ring" }));
+    await user.click(within(styles).getByRole("radio", { name: "Ring" }));
     await waitFor(() => expect(saves()).toEqual([{ ...DEFAULT_MENU_SETTINGS, style: "ring" }]));
     expect(within(styles).getByRole("radio", { name: "Ring" })).toHaveAttribute("aria-checked", "true");
     expect(within(styles).getByRole("radio", { name: "Glass list" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText("Keys around a hub, spinning open from the centre.")).toBeInTheDocument();
-    fireEvent.click(within(styles).getByRole("radio", { name: "Key grid" }));
-    fireEvent.click(within(styles).getByRole("radio", { name: "Dock" }));
+    await user.click(within(styles).getByRole("radio", { name: "Key grid" }));
+    await user.click(within(styles).getByRole("radio", { name: "Dock" }));
     await waitFor(() => expect(saves()[saves().length - 1].style).toBe("dock"));
     expect(within(styles).getByRole("radio", { name: "Dock" })).toHaveAttribute("aria-checked", "true");
   });
@@ -126,8 +135,9 @@ describe("Settings › Leader menu", () => {
   });
 
   it("shows why a change could not be saved", async () => {
+    const user = userEvent.setup();
     section({ refuse: true });
-    fireEvent.click(await screen.findByRole("radio", { name: "Calm" }));
+    await user.click(await screen.findByRole("radio", { name: "Calm" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the menu settings.");
   });
 

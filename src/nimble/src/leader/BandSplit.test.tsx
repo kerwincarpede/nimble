@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type CSSProperties } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BAND, clampBand, fittedBand, measuredChrome, useBand, widthKey } from "./band";
@@ -253,7 +254,8 @@ describe("sizing the keys to the band", () => {
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
   });
 
-  it("fits the band again as the window or the map changes, but not one the user set", () => {
+  it("fits the band again as the window or the map changes, but not one the user set", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     const { sizes, page: element, splitter } = bands({ width: 788, key: 50, mapEnd: 553 });
     expect([...observer.watched]).toContain(element);
@@ -273,7 +275,7 @@ describe("sizing the keys to the band", () => {
     observer.resize();
     expect(element.style.getPropertyValue("--band")).toBe("0.573");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.573");
-    fireEvent.doubleClick(splitter);
+    await user.dblClick(splitter);
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
     expect(element.style.getPropertyValue("--band")).toBe(String(fittedBand({ height: 1200, width: 788, rows: 6, cols: 15, chrome: 293 })));
   });

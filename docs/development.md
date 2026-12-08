@@ -98,6 +98,8 @@ npm ci
 python3 -m unittest discover .github/scripts
 ```
 
+From `src/nimble/`, run `node scripts/agent-check.mjs changed` to run tests related to committed, staged and local changes since the merge-base with `origin/main`. The [testing standards](standards/testing.md) explain which tests the command selects.
+
 From `src/nimble/`, run `npm run verify:frontend` before pushing. It runs lint and the production build concurrently and reports failure if either fails. Also run the coverage and Rust checks below.
 
 | Command | What it checks |

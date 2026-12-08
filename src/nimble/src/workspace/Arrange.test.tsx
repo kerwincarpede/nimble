@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { OpenAppRulesContext } from "../app/openAppRules";
@@ -67,12 +68,13 @@ function lastProfile(onChange: ReturnType<typeof vi.fn>): Profile {
 }
 
 describe("Arrange", () => {
-  it("starts with no setups and adds one for the connected displays", () => {
+  it("starts with no setups and adds one for the connected displays", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile()} displays={connected([builtIn, studio])} onChange={onChange} />);
     expect(screen.getByText(/No display setups yet/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    await user.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(lastProfile(onChange).layouts).toEqual([
       { platform: "macos", displays: ["d1", "d2"], displayNames: { d1: "Built-in", d2: "Studio" },
         displayWorkAreas: { d1: builtIn.workArea, d2: studio.workArea }, placements: [] },
@@ -83,25 +85,27 @@ describe("Arrange", () => {
     expect(screen.getByRole("button", { name: "Remove the Built-in + Studio setup" })).toBeInTheDocument();
   });
 
-  it("selects the matching setup instead of adding a second one", () => {
+  it("selects the matching setup instead of adding a second one", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [desk, laptopOnly] })} displays={connected([builtIn])} onChange={onChange} />);
     expect(screen.getByRole("tab", { name: /^Built-in(?! \+)/ })).toHaveAttribute("aria-selected", "true");
     const deskTab = screen.getByRole("tab", { name: /Built-in \+ Studio/ });
     expect(deskTab).toHaveTextContent("2 displays");
 
-    fireEvent.click(deskTab);
+    await user.click(deskTab);
     expect(deskTab).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    await user.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(screen.getByRole("tab", { name: /^Built-in(?! \+)/ })).toHaveAttribute("aria-selected", "true");
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("keeps a second setup for the same display IDs when their geometry changes", () => {
+  it("keeps a second setup for the same display IDs when their geometry changes", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     const old = { ...laptopOnly, displayWorkAreas: { d1: { ...builtIn.workArea, width: 1200 } } };
     render(<Harness initial={profile({ layouts: [old] })} displays={connected([builtIn])} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Use connected displays" }));
+    await user.click(screen.getByRole("button", { name: "Use connected displays" }));
     expect(lastProfile(onChange).layouts).toHaveLength(2);
     expect(screen.getByRole("tab", { name: /Built-in.*1200/ })).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("tab", { name: /Built-in.*1512/ })).toHaveAttribute("aria-selected", "true");
@@ -122,7 +126,8 @@ describe("Arrange", () => {
     expect(screen.getByText(/No display setups yet/)).toBeInTheDocument();
   });
 
-  it("places an app and snaps it to a preset", () => {
+  it("places an app and snaps it to a preset", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [laptopOnly] })} displays={connected([builtIn])} onChange={onChange} />);
     const presets = within(screen.getByRole("group", { name: "Where the window goes" }));
@@ -132,7 +137,7 @@ describe("Arrange", () => {
     const slackButton = screen.getByRole("button", { name: /Slack/ });
     expect(slackButton).toHaveTextContent("not placed");
 
-    fireEvent.click(slackButton);
+    await user.click(slackButton);
     const placed = lastProfile(onChange).layouts?.[0].placements ?? [];
     expect(placed).toHaveLength(1);
     expect(placed[0]).toMatchObject({ itemId: "slack", title: "", displayId: "d1", rect: { x: 0, y: 0, width: 50, height: 100 } });
@@ -143,61 +148,65 @@ describe("Arrange", () => {
     expect(screen.getByText("Click a display to move the window there.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Slack window" })).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(presets.getByRole("button", { name: "Bottom-right quarter" }));
+    await user.click(presets.getByRole("button", { name: "Bottom-right quarter" }));
     expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toEqual({ x: 50, y: 50, width: 50, height: 50 });
     expect(presets.getByRole("button", { name: "Bottom-right quarter" })).toHaveAttribute("aria-pressed", "true");
     expect(presets.getByRole("button", { name: "Left half" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("selects an app that is already placed, and moves its window to another display", () => {
+  it("selects an app that is already placed, and moves its window to another display", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
     const figmaButton = screen.getByRole("button", { name: /^Figma(?! window)/ });
     expect(figmaButton).toHaveTextContent("Studio");
     expect(screen.getByRole("button", { name: "Figma window" })).toHaveAttribute("aria-pressed", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
+    await user.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
     expect(onChange).not.toHaveBeenCalled();
 
-    fireEvent.click(figmaButton);
+    await user.click(figmaButton);
     expect(onChange).not.toHaveBeenCalled();
     expect(figmaButton).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
+    await user.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
     expect(lastProfile(onChange).layouts?.[0].placements[0]).toMatchObject({
       displayId: "d1", preferredDisplays: [{ id: "d1", name: "Built-in" }, { id: "d2" }],
     });
     expect(figmaButton).toHaveTextContent("Built-in");
   });
 
-  it("previews offline preferences and removes the position with the last preference", () => {
+  it("previews offline preferences and removes the position with the last preference", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     const layout = { ...desk, placements: [{ ...desk.placements[0], preferredDisplays: [{ name: "HISENSE" }] }] };
     render(<Harness initial={profile({ layouts: [layout] })} displays={connected([builtIn, studio])} onChange={onChange} />);
     const windowPreview = screen.getByRole("button", { name: "Figma window, Preview on Studio" });
     expect(windowPreview).toHaveTextContent("Preview");
-    fireEvent.click(windowPreview);
+    await user.click(windowPreview);
     expect(screen.getByRole("button", { name: /^Figma Preview/ })).toHaveTextContent("Preview · Studio");
     const preferred = screen.getByRole("group", { name: "Preferred displays" });
     choose(within(preferred).getByLabelText("Add preferred display"), "Studio");
     expect(lastProfile(onChange).layouts?.[0].placements[0].preferredDisplays).toEqual([{ name: "HISENSE" }, { id: "d2", name: "Studio" }]);
-    fireEvent.click(within(preferred).getByRole("button", { name: "Remove Studio" }));
-    fireEvent.click(within(preferred).getByRole("button", { name: "Remove HISENSE" }));
+    await user.click(within(preferred).getByRole("button", { name: "Remove Studio" }));
+    await user.click(within(preferred).getByRole("button", { name: "Remove HISENSE" }));
     expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
   });
 
-  it("selects a window by clicking it on the canvas", () => {
+  it("selects a window by clicking it on the canvas", async () => {
+    const user = userEvent.setup();
     render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} />);
-    fireEvent.click(screen.getByRole("button", { name: "Figma window" }));
+    await user.click(screen.getByRole("button", { name: "Figma window" }));
     expect(screen.getByRole("button", { name: "Figma window" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Exact position for Figma")).toBeInTheDocument();
   });
 
-  it("edits the exact position and title quietly, keeping the window on screen", () => {
+  it("edits the exact position and title quietly, keeping the window on screen", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
-    fireEvent.click(screen.getByText("Exact position for Figma"));
+    await user.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
+    await user.click(screen.getByText("Exact position for Figma"));
 
     fireEvent.change(screen.getByLabelText("Left %"), { target: { value: "70" } });
     expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toEqual({ x: 70, y: 0, width: 30, height: 100 });
@@ -214,26 +223,28 @@ describe("Arrange", () => {
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });
   });
 
-  it("removes a window from the layout", () => {
+  it("removes a window from the layout", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove from this layout" }));
+    await user.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
+    await user.click(screen.getByRole("button", { name: "Remove from this layout" }));
     expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
     expect(screen.queryByText(/Exact position/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Figma(?! window)/ })).toHaveTextContent("not placed");
   });
 
-  it("removes a setup", () => {
+  it("removes a setup", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [windowsSetup, laptopOnly, desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
     expect(screen.getByRole("tab", { name: /Built-in \+ Studio/ })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Remove the Built-in + Studio setup" }));
+    await user.click(screen.getByRole("button", { name: "Remove the Built-in + Studio setup" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup, laptopOnly]);
     expect(screen.getAllByRole("tab")).toHaveLength(1);
     expect(screen.getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove the Built-in setup" }));
+    await user.click(screen.getByRole("button", { name: "Remove the Built-in setup" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup]);
     expect(screen.getByText(/No display setups yet/)).toBeInTheDocument();
   });
@@ -284,6 +295,7 @@ describe("Arrange", () => {
   });
 
   it("warns about excluded apps on the Arrange canvas while preserving their saved placements", async () => {
+    const user = userEvent.setup();
     mockCommands({
       workspace_request: ({ request }) => {
         if (request.kind !== "excludedApps") throw new Error(`Unexpected ${request.kind}`);
@@ -302,16 +314,17 @@ describe("Arrange", () => {
     const figmaRect = screen.getByRole("button", { name: "Figma window, Excluded · not positioned" });
     expect(figmaRect).toHaveClass("wrect", "ex");
     expect(screen.getByRole("button", { name: /Slack/ })).toBeDisabled();
-    fireEvent.click(figmaRect);
+    await user.click(figmaRect);
     expect(screen.getByRole("button", { name: "Right half" })).toBeDisabled();
     expect(screen.getByText("Excluded · not positioned. Its saved spot is kept.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
+    await user.click(screen.getByRole("button", { name: "Move the window to Built-in" }));
     expect(onChange).not.toHaveBeenCalled();
     expect(container.querySelectorAll(".wrect.ex")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Open App rules" })).not.toBeInTheDocument();
   });
 
   it("links an excluded app's warning to App rules", async () => {
+    const user = userEvent.setup();
     mockCommands({
       workspace_request: ({ request }) => {
         if (request.kind !== "excludedApps") throw new Error(`Unexpected ${request.kind}`);
@@ -324,7 +337,7 @@ describe("Arrange", () => {
         <Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={vi.fn()} />
       </OpenAppRulesContext.Provider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Open App rules" }));
+    await user.click(await screen.findByRole("button", { name: "Open App rules" }));
     expect(open).toHaveBeenCalledOnce();
   });
 });

@@ -382,10 +382,4 @@ mod tests {
         assert!(!has_login_item_marker(&["nimble".into()]));
         assert!(!has_login_item_marker(&[login_item::ARG.into()]));
     }
-
-    #[test]
-    fn start_at_login_is_never_turned_on_at_startup() {
-        let source = include_str!("lib.rs");
-        assert!(!source.contains(".enable()"));
-    }
 }

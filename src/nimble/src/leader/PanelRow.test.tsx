@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PanelRow from "./PanelRow";
 
@@ -122,7 +123,8 @@ describe("PanelRow", () => {
     expect(localStorage.getItem("nimble.leaderCuts.inspectorFolded")).toBeNull();
   });
 
-  it("keeps the Details column's width limit following the window after folding and unfolding", () => {
+  it("keeps the Details column's width limit following the window after folding and unfolding", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     localStorage.setItem("nimble.leaderCuts.inspectorWidth", "600");
     render(<PanelRow panel="inspector" first={<p>Tree</p>} second={<p>Inspector</p>} />);
@@ -132,9 +134,9 @@ describe("PanelRow", () => {
     expect(screen.getByRole("separator", { name: "Resize inspector" })).toHaveAttribute("aria-valuemax", "711");
     expect(screen.getByRole("separator", { name: "Resize inspector" })).toHaveAttribute("aria-valuenow", "600");
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    await user.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    await user.click(screen.getByRole("button", { name: "Show details" }));
 
     expect(screen.getByText("Tree").parentElement).toBe(row);
     expect(observer.watched).toEqual(new Set([row]));
@@ -146,12 +148,13 @@ describe("PanelRow", () => {
     expect(separator).toHaveAttribute("aria-valuenow", "411");
   });
 
-  it("follows a resize made while Details is folded", () => {
+  it("follows a resize made while Details is folded", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     render(<PanelRow panel="inspector" first={<p>Tree</p>} second={<p>Inspector</p>} />);
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    await user.click(screen.getByRole("button", { name: "Hide details" }));
     observer.resize(1200);
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    await user.click(screen.getByRole("button", { name: "Show details" }));
     const separator = screen.getByRole("separator", { name: "Resize inspector" });
     expect(separator).toHaveAttribute("aria-valuemax", "911");
     expect(separator).toHaveAttribute("aria-valuenow", "595");

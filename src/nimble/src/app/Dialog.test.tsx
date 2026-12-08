@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
@@ -29,9 +30,10 @@ function Opener({ onClose = () => {} }: { onClose?: () => void }) {
 }
 
 describe("Dialog", () => {
-  it("shows its title, eyebrow, rows and footer, and focuses the first control", () => {
+  it("shows its title, eyebrow, rows and footer, and focuses the first control", async () => {
+    const user = userEvent.setup();
     render(<Opener />);
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Open" }));
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     expect(dialog).toHaveClass("dlg", "set");
     expect(dialog.parentElement).toHaveClass("dlg-layer", "top");
@@ -51,32 +53,35 @@ describe("Dialog", () => {
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   });
 
-  it("closes with Escape and gives focus back", () => {
+  it("closes with Escape and gives focus back", async () => {
+    const user = userEvent.setup();
     const onClose = vi.fn();
     render(<Opener onClose={onClose} />);
     const open = screen.getByRole("button", { name: "Open" });
     open.focus();
-    fireEvent.click(open);
+    await user.click(open);
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open).toHaveFocus();
   });
 
-  it("closes with the close button and with a click outside", () => {
+  it("closes with the close button and with a click outside", async () => {
+    const user = userEvent.setup();
     const onClose = vi.fn();
     render(<Opener onClose={onClose} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    fireEvent.click(screen.getByTestId("scrim"));
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByTestId("scrim"));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps Tab and Shift+Tab inside the dialog", () => {
+  it("keeps Tab and Shift+Tab inside the dialog", async () => {
+    const user = userEvent.setup();
     render(<Opener />);
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Open" }));
     const close = screen.getByRole("button", { name: "Close" });
     const name = screen.getByRole("textbox", { name: "Name" });
     const save = screen.getByRole("button", { name: "Save" });
