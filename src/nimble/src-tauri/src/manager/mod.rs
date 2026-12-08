@@ -7475,6 +7475,68 @@ mod tests {
     }
 
     #[test]
+    fn workspace_switches_run_actions_only_where_automation_is_supported() {
+        for support in [Support::ALL, Support::ALL.on(false)] {
+            let manager = action_manager(json!({
+                "named": [
+                    {"name": "Code", "display": "ext", "leave": [{"command": "left"}]},
+                    {"name": "Mail", "display": "ext", "enter": [
+                        {"command": "entered"},
+                        {"app": "com.spotify.client"},
+                        {"url": "https://mail.example.com"},
+                        {"bench": "Inbox zero"},
+                    ]},
+                ],
+                "overlay": "",
+            }));
+            manager.state.lock().unwrap().support = support;
+            let (log_tx, log) = std::sync::mpsc::channel();
+            let bench_log = Mutex::new(log_tx.clone());
+            manager.init_action_runner_with(
+                move |name: &str, done| {
+                    bench_log
+                        .lock()
+                        .unwrap()
+                        .send(format!("bench:{name}"))
+                        .unwrap();
+                    done();
+                    Ok(())
+                },
+                logged_executors(log_tx, |_| {}),
+            );
+            manager
+                .desk_command("desk-switch", Some("Mail"), false)
+                .unwrap();
+            assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Mail");
+            manager.poll_actions(std::time::Instant::now() + Duration::from_secs(1));
+            wait_for_actions(&manager);
+            let expected: &[&str] = if support.automation {
+                &[
+                    "cmd:left",
+                    "cmd:entered",
+                    "app:com.spotify.client",
+                    "url:https://mail.example.com",
+                    "bench:Inbox zero",
+                ]
+            } else {
+                &[]
+            };
+            assert_eq!(log.try_iter().collect::<Vec<_>>(), expected);
+        }
+    }
+
+    #[test]
+    fn window_commands_are_refused_where_layouts_are_unsupported() {
+        let manager = Manager::new(observation);
+        manager.management(true).unwrap();
+        manager.state.lock().unwrap().support.layout = false;
+        assert_eq!(
+            manager.window_action(Action::Float, &Default::default()),
+            Err("Layouts aren’t available on this system.".into())
+        );
+    }
+
+    #[test]
     fn pausing_during_a_slow_action_stops_the_rest_of_the_batch() {
         use std::sync::mpsc;
         use std::time::Duration;

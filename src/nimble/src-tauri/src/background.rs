@@ -309,14 +309,25 @@ fn mark_login_entry<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
         return Ok(());
     };
-    let marked = runtime.data_folder().join("login-entry-marked");
+    mark_login_entry_once(
+        runtime.data_folder(),
+        || start_at_login(app),
+        || app.autolaunch().enable().map_err(|error| error.to_string()),
+    )
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+fn mark_login_entry_once(
+    data_folder: &std::path::Path,
+    enabled: impl FnOnce() -> Result<bool, String>,
+    rewrite: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let marked = data_folder.join("login-entry-marked");
     if marked.exists() {
         return Ok(());
     }
-    if start_at_login(app)? {
-        app.autolaunch()
-            .enable()
-            .map_err(|error| error.to_string())?;
+    if enabled()? {
+        rewrite()?;
     }
     crate::runtime::config::write_atomic(&marked, b"1").map_err(|error| error.to_string())
 }
@@ -380,6 +391,43 @@ mod tests {
         assert!(opens_leader(&args(&["nimble", "--leader"])));
         assert!(!opens_leader(&args(&["nimble"])));
         assert!(!opens_leader(&args(&["nimble", "--leaders"])));
+    }
+
+    #[test]
+    fn an_enabled_login_entry_is_rewritten_once_and_retried_after_a_failure() {
+        let folder = tempfile::tempdir().unwrap();
+        let rewrites = std::cell::Cell::new(0);
+        let launch = |enabled, result: Result<(), String>| {
+            mark_login_entry_once(
+                folder.path(),
+                || enabled,
+                || {
+                    rewrites.set(rewrites.get() + 1);
+                    result
+                },
+            )
+        };
+        assert!(launch(Err("unreadable".into()), Ok(())).is_err());
+        assert_eq!(rewrites.get(), 0);
+        assert!(launch(Ok(true), Err("locked".into())).is_err());
+        assert_eq!(rewrites.get(), 1);
+        launch(Ok(true), Ok(())).unwrap();
+        assert_eq!(rewrites.get(), 2);
+        launch(Ok(true), Ok(())).unwrap();
+        assert_eq!(rewrites.get(), 2);
+    }
+
+    #[test]
+    fn a_disabled_login_entry_is_never_turned_on() {
+        let folder = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            mark_login_entry_once(
+                folder.path(),
+                || Ok(false),
+                || panic!("a disabled entry was rewritten"),
+            )
+            .unwrap();
+        }
     }
 
     #[test]

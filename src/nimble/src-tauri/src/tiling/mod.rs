@@ -796,7 +796,7 @@ impl Engine {
                 || (tracked.settled
                     && released
                     && (!resized(window.frame, target) || self.held_move == Some(id))
-                    && !self.dropped.as_ref().is_some_and(|drop| drop.id == id))
+                    && self.dropped.as_ref().is_none_or(|drop| drop.id != id))
             {
             } else if tracked.settled {
                 tracked.settled = false;
@@ -5463,6 +5463,57 @@ mod tests {
         gliding: Arc<Mutex<BTreeSet<WindowId>>>,
     }
 
+    struct Still(Gliding);
+
+    impl Desktop for Still {
+        fn support(&self) -> Support {
+            Support {
+                animation: false,
+                ..Support::ALL
+            }
+        }
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            self.0.windows()
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            self.0.focused()
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            self.0.apply(moves);
+        }
+        fn apply_animated(&mut self, moves: &[Move], animation: &animation::AnimationConfig) {
+            self.0.apply_animated(moves, animation);
+        }
+    }
+
+    #[test]
+    fn retiles_are_instant_where_the_backend_cannot_animate() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let instant = Arc::new(Mutex::new(Vec::new()));
+        let glided = Glided::default();
+        let mut tiler = Tiler::new(Box::new(Still(Gliding {
+            windows: vec![
+                window(1, "Editor", rect(5, 5, 50, 50)),
+                window(2, "Notes", rect(60, 5, 50, 50)),
+            ],
+            instant: instant.clone(),
+            glided: glided.clone(),
+            gliding: Arc::default(),
+        })));
+        let mut config = no_gaps();
+        config.animation.retile = true;
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let ticked = instant.lock().unwrap().len();
+        assert_eq!(ticked, 2);
+        tiler
+            .action(actions::Action::Fullscreen, &screens, &config)
+            .unwrap();
+        assert!(instant.lock().unwrap().len() > ticked);
+        assert!(glided.lock().unwrap().is_empty());
+    }
+
     impl Desktop for Gliding {
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             Ok(self.windows.clone())
@@ -5836,6 +5887,48 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn drags_do_nothing_where_the_backend_does_not_support_them() {
+        struct Dragging(Rect, bool);
+        impl Desktop for Dragging {
+            fn support(&self) -> Support {
+                Support {
+                    drag: self.1,
+                    ..Support::ALL
+                }
+            }
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(Vec::new())
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(1)
+            }
+            fn pointer(&self) -> Option<(i32, i32)> {
+                Some((750, 250))
+            }
+            fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
+                Ok(self.0)
+            }
+            fn apply(&mut self, _: &[Move]) {}
+        }
+        let dragged = rect(600, 100, 500, 500);
+        for supported in [true, false] {
+            let (engine, screens, _, _) = pair();
+            let mut tiler = Tiler::new(Box::new(Dragging(dragged, supported)));
+            tiler.engine = engine;
+            tiler.active = true;
+            assert_eq!(tiler.track_drag(None), supported);
+            assert_eq!(tiler.engine.held_move.is_some(), supported);
+            tiler.engine.held_move = Some(1);
+            let modifiers = zones::Modifiers::default();
+            let preview = tiler.drag_preview(&screens, modifiers);
+            assert_eq!(preview.is_some(), supported);
+            tiler.finish_drag(&screens, modifiers, false);
+            assert_eq!(tiler.engine.dropped.is_some(), supported);
+            assert!(tiler.engine.held_move.is_none());
+        }
     }
 
     #[test]

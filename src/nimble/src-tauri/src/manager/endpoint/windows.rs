@@ -243,6 +243,7 @@ pub(super) struct Listener {
     name: HSTRING,
     sid: String,
     next: Stream,
+    _claim: Stream,
 }
 
 impl Listener {
@@ -252,8 +253,15 @@ impl Listener {
     }
 
     fn open_at(name: HSTRING, sid: String) -> io::Result<Self> {
-        let next = instance(&name, &sid, true)?;
-        Ok(Self { name, sid, next })
+        let claim = instance(&HSTRING::from(format!("{name}-host")), &sid, true)?;
+        let next = instance(&name, &sid, false)?;
+        require_owner(&next, &sid)?;
+        Ok(Self {
+            name,
+            sid,
+            next,
+            _claim: claim,
+        })
     }
 
     pub(super) fn accept(&mut self) -> io::Result<Stream> {
@@ -292,6 +300,16 @@ fn owner(pipe: HANDLE) -> io::Result<String> {
     sid_text(sid)
 }
 
+fn require_owner(stream: &Stream, sid: &str) -> io::Result<()> {
+    if owner(stream.handle())? == sid {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "Nimble's pipe must be owned by this login",
+    ))
+}
+
 fn connect_at(name: &HSTRING, sid: &str) -> io::Result<Stream> {
     let flags: FILE_FLAGS_AND_ATTRIBUTES =
         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
@@ -310,12 +328,7 @@ fn connect_at(name: &HSTRING, sid: &str) -> io::Result<Stream> {
         match opened {
             Ok(pipe) => {
                 let stream = Stream::new(pipe)?;
-                if owner(stream.handle())? != sid {
-                    return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        "Nimble's pipe must be owned by this login",
-                    ));
-                }
+                require_owner(&stream, sid)?;
                 return Ok(stream);
             }
             Err(error) if is(&error, ERROR_PIPE_BUSY) => {
@@ -366,6 +379,26 @@ mod tests {
         drop(listener);
         assert_eq!(stopped(connect_at(&name, &sid)), expected);
         assert!(Listener::open_at(name, sid).is_ok());
+    }
+
+    #[test]
+    fn a_new_host_starts_while_a_client_of_the_old_one_is_still_open() {
+        let (name, sid) = (test_name(), user_sid().unwrap());
+        let mut old = Listener::open_at(name.clone(), sid.clone()).unwrap();
+        let mut stalled = connect_at(&name, &sid).unwrap();
+        let accepted = old.accept().unwrap();
+        drop((old, accepted));
+
+        let mut host = Listener::open_at(name.clone(), sid.clone()).unwrap();
+        assert!(Listener::open_at(name.clone(), sid.clone()).is_err());
+        let mut client = connect_at(&name, &sid).unwrap();
+        let mut server = host.accept().unwrap();
+        server.write_all(b"reply\n").unwrap();
+        drop(server);
+        let mut text = String::new();
+        client.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "reply\n");
+        assert_eq!(stalled.read(&mut [0; 8]).unwrap(), 0);
     }
 
     #[test]
