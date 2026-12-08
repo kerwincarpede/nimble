@@ -124,6 +124,11 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     let home = allocate_home()?;
     write_base_config(&home, true, "")?;
     let nimble = Nimble::start_binary(home, binary)?;
+    wait_until("the comparison build is answering CLI requests", || {
+        nimble
+            .cli(&["status"])
+            .map(|status| status["host"] == "running")
+    })?;
     nimble.cli(&["enable"])?;
     nimble.cli(&["workspace-switch", "1"])?;
     let _windows = nimble.open_windows(&system, 2)?;
@@ -813,12 +818,19 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
     nimble.cli(&["workspace-switch", "1"])?;
     nimble.cli(&["bench-reapply"])?;
     wait_until(
-        "reapplying the Bench finishes placing its open windows",
+        "reapplying the Bench places BenchA on Workspace 1 and parks BenchB",
         || {
             let run = nimble.request(&json!({ "kind": "activation" }))?;
-            Ok(run["state"] == "finished")
+            let first = require_frame(&system, "BenchA 1")?;
+            let second = require_frame(&system, "BenchB 1")?;
+            Ok(
+                run["state"] == "finished"
+                    && !is_parked(first, bounds)
+                    && is_parked(second, bounds),
+            )
         },
     )?;
+    nimble.cli(&["bench-switch", "Two Workspaces"])?;
 
     wait_until(
         "Bench lands on Workspace 2 with BenchB focused and BenchA parked",

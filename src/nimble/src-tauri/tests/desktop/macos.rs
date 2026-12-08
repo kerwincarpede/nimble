@@ -33,7 +33,9 @@ use crate::session::{Frame, Image, wait_until};
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
+    fn AXUIElementCreateSystemWide() -> CFTypeRef;
     fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+    fn AXUIElementGetPid(element: CFTypeRef, pid: *mut i32) -> i32;
     fn AXUIElementGetTypeID() -> CFTypeID;
     fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(
@@ -176,11 +178,23 @@ fn window_identity(info: &CFDictionary<CFString, CFType>) -> Option<(i32, i64)> 
     Some((pid, window_number(info, unsafe { kCGWindowNumber })?))
 }
 
-fn frontmost_pid() -> Option<i32> {
+fn focused_ax() -> Option<(i32, Option<CFType>)> {
+    let raw = unsafe { AXUIElementCreateSystemWide() };
+    if raw.is_null() {
+        return None;
+    }
+    let root = unsafe { CFType::wrap_under_create_rule(raw) };
+    unsafe { AXUIElementSetMessagingTimeout(root.as_CFTypeRef(), 0.2) };
+    let app = attribute(&root, "AXFocusedApplication")?;
+    let mut pid = 0;
+    (unsafe { AXUIElementGetPid(app.as_CFTypeRef(), &raw mut pid) } == 0)
+        .then(|| (pid, attribute(&app, "AXFocusedWindow")))
+}
+
+fn active_fixture(pid: i32) -> bool {
     autoreleasepool(|_| {
-        NSWorkspace::sharedWorkspace()
-            .frontmostApplication()
-            .map(|app| app.processIdentifier())
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .is_some_and(|app| app.isActive() && !app.isHidden() && !app.isTerminated())
     })
 }
 
@@ -514,16 +528,35 @@ impl System {
     }
 
     pub fn focused(&self) -> Result<String, String> {
-        let Some(pid) = frontmost_pid() else {
-            return Ok(String::new());
-        };
+        let ax = focused_ax();
         let visible = window_info(kCGWindowListOptionOnScreenOnly);
         let windows = self.windows.borrow();
+        if let Some((pid, Some(window))) = &ax {
+            if let Some(title) = ax_string(window, "AXTitle")
+                && windows.get(&title).is_some_and(|id| id.0 == *pid)
+            {
+                return Ok(title);
+            }
+            if let Some(frame) = ax_frame(window)
+                && let Some(title) = visible.iter().find_map(|info| {
+                    let id = window_identity(info)?;
+                    (id.0 == *pid && window_frame(info)?.near(frame, 3)).then(|| {
+                        windows
+                            .iter()
+                            .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+                    })?
+                })
+            {
+                return Ok(title);
+            }
+        }
         Ok(visible
             .into_iter()
             .find_map(|info| {
                 let id = window_identity(&info)?;
-                if id.0 != pid || window_number(&info, unsafe { kCGWindowLayer })? != 0 {
+                if window_number(&info, unsafe { kCGWindowLayer })? != 0
+                    || !(ax.as_ref().is_some_and(|(pid, _)| *pid == id.0) || active_fixture(id.0))
+                {
                     return None;
                 }
                 windows
@@ -534,10 +567,15 @@ impl System {
     }
 
     pub fn frontmost_bundle_id(&self) -> Option<String> {
+        let pid = focused_ax().map(|(pid, _)| pid).or_else(|| {
+            self.windows
+                .borrow()
+                .values()
+                .find_map(|&(pid, _)| active_fixture(pid).then_some(pid))
+        })?;
         autoreleasepool(|_| {
-            NSWorkspace::sharedWorkspace()
-                .frontmostApplication()
-                .and_then(|app| app.bundleIdentifier())
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?
+                .bundleIdentifier()
                 .map(|id| id.to_string())
         })
     }
