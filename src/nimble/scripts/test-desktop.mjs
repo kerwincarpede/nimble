@@ -95,7 +95,9 @@ try {
     throw new Error('Run the macOS desktop suite on GitHub-hosted runners or in an isolated macOS VM only.');
   }
   rmSync(report, { recursive: true, force: true });
-  await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);
+  if (process.env.NIMBLE_DESKTOP_TESTS_KEEP_DIST !== '1') {
+    await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);
+  }
   await run('cargo', ['build', ...cargo, '--bin', 'nimble', '--example', 'test-windows', '--test', 'desktop']);
   const env = process.platform === 'linux' ? await virtualDesktop() : process.env;
   await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...process.argv.slice(2)], { env });

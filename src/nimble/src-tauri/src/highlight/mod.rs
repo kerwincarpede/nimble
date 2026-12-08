@@ -797,6 +797,8 @@ fn place<R: Runtime>(
         let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
         let _ = window.set_size(tauri::LogicalSize::new(area.width, area.height));
     } else {
+        #[cfg(target_os = "linux")]
+        let _ = window.set_min_size(Some(size));
         let _ = window.set_position(position);
         let _ = window.set_size(size);
     }
