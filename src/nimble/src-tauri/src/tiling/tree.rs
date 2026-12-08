@@ -259,6 +259,106 @@ impl Container {
     }
 }
 
+impl Container {
+    pub fn make_room(
+        &mut self,
+        area: Rect,
+        inner: InnerGaps,
+        padding: i32,
+        minimum: &dyn Fn(WindowId) -> (i32, i32),
+    ) {
+        let orientation = self
+            .orientation
+            .unwrap_or_else(|| Orientation::automatic(area));
+        make_room_in(self, orientation, area, inner, padding, minimum);
+    }
+}
+
+fn along(orientation: Orientation, width: i32, height: i32) -> i32 {
+    match orientation {
+        Orientation::Horizontal => width,
+        Orientation::Vertical => height,
+    }
+}
+
+fn least_length(
+    node: &Node,
+    parent: Orientation,
+    axis: Orientation,
+    inner: InnerGaps,
+    minimum: &dyn Fn(WindowId) -> (i32, i32),
+) -> i32 {
+    match node {
+        Node::Window(window) => {
+            let (width, height) = minimum(*window);
+            along(axis, width, height)
+        }
+        Node::Container(group) => {
+            let orientation = group.orientation.unwrap_or(parent.opposite());
+            let lengths = group
+                .children
+                .iter()
+                .map(|child| least_length(&child.node, orientation, axis, inner, minimum));
+            if orientation == axis && group.mode != Mode::Accordion {
+                let gaps = group.children.len().saturating_sub(1) as i32;
+                lengths.sum::<i32>() + gaps * along(axis, inner.horizontal, inner.vertical)
+            } else {
+                lengths.max().unwrap_or_default()
+            }
+        }
+    }
+}
+
+fn make_room_in(
+    container: &mut Container,
+    orientation: Orientation,
+    area: Rect,
+    inner: InnerGaps,
+    padding: i32,
+    minimum: &dyn Fn(WindowId) -> (i32, i32),
+) {
+    if container.mode != Mode::Accordion {
+        let parts = child_areas(container, orientation, area, inner, padding, None);
+        let rooms: Vec<(i32, i32, i32)> = container
+            .children
+            .iter()
+            .zip(&parts)
+            .map(|(child, part)| {
+                let length = along(orientation, part.width, part.height);
+                let least = least_length(&child.node, orientation, orientation, inner, minimum);
+                (
+                    length,
+                    (least - length).max(0),
+                    (length - least.max(MIN_TILE)).max(0),
+                )
+            })
+            .collect();
+        let total: i32 = rooms.iter().map(|(length, _, _)| length).sum();
+        let needed: i32 = rooms.iter().map(|(_, need, _)| need).sum();
+        let spare: i32 = rooms.iter().map(|(_, _, spare)| spare).sum();
+        let given = f64::from(needed.min(spare));
+        if given > 0.0 {
+            let weight: f64 = container
+                .children
+                .iter()
+                .map(|child| child.weight.max(f64::EPSILON))
+                .sum();
+            for (child, (length, need, extra)) in container.children.iter_mut().zip(rooms) {
+                let length = f64::from(length) + f64::from(need) * given / f64::from(needed)
+                    - f64::from(extra) * given / f64::from(spare);
+                child.weight = length * weight / f64::from(total);
+            }
+        }
+    }
+    let parts = child_areas(container, orientation, area, inner, padding, None);
+    for (child, part) in container.children.iter_mut().zip(parts) {
+        if let Node::Container(group) = &mut child.node {
+            let next = group.orientation.unwrap_or(orientation.opposite());
+            make_room_in(group, next, part, inner, padding, minimum);
+        }
+    }
+}
+
 fn resize_in(
     container: &mut Container,
     orientation: Orientation,

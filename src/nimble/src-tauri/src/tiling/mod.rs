@@ -749,6 +749,10 @@ impl Engine {
                 }
                 continue;
             }
+            if let Some(least) = self.minimums.get_mut(&id) {
+                least.0 = least.0.min(window.frame.width);
+                least.1 = least.1.min(window.frame.height);
+            }
             let tracked = self.windows.get_mut(&id).expect("tracked above");
             let Some(target) = tracked.target else {
                 dirty.insert(key);
@@ -835,53 +839,7 @@ impl Engine {
                 }
                 if least != before {
                     self.minimums.insert(id, least);
-                    if zoned {
-                        dirty.insert(key);
-                        continue;
-                    }
-                    let minimums = &self.minimums;
-                    if let (Some(tree), Some((_, area, inner))) =
-                        (self.trees.get_mut(&key), self.areas.get(&key))
-                        && self.fullscreen.get(&key) != Some(&id)
-                    {
-                        let mut apply = |to: Rect| {
-                            tree.resize(&tree::Resize {
-                                area: *area,
-                                inner: *inner,
-                                padding: config.accordion_padding,
-                                id,
-                                from: target,
-                                to,
-                                minimum: &|window| minimums.get(&window).copied().unwrap_or((0, 0)),
-                            })
-                        };
-                        let mut moved = false;
-                        if least.0 > target.width {
-                            let wide = Rect {
-                                width: least.0,
-                                ..target
-                            };
-                            moved |= apply(wide)
-                                || apply(Rect {
-                                    x: target.x + target.width - least.0,
-                                    ..wide
-                                });
-                        }
-                        if least.1 > target.height {
-                            let tall = Rect {
-                                height: least.1,
-                                ..target
-                            };
-                            moved |= apply(tall)
-                                || apply(Rect {
-                                    y: target.y + target.height - least.1,
-                                    ..tall
-                                });
-                        }
-                        if moved {
-                            dirty.insert(key);
-                        }
-                    }
+                    dirty.insert(key);
                 }
             }
         }
@@ -945,10 +903,22 @@ impl Engine {
         }
 
         for key in dirty {
-            let Some(tree) = self.trees.get(&key) else {
+            let Some((_, area, inner)) = self.areas.get(&key) else {
                 continue;
             };
-            let Some((_, area, inner)) = self.areas.get(&key) else {
+            let minimums = &self.minimums;
+            let least = |window: WindowId| {
+                let (width, height) = minimums.get(&window).copied().unwrap_or_default();
+                (width.min(area.width), height.min(area.height))
+            };
+            if let Some(tree) = self
+                .trees
+                .get_mut(&key)
+                .filter(|tree| tree.mode != tree::Mode::Zones)
+            {
+                tree.make_room(*area, *inner, config.accordion_padding, &least);
+            }
+            let Some(tree) = self.trees.get(&key) else {
                 continue;
             };
             let focus = self
@@ -988,11 +958,11 @@ impl Engine {
                 let frame = if self.fullscreen.get(&key) == Some(&id) {
                     *area
                 } else if zone_layout.is_some() {
-                    self.minimums
+                    minimums
                         .get(&id)
                         .map_or(frame, |&minimum| zones::fit_minimum(frame, *area, minimum))
                 } else {
-                    frame
+                    zones::fit_minimum(frame, *area, least(id))
                 };
                 if tracked.target != Some(frame) {
                     tracked.target = Some(frame);
@@ -1367,6 +1337,10 @@ pub trait Desktop: Send {
         BTreeSet::new()
     }
     #[cfg(unix)]
+    fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.windows()
+    }
+    #[cfg(unix)]
     fn isolation_topology(&self) -> Result<isolation::Topology, String> {
         Err("Hiding Workspaces is unavailable on this system.".into())
     }
@@ -1659,9 +1633,19 @@ impl Tiler {
             return Ok(windows);
         }
         let stale = self.desktop.stale();
+        #[cfg(unix)]
+        let topology = self.desktop.isolation_topology().ok();
+        #[cfg(unix)]
+        let hidden = |frame| {
+            topology
+                .as_ref()
+                .is_some_and(|topology| isolation::hidden(frame, topology))
+        };
+        #[cfg(not(unix))]
+        let hidden = |_: Rect| false;
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if !stale.contains(&window.id) && window.frame != *parked {
+                if !stale.contains(&window.id) && window.frame != *parked && !hidden(window.frame) {
                     return Err("Could not confirm the parked windows' current frames.".into());
                 }
                 window.frame = *logical;
@@ -1916,6 +1900,13 @@ impl Tiler {
                 self.engine.placed.insert(w.id);
             }
         }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn sample_every_app(&mut self) -> Result<(), String> {
+        let windows = self.desktop.complete_windows()?;
+        self.observed = self.logical_windows(windows)?;
         Ok(())
     }
 
@@ -2467,6 +2458,11 @@ impl Tiler {
                             return Ok(());
                         }
                     } else {
+                        if action == actions::Action::Balance {
+                            for window in tree.windows() {
+                                self.engine.minimums.remove(&window);
+                            }
+                        }
                         self.engine.areas.remove(&key);
                     }
                 }
@@ -4691,6 +4687,10 @@ mod tests {
         assert_eq!(*focused.lock().unwrap(), 1);
         tiler.action(Action::Next, &screens, &config).unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
+        tiler.engine.minimums.insert(1, (700, 0));
+        tiler.action(Action::Balance, &screens, &config).unwrap();
+        assert!(tiler.engine.minimums.is_empty());
+        assert_eq!(windows.lock().unwrap()[0].frame.width, 500);
         tiler
             .action(Action::CloseOthers, &screens, &config)
             .unwrap();
@@ -5345,6 +5345,60 @@ mod tests {
             id: 2,
             frame: rect(400, 0, 600, 500)
         }));
+    }
+
+    fn settle_with_minimums(
+        scenario: &mut Scenario,
+        least: &[(WindowId, i32)],
+    ) -> BTreeMap<WindowId, Rect> {
+        for step in 0..60 {
+            let moves =
+                scenario
+                    .engine
+                    .step(&scenario.screens, &scenario.windows, &scenario.config);
+            settle(&mut scenario.windows, &moves);
+            for window in &mut scenario.windows {
+                if let Some((_, width)) = least.iter().find(|(id, _)| *id == window.id) {
+                    window.frame.width = window.frame.width.max(*width);
+                }
+            }
+            assert!(step < 50 || moves.is_empty(), "still moving: {moves:?}");
+        }
+        scenario
+            .windows
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect()
+    }
+
+    #[test]
+    fn a_wide_window_takes_room_from_the_whole_row_and_nothing_hangs_off_screen() {
+        let area = rect(0, 0, 2000, 500);
+        let windows = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            windows,
+            no_gaps(),
+        );
+        let mut least = vec![(2, 1200), (3, 500)];
+        let frames = settle_with_minimums(&mut scenario, &least);
+        assert_eq!(
+            frames.values().map(|frame| frame.width).collect::<Vec<_>>(),
+            [300, 1200, 500]
+        );
+        assert_eq!(frames[&3].x, 1500);
+
+        scenario
+            .windows
+            .push(window(4, "Browser", rect(40, 10, 300, 300)));
+        least.push((4, 500));
+        let frames = settle_with_minimums(&mut scenario, &least);
+        assert!(
+            frames.values().all(|frame| contains_frame(area, *frame)),
+            "{frames:?}"
+        );
     }
 
     #[test]

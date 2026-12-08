@@ -1349,7 +1349,7 @@ impl Manager {
             }
         }
         let mut desks = state.desks.clone();
-        if let Err(error) = tiler.sample() {
+        if let Err(error) = tiler.sample_every_app() {
             if topology.is_some() {
                 state.isolation.decline(error.clone());
                 state.isolation_reason = Some(error.clone());
@@ -5462,6 +5462,70 @@ mod tests {
         desktop.lock().unwrap().topology[1].1.y = 100;
         manager.refresh();
         assert!(frame_in(&desktop, 3).x < 999);
+    }
+
+    #[test]
+    fn a_hidden_window_that_shifts_in_its_corner_blocks_no_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(
+                    1,
+                    "com.creality.crealityprint",
+                    "Creality",
+                    10,
+                    40,
+                    300,
+                    300,
+                ),
+                observed_win(2, "com.microsoft.edgemac", "Edge", 20, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(2),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: json!([isolated_displays()[0]]),
+            ..observation()
+        }));
+        desktop.lock().unwrap().topology.truncate(1);
+        let manager = isolated_manager(desktop.clone(), obs, dir.path().join("recovery"));
+        let mut config = rider_config(false);
+        let settings = || Ok(rider_config(false));
+        manager.tile(&mut config, settings);
+        manager
+            .desk_command("desk-send-and-follow", Some("2"), false)
+            .unwrap();
+
+        let shifted = {
+            let mut state = desktop.lock().unwrap();
+            let window = state.windows.iter_mut().find(|w| w.id == 1).unwrap();
+            window.frame.y -= 12;
+            window.frame.width += 20;
+            window.frame
+        };
+        manager.tile(&mut config, settings);
+        assert_eq!(frame_in(&desktop, 1), shifted);
+        manager
+            .desk_command("desk-send-and-follow", Some("3"), false)
+            .unwrap();
+        assert_eq!(frame_in(&desktop, 1), shifted);
+        assert_eq!(frame_in(&desktop, 2).width, 1000);
+
+        manager
+            .desk_command("desk-send-and-follow", Some("1"), false)
+            .unwrap();
+        manager.tile(&mut config, settings);
+        assert_eq!(frame_in(&desktop, 1).width, 500);
+        assert_eq!(frame_in(&desktop, 2).width, 500);
     }
 
     #[test]

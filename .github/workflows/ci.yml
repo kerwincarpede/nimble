@@ -37,6 +37,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Keeps line numbers in backtraces with much less to compile, link and cache.
+  # Part of the Rust cache key: keep the same value in warm-caches.yml.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Silences git's default-branch hint during checkout.
   GIT_CONFIG_COUNT: 1
   GIT_CONFIG_KEY_0: init.defaultBranch
@@ -69,6 +72,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/nimble/src-tauri
+          # A pull request's copy would push main's caches out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
         with:
@@ -136,6 +141,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/nimble/src-tauri
+          # A pull request's copy would push main's caches out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
         working-directory: .
@@ -155,6 +162,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-native-build
+        with:
+          cache: build
 
       - name: Link native app without bundling
         working-directory: src/nimble
@@ -162,6 +171,27 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: 'false'
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: npm run tauri -- build --no-bundle
+
+      # build.rs makes this check, so one platform is enough. The profile and
+      # Tauri feature match the build above, so no dependency compiles again.
+      - name: Verify release build rejects simulated-keys
+        if: runner.os == 'Linux'
+        working-directory: src/nimble
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if cargo build --manifest-path src-tauri/Cargo.toml --release --bin nimble \
+            --features simulated-keys,tauri/custom-protocol > "$log" 2>&1; then
+            echo "Release build unexpectedly accepted simulated-keys." >&2
+            exit 1
+          fi
+          if ! grep -F 'The simulated-keys feature is for test builds. Remove it from this release build.' "$log"; then
+            cat "$log"
+            exit 1
+          fi
 
   # Opens, places, focuses and minimises real windows with a test build of
   # Nimble. Releases skip it, so a slow runner can't hold one up.
@@ -177,6 +207,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-native-build
+        with:
+          cache: desktop-tests
 
       - name: Install a virtual display and window manager
         if: runner.os == 'Linux'
@@ -194,54 +226,24 @@ jobs:
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
-  # One job runs the Rust tests and links the app on macOS. GitHub runs at most
-  # five macOS jobs at a time per account, so each run takes one macOS runner
-  # rather than two. Releases skip the link, since installers.yml builds there.
+  # GitHub runs at most five macOS jobs at a time per account. Tests and the
+  # comparison with main each take one, so neither waits for the other.
   macos:
-    name: macOS (Rust tests and build)
+    name: macOS tests
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: src/nimble
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-native-build
+        with:
+          cache: macos
 
       # Produces dist/, which the Rust build embeds.
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Link native app without bundling
-        # Runs after failed tests too, so one run reports both.
-        if: ${{ !cancelled() && inputs.release_id == '' }}
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-        run: npm run tauri -- build --no-bundle --target aarch64-apple-darwin
-
-      - name: Verify release build rejects simulated-keys
-        if: ${{ inputs.release_id == '' }}
-        run: |
-          log="$(mktemp)"
-          trap 'rm -f "$log"' EXIT
-          if cargo check --manifest-path src-tauri/Cargo.toml --release --features simulated-keys > "$log" 2>&1; then
-            echo "Release build unexpectedly accepted simulated-keys." >&2
-            exit 1
-          fi
-          if ! grep -F 'The simulated-keys feature is for test builds. Remove it from this release build.' "$log"; then
-            python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).read_text())' "$log"
-            exit 1
-          fi
-
-      - name: Save branch binary for macOS comparison
-        if: ${{ inputs.release_id == '' }}
-        working-directory: .
-        run: |
-          mkdir -p "${{ runner.temp }}/nimble-branch"
-          cp "src/nimble/src-tauri/target/aarch64-apple-darwin/release/nimble" \
-            "${{ runner.temp }}/nimble-branch/nimble"
-          chmod +x "${{ runner.temp }}/nimble-branch/nimble"
 
       # On the runner's small display the Dock fills the width, so each test app
       # that opens changes its height and the space left for windows.
@@ -255,8 +257,8 @@ jobs:
         if: ${{ inputs.release_id == '' }}
         shell: bash
         run: |
-          harness="$(cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
-            --test desktop --no-run --message-format=json | python3 -c '
+          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
           import json, sys
           paths = [event["executable"] for event in map(json.loads, sys.stdin)
                    if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
@@ -267,12 +269,13 @@ jobs:
           test -x "$harness"
           python3 ../../.github/scripts/macos_tcc.py \
             --client "$harness" \
-            --client "$PWD/src-tauri/target/debug/nimble" \
-            --client "${{ runner.temp }}/nimble-branch/nimble"
+            --client "$PWD/src-tauri/target/debug/nimble"
 
       - name: Run macOS regression suite
-        id: macos-suite
         if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
+        env:
+          # dist/ is already built. Writing it again recompiles Nimble.
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
         run: npm run test:desktop
 
       - name: Verify the macOS layout check catches a deliberately broken layout
@@ -287,9 +290,42 @@ jobs:
           grep -F '**fail**: Timed out waiting until two tiles fill the width with the configured gap.' \
             ../../.playwright-mcp/desktop-tests/report.md
 
+      - name: Upload macOS regression report and screenshots
+        if: ${{ !cancelled() && inputs.release_id == '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-regression-report
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  # Links the app, then compares its speed and screenshots with main's. Releases
+  # skip it, since installers.yml builds there.
+  macos-comparison:
+    if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
+    name: macOS build and comparison
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: macos
+
+      - name: Link native app without bundling
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          npm run tauri -- build --no-bundle --target aarch64-apple-darwin
+          mkdir -p "${{ runner.temp }}/nimble-branch"
+          cp src-tauri/target/aarch64-apple-darwin/release/nimble "${{ runner.temp }}/nimble-branch/nimble"
+
       - name: Resolve base commit for macOS comparison
         id: base
-        if: ${{ !cancelled() && steps.macos-suite.outcome != 'skipped' && steps.macos-suite.outcome != '' }}
         working-directory: .
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -306,46 +342,58 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "rust=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
+      # warm-caches.yml saves this for each commit on main. Keep the path and key
+      # the same there.
       - name: Cache macOS base build
         id: base-cache
-        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/nimble-base
-          key: nimble-macos-base-${{ steps.base.outputs.sha }}-${{ steps.base.outputs.rust }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py') }}
+          key: nimble-macos-base-${{ steps.base.outputs.sha }}-${{ steps.base.outputs.rust }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py', '.github/scripts/build_macos_base.sh') }}
 
+      # Runs before the branch's test build, which shares its output folder.
       - name: Build macOS base app on cache miss
-        id: base-build
-        if: ${{ !cancelled() && steps.base-cache.outcome == 'success' && steps.base-cache.outputs.cache-hit != 'true' }}
+        if: steps.base-cache.outputs.cache-hit != 'true'
         working-directory: .
         env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
           CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
         run: |
           git fetch --no-tags --depth=1 origin "${{ steps.base.outputs.sha }}"
-          rm -rf "${{ runner.temp }}/nimble-base-src" "${{ runner.temp }}/nimble-base"
           git worktree add --detach "${{ runner.temp }}/nimble-base-src" "${{ steps.base.outputs.sha }}"
-          trap 'git worktree remove --force "${{ runner.temp }}/nimble-base-src" || true' EXIT
-          (
-            cd "${{ runner.temp }}/nimble-base-src"
-            npm ci
-            cd src/nimble
-            npm run tauri -- build --no-bundle --target aarch64-apple-darwin
-          )
-          mkdir -p "${{ runner.temp }}/nimble-base"
-          cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/nimble" "${{ runner.temp }}/nimble-base/nimble"
-          python3 .github/scripts/prepare_macos_visual_base.py "${{ runner.temp }}/nimble-base-src"
-          cargo build --locked --target aarch64-apple-darwin --features desktop-tests --bin nimble \
-            --manifest-path "${{ runner.temp }}/nimble-base-src/src/nimble/src-tauri/Cargo.toml"
-          cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/debug/nimble" "${{ runner.temp }}/nimble-base/nimble-visual"
+          (cd "${{ runner.temp }}/nimble-base-src" && npm ci)
+          .github/scripts/build_macos_base.sh "${{ runner.temp }}/nimble-base-src" "${{ runner.temp }}/nimble-base"
+
+      # On the runner's small display the Dock fills the width, so each test app
+      # that opens changes its height and the space left for windows.
+      - name: Keep the Dock one height
+        run: |
+          defaults write com.apple.dock tilesize -int 32
+          killall Dock
+
+      - name: Build the macOS harness and grant runner permissions
+        id: harness
+        shell: bash
+        run: |
+          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
+          import json, sys
+          paths = [event["executable"] for event in map(json.loads, sys.stdin)
+                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
+          if len(paths) != 1:
+              sys.exit("Expected exactly one native desktop harness executable")
+          print(paths[0])
+          ')"
+          test -x "$harness"
+          python3 ../../.github/scripts/macos_tcc.py \
+            --client "$harness" \
+            --client "$PWD/src-tauri/target/debug/nimble" \
+            --client "${{ runner.temp }}/nimble-branch/nimble" \
+            --client "${{ runner.temp }}/nimble-base/nimble" \
+            --client "${{ runner.temp }}/nimble-base/nimble-visual"
 
       - name: Time interleaved Workspace switches
-        if: ${{ !cancelled() && (steps.base-build.outcome == 'success' || steps.base-cache.outputs.cache-hit == 'true') }}
         working-directory: .
         run: |
-          python3 .github/scripts/macos_tcc.py \
-            --client "${{ runner.temp }}/nimble-base/nimble"
           shasum -a 256 "${{ runner.temp }}/nimble-base/nimble" "${{ runner.temp }}/nimble-branch/nimble"
           python3 .github/scripts/macos_regression.py \
             --base-bin "${{ runner.temp }}/nimble-base/nimble" \
@@ -353,10 +401,10 @@ jobs:
             --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
             --output "$PWD/.playwright-mcp/desktop-tests"
 
+      # Runs after a slower timing too, so one run reports both.
       - name: Capture bar, panel, zone preview and highlight on both builds
-        if: ${{ !cancelled() && (steps.base-build.outcome == 'success' || steps.base-cache.outputs.cache-hit == 'true') }}
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
         run: |
-          python3 ../../.github/scripts/macos_tcc.py --client "${{ runner.temp }}/nimble-base/nimble-visual"
           report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
           failed=0
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
@@ -365,11 +413,11 @@ jobs:
             --capture-comparison "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
           exit "$failed"
 
-      - name: Upload macOS regression report and screenshots
-        if: ${{ !cancelled() && inputs.release_id == '' }}
+      - name: Upload the timing report and screenshots
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: macos-regression-report
+          name: macos-comparison-report
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
           if-no-files-found: warn

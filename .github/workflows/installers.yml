@@ -55,6 +55,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-native-build
+        with:
+          cache: installers
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       # A release also builds signed update packages (the .app.tar.gz on
       # macOS; the installers themselves elsewhere) for the in-app updater.

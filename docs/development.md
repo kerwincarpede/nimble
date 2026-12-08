@@ -184,11 +184,16 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 | --- | --- | --- |
 | Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
 | Rust tests | Windows | `cargo test`, so code behind `#[cfg(windows)]` is tested as well as built |
-| Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests; release runs call `installers.yml` instead |
+| Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
 | Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
-| macOS (Rust tests and build) | macOS (Apple silicon) | Runs Rust tests. On pull requests and manual runs, links the app without bundling, checks that release builds reject `simulated-keys`, runs the desktop suite, times 90 interleaved Workspace switches against the cached base build, and uploads the report and screenshots. Each run uses one macOS runner. |
+| macOS tests | macOS (Apple silicon) | Runs the Rust tests. On pull requests and manual runs, also runs the desktop suite and uploads its report and screenshots as `macos-regression-report` |
+| macOS build and comparison | macOS (Apple silicon) | On pull requests and manual runs, links the app without bundling, times 90 interleaved Workspace switches against the base commit's build, takes screenshots of both, and uploads them as `macos-comparison-report` |
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
+
+Pull requests read Rust caches but never save them, since GitHub keeps 10 GB of caches per repository and a pull request's copy is no use to any other. [`warm-caches.yml`](../.github/workflows/warm-caches.yml) runs on each push to `main` and saves the caches for the Build, Desktop tests and macOS jobs, along with the macOS build that pull requests are compared with. A pull request opened before it finishes builds that itself. Keep the workflow-level `CARGO_*` variables the same in both files, because they are part of the cache key.
+
+GitHub runs at most five macOS jobs at a time per account, so a branch that repeats tests to track down a flaky one holds up every pull request. Run one such probe at a time, name its workflow `Probe` rather than `CI`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 
 On Linux, [`.github/scripts/install_linux_deps.py`](../.github/scripts/install_linux_deps.py) installs the Tauri build dependencies with bounded downloads, falling back to a second Ubuntu mirror when the first is slow or broken. It skips translated package descriptions so an out-of-sync translation index cannot block the build.
 
