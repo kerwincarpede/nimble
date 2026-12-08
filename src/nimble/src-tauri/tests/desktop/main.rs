@@ -163,7 +163,7 @@ mod runner {
                 .unwrap_or_else(|_| Err("The case panicked. See the output above.".into()));
             let _ = done.send(result);
         });
-        match finished.recv_timeout(CASE_LIMIT) {
+        match wait_for_case(finished) {
             Ok(result) => (result, false),
             Err(_) => (
                 Err(format!(
@@ -172,6 +172,38 @@ mod runner {
                 )),
                 true,
             ),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+        finished.recv_timeout(CASE_LIMIT)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+        use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
+        use objc2::rc::autoreleasepool;
+        use objc2_app_kit::NSWorkspace;
+
+        autoreleasepool(|_| drop(NSWorkspace::sharedWorkspace()));
+        let deadline = Instant::now() + CASE_LIMIT;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(mpsc::RecvTimeoutError::Timeout);
+            }
+            autoreleasepool(|_| {
+                CFRunLoop::run_in_mode(
+                    unsafe { kCFRunLoopDefaultMode },
+                    remaining.min(Duration::from_millis(20)),
+                    false,
+                );
+            });
+            match finished.recv_timeout(Duration::from_millis(5)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                result => return result,
+            }
         }
     }
 

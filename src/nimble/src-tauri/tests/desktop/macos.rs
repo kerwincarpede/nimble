@@ -21,7 +21,8 @@ use core_graphics::{
     window::{
         copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen,
         kCGWindowLayer, kCGWindowListExcludeDesktopElements, kCGWindowListOptionAll,
-        kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID,
+        kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+        kCGWindowOwnerPID,
     },
 };
 use objc2::rc::autoreleasepool;
@@ -48,10 +49,21 @@ unsafe extern "C" {
         attribute: CFStringRef,
         value: CFTypeRef,
     ) -> i32;
-    fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
     fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
     fn AXValueGetTypeID() -> CFTypeID;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFNotificationCenterGetDistributedCenter() -> *const c_void;
+    fn CFNotificationCenterPostNotification(
+        center: *const c_void,
+        name: CFStringRef,
+        object: *const c_void,
+        user_info: CFDictionaryRef,
+        deliver_immediately: u8,
+    );
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -64,6 +76,8 @@ unsafe extern "C" {
     ) -> bool;
 }
 
+const AX_TIMEOUT: f32 = 1.0;
+const CLICK_GAP: Duration = Duration::from_millis(600);
 const POSITION: u32 = 1;
 const SIZE: u32 = 2;
 const LEFT_COMMAND_FLAG: u64 = 0x08;
@@ -72,6 +86,19 @@ const NON_COALESCED_FLAG: u64 = 0x100;
 
 pub struct System {
     windows: RefCell<HashMap<String, (i32, i64)>>,
+}
+
+pub fn announce_menu_bar_change() {
+    let name = CFString::new("AppleInterfaceMenuBarHidingChangedNotification");
+    unsafe {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDistributedCenter(),
+            name.as_concrete_TypeRef(),
+            ptr::null(),
+            ptr::null(),
+            1,
+        );
+    }
 }
 
 fn attribute(element: &CFType, name: &str) -> Option<CFType> {
@@ -184,7 +211,7 @@ fn focused_ax() -> Option<(i32, Option<CFType>)> {
         return None;
     }
     let root = unsafe { CFType::wrap_under_create_rule(raw) };
-    unsafe { AXUIElementSetMessagingTimeout(root.as_CFTypeRef(), 0.2) };
+    unsafe { AXUIElementSetMessagingTimeout(root.as_CFTypeRef(), AX_TIMEOUT) };
     let app = attribute(&root, "AXFocusedApplication")?;
     let mut pid = 0;
     (unsafe { AXUIElementGetPid(app.as_CFTypeRef(), &raw mut pid) } == 0)
@@ -211,7 +238,7 @@ fn find_ax_window(title: &str, server: Option<(i32, Frame)>) -> Option<(i32, CFT
                 continue;
             }
             let element = CFType::wrap_under_create_rule(raw);
-            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.2);
+            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), AX_TIMEOUT);
             element
         };
         let Some(windows) = attribute(&app, "AXWindows").and_then(|v| v.downcast::<CFArray>())
@@ -226,7 +253,7 @@ fn find_ax_window(title: &str, server: Option<(i32, Frame)>) -> Option<(i32, CFT
             if window.type_of() != unsafe { AXUIElementGetTypeID() } {
                 continue;
             }
-            unsafe { AXUIElementSetMessagingTimeout(window.as_CFTypeRef(), 0.2) };
+            unsafe { AXUIElementSetMessagingTimeout(window.as_CFTypeRef(), AX_TIMEOUT) };
             if ax_string(&window, "AXTitle").as_deref() == Some(title)
                 || server.is_some_and(|(owner, frame)| {
                     owner == pid
@@ -240,35 +267,8 @@ fn find_ax_window(title: &str, server: Option<(i32, Frame)>) -> Option<(i32, CFT
     None
 }
 
-fn ax_named_button(root: CFType, name: &str) -> Option<CFType> {
-    let mut pending = vec![root];
-    for _ in 0..300 {
-        let element = pending.pop()?;
-        if ax_string(&element, "AXRole").as_deref() == Some("AXButton")
-            && ["AXTitle", "AXDescription", "AXLabel"]
-                .into_iter()
-                .any(|key| ax_string(&element, key).as_deref() == Some(name))
-        {
-            return Some(element);
-        }
-        if let Some(children) =
-            attribute(&element, "AXChildren").and_then(|value| value.downcast::<CFArray>())
-        {
-            pending.extend(children.get_all_values().into_iter().filter_map(|raw| {
-                if raw.is_null() {
-                    return None;
-                }
-                let child = unsafe { CFType::wrap_under_get_rule(raw.cast()) };
-                (child.type_of() == unsafe { AXUIElementGetTypeID() }).then_some(child)
-            }));
-        }
-    }
-    None
-}
-
 fn key_code(key: &str) -> Result<CGKeyCode, String> {
     Ok(match key {
-        "F8" => KeyCode::F8,
         "F9" => KeyCode::F9,
         "F10" => KeyCode::F10,
         "Escape" => KeyCode::ESCAPE,
@@ -423,8 +423,12 @@ impl System {
     }
 
     pub fn set_frame(&self, title: &str, target: Frame) -> Result<(), String> {
-        let (_, window) = find_ax_window(title, self.server_frame(title))
-            .ok_or_else(|| format!("macOS did not expose {title} through Accessibility."))?;
+        let mut found = None;
+        wait_until(&format!("Accessibility exposes {title}"), || {
+            found = find_ax_window(title, self.server_frame(title));
+            Ok(found.is_some())
+        })?;
+        let (_, window) = found.ok_or("No accessible test window.")?;
         let point = CGPoint::new(f64::from(target.x), f64::from(target.y));
         let size = CGSize::new(f64::from(target.width), f64::from(target.height));
         unsafe {
@@ -555,7 +559,9 @@ impl System {
             .find_map(|info| {
                 let id = window_identity(&info)?;
                 if window_number(&info, unsafe { kCGWindowLayer })? != 0
-                    || !(ax.as_ref().is_some_and(|(pid, _)| *pid == id.0) || active_fixture(id.0))
+                    || !ax
+                        .as_ref()
+                        .map_or_else(|| active_fixture(id.0), |(pid, _)| *pid == id.0)
                 {
                     return None;
                 }
@@ -567,14 +573,9 @@ impl System {
     }
 
     pub fn frontmost_bundle_id(&self) -> Option<String> {
-        let pid = focused_ax().map(|(pid, _)| pid).or_else(|| {
-            self.windows
-                .borrow()
-                .values()
-                .find_map(|&(pid, _)| active_fixture(pid).then_some(pid))
-        })?;
         autoreleasepool(|_| {
-            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()?
                 .bundleIdentifier()
                 .map(|id| id.to_string())
         })
@@ -589,31 +590,54 @@ impl System {
         })
     }
 
-    pub fn press_button(&self, pid: u32, title: &str) -> Result<(), String> {
-        let pid = i32::try_from(pid).map_err(|error| error.to_string())?;
-        let root = unsafe { AXUIElementCreateApplication(pid) };
-        if root.is_null() {
-            return Err("macOS could not read the app’s accessibility tree.".into());
-        }
-        let root = unsafe { CFType::wrap_under_create_rule(root) };
-        unsafe { AXUIElementSetMessagingTimeout(root.as_CFTypeRef(), 0.2) };
-        let mut button = None;
-        wait_until(&format!("the {title} button is accessible"), || {
-            button = ax_named_button(root.clone(), title);
-            Ok(button.is_some())
-        })?;
-        let button = button.ok_or("No accessible Workspace button.")?;
-        let status = unsafe {
-            AXUIElementPerformAction(
-                button.as_CFTypeRef(),
-                CFString::new("AXPress").as_concrete_TypeRef(),
-            )
-        };
-        if status != 0 {
-            return Err(format!(
-                "macOS refused to press {title} (AXPress={status})."
+    pub fn menu_bar_visible(&self) -> bool {
+        let display = self.display_bounds();
+        window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .any(|info| {
+                window_number(info, unsafe { kCGWindowLayer }) == Some(24)
+                    && window_string(info, unsafe { kCGWindowOwnerName }).as_deref()
+                        == Some("Window Server")
+                    && window_frame(info).is_some_and(|frame| {
+                        frame.y <= display.y
+                            && frame.y + frame.height > display.y + 4
+                            && frame.x < display.x + display.width
+                            && frame.x + frame.width > display.x
+                    })
+            })
+    }
+
+    pub fn pointer_away_from_bar(&self) -> Result<(), String> {
+        let area = self.display_bounds();
+        post_mouse(
+            CGEventType::MouseMoved,
+            area.x + area.width / 2,
+            area.y + area.height / 2,
+            CGEventFlags::empty(),
+        )
+    }
+
+    pub fn describe_windows(&self) -> String {
+        let mut out = Vec::new();
+        for info in window_info(kCGWindowListOptionOnScreenOnly).iter().take(35) {
+            out.push(format!(
+                "owner={:?}, title={:?}, id={:?}, layer={:?}, frame={:?}",
+                window_string(info, unsafe { kCGWindowOwnerName }),
+                window_string(info, unsafe { kCGWindowName }),
+                window_identity(info),
+                window_number(info, unsafe { kCGWindowLayer }),
+                window_frame(info)
             ));
         }
+        out.join("; ")
+    }
+
+    fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(150));
+        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(40));
+        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())?;
         Ok(())
     }
 
@@ -621,10 +645,7 @@ impl System {
         let (_, frame) = self
             .server_frame(title)
             .ok_or_else(|| format!("The WindowServer did not expose {title}."))?;
-        let (x, y) = (frame.x + frame.width / 2, frame.y + 15);
-        post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
-        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;
-        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())?;
+        self.click((frame.x + frame.width / 2, frame.y + 60))?;
         wait_until(&format!("{title} has focus"), || {
             let focused = self.focused()?;
             if focused == title {
@@ -635,6 +656,12 @@ impl System {
                     self.frontmost_bundle_id()
                 ))
             }
+        })
+        .map_err(|error| {
+            format!(
+                "{error} On-screen windows, front to back: {}",
+                self.describe_windows()
+            )
         })
     }
 
@@ -661,11 +688,17 @@ impl System {
         Ok(())
     }
 
-    pub fn shortcut(&self, key: &str, flags: CGEventFlags) -> Result<(), String> {
+    pub fn control_option(&self, key: &str) -> Result<(), String> {
         let code = key_code(key)?;
+        let control = CGEventFlags::CGEventFlagControl;
+        let flags = control | CGEventFlags::CGEventFlagAlternate;
+        post_flags(KeyCode::CONTROL, control)?;
+        post_flags(KeyCode::OPTION, flags)?;
         post_key(code, true, flags)?;
         std::thread::sleep(Duration::from_millis(35));
         post_key(code, false, flags)?;
+        post_flags(KeyCode::OPTION, control)?;
+        post_flags(KeyCode::CONTROL, CGEventFlags::empty())?;
         std::thread::sleep(Duration::from_millis(35));
         Ok(())
     }
@@ -706,13 +739,22 @@ impl System {
             from.1,
             CGEventFlags::empty(),
         )?;
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(CLICK_GAP);
         if command_held {
             post_flags(KeyCode::COMMAND, flags)?;
             std::thread::sleep(Duration::from_millis(40));
         }
         post_mouse(CGEventType::LeftMouseDown, from.0, from.1, flags)?;
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(150));
+        for nudge in 1..=6 {
+            post_mouse(
+                CGEventType::LeftMouseDragged,
+                from.0 + nudge * (to.0 - from.0).signum(),
+                from.1 + nudge,
+                flags,
+            )?;
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let steps = 14;
         for step in 1..=steps {
             let x = from.0 + (to.0 - from.0) * step / steps;

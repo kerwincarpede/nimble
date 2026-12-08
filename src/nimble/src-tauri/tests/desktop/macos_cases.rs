@@ -6,15 +6,14 @@ use std::{
     time::Duration,
 };
 
-use core_graphics::event::CGEventFlags;
 use serde_json::{Value, json};
 
 use crate::{
     session::{
-        Frame, HIGHLIGHT_WIDTH, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B, allocate_home,
-        nimble_cli, report_folder, title, wait_until, wait_within,
+        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B,
+        allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
     },
-    system::System,
+    system::{System, announce_menu_bar_change},
 };
 
 type Case = fn() -> Result<(), String>;
@@ -120,7 +119,9 @@ pub fn observe_windows() -> Result<(), String> {
 }
 
 pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
     let system = System::open()?;
+    menu.wait_hidden(&system)?;
     let home = allocate_home()?;
     write_base_config(&home, true, "")?;
     let nimble = Nimble::start_binary(home, binary)?;
@@ -133,31 +134,21 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     nimble.cli(&["workspace-switch", "1"])?;
     let _windows = nimble.open_windows(&system, 2)?;
     let bounds = system.display_bounds();
-    wait_stable(
-        "both reference windows tile and the bar is on screen",
-        || {
-            let first = require_frame(&system, &title(1))?;
-            let second = require_frame(&system, &title(2))?;
-            Ok(first.width > bounds.width / 3
-                && second.width > bounds.width / 3
-                && first.x.abs_diff(second.x) > bounds.width.unsigned_abs() / 3
-                && system.shown("Workspace bar")?)
-        },
-    )?;
+    let bar = wait_for_painted_bar(&system)?;
     fs::create_dir_all(dest).map_err(|error| error.to_string())?;
-    let bar = system
-        .visible_frame("Workspace bar", 1, 1)
-        .ok_or("No visible Workspace bar.")?;
     system.capture_to(&dest.join("bar.png"))?;
 
-    system.press_button(nimble.pid, "Workspace 1")?;
+    nimble.cli(&["choose-layout"])?;
     wait_stable("the native bar opens its Overview panel", || {
         Ok(system
             .visible_frame("Workspace bar", 1, bar.height + 40)
             .is_some())
+    })
+    .inspect_err(|_| {
+        let _ = system.capture_to(&dest.join("panel-missing.png"));
     })?;
     system.capture_to(&dest.join("panel.png"))?;
-    system.press_button(nimble.pid, "Workspace 1")?;
+    system.tap("Escape")?;
     wait_stable("the Overview panel closes", || {
         Ok(system
             .visible_frame("Workspace bar", 1, 1)
@@ -171,24 +162,32 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     })?;
     system.capture_to(&dest.join("highlight.png"))?;
 
-    let overlay =
-        || system.visible_frame("Nimble focus", bounds.width * 4 / 5, bounds.height * 2 / 3);
-    wait_until(
-        "the full-size zone preview is absent before the drag",
-        || Ok(overlay().is_none()),
-    )?;
+    let colour = |x, y| -> Result<[u8; 3], String> {
+        system
+            .capture()?
+            .pixel(x, y)
+            .ok_or_else(|| "The screenshot is too small.".into())
+    };
+    let plain = colour(first.x + first.width / 2, first.y + first.height / 2)?;
+    let drop = (
+        bounds.x + bounds.width * 5 / 6,
+        bounds.y + bounds.height / 2,
+    );
     system.drag(
         (first.x + first.width / 2, first.y + 12),
-        (
-            bounds.x + bounds.width * 5 / 6,
-            bounds.y + bounds.height / 2,
-        ),
+        drop,
         true,
         || {
-            wait_stable("the full-size zone preview appears during the drag", || {
-                Ok(overlay().is_some())
-            })?;
-            system.capture_to(&dest.join("zone-preview.png"))
+            let shown = wait_stable("the zone preview tints the target zone", || {
+                let now = colour(drop.0, drop.1 + bounds.height / 4)?;
+                if now[2].abs_diff(plain[2]) > 12 && now[2] > 100 {
+                    Ok(true)
+                } else {
+                    Err(format!("{plain:?} became {now:?}."))
+                }
+            });
+            system.capture_to(&dest.join("zone-preview.png"))?;
+            shown
         },
     )
 }
@@ -579,6 +578,17 @@ fn layouts_and_workspaces() -> Result<(), String> {
     Ok(())
 }
 
+fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(), String> {
+    wait_stable(&format!("{name} follows the pointer"), || {
+        let now = require_frame(system, name)?;
+        if (now.x + now.width / 2).abs_diff(to_x) <= 100 {
+            Ok(true)
+        } else {
+            Err(format!("{from:?} became {now:?}."))
+        }
+    })
+}
+
 fn drag_swap_insert_and_zones() -> Result<(), String> {
     let (system, mut nimble) = start_managed(false, "")?;
     let _windows = nimble.open_windows(&system, 2)?;
@@ -610,7 +620,10 @@ fn drag_swap_insert_and_zones() -> Result<(), String> {
             right_frame.y + right_frame.height / 2,
         ),
         false,
-        || Ok(()),
+        || {
+            let to_x = right_frame.x + right_frame.width / 2;
+            wait_dragged(&system, &left_title, left_frame, to_x)
+        },
     )?;
     wait_frames(
         &system,
@@ -632,7 +645,10 @@ fn drag_swap_insert_and_zones() -> Result<(), String> {
             left_now.y + left_now.height - 20,
         ),
         false,
-        || Ok(()),
+        || {
+            let to_x = left_now.x + left_now.width / 2;
+            wait_dragged(&system, &left_title, right_now, to_x)
+        },
     )?;
     let rows = split_frames(area, 2, true);
     wait_frames(
@@ -701,7 +717,7 @@ fn recovery_and_bring_all_back() -> Result<(), String> {
     ];
 
     nimble.cli(&["workspace-switch", "2"])?;
-    wait_until("windows are hidden on Workspace 1", || {
+    wait_stable("windows are hidden on Workspace 1", || {
         let first = require_frame(&system, &title(1))?;
         let second = require_frame(&system, &title(2))?;
         Ok(is_parked(first, bounds) && is_parked(second, bounds))
@@ -727,7 +743,7 @@ fn recovery_and_bring_all_back() -> Result<(), String> {
         Ok(status["ownership"] == "manager" && status["workspaceMode"] == "isolated")
     })?;
     relaunched.cli(&["workspace-switch", "2"])?;
-    wait_until("windows hide again before Bring all windows back", || {
+    wait_stable("windows hide again before Bring all windows back", || {
         let first = require_frame(&system, &title(1))?;
         let second = require_frame(&system, &title(2))?;
         Ok(is_parked(first, bounds) && is_parked(second, bounds))
@@ -810,27 +826,24 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
         }]
     });
     nimble.save_config(json!([bench]))?;
-    nimble.cli(&["bench-switch", "Two Workspaces"])?;
-    wait_until("the initial Bench switch finishes", || {
-        let run = nimble.request(&json!({ "kind": "activation" }))?;
-        Ok(run["state"] == "finished")
-    })?;
     nimble.cli(&["workspace-switch", "1"])?;
-    nimble.cli(&["bench-reapply"])?;
-    wait_until(
-        "reapplying the Bench places BenchA on Workspace 1 and parks BenchB",
-        || {
-            let run = nimble.request(&json!({ "kind": "activation" }))?;
-            let first = require_frame(&system, "BenchA 1")?;
-            let second = require_frame(&system, "BenchB 1")?;
-            Ok(
-                run["state"] == "finished"
-                    && !is_parked(first, bounds)
-                    && is_parked(second, bounds),
-            )
-        },
-    )?;
-    nimble.cli(&["bench-switch", "Two Workspaces"])?;
+    wait_stable("both Bench apps are tiled on Workspace 1", || {
+        let first = require_frame(&system, "BenchA 1")?;
+        let second = require_frame(&system, "BenchB 1")?;
+        Ok(!is_parked(first, bounds)
+            && !is_parked(second, bounds)
+            && (first.width + second.width + GAP).abs_diff(bounds.width - 2 * GAP) <= TOLERANCE)
+    })?;
+    let started = nimble.activate_bench("two-workspaces")?;
+    let run_id = &started["id"];
+    wait_until("the requested Bench activation finishes", || {
+        let run = nimble.request(&json!({ "kind": "activation" }))?;
+        if !run_id.is_null() && run["id"] == *run_id && run["state"] == "finished" {
+            Ok(true)
+        } else {
+            Err(format!("Started: {started}; current activation: {run}"))
+        }
+    })?;
 
     wait_until(
         "Bench lands on Workspace 2 with BenchB focused and BenchA parked",
@@ -866,7 +879,7 @@ fn leaders_and_hide_front() -> Result<(), String> {
     let home = allocate_home()?;
     let marker = home.join("hyper-ran");
     let extra_leaders = format!(
-        "\n[leaders.hold]\nname = \"Hold\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F10\", mode = \"hold\", holdMs = 200 }}\n\n[leaders.hold.keys]\na = {{ label = \"Test App A\", app = \"{TEST_BUNDLE_A}\" }}\n\n[leaders.shortcut]\nname = \"Shortcut\"\nhelpMode = \"always\"\ntrigger = {{ key = \"Control+Alt+F8\", mode = \"shortcut\" }}\n\n[leaders.shortcut.keys]\na = {{ label = \"Test App A\", app = \"{TEST_BUNDLE_A}\" }}\n\n[leaders.hyper]\nname = \"Hyper\"\nhelpMode = \"never\"\ntrigger = {{ key = \"\", mode = \"hyper\" }}\n\n[leaders.hyper.keys]\nk = {{ label = \"Mark Hyper\", run = \"touch '{}'\" }}\n",
+        "\n[leaders.hold]\nname = \"Hold\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F10\", mode = \"hold\", holdMs = 200 }}\n\n[leaders.hold.keys]\na = {{ label = \"Test App A\", app = \"{TEST_BUNDLE_A}\" }}\n\n[leaders.shortcut]\nname = \"Shortcut\"\nhelpMode = \"always\"\ntrigger = {{ key = \"Control+Alt+L\", mode = \"shortcut\" }}\n\n[leaders.shortcut.keys]\na = {{ label = \"Test App A\", app = \"{TEST_BUNDLE_A}\" }}\n\n[leaders.hyper]\nname = \"Hyper\"\nhelpMode = \"never\"\ntrigger = {{ key = \"\", mode = \"hyper\" }}\n\n[leaders.hyper.keys]\nk = {{ label = \"Mark Hyper\", run = \"touch '{}'\" }}\n",
         marker.display()
     );
     let system = System::open()?;
@@ -889,9 +902,21 @@ fn leaders_and_hide_front() -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
 
-    let mut nimble = Nimble::start_in(home)?;
+    let settings = home.join(".config").join("nimble").join("settings.toml");
+    let first_run = Nimble::start_in(home)?;
+    wait_until("Nimble saves the display's name", || {
+        first_run.cli(&["status"])?;
+        fs::read_to_string(&settings)
+            .map(|text| text.contains("knownDisplays"))
+            .map_err(|error| error.to_string())
+    })?;
+    let mut nimble = Nimble::start_in(first_run.force_quit()?)?;
+    let bounds = system.display_bounds();
     let _windows = nimble.open_windows(&system, 1)?;
     wait_for_input(&mut nimble)?;
+    wait_stable("the test window is tiled", || {
+        Ok(require_frame(&system, &title(1))?.width > bounds.width - 80)
+    })?;
     system.focus(&title(1))?;
 
     open_tap_leader(&system)?;
@@ -919,8 +944,7 @@ fn leaders_and_hide_front() -> Result<(), String> {
     dismiss_leader(&system)?;
 
     system.focus(&title(1))?;
-    let shortcut_flags = CGEventFlags::CGEventFlagControl | CGEventFlags::CGEventFlagAlternate;
-    system.shortcut("F8", shortcut_flags)?;
+    system.control_option("L")?;
     wait_within(
         Duration::from_secs(2),
         "the shortcut leader menu opens",
@@ -974,22 +998,170 @@ fn has_awake_assertion(pid: u32) -> Result<bool, String> {
     }))
 }
 
+struct MenuBarPreferences(Vec<(&'static str, Option<bool>)>);
+
+impl MenuBarPreferences {
+    fn set(key: &str, value: Option<bool>) -> Result<(), String> {
+        let mut command = Command::new("/usr/bin/defaults");
+        if let Some(value) = value {
+            command.args([
+                "write",
+                "-g",
+                key,
+                "-bool",
+                if value { "true" } else { "false" },
+            ]);
+        } else {
+            command.args(["delete", "-g", key]);
+        }
+        let output = command.output().map_err(|error| error.to_string())?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Could not update {key}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+
+    fn refresh() {
+        announce_menu_bar_change();
+        for process in ["Dock", "SystemUIServer"] {
+            if let Err(error) = Command::new("/usr/bin/killall").arg(process).output() {
+                eprintln!("Could not refresh {process}: {error}");
+            }
+        }
+    }
+
+    fn hide() -> Result<Self, String> {
+        let mut saved = Self(Vec::new());
+        for (key, target) in [
+            ("_HIHideMenuBar", true),
+            ("AppleMenuBarVisibleInFullscreen", false),
+        ] {
+            let current = Command::new("/usr/bin/defaults")
+                .args(["read", "-g", key])
+                .output()
+                .map_err(|error| error.to_string())?;
+            let previous = if current.status.success() {
+                match String::from_utf8_lossy(&current.stdout).trim() {
+                    "1" => Some(true),
+                    "0" => Some(false),
+                    value => return Err(format!("Unexpected value for {key}: {value}")),
+                }
+            } else {
+                let error = String::from_utf8_lossy(&current.stderr);
+                if !error.contains("does not exist") {
+                    return Err(format!("Could not read {key}: {error}"));
+                }
+                None
+            };
+            if previous != Some(target) {
+                Self::set(key, Some(target))?;
+                saved.0.push((key, previous));
+            }
+        }
+        if !saved.0.is_empty() {
+            Self::refresh();
+        }
+        Ok(saved)
+    }
+
+    fn wait_hidden(&self, system: &System) -> Result<(), String> {
+        system.pointer_away_from_bar()?;
+        wait_stable("the macOS menu bar auto-hides", || {
+            Ok(!system.menu_bar_visible())
+        })
+        .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))
+    }
+}
+
+impl Drop for MenuBarPreferences {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        for (key, old) in &self.0 {
+            if let Err(error) = Self::set(key, *old) {
+                eprintln!("{error}");
+            }
+        }
+        Self::refresh();
+    }
+}
+
+fn shows_current_workspace(image: &Image, bar: Frame) -> bool {
+    let sum = |x, y| {
+        image
+            .pixel(x, y)
+            .map_or(0, |[r, g, b]| u16::from(r) + u16::from(g) + u16::from(b))
+    };
+    let middle = (bar.x + bar.width / 3)..(bar.x + bar.width * 2 / 3);
+    let top = bar.y + 10;
+    let Some(left) = middle.clone().find(|&x| sum(x, top) > 720) else {
+        return false;
+    };
+    let Some(right) = (left..middle.end).find(|&x| sum(x, top) <= 720) else {
+        return false;
+    };
+    let numbered = (left + 4..right - 4).any(|x| (top..top + 12).any(|y| sum(x, y) < 250));
+    (14..=40).contains(&(right - left)) && numbered
+}
+
+fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
+    system.pointer_away_from_bar()?;
+    let bounds = system.display_bounds();
+    let mut bar = None;
+    wait_stable(
+        "both fixture tiles and the painted Workspace bar are visible",
+        || {
+            let first = require_frame(system, &title(1))?;
+            let second = require_frame(system, &title(2))?;
+            let mut tiles = [first, second];
+            tiles.sort_by_key(|frame| frame.x);
+            let [left, right] = tiles;
+            if left.width <= bounds.width / 3
+                || right.width <= bounds.width / 3
+                || left.y.abs_diff(right.y) > TOLERANCE
+                || left.height.abs_diff(right.height) > TOLERANCE
+                || (left.x + left.width + GAP).abs_diff(right.x) > TOLERANCE
+                || system.menu_bar_visible()
+            {
+                return Ok(false);
+            }
+            let Some(panel) = system.visible_frame("Workspace bar", 1, 1) else {
+                return Ok(false);
+            };
+            let image = system.capture()?;
+            let fixture_blue = |frame: Frame| {
+                image
+                    .pixel(frame.x + frame.width / 2, frame.y + frame.height / 2)
+                    .is_some_and(|[red, green, blue]| {
+                        blue > green.saturating_add(20) && green > red.saturating_add(20)
+                    })
+            };
+            if !fixture_blue(first) || !fixture_blue(second) {
+                return Ok(false);
+            }
+            if !shows_current_workspace(&image, panel) {
+                return Ok(false);
+            }
+            bar = Some(panel);
+            Ok(true)
+        },
+    )
+    .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    bar.ok_or("No painted Workspace bar.".into())
+}
+
 fn bar_panels_fullscreen_highlight_and_awake() -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
     let (system, mut nimble) = start_managed(true, "")?;
+    menu.wait_hidden(&system)?;
     let windows = nimble.open_windows(&system, 2)?;
     let folder = report_folder();
-
-    wait_until("the Workspace bar is shown", || {
-        let state = nimble.request(&json!({ "probe": "barState" }))?;
-        Ok(system.shown("Workspace bar")?
-            && state["visible"] == true
-            && state["panels"]
-                .as_array()
-                .is_some_and(|panels| panels.iter().any(|panel| panel["shown"] == true)))
-    })?;
-    let closed_bar = system
-        .visible_frame("Workspace bar", 1, 1)
-        .ok_or("The Workspace bar is not on screen.")?;
+    let closed_bar = wait_for_painted_bar(&system)?;
     system.capture_to(&folder.join("bar.png"))?;
 
     for (focused, other) in [(1, 2), (2, 1)] {

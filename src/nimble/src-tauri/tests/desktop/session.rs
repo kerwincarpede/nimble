@@ -135,6 +135,14 @@ fn build_macos_bundle(home: &Path, name: &str, bundle_id: &str) -> Result<PathBu
     if !binary.exists() {
         fs::copy(test_app_path(), &binary).map_err(|error| error.to_string())?;
     }
+    let registered = Command::new("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
+        .arg("-f")
+        .arg(&app_dir)
+        .status()
+        .map_err(|error| format!("Could not run lsregister. {error}"))?;
+    if !registered.success() {
+        return Err(format!("lsregister exited with {registered}."));
+    }
     Ok(binary)
 }
 
@@ -151,7 +159,7 @@ pub fn report_folder() -> PathBuf {
 pub fn allocate_home() -> Result<PathBuf, String> {
     let home = tempfile::Builder::new()
         .prefix("n-")
-        .tempdir_in("/tmp")
+        .tempdir_in("/Users/Shared")
         .map_err(|error| error.to_string())?
         .keep();
     lock(&HOMES).push(home.clone());
@@ -569,6 +577,14 @@ impl Nimble {
             pid,
             _output: output,
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn activate_bench(&mut self, profile_id: &str) -> Result<Value, String> {
+        self.request_with_revision(
+            json!({ "kind": "activate", "profileId": profile_id }),
+            "The configuration changed. Reload the benches before activating.",
+        )
     }
 
     #[cfg(target_os = "macos")]

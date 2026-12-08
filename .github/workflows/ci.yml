@@ -243,6 +243,14 @@ jobs:
             "${{ runner.temp }}/nimble-branch/nimble"
           chmod +x "${{ runner.temp }}/nimble-branch/nimble"
 
+      # On the runner's small display the Dock fills the width, so each test app
+      # that opens changes its height and the space left for windows.
+      - name: Keep the Dock one height
+        if: ${{ inputs.release_id == '' }}
+        run: |
+          defaults write com.apple.dock tilesize -int 32
+          killall Dock
+
       - name: Build the macOS harness and grant runner permissions
         if: ${{ inputs.release_id == '' }}
         shell: bash
