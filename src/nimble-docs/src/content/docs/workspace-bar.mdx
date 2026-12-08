@@ -1,50 +1,103 @@
 ---
 title: Workspace bar
-description: Switch Workspaces and check your Mac from the top of each display.
+description: Try the Workspace bar, switch layouts, check your Mac's readings and make the bar your own on each display.
 ---
 
-import Shot from '../../components/Shot.astro';
+import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
 
-<p class="lead">Your Workspaces sit at the top of each display, with your Mac's readings beside them.</p>
+<p class="lead">Switch projects, rearrange your windows and find out which app is keeping your Mac busy, all from the edge of the screen.</p>
 <p class="only">macOS only</p>
 
-<Shot name="panel-cpu" alt="The Workspace bar with the CPU panel open" />
+## Try it here
 
-## Turn it on
+Choose **2** to switch to Writing and see its windows. Choose **2** again to open the overview, then pick **Zones** to rearrange them. Select a reading to see a real Nimble panel with sample data. The demo changes only this sample desktop.
 
-Select the bar on the **Workspaces** map and turn on **Workspace bar**. To make room for it, choose **Edit look…** and find **Hide the macOS menu bar**. In macOS System Settings, set **Automatically hide and show the menu bar** to **Always**.
+<WorkspaceBarDemo />
 
-## What it shows
+## Turn on the bar
 
-Click a reading to open it.
+1. On the **Workspaces** map, select the bar. When it's off, it appears as a dashed strip.
+2. Turn on **Workspace bar**. Nimble leaves room for the bar when arranging tiled windows.
+3. To let Nimble use the top edge, choose **Edit look…** and find **Hide the macOS menu bar**. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
 
-| Reading | What's inside |
+If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
+
+## Switch and rearrange Workspaces
+
+- Click a Workspace number to switch. Hover over a number to find its name, window count and whether it is already showing on another display.
+- Click the current number or the **+N** overflow button to open the overview. The overview shows thumbnails grouped by display, along with window counts and any assigned shortcut. Select a thumbnail to switch to that Workspace.
+- In the overview, choose **Tiles**, **Accordion** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
+
+### Use the bar from the keyboard
+
+With the suggested window keys installed, `⌥ B` moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app.
+
+You can assign **Choose Workspace layout** in [Keys](/nimble/workspace-shortcuts/) to go straight to the layout choices.
+
+## Open readings and controls
+
+Hover over a reading for a quick look, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it.
+
+| Reading | What you can do |
 | --- | --- |
-| **Workspaces** | Switch Workspaces, or open the overview when more are available |
-| **Front app** | The name of the focused app |
-| **CPU** | Every core, and the apps keeping them busy |
-| **Memory** | What's using it, and how much is left |
-| **Battery** | Time left, the last 12 hours and battery health |
-| **Volume** | Change the volume, mute or choose an output device, where supported |
-| **Clock** | The date, week numbers and a calendar |
-| **AI usage** | What you have left on Claude, Codex, Copilot and Antigravity |
+| **Front app** | See which app has focus. On narrow bars, you may see its icon on its own. |
+| **CPU** | Check the last minute of CPU use, sampled every two seconds, and see load by core and the **Top 10 by CPU**. Choose **Open Activity Monitor** to dig further. |
+| **Memory** | See used and installed memory, pressure, swap, a breakdown of apps, wired, compressed and cached memory, and the last minute of use. Check the **Top 10 by memory** or open Activity Monitor to find the tab collector in the room. |
+| **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
+| **Volume** | Drag the slider, mute or unmute, and choose an available output in the **Sound** panel. Some outputs set their volume on the device itself. |
+| **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months. |
+| **AI usage** | Check remaining usage by provider and limit, see reset times and refresh the readings. |
 
-Click the current Workspace to choose its [layout](/nimble/layouts/). Use the **Move to the Workspace bar** shortcut to reach the bar with your keyboard, then use the arrow keys. The suggested **Keep the display awake** shortcut is `⌥ C`. The battery panel shows when the display is being kept awake.
+### Keep the display awake
 
-## Choose what belongs on each display
+With suggested window keys installed, press `⌥ C` to keep the display awake. A cup appears on the bar, and the **Battery** panel shows how long you've kept it awake. Click the cup or press the shortcut again to stop. Change the binding in [Keys](/nimble/workspace-shortcuts/).
 
-Select a bar on the map. Under **Bar layout**, try **Capsules**, **Centre wing**, **Full bar**, **Left rail** or **Right rail**. Open **Readings on** that display to show, hide or reorder widgets. Put the clock where you'll actually see it.
+### Set up AI usage
 
-Under **Look**, use **Duplicate it** to copy a built-in look. Open **Edit look…** to adjust the preset, including its glass or black theme, text and spacing. You can rename or delete your own presets.
+1. Select the bar on the **Workspaces** map and choose **Edit look…**. Under **AI usage**, choose **Add** for each provider you want to track.
+2. Sign in through Claude Code for Claude, Codex CLI for Codex, GitHub CLI for GitHub Copilot or Antigravity CLI for Antigravity. Nimble uses those existing sign-ins.
+3. Under the display's readings, turn on **AI usage**. Choose **By provider** for each provider's lowest balance, or **Lowest balance** for one ring showing the lowest balance across providers.
+4. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. Claude is checked at most every 10 minutes.
 
-During a Bench run, the notch can show its progress. It shows the current item and the result. If something needs attention, **Details** opens the Bench.
+Open the panel to see usage by limit and reset time where available. A pace warning can show when a limit looks likely to run out before its reset. If a check fails, the last successful reading can show as **Stale**. Use **Refresh** to request a check. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 
-## AI usage
+## See what changed at the notch
 
-In **Edit look…**, enable **AI usage** in the readings on a display. Under **AI usage**, choose **Add** for the providers you use. Nimble uses your existing sign-in from Claude Code, Codex CLI, GitHub CLI for Copilot, or Antigravity CLI.
+### Layout changes
 
-Choose **By provider** to see one reading per provider, or **Lowest balance** for one ring across them. Set a **Check interval** from 1 to 30 minutes. Open the panel to see individual limits, reset times where available and warnings when your current pace may exhaust a limit early. Use **Refresh** to check on demand. See [Privacy](/nimble/privacy/) for when Nimble checks and what it contacts.
+When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Select the bar on the **Workspaces** map, then open **Layout changes**. Use **Show layout changes** to turn notices on or off, and **Stays for** to set how long they stay visible.
 
-## Layout changes
+| Style | What you see |
+| --- | --- |
+| **Drop** | A small tab drops from the notch with the new layout. |
+| **In the bar** | The layout briefly takes the place of the Workspace numbers. |
+| **All three** | Tiles, Accordion and Zones appear together, with the new one marked. |
 
-When a layout changes, the bar briefly shows the new one at the notch, or at the top centre of a display without one. Under **Layout changes**, turn **Show layout changes** off, pick a **Style** (**Drop**, **In the bar** or **All three**) or change how long it **Stays for**.
+### Bench progress
+
+When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash.
+
+## Set up each display
+
+Select a display's bar on the **Workspaces** map. Use **Bar layout** to choose a layout for that display.
+
+| Layout | Where it sits |
+| --- | --- |
+| **Default** | Uses the default capsule layout. |
+| **Capsules** | Puts readings in small groups along the top. |
+| **Centre wing** | Groups the bar around the top centre. |
+| **Full bar** | Runs across the top edge. |
+| **Left rail** or **Right rail** | Puts readings down the side and keeps Workspaces in a tab at the top. |
+
+Open **Readings on** that display to choose what appears. Toggle each reading and use **Up** or **Down** to change its order. Select an individual reading on the map for quick visibility and position controls. Each display has its own choices, so you can keep the laptop bar small and give your external monitor more to say.
+
+### Make a look your own
+
+The active **Look** applies across displays. Choose **Duplicate it** to copy a built-in look, then **Edit look…** to adjust it. You can rename or delete your own presets.
+
+- **Layout** sets the Glass or Black theme, capsule grouping and alignment, rail position and dividers.
+- **Notch and Workspaces** places the Workspace numbers, changes the current Workspace marker and adjusts the notch shape, camera gap and slots.
+- **Glass** adjusts text contrast, blur, tint, saturation, highlights, shadows and panel translucency.
+- **Shape** changes height, corners, gaps, padding and panel radius.
+- **Type** sets the face, size, weight, tracking and number spacing.
+- **Motion** sets speed, bounce and stagger. Choose whether panels open **From capsule** or **Drop**, and toggle **Notch sweep** and **Opening**. macOS **Reduce motion** makes bar animations instant.
