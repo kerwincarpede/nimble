@@ -91,6 +91,18 @@ impl Desktop {
         Ok(Self { conn, root, atoms })
     }
 
+    pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
+        Some(self.conn.get_input_focus().ok()?.reply().ok()?.focus as usize)
+    }
+
+    pub(in crate::workspace) fn focus_cut(
+        &self,
+        window: &(u32, String),
+        app: &AppId,
+    ) -> Result<(), String> {
+        self.focus(window, app)
+    }
+
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
         let supported = self.values(self.root, self.atoms._NET_SUPPORTED, AtomEnum::ATOM)?;
         let required = [

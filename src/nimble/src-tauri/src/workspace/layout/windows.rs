@@ -24,9 +24,10 @@ use windows::{
         },
         UI::WindowsAndMessaging::{
             EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
-            GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-            IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SWP_ASYNCWINDOWPOS,
-            SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, WS_EX_TOOLWINDOW,
+            GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
+            SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
+            SetWindowPos, ShowWindowAsync, SwitchToThisWindow, WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, PCWSTR},
@@ -54,6 +55,28 @@ impl Desktop {
             );
         }
         Ok(Self(previous))
+    }
+
+    pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
+        let window = unsafe { GetForegroundWindow() };
+        (!window.is_invalid()).then_some(window.0 as usize)
+    }
+
+    pub(in crate::workspace) fn focus_cut(
+        &self,
+        (window, pid, title): &(HWND, u32, String),
+        app: &AppId,
+    ) -> Result<(), String> {
+        verify_window(*window, *pid, app, title)?;
+        unsafe {
+            if IsIconic(*window).as_bool() {
+                let _ = ShowWindowAsync(*window, SW_RESTORE);
+            }
+            if !SetForegroundWindow(*window).as_bool() {
+                SwitchToThisWindow(*window, true);
+            }
+        }
+        Ok(())
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {

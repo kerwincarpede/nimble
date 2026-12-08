@@ -231,12 +231,28 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             "[highlight]\nenabled = true\ncolor = \"#ff0000\"\nwidth = {HIGHLIGHT_WIDTH}\nplacement = \"outside\"\n"
         ),
     )?;
-    fs::write(
-        folder.join("leaders.toml"),
-        format!(
-            "[leaders.main]\nname = \"Main\"\nhelpMode = \"always\"\ntrigger = {{ key = \"{LEADER_KEY}\", mode = \"tap\" }}\n\n[leaders.main.keys]\ns = {{ type = \"workspace\", label = \"Test Bench\", profileId = \"{BENCH}\", mode = \"restore\" }}\n"
-        ),
-    )?;
+    let mut leaders = String::new();
+    for (id, name, key, mode) in [
+        ("main", "Tap menu", LEADER_KEY, "tap"),
+        ("hold", "Hold menu", "F10", "hold"),
+        ("shortcut", "Shortcut menu", "Control+Alt+K", "shortcut"),
+    ] {
+        leaders.push_str(&format!(r#"
+[leaders.{id}]
+name = "{name}"
+helpMode = "always"
+trigger = {{ key = "{key}", mode = "{mode}", holdMs = 200 }}
+
+[leaders.{id}.menus]
+p = "More choices"
+"p F2" = "Named key"
+
+[leaders.{id}.keys]
+"p F2 Numpad1" = {{ type = "workspace", label = "Restore Test Bench", profileId = "{BENCH}", mode = "restore" }}
+s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "restore" }}
+"#));
+    }
+    fs::write(folder.join("leaders.toml"), leaders)?;
     #[cfg(target_os = "windows")]
     for folder in ["Roaming", "Local"] {
         fs::create_dir_all(home.join("AppData").join(folder))?;
@@ -323,12 +339,33 @@ pub fn close_everything() -> (Result<(), String>, Vec<String>) {
 
 pub struct TestWindows {
     pid: u32,
+    #[cfg(target_os = "macos")]
     _output: ChildStdout,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    output: BufReader<ChildStdout>,
 }
 
 impl TestWindows {
     pub fn tell(&self, command: &str) -> Result<(), String> {
         tell(self.pid, command)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn field(&mut self, number: usize) -> Result<Value, String> {
+        self.tell(&format!("field {number}"))?;
+        let mut line = String::new();
+        loop {
+            match self.output.read_line(&mut line) {
+                Ok(0) => return Err("The test app closed before reporting its field.".into()),
+                Err(error) => return Err(error.to_string()),
+                Ok(_) => {
+                    if let Some(field) = line.strip_prefix("field ") {
+                        return serde_json::from_str(field).map_err(|error| error.to_string());
+                    }
+                }
+            }
+            line.clear();
+        }
     }
 }
 
@@ -395,7 +432,10 @@ impl Nimble {
         }
         Ok(TestWindows {
             pid,
+            #[cfg(target_os = "macos")]
             _output: output,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            output: BufReader::new(output),
         })
     }
 

@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
 import { keyLabel } from "../app/keys";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
@@ -7,7 +7,7 @@ import { menuKeyOf, keyText } from "./menuKeys";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, type MenuSettings } from "./menuSettings";
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
 import MenuBody, { type MenuView } from "./OverlayStyles";
-import { leaderName, type Activation, type Leader } from "./types";
+import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
 import "./overlay.css";
 
 interface Props {
@@ -16,20 +16,26 @@ interface Props {
   revision?: string;
   initialPath?: string[];
   settings?: MenuSettings;
+  capture?: number;
+  initialError?: string;
+  nativeInput?: NativeMenuInput;
+  consume?: (input: NativeMenuInput) => void;
 }
 
 const FLASH_MS = 140;
 
-export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS }: Props) {
+export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, capture, initialError, nativeInput, consume }: Props) {
   const motion = effectiveMotion(settings.motion);
   const [path, setPath] = useState<string[]>(() => initialPath ?? []);
   const [helpShown, setHelpShown] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(initialError ?? null);
   const [typed, setTyped] = useState(0);
   const [firing, setFiring] = useState<string | null>(null);
-  const [reporting, setReporting] = useState(false);
+  const [reporting, setReporting] = useState(initialError !== undefined);
   const root = useRef<HTMLDivElement>(null);
-  const focus = useCallback(() => root.current?.focus(), []);
+  const focus = useCallback(() => {
+    if (capture === undefined) root.current?.focus();
+  }, [capture]);
 
   const reset = useCallback((nextPath: string[] = []) => {
     setPath(nextPath);
@@ -44,9 +50,10 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const stops = [
       listen<Partial<Activation> | null | undefined>(ACTIVATE_EVENT, (event) => {
         reset(event.payload?.path ?? []);
-        focus();
+        if (event.payload?.capture === undefined) focus();
       }),
-      listen<string>(ERROR_EVENT, (event) => {
+      listen<string | NativeMenuError>(ERROR_EVENT, (event) => {
+        if (typeof event.payload !== "string") return;
         setFeedback(event.payload);
         setReporting(true);
         focus();
@@ -68,8 +75,14 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setFeedback(`Opening ${label}`);
     const send = () => {
       reset();
-      request(revision ? { kind: "run", leaderId: leader.id, keys, revision } : { kind: "run", leaderId: leader.id, keys })
-        .catch((error: unknown) => setFeedback(String(error)));
+      request({
+        kind: "run", leaderId: leader.id, keys,
+        ...(revision ? { revision } : {}),
+        ...(capture === undefined ? {} : { capture }),
+      }).catch((error: unknown) => {
+        setFeedback(String(error));
+        if (capture !== undefined) setReporting(true);
+      });
     };
     if (motion !== "lively") send();
     else setTimeout(send, FLASH_MS);
@@ -79,7 +92,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (reporting) {
       if (key === "Escape" || key === "Backspace") {
         reset();
-        void request({ kind: "dismiss" }).catch(() => {});
+        void request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }).catch(() => {});
       }
       return;
     }
@@ -106,7 +119,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
         break;
       case "cancel":
         reset();
-        void request({ kind: "dismiss" }).catch(() => {});
+        void request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }).catch(() => {});
         break;
       case "run":
         run(next.keys, next.label);
@@ -114,7 +127,21 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     }
   };
 
+  const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
+    if (input.kind === "key") press(input.key);
+    else {
+      const button = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight)?.closest("button");
+      if (button && root.current?.contains(button)) button.click();
+    }
+    consume?.(input);
+  });
+
+  useEffect(() => {
+    if (nativeInput) applyNativeInput(nativeInput);
+  }, [nativeInput]);
+
   const onKey = (event: KeyboardEvent) => {
+    if (capture !== undefined) return;
     event.preventDefault();
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
     if (key) press(key);

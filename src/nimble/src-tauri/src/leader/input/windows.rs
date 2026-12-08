@@ -1,10 +1,24 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
+use std::sync::atomic::Ordering;
 
 use tauri_plugin_global_shortcut::Code;
-use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD,
     KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
@@ -12,14 +26,24 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
     VK_SHIFT,
 };
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    HC_ACTION, KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED,
-    LLKHF_UP, MSG, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_TIMER,
+    CallNextHookEx, CreateWindowExW, DestroyWindow, DispatchMessageW, GA_ROOT, GetAncestor,
+    GetClientRect, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
+    KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP,
+    MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN,
+    WM_XBUTTONUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+    WTS_SESSION_LOGOFF, WindowFromPoint,
 };
+use windows::core::w;
 
 use super::super::hyper::HyperKey;
-use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent};
+use super::desktop::{Capture, Menu, MenuInput};
+use super::{
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
+};
 
 const REPLAY_TAG: usize = 0x4749_4d42;
 const ALTGR_CONTROL_SCAN: u32 = 0x021d;
@@ -31,6 +55,8 @@ struct Hook {
     generation: u64,
     deferred: Option<KBDLLHOOKSTRUCT>,
     altgr_control_swallowed: bool,
+    menu_keys: HashMap<u32, KBDLLHOOKSTRUCT>,
+    menu_clicks: HashMap<(u32, u32), u64>,
 }
 
 thread_local! {
@@ -50,9 +76,64 @@ pub(super) fn start(driver: Driver) {
     });
 }
 
+pub(super) fn capture_menu<R: tauri::Runtime>(
+    input: &NativeInput,
+    overlay: &tauri::WebviewWindow<R>,
+) -> Option<u64> {
+    if !input.windows_applied.menu_ready.load(Ordering::Acquire) {
+        return None;
+    }
+    let window = overlay.hwnd().ok()?.0 as usize;
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_invalid() || foreground.0 as usize == window || !supports_capture(foreground)?
+    {
+        return None;
+    }
+    let foreground = foreground.0 as usize;
+    (window != 0).then(|| {
+        input
+            .desktop_menu
+            .open(window, Capture::Active { foreground })
+    })
+}
+
+fn supports_capture(window: HWND) -> Option<bool> {
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        if pid == std::process::id() {
+            return Some(true);
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let elevated = process_elevated(process);
+        let _ = CloseHandle(process);
+        Some(!elevated? || process_elevated(GetCurrentProcess())?)
+    }
+}
+
+fn process_elevated(process: HANDLE) -> Option<bool> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut length = 0;
+        let result = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut length,
+        );
+        let _ = CloseHandle(token);
+        result.ok()?;
+        Some(elevation.TokenIsElevated != 0)
+    }
+}
+
 fn run(driver: &Driver) -> windows::core::Result<()> {
     HOOK.with_borrow_mut(|slot| *slot = Some(Hook::new(driver.clone())));
     unsafe {
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let module = GetModuleHandleW(None)?;
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), Some(HINSTANCE(module.0)), 0)?;
         let timer = SetTimer(None, 0, 8, None);
@@ -61,6 +142,26 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
             let _ = UnhookWindowsHookEx(hook);
             return Err(error);
         }
+        let mouse = SetWindowsHookExW(
+            WH_MOUSE_LL,
+            Some(mouse_callback),
+            Some(HINSTANCE(module.0)),
+            0,
+        )
+        .ok();
+        let session_window = SessionWindow::new(HINSTANCE(module.0));
+        #[cfg(feature = "desktop-tests")]
+        driver.input.windows_applied.session_window.store(
+            session_window
+                .as_ref()
+                .map_or(0, |window| window.0.0 as usize),
+            Ordering::Release,
+        );
+        driver
+            .input
+            .windows_applied
+            .menu_ready
+            .store(mouse.is_some(), Ordering::Release);
         driver.capability(true, None);
         let mut msg = MSG::default();
         let result = loop {
@@ -83,6 +184,18 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 DispatchMessageW(&msg);
             }
         };
+        driver
+            .input
+            .windows_applied
+            .menu_ready
+            .store(false, Ordering::Release);
+        if let Some(menu) = driver.input.desktop_menu.current() {
+            driver.close_menu(menu.id);
+        }
+        drop(session_window);
+        if let Some(mouse) = mouse {
+            let _ = UnhookWindowsHookEx(mouse);
+        }
         let releases = HOOK.with_borrow_mut(|slot| {
             slot.take()
                 .map(|mut hook| hook.hyper.cancel())
@@ -96,6 +209,92 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
         }
         result
     }
+}
+
+struct SessionWindow(HWND);
+
+impl SessionWindow {
+    fn new(module: HINSTANCE) -> Option<Self> {
+        let window = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(module),
+                None,
+            )
+        }
+        .ok()?;
+        let owned = Self(window);
+        unsafe {
+            if !SetWindowSubclass(window, Some(session_notification), 1, 0).as_bool() {
+                return None;
+            }
+            let _ = WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+        }
+        Some(owned)
+    }
+}
+
+impl Drop for SessionWindow {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = WTSUnRegisterSessionNotification(self.0);
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn session_notification(
+    window: HWND,
+    message: u32,
+    parameter: WPARAM,
+    details: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    if message == WM_WTSSESSION_CHANGE
+        && matches!(
+            parameter.0 as u32,
+            WTS_SESSION_LOCK | WTS_SESSION_LOGOFF | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT
+        )
+    {
+        HOOK.with_borrow_mut(|slot| {
+            if let Some(hook) = slot.as_mut() {
+                hook.menu_keys.clear();
+                hook.menu_clicks.clear();
+                if let Some(menu) = hook.driver.input.desktop_menu.current() {
+                    hook.driver.close_menu(menu.id);
+                }
+            }
+        });
+    }
+    unsafe { DefSubclassProc(window, message, parameter, details) }
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+    let window = input.windows_applied.session_window.load(Ordering::Acquire);
+    if window == 0 {
+        return Err("The Windows session notification window is unavailable.".into());
+    }
+    unsafe {
+        PostMessageW(
+            Some(HWND(window as *mut _)),
+            WM_WTSSESSION_CHANGE,
+            WPARAM(WTS_SESSION_LOCK as usize),
+            LPARAM(0),
+        )
+    }
+    .map_err(|error| error.to_string())
 }
 
 fn code(key: u32) -> Option<Code> {
@@ -182,13 +381,18 @@ fn menu_key_state(
 }
 
 fn typed(event: KBDLLHOOKSTRUCT) -> Option<char> {
+    typed_with(
+        event,
+        |key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0,
+    )
+}
+
+fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<char> {
     let mut buffer = [0_u16; 8];
     let count = unsafe {
-        let state = menu_key_state(
-            event.vkCode,
-            |key| GetAsyncKeyState(i32::from(key.0)) < 0,
-            |key| GetKeyState(i32::from(key.0)) & 1 != 0,
-        )?;
+        let state = menu_key_state(event.vkCode, is_down, |key| {
+            GetKeyState(i32::from(key.0)) & 1 != 0
+        })?;
         let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
         let layout = GetKeyboardLayout(thread);
         ToUnicodeEx(
@@ -201,6 +405,49 @@ fn typed(event: KBDLLHOOKSTRUCT) -> Option<char> {
         )
     };
     typed_char(&buffer, count)
+}
+
+fn menu_key(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<String> {
+    let extended = event.flags.contains(LLKHF_EXTENDED);
+    let key = match event.vkCode {
+        0x08 => "Backspace",
+        0x09 => "Tab",
+        0x0d if extended => "NumpadEnter",
+        0x0d => "Enter",
+        0x1b => "Escape",
+        0x20 => "Space",
+        0x21 if extended => "PageUp",
+        0x22 if extended => "PageDown",
+        0x23 if extended => "End",
+        0x24 if extended => "Home",
+        0x25 if extended => "ArrowLeft",
+        0x26 if extended => "ArrowUp",
+        0x27 if extended => "ArrowRight",
+        0x28 if extended => "ArrowDown",
+        0x2d if extended => "Insert",
+        0x2e if extended => "Delete",
+        0x60..=0x69 => return Some(format!("Numpad{}", event.vkCode - 0x60)),
+        0x6a => "NumpadMultiply",
+        0x6b => "NumpadAdd",
+        0x6d => "NumpadSubtract",
+        0x6e => "NumpadDecimal",
+        0x6f => "NumpadDivide",
+        0x70..=0x87 => return Some(format!("F{}", event.vkCode - 0x6f)),
+        0x92 => "NumpadEqual",
+        0x21 => "Numpad9",
+        0x22 => "Numpad3",
+        0x23 => "Numpad1",
+        0x24 => "Numpad7",
+        0x25 => "Numpad4",
+        0x26 => "Numpad8",
+        0x27 => "Numpad6",
+        0x28 => "Numpad2",
+        0x0c => "Numpad5",
+        0x2d => "Numpad0",
+        0x2e => "NumpadDecimal",
+        _ => return typed_with(event, is_down).map(|key| key.to_string()),
+    };
+    Some(key.into())
 }
 
 fn key_is_down(encoded: u32) -> bool {
@@ -380,6 +627,8 @@ impl Hook {
             generation: 0,
             deferred: None,
             altgr_control_swallowed: false,
+            menu_keys: HashMap::new(),
+            menu_clicks: HashMap::new(),
         }
     }
 
@@ -411,6 +660,7 @@ impl Hook {
             self.hyper.swallowed.clear();
             self.altgr_control_swallowed = false;
         }
+        self.active_menu();
         self.driver.tick(&mut self.gate);
         (version, releases)
     }
@@ -431,6 +681,117 @@ impl Hook {
         self.altgr_control_swallowed
     }
 
+    fn active_menu(&self) -> Option<Menu> {
+        let menu = self.driver.input.desktop_menu.current()?;
+        let Capture::Active { foreground } = menu.capture else {
+            return None;
+        };
+        if (unsafe { GetForegroundWindow() }).0 as usize != foreground {
+            self.driver.close_menu(menu.id);
+            return None;
+        }
+        Some(menu)
+    }
+
+    fn mouse(&mut self, message: u32, details: MSLLHOOKSTRUCT) -> bool {
+        let (button, down) = match message {
+            WM_LBUTTONDOWN => (WM_LBUTTONDOWN, true),
+            WM_LBUTTONUP => (WM_LBUTTONDOWN, false),
+            WM_RBUTTONDOWN => (WM_RBUTTONDOWN, true),
+            WM_RBUTTONUP => (WM_RBUTTONDOWN, false),
+            WM_MBUTTONDOWN => (WM_MBUTTONDOWN, true),
+            WM_MBUTTONUP => (WM_MBUTTONDOWN, false),
+            WM_XBUTTONDOWN => (WM_XBUTTONDOWN, true),
+            WM_XBUTTONUP => (WM_XBUTTONDOWN, false),
+            _ => return false,
+        };
+        let button = (
+            button,
+            if button == WM_XBUTTONDOWN {
+                details.mouseData >> 16
+            } else {
+                0
+            },
+        );
+        let menu = self.active_menu();
+        if !down {
+            let Some(held) = self.menu_clicks.remove(&button) else {
+                return false;
+            };
+            if let Some(menu) = menu.filter(|menu| menu.id == held && button.0 == WM_LBUTTONDOWN)
+                && let Some((x, y)) = menu_point(menu, details.pt)
+            {
+                (self.driver.menu_input)(menu.id, MenuInput::Click { x, y });
+            }
+            return true;
+        }
+        if let Some(menu) = menu {
+            if menu_point(menu, details.pt).is_some() {
+                self.menu_clicks.insert(button, menu.id);
+                return true;
+            }
+            self.driver.close_menu(menu.id);
+        }
+        false
+    }
+
+    fn menu_event(&mut self, event: KBDLLHOOKSTRUCT) -> Option<Output> {
+        let key = encoded(event);
+        let down = !event.flags.contains(LLKHF_UP);
+        if !down && self.menu_keys.remove(&key).is_some() {
+            return Some(Output::Consume(Vec::new()));
+        }
+        if down && self.menu_keys.contains_key(&key) {
+            return Some(Output::Consume(Vec::new()));
+        }
+        let menu = self.active_menu()?;
+        if self.gate.swallowed.contains(&key) {
+            return None;
+        }
+        if !down {
+            return Some(Output::Native(Decision::Pass, None));
+        }
+        let is_down = |key: VIRTUAL_KEY| {
+            (unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+                || self.menu_keys.values().any(|event| {
+                    event.vkCode == u32::from(key.0)
+                        || matches!(
+                            (key, event.vkCode),
+                            (VK_SHIFT, 0xa0 | 0xa1)
+                                | (VK_CONTROL, 0xa2 | 0xa3)
+                                | (VK_MENU, 0xa4 | 0xa5)
+                        )
+                })
+        };
+        let alt_tab =
+            event.vkCode == 0x09 && is_down(VK_MENU) && !(is_down(VK_RMENU) && is_down(VK_CONTROL));
+        if alt_tab || matches!(event.vkCode, 0x5b | 0x5c) {
+            self.driver.close_menu(menu.id);
+            let mut modifiers = Vec::new();
+            self.menu_keys.retain(|_, press| {
+                if matches!(press.vkCode, 0xa0..=0xa5) {
+                    modifiers.push(*press);
+                    false
+                } else {
+                    true
+                }
+            });
+            modifiers.sort_by_key(|press| press.time);
+            if modifiers.is_empty() {
+                return Some(Output::Native(Decision::Pass, None));
+            }
+            modifiers.push(event);
+            return Some(Output::Consume(modifiers.into_iter().map(input).collect()));
+        }
+        if event.vkCode == u32::from(VK_ESCAPE.0) {
+            self.driver.close_menu(menu.id);
+        } else if let Some(key) = menu_key(event, is_down) {
+            (self.driver.menu_input)(menu.id, MenuInput::Key { key });
+        }
+        self.menu_keys.insert(key, event);
+        Some(Output::Consume(Vec::new()))
+    }
+
     fn event(&mut self, event: KBDLLHOOKSTRUCT, is_down: impl Fn(u32) -> bool) -> Output {
         let down = !event.flags.contains(LLKHF_UP);
         let key = encoded(event);
@@ -439,6 +800,9 @@ impl Hook {
                 self.hyper.swallowed.remove(&key);
             }
             return Output::Consume(Vec::new());
+        }
+        if let Some(result) = self.menu_event(event) {
+            return result;
         }
         if !down {
             self.hyper.chords.retain(|press| encoded(*press) != key);
@@ -533,6 +897,40 @@ impl Hook {
     }
 }
 
+fn menu_point(menu: Menu, mut point: POINT) -> Option<(f64, f64)> {
+    let window = HWND(menu.window as *mut _);
+    let mut client = RECT::default();
+    unsafe {
+        let hit = WindowFromPoint(point);
+        if hit.is_invalid() || GetAncestor(hit, GA_ROOT) != window {
+            return None;
+        }
+        GetClientRect(window, &mut client).ok()?;
+        if !ScreenToClient(window, &mut point).as_bool() {
+            return None;
+        }
+    }
+    (point.x >= 0 && point.y >= 0 && point.x < client.right && point.y < client.bottom).then(|| {
+        (
+            f64::from(point.x) / f64::from(client.right),
+            f64::from(point.y) / f64::from(client.bottom),
+        )
+    })
+}
+
+unsafe extern "system" fn mouse_callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
+    if action == HC_ACTION as i32 {
+        let event = unsafe { *(details.0 as *const MSLLHOOKSTRUCT) };
+        if HOOK.with_borrow_mut(|slot| {
+            slot.as_mut()
+                .is_some_and(|hook| hook.mouse(message.0 as u32, event))
+        }) {
+            return LRESULT(1);
+        }
+    }
+    unsafe { CallNextHookEx(None, action, message, details) }
+}
+
 fn accepts(event: &KBDLLHOOKSTRUCT) -> bool {
     event.dwExtraInfo != REPLAY_TAG
         && (cfg!(feature = "simulated-keys") || !event.flags.contains(LLKHF_INJECTED))
@@ -542,14 +940,18 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const KBDLLHOOKSTRUCT) };
         let down = !event.flags.contains(LLKHF_UP);
-        if event.dwExtraInfo != REPLAY_TAG && event.scanCode == ALTGR_CONTROL_SCAN {
+        let menu_open = HOOK.with_borrow(|slot| {
+            slot.as_ref()
+                .is_some_and(|hook| hook.driver.input.has_desktop_menu())
+        });
+        if !menu_open && event.dwExtraInfo != REPLAY_TAG && event.scanCode == ALTGR_CONTROL_SCAN {
             if HOOK.with_borrow_mut(|slot| {
                 slot.as_mut()
                     .is_some_and(|hook| hook.altgr_control(down, key_is_down))
             }) {
                 return LRESULT(1);
             }
-        } else if accepts(&event) {
+        } else if accepts(&event) || (menu_open && event.dwExtraInfo != REPLAY_TAG) {
             let (_, releases) =
                 HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::sync).unwrap_or_default());
             release_chords(&releases);
@@ -612,6 +1014,10 @@ mod tests {
             }),
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
         });
         hook.sync();
         (hook, receive)

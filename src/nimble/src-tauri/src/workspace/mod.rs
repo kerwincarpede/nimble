@@ -1138,6 +1138,28 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn focus_cut_app(app: &AppHandle, target: &AppId, foreground: usize) {
+    let Ok(desktop) = layout::Desktop::open(app) else {
+        return;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while desktop.foreground() == Some(foreground) {
+        if let Ok(windows) = desktop.windows(target)
+            && let Some(window) = windows.first()
+        {
+            if desktop.foreground() == Some(foreground) {
+                let _ = desktop.focus_cut(&window.handle, target);
+            }
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(layout::POLL);
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn check_apps(apps: &[AppId]) -> Vec<bool> {
     apps::check(apps)

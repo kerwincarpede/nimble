@@ -5,8 +5,9 @@ use x11rb::{
     connection::Connection,
     protocol::{
         xproto::{
-            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat,
-            KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MapState, Window,
+            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
+            ConnectionExt as _, EventMask, ImageFormat, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+            MOTION_NOTIFY_EVENT, MapState, Window,
         },
         xtest::ConnectionExt as _,
     },
@@ -171,10 +172,74 @@ impl System {
         Ok(())
     }
 
+    pub fn client_point(&self, title: &str, x: i32, y: i32) -> Result<(i32, i32), String> {
+        let at = self
+            .conn
+            .translate_coordinates(self.require(title)?, self.root, x as i16, y as i16)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        Ok((i32::from(at.dst_x), i32::from(at.dst_y)))
+    }
+
+    pub fn client_fraction(&self, title: &str, x: f64, y: f64) -> Result<(i32, i32), String> {
+        let size = self
+            .conn
+            .get_geometry(self.require(title)?)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        self.client_point(
+            title,
+            (x * f64::from(size.width)) as i32,
+            (y * f64::from(size.height)) as i32,
+        )
+    }
+
+    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        self.conn
+            .xtest_fake_input(
+                MOTION_NOTIFY_EVENT,
+                0,
+                CURRENT_TIME,
+                self.root,
+                x as i16,
+                y as i16,
+                0,
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        for kind in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
+            self.conn
+                .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        Ok(())
+    }
+
     pub fn tap(&self, key: &str) -> Result<(), String> {
+        self.key(key, true)?;
+        self.key(key, false)
+    }
+
+    pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
         let symbol = match key {
+            "F2" => 0xffbf,
             "F9" => 0xffc6,
-            "S" => u32::from(b's'),
+            "F10" => 0xffc7,
+            "Escape" => 0xff1b,
+            "Backspace" => 0xff08,
+            "Tab" => 0xff09,
+            "Alt" => 0xffe9,
+            "Control" => 0xffe3,
+            "Numpad1" => 0xffb1,
+            letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => {
+                u32::from(letter.as_bytes()[0].to_ascii_lowercase())
+            }
             _ => return Err(format!("The desktop tests cannot press {key}.")),
         };
         let setup = self.conn.setup();
@@ -189,16 +254,19 @@ impl System {
             .keysyms
             .chunks(usize::from(mapping.keysyms_per_keycode.max(1)))
             .zip(first..=setup.max_keycode)
-            .find_map(|(symbols, code)| (symbols.first() == Some(&symbol)).then_some(code))
+            .find_map(|(symbols, code)| symbols.contains(&symbol).then_some(code))
             .ok_or_else(|| format!("The keyboard has no {key} key."))?;
-        for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
-            self.conn
-                .xtest_fake_input(kind, code, CURRENT_TIME, self.root, 0, 0, 0)
-                .map_err(text)?
-                .check()
-                .map_err(text)?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+        let kind = if down {
+            KEY_PRESS_EVENT
+        } else {
+            KEY_RELEASE_EVENT
+        };
+        self.conn
+            .xtest_fake_input(kind, code, CURRENT_TIME, self.root, 0, 0, 0)
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
     }
 

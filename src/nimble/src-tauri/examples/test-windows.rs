@@ -7,6 +7,13 @@ use tao::{
     window::{Fullscreen, Window, WindowBuilder},
 };
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[path = "test_support/text_fields.rs"]
+mod text_fields;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use text_fields::TextFields;
+
 const WIDTH: f64 = 400.0;
 const HEIGHT: f64 = 280.0;
 const COLUMNS: usize = 2;
@@ -17,6 +24,8 @@ enum Command {
     Minimise(usize),
     Restore(usize),
     Fullscreen(usize, bool),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    ReadField(usize),
     Quit,
 }
 
@@ -34,6 +43,8 @@ fn parse(line: &str) -> Option<Command> {
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "restore" => number().map(Command::Restore),
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        "field" => number().map(Command::ReadField),
         "fullscreen" => {
             let index = number()?;
             let on = match parts.next()? {
@@ -81,6 +92,9 @@ fn main() {
         .map(|index| Some(build_window(&events, &prefix, index)))
         .collect();
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut fields = TextFields::new(windows.iter().flatten());
+
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -101,7 +115,10 @@ fn main() {
         match event {
             Event::UserEvent(Command::Open) => {
                 let index = windows.len();
-                windows.push(Some(build_window(target, &prefix, index)));
+                let window = build_window(target, &prefix, index);
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                fields.add(&window);
+                windows.push(Some(window));
             }
             Event::UserEvent(Command::Close(index)) => {
                 if let Some(slot) = windows.get_mut(index) {
@@ -121,6 +138,12 @@ fn main() {
             Event::UserEvent(Command::Fullscreen(index, on)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+                }
+            }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            Event::UserEvent(Command::ReadField(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    fields.report(window);
                 }
             }
             Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,

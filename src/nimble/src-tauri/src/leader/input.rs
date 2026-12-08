@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod desktop;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
@@ -65,6 +67,8 @@ struct Rules {
 pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    desktop_menu: Arc<desktop::DesktopMenu>,
     #[cfg(target_os = "macos")]
     macos_waker: Arc<Mutex<Option<macos::RunLoopWaker>>>,
     #[cfg(target_os = "linux")]
@@ -91,6 +95,9 @@ struct X11Status {
 #[cfg(target_os = "windows")]
 #[derive(Default)]
 struct WindowsApplied {
+    menu_ready: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "desktop-tests")]
+    session_window: std::sync::atomic::AtomicUsize,
     version: Mutex<u64>,
     changed: std::sync::Condvar,
 }
@@ -238,7 +245,71 @@ impl NativeInput {
         Ok(())
     }
 
+    pub(super) fn capture_menu<R: tauri::Runtime>(
+        &self,
+        overlay: &tauri::WebviewWindow<R>,
+    ) -> Option<u64> {
+        if !self.capability().available {
+            return None;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            windows::capture_menu(self, overlay)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            (session() == Session::X11)
+                .then(|| x11::capture_menu(self, overlay))
+                .flatten()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = overlay;
+            None
+        }
+    }
+
+    pub(super) fn capture_active(&self, id: u64) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.current().is_some_and(|menu| {
+                menu.id == id && matches!(menu.capture, desktop::Capture::Active { .. })
+            })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = id;
+            false
+        }
+    }
+
+    #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+    pub(crate) fn simulate_session_lock(&self) -> Result<(), String> {
+        windows::simulate_session_lock(self)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(super) fn desktop_foreground(&self) -> Option<usize> {
+        match self.desktop_menu.current()?.capture {
+            desktop::Capture::Active { foreground } => Some(foreground),
+            _ => None,
+        }
+    }
+
+    pub(super) fn has_desktop_menu(&self) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.current().is_some()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        false
+    }
+
     pub(super) fn menu(&self, open: bool) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if !open {
+            self.desktop_menu.clear();
+        }
         {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
@@ -262,11 +333,22 @@ struct Driver {
     activate: Arc<dyn Fn(Vec<String>, u64, bool) + Send + Sync>,
     choose: Arc<dyn Fn(Vec<String>, String, u64) + Send + Sync>,
     notify: Arc<dyn Fn() + Send + Sync>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    menu_input: Arc<dyn Fn(u64, desktop::MenuInput) + Send + Sync>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    menu_close: Arc<dyn Fn(u64) + Send + Sync>,
     #[cfg(target_os = "macos")]
     secure_input: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
 impl Driver {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn close_menu(&self, id: u64) {
+        if self.input.desktop_menu.close(id) {
+            (self.menu_close)(id);
+        }
+    }
+
     fn capability(&self, available: bool, error: Option<String>) {
         let next = Capability { available, error };
         let changed = {
@@ -362,10 +444,47 @@ pub fn start(app: &AppHandle) {
     let on_activate = app.clone();
     let on_change = app.clone();
     let on_choose = app.clone();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let on_menu_input = app.clone();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let on_menu_close = app.clone();
     #[cfg(target_os = "macos")]
     let on_secure = app.clone();
     let driver = Driver {
         input,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        menu_input: Arc::new(move |id, event| {
+            let app = on_menu_input.clone();
+            let _ = on_menu_input.run_on_main_thread(move || {
+                let input = &app.state::<LeaderState>().native;
+                if input.capture_active(id)
+                    && let Some(overlay) = app.get_webview_window(super::OVERLAY)
+                {
+                    let _ = overlay.emit(
+                        super::NATIVE_INPUT_EVENT,
+                        serde_json::json!({
+                            "capture": id,
+                            "input": event,
+                        }),
+                    );
+                }
+            });
+        }),
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        menu_close: Arc::new(move |id| {
+            let app = on_menu_close.clone();
+            let _ = on_menu_close.run_on_main_thread(move || {
+                if app
+                    .state::<LeaderState>()
+                    .native
+                    .desktop_menu
+                    .current()
+                    .is_some_and(|menu| menu.id == id && menu.capture == desktop::Capture::Closing)
+                {
+                    super::dismiss(&app);
+                }
+            });
+        }),
         activate: Arc::new(move |path, generation, held| {
             let app = on_activate.clone();
             let _ = on_activate
@@ -1105,6 +1224,10 @@ mod tests {
                 })
             },
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             #[cfg(target_os = "macos")]
             secure_input: Arc::new(|_| {}),
         };
@@ -1145,6 +1268,10 @@ mod tests {
                     })
                 },
                 notify: Arc::new(|| {}),
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                menu_input: Arc::new(|_, _| {}),
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                menu_close: Arc::new(|_| {}),
                 secure_input: Arc::new(|_| {}),
             };
             let mut hold = trigger(TriggerMode::Hold);
@@ -1229,6 +1356,10 @@ mod tests {
                 Arc::new(move |path, _, _| lock(&activated).push(path))
             },
             choose: Arc::new(|_, _, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             notify: {
                 let notifications = notifications.clone();
                 Arc::new(move || {
@@ -1586,6 +1717,10 @@ mod tests {
             },
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             #[cfg(target_os = "macos")]
             secure_input: Arc::new(|_| {}),
         };

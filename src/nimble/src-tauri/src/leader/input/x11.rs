@@ -1,37 +1,94 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tauri_plugin_global_shortcut::Code;
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
+use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask};
 use x11rb::protocol::xkb::{
     BoolCtrl, ConnectionExt as _, EventType, Group, ID, KeySymMap, KeyType, MapPart, NameDetail,
     PerClientFlag, SelectEventsAux,
 };
 use x11rb::protocol::xproto::{
     Allow, ConnectionExt, GrabMode, GrabStatus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask,
-    KeyPressEvent, ModMask, Window,
+    KeyPressEvent, MapState, ModMask, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::super::hyper::HyperKey;
+use super::desktop::{Capture, Menu, MenuInput};
 use super::{
-    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, X11Status, lock,
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
+    X11Status, lock,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub(super) fn start(driver: Driver) {
+    observe_session_lock(driver.clone());
     std::thread::spawn(move || {
         if let Err(error) = run(&driver) {
+            if let Some(menu) = driver.input.desktop_menu.current() {
+                driver.close_menu(menu.id);
+            }
             driver.capability(
                 false,
                 Some(format!("X11 key capture is unavailable. {error}")),
             );
         }
     });
+}
+
+thread_local! {
+    static LOCK_SUBSCRIPTIONS: std::cell::RefCell<Vec<gio::SignalSubscription>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn observe_session_lock(driver: Driver) {
+    gio::bus_get(
+        gio::BusType::Session,
+        gio::Cancellable::NONE,
+        move |connection| {
+            let Ok(connection) = connection else {
+                return;
+            };
+            for service in ["org.freedesktop.ScreenSaver", "org.gnome.ScreenSaver"] {
+                let driver = driver.clone();
+                let subscription = connection.subscribe_to_signal(
+                    Some(service),
+                    Some(service),
+                    Some("ActiveChanged"),
+                    None,
+                    None,
+                    gio::DBusSignalFlags::NONE,
+                    move |signal| {
+                        if signal.parameters.get::<(bool,)>() == Some((true,))
+                            && let Some(menu) = driver.input.desktop_menu.current()
+                        {
+                            driver.close_menu(menu.id);
+                        }
+                    },
+                );
+                LOCK_SUBSCRIPTIONS
+                    .with_borrow_mut(|subscriptions| subscriptions.push(subscription));
+            }
+        },
+    );
+}
+
+pub(super) fn capture_menu<R: tauri::Runtime>(
+    input: &NativeInput,
+    overlay: &tauri::WebviewWindow<R>,
+) -> Option<u64> {
+    let window = match overlay.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => handle.window as usize,
+        RawWindowHandle::Xcb(handle) => handle.window.get() as usize,
+        _ => return None,
+    };
+    let id = input.desktop_menu.open(window, Capture::Pending);
+    input.desktop_menu.wait(id).then_some(id)
 }
 
 const KEYS: &[(u32, Code)] = &[
@@ -210,6 +267,58 @@ fn keysym_char(symbol: u32) -> Option<char> {
     char::from_u32(unsafe { gdk_keyval_to_unicode(symbol) }).filter(|c| !c.is_control())
 }
 
+fn numpad_key(symbol: u32) -> Option<String> {
+    Some(
+        match symbol {
+            0xffb0..=0xffb9 => return Some(format!("Numpad{}", symbol - 0xffb0)),
+            0xff9e => "Numpad0",
+            0xff9c => "Numpad1",
+            0xff99 => "Numpad2",
+            0xff9b => "Numpad3",
+            0xff96 => "Numpad4",
+            0xff9d => "Numpad5",
+            0xff98 => "Numpad6",
+            0xff95 => "Numpad7",
+            0xff97 => "Numpad8",
+            0xff9a => "Numpad9",
+            0xff9f | 0xffac | 0xffae => "NumpadDecimal",
+            0xffab => "NumpadAdd",
+            0xffad => "NumpadSubtract",
+            0xffaa => "NumpadMultiply",
+            0xffaf => "NumpadDivide",
+            0xff8d => "NumpadEnter",
+            0xffbd => "NumpadEqual",
+            _ => return None,
+        }
+        .into(),
+    )
+}
+
+fn named_menu_key(symbol: u32) -> Option<String> {
+    Some(
+        match symbol {
+            0xffbe..=0xffd5 => return Some(format!("F{}", symbol - 0xffbd)),
+            0xff08 => "Backspace",
+            0xff09 | 0xfe20 => "Tab",
+            0xff0d => "Enter",
+            0xff1b => "Escape",
+            0x20 => "Space",
+            0xff50 => "Home",
+            0xff51 => "ArrowLeft",
+            0xff52 => "ArrowUp",
+            0xff53 => "ArrowRight",
+            0xff54 => "ArrowDown",
+            0xff55 => "PageUp",
+            0xff56 => "PageDown",
+            0xff57 => "End",
+            0xff63 => "Insert",
+            0xffff => "Delete",
+            _ => return None,
+        }
+        .into(),
+    )
+}
+
 struct Keyboard {
     connection: RustConnection,
     root: Window,
@@ -346,6 +455,35 @@ impl Keyboard {
         let trigger_mods = self.modifier_masks.get(&trigger).copied().unwrap_or(0);
         let state = u16::from(event.state) & !(trigger_mods & !u16::from(self.lock_mask));
         keysym(self.symbols.get(&event.detail)?, &self.types, state).and_then(keysym_char)
+    }
+
+    fn is_desktop_shortcut(&self, event: KeyPressEvent) -> bool {
+        let Some(map) = self.symbols.get(&event.detail) else {
+            return false;
+        };
+        if map
+            .syms
+            .iter()
+            .any(|symbol| matches!(*symbol, 0xffeb | 0xffec))
+        {
+            return true;
+        }
+        map.syms.contains(&0xff09)
+            && [0xffe9, 0xffea].into_iter().any(|symbol| {
+                self.key_for_symbol(symbol)
+                    .and_then(|key| self.modifier_masks.get(&key))
+                    .is_some_and(|mask| u16::from(event.state) & mask != 0)
+            })
+    }
+
+    fn menu_key(&self, event: KeyPressEvent) -> Option<String> {
+        let map = self.symbols.get(&event.detail)?;
+        if let Some(key) = map.syms.iter().find_map(|&symbol| numpad_key(symbol)) {
+            return Some(key);
+        }
+        let state = u16::from(event.state) & !u16::from(ModMask::LOCK);
+        let symbol = keysym(map, &self.types, state)?;
+        named_menu_key(symbol).or_else(|| keysym_char(symbol).map(|key| key.to_string()))
     }
 
     fn restore_xkb_state(&self, state: XkbLockState) -> Result<()> {
@@ -856,8 +994,214 @@ fn take_consumed(gate: &mut InputGate, trigger: u8) -> Vec<u8> {
     muted
 }
 
+const MENU_IDLE: Duration = Duration::from_secs(30);
+
+fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
+    let version = keyboard.connection.xinput_xi_query_version(2, 1)?.reply()?;
+    Ok((version.major_version, version.minor_version) >= (2, 1))
+}
+
+fn watch_pointer(keyboard: &Keyboard, enabled: bool) -> Result<()> {
+    let events = if enabled {
+        XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION
+    } else {
+        XIEventMask::default()
+    };
+    keyboard
+        .connection
+        .xinput_xi_select_events(
+            keyboard.root,
+            &[EventMask {
+                deviceid: u16::from(Device::ALL_MASTER),
+                mask: vec![events],
+            }],
+        )?
+        .check()?;
+    Ok(())
+}
+
+struct MenuGrab {
+    menu: Menu,
+    pressed: BTreeSet<u8>,
+    preheld: BTreeSet<u8>,
+    locks: XkbLockState,
+    activity: Instant,
+}
+
+enum MenuKeyResult {
+    Continue,
+    Dismiss,
+    DesktopShortcut(Edge),
+}
+
+impl MenuGrab {
+    fn start(keyboard: &Keyboard, driver: &Driver, mut menu: Menu) -> Result<Option<Self>> {
+        let conn = &keyboard.connection;
+        let foreground = conn.get_input_focus()?.reply()?.focus as usize;
+        if watch_pointer(keyboard, true).is_err() {
+            driver.input.desktop_menu.reject(menu.id);
+            return Ok(None);
+        }
+        if keyboard.take_keyboard(CURRENT_TIME).is_err() {
+            watch_pointer(keyboard, false)?;
+            driver.input.desktop_menu.reject(menu.id);
+            return Ok(None);
+        }
+        let keys = conn.query_keymap()?.reply()?.keys;
+        let preheld = (0..=255_u8)
+            .filter(|&key| keys[usize::from(key / 8)] & (1 << (key % 8)) != 0)
+            .collect();
+        let state = conn.xkb_get_state(u16::from(ID::USE_CORE_KBD))?.reply()?;
+        if !driver.input.desktop_menu.activate(menu.id, foreground) {
+            conn.ungrab_keyboard(CURRENT_TIME)?.check()?;
+            watch_pointer(keyboard, false)?;
+            return Ok(None);
+        }
+        menu.capture = Capture::Active { foreground };
+        Ok(Some(Self {
+            menu,
+            pressed: BTreeSet::new(),
+            preheld,
+            locks: XkbLockState {
+                mods: u16::from(state.locked_mods) as u8,
+                group: u8::from(state.locked_group),
+            },
+            activity: Instant::now(),
+        }))
+    }
+
+    fn key(
+        &mut self,
+        keyboard: &Keyboard,
+        driver: &Driver,
+        event: KeyPressEvent,
+        down: bool,
+    ) -> MenuKeyResult {
+        if event.response_type & 0x80 != 0 {
+            return MenuKeyResult::Continue;
+        }
+        self.activity = Instant::now();
+        if !down {
+            self.pressed.remove(&event.detail);
+            if self.preheld.remove(&event.detail)
+                && let Capture::Active { foreground } = self.menu.capture
+                && foreground > 1
+            {
+                let _ = keyboard.connection.send_event(
+                    true,
+                    foreground as Window,
+                    x11rb::protocol::xproto::EventMask::KEY_RELEASE,
+                    KeyPressEvent {
+                        event: foreground as Window,
+                        child: 0,
+                        ..event
+                    },
+                );
+            }
+            return MenuKeyResult::Continue;
+        }
+        if self.preheld.contains(&event.detail) || !self.pressed.insert(event.detail) {
+            return MenuKeyResult::Continue;
+        }
+        if keyboard.is_desktop_shortcut(event) {
+            return MenuKeyResult::DesktopShortcut(Edge {
+                key: event.detail,
+                down,
+            });
+        }
+        match keyboard.menu_key(event).as_deref() {
+            Some("Escape") => MenuKeyResult::Dismiss,
+            Some(key) => {
+                (driver.menu_input)(self.menu.id, MenuInput::Key { key: key.into() });
+                MenuKeyResult::Continue
+            }
+            None => MenuKeyResult::Continue,
+        }
+    }
+
+    fn pointer_is_inside(&self, keyboard: &Keyboard) -> Result<bool> {
+        let conn = &keyboard.connection;
+        let overlay = self.menu.window as Window;
+        let pointer = conn.query_pointer(keyboard.root)?.reply()?;
+        if !pointer.same_screen {
+            return Ok(false);
+        }
+        let geometry = conn.get_geometry(overlay)?.reply()?;
+        let relative = conn
+            .translate_coordinates(keyboard.root, overlay, pointer.root_x, pointer.root_y)?
+            .reply()?;
+        Ok(
+            conn.get_window_attributes(overlay)?.reply()?.map_state == MapState::VIEWABLE
+                && relative.dst_x >= 0
+                && relative.dst_y >= 0
+                && (relative.dst_x as u16) < geometry.width
+                && (relative.dst_y as u16) < geometry.height,
+        )
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.activity) >= MENU_IDLE
+    }
+
+    fn focus_changed(&self, keyboard: &Keyboard) -> Result<bool> {
+        let Capture::Active { foreground } = self.menu.capture else {
+            return Ok(true);
+        };
+        Ok(keyboard.connection.get_input_focus()?.reply()?.focus as usize != foreground)
+    }
+
+    fn release(
+        mut self,
+        keyboard: &Keyboard,
+        grabbed: &[u8],
+        hyper: Option<u8>,
+        shell: Option<Edge>,
+        queue: &mut EventQueue,
+    ) -> Result<()> {
+        watch_pointer(keyboard, false)?;
+        if let Some(edge) = shell {
+            self.pressed
+                .retain(|key| *key != edge.key && !keyboard.modifier_masks.contains_key(key));
+            let muted: Vec<_> = self.pressed.into_iter().collect();
+            if let Some(key) = hyper {
+                keyboard.ungrab_hyper(key)?;
+            }
+            let result = keyboard.finish_hold(grabbed, &muted, self.locks, Some(edge), queue);
+            if let Some(key) = hyper {
+                keyboard.grab_hyper(key)?;
+            }
+            return result;
+        }
+        let conn = &keyboard.connection;
+        conn.grab_server()?.check()?;
+        let result = (|| {
+            let mut buffered = BufferedKeys::default();
+            keyboard.collect_grabbed(&[], queue, &mut buffered)?;
+            for edge in buffered.edges {
+                if edge.down {
+                    if !self.preheld.contains(&edge.key) {
+                        self.pressed.insert(edge.key);
+                    }
+                } else {
+                    self.pressed.remove(&edge.key);
+                }
+            }
+            for key in self.pressed {
+                let edge = Edge { key, down: false };
+                queue.resets.push((keyboard.fake(key, false)?, edge));
+            }
+            keyboard.restore_xkb_state(self.locks)?;
+            conn.ungrab_keyboard(CURRENT_TIME)?.check()?;
+            Ok(())
+        })();
+        conn.ungrab_server()?.check()?;
+        result
+    }
+}
+
 fn run(driver: &Driver) -> Result<()> {
     let mut keyboard = Keyboard::new()?;
+    let pointer_available = pointer_capture_supported(&keyboard).unwrap_or(false);
     let mut grabbed = Vec::new();
     let mut gate = InputGate::default();
     let mut original: Option<(u8, XkbLockState)> = None;
@@ -866,7 +1210,31 @@ fn run(driver: &Driver) -> Result<()> {
     let mut capture: Option<HyperCapture> = None;
     let mut version = None;
     let mut queue = EventQueue::default();
+    let mut menu_grab: Option<MenuGrab> = None;
     loop {
+        let requested = driver.input.desktop_menu.current();
+        if menu_grab.as_ref().is_some_and(|grab| {
+            !requested.is_some_and(|menu| {
+                menu.id == grab.menu.id && matches!(menu.capture, Capture::Active { .. })
+            })
+        }) && let Some(grab) = menu_grab.take()
+        {
+            grab.release(&keyboard, &grabbed, installed_hyper, None, &mut queue)?;
+        }
+        if let Some(menu) = requested.filter(|menu| menu.capture == Capture::Pending) {
+            if let Some((first, initial_state)) = original.take() {
+                let muted = take_consumed(&mut gate, first);
+                keyboard.finish_hold(&grabbed, &muted, initial_state, None, &mut queue)?;
+            }
+            if let Some(mut capture) = capture.take() {
+                keyboard.replay_hyper(driver, &mut capture, None, &grabbed, &mut queue)?;
+            }
+            if pointer_available {
+                menu_grab = MenuGrab::start(&keyboard, driver, menu)?;
+            } else {
+                driver.input.desktop_menu.reject(menu.id);
+            }
+        }
         let generation = lock(&driver.input.rules).cancelled;
         if capture
             .as_ref()
@@ -877,6 +1245,32 @@ fn run(driver: &Driver) -> Result<()> {
         }
         while let Some((event, sequence)) = queue.next(&keyboard.connection)? {
             let (event, down) = match event {
+                Event::XinputRawMotion(_) if menu_grab.is_some() => {
+                    if let Some(grab) = &mut menu_grab {
+                        grab.activity = Instant::now();
+                    }
+                    continue;
+                }
+                Event::XinputRawButtonPress(event) if menu_grab.is_some() => {
+                    if let Some(grab) = &mut menu_grab {
+                        grab.activity = Instant::now();
+                        if !matches!(event.detail, 4..=7)
+                            && !grab.pointer_is_inside(&keyboard).unwrap_or(false)
+                        {
+                            driver.close_menu(grab.menu.id);
+                            if let Some(grab) = menu_grab.take() {
+                                grab.release(
+                                    &keyboard,
+                                    &grabbed,
+                                    installed_hyper,
+                                    None,
+                                    &mut queue,
+                                )?;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 Event::KeyPress(event) => (event, true),
                 Event::KeyRelease(event) => (event, false),
                 Event::MappingNotify(_) | Event::XkbMapNotify(_) => {
@@ -902,6 +1296,18 @@ fn run(driver: &Driver) -> Result<()> {
                     down,
                 },
             ) {
+                continue;
+            }
+            if let Some(grab) = &mut menu_grab {
+                let shell = match grab.key(&keyboard, driver, event, down) {
+                    MenuKeyResult::Continue => continue,
+                    MenuKeyResult::Dismiss => None,
+                    MenuKeyResult::DesktopShortcut(edge) => Some(edge),
+                };
+                driver.close_menu(grab.menu.id);
+                if let Some(grab) = menu_grab.take() {
+                    grab.release(&keyboard, &grabbed, installed_hyper, shell, &mut queue)?;
+                }
                 continue;
             }
             if event.response_type & 0x80 == 0 && original.is_none() {
@@ -1034,6 +1440,14 @@ fn run(driver: &Driver) -> Result<()> {
             }
             keyboard.connection.flush()?;
             driver.open(response.open, generation);
+        }
+        if let Some(grab) = &mut menu_grab {
+            if grab.expired(Instant::now()) || grab.focus_changed(&keyboard)? {
+                driver.close_menu(grab.menu.id);
+                if let Some(grab) = menu_grab.take() {
+                    grab.release(&keyboard, &grabbed, installed_hyper, None, &mut queue)?;
+                }
+            }
         }
         let (path, generation) = driver.expire(&mut gate);
         if let Some((key, initial_state)) =
@@ -1893,6 +2307,10 @@ mod tests {
             activate: Arc::new(|_, _, _| {}),
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
         };
         driver.input.set_hyper(Some(runtime));
         let caps = keyboard.hyper_key(runtime.key).unwrap();

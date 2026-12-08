@@ -152,6 +152,8 @@ The command builds the app, gives Nimble a throwaway home folder and closes ever
 - **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
 - **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring, compares 90 interleaved switches with real windows, and captures the bar, Overview panel, zone preview and highlight on both builds. The screenshots use test builds; the timings use normal builds. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 
+On Windows and X11 the leader cases use native text fields to check that the menu leaves focus in the current app and that text still reaches it after dismissal. The Windows case simulates the session lock notification so the desktop stays signed in.
+
 The Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `fullscreen <n> on|off` or `quit`.
 
 Two Cargo features make the test build:

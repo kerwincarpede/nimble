@@ -26,6 +26,8 @@ use model::{Leader, LeaderConfig, LeaderTrigger, MenuItem};
 pub const OVERLAY: &str = "overlay";
 pub const ACTIVATE_EVENT: &str = "leader://activate";
 pub const TRIGGER_STATUS_EVENT: &str = "leader://trigger-status";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const NATIVE_INPUT_EVENT: &str = "leader://native-input";
 pub const ERROR_EVENT: &str = "leader://error";
 pub const ACTIVATE_ARG: &str = "--leader";
 
@@ -34,6 +36,8 @@ struct Activation {
     leader: Leader,
     revision: String,
     path: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capture: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +55,7 @@ impl Snapshot {
             leader: leader.clone(),
             revision: self.revision.clone(),
             path: rest.to_vec(),
+            capture: None,
         })
     }
 
@@ -152,7 +157,11 @@ fn within_grace(reported: Option<Instant>, now: Instant) -> bool {
 }
 
 pub fn on_blur<R: Runtime>(app: &AppHandle<R>) {
-    let reported = *lock(&app.state::<LeaderState>().reported);
+    let state = app.state::<LeaderState>();
+    if state.native.has_desktop_menu() {
+        return;
+    }
+    let reported = *lock(&state.reported);
     if !within_grace(reported, Instant::now()) {
         dismiss(app);
     }
@@ -308,8 +317,11 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
                 show_error(&app, &error);
             }
         });
-    } else if cfg!(target_os = "macos") {
-        present_menu_with_hold(app, live, &path, true);
+    } else if matches!(
+        input::session(),
+        input::Session::Macos | input::Session::Windows | input::Session::X11
+    ) {
+        present_menu_with_hold(app, live, &path, cfg!(target_os = "macos"));
     }
 }
 
@@ -325,6 +337,15 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
         }
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let focus = match action.targets.for_platform(Platform::current()) {
+        crate::runtime::action::Target::App { app: target, .. } if close_menu => app
+            .state::<LeaderState>()
+            .native
+            .desktop_foreground()
+            .map(|foreground| (target.clone(), foreground)),
+        _ => None,
+    };
     if close_menu {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || dismiss_and_wait(&handle))
@@ -358,6 +379,13 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
     }
     match runtime::run_stored(action).await {
         Ok(outcome) => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if let Some((target, foreground)) = focus {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    crate::workspace::focus_cut_app(&handle, &target, foreground);
+                });
+            }
             if let Some(error) = command_failure(&outcome) {
                 show_error(app, &error);
             }
@@ -425,6 +453,19 @@ fn present_menu_with_hold<R: Runtime>(
     path: &[String],
     held: bool,
 ) {
+    if matches!(
+        input::session(),
+        input::Session::Windows | input::Session::X11
+    ) {
+        let handle = app.clone();
+        let path = path.to_vec();
+        let _ = app.run_on_main_thread(move || present_menu_now(&handle, live, &path, held));
+    } else {
+        present_menu_now(app, live, path, held);
+    }
+}
+
+fn present_menu_now<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String], held: bool) {
     if let Some(item) = live.shortcut_item(path) {
         if let Some(run) = app.state::<LeaderState>().shortcut_runner.get() {
             run(item);
@@ -432,7 +473,7 @@ fn present_menu_with_hold<R: Runtime>(
         return;
     }
     if let Some(overlay) = app.get_webview_window(OVERLAY)
-        && let Some(activation) = live.opening(path)
+        && let Some(mut activation) = live.opening(path)
     {
         let state = app.state::<LeaderState>();
         *lock(&state.reported) = None;
@@ -441,21 +482,35 @@ fn present_menu_with_hold<R: Runtime>(
         } else {
             state.native.menu(true);
         }
+        activation.capture = state.native.capture_menu(&overlay);
+        if activation
+            .capture
+            .is_some_and(|id| !state.native.capture_active(id))
+        {
+            return;
+        }
+        let non_activating = activation.capture.is_some();
         crate::highlight::report_leader(app, true);
         let _ = overlay.emit(ACTIVATE_EVENT, activation);
         panel::reveal(&overlay, false);
-        present(&overlay);
+        present(&overlay, non_activating);
     }
 }
 
 #[cfg(target_os = "linux")]
 static PRESENTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn present<R: Runtime>(overlay: &WebviewWindow<R>) {
+fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
     let app = overlay.app_handle().clone();
     #[cfg(target_os = "linux")]
     {
-        let _ = overlay.set_focusable(true);
+        use gtk::prelude::GtkWindowExt;
+        let _ = overlay.set_focusable(!non_activating);
+        if input::session() == input::Session::X11
+            && let Ok(window) = overlay.gtk_window()
+        {
+            window.set_focus_on_map(!non_activating);
+        }
         let first = !PRESENTED.swap(true, std::sync::atomic::Ordering::SeqCst);
         if !first {
             menu::place(&app, overlay);
@@ -470,15 +525,26 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>) {
             );
             if shown {
                 menu::place(&app, &window);
-                let _ = window.set_focus();
+                if !non_activating && !app.state::<LeaderState>().native.has_desktop_menu() {
+                    let _ = window.set_focus();
+                }
             }
         });
     }
     #[cfg(not(target_os = "linux"))]
     {
+        #[cfg(target_os = "windows")]
+        let _ = overlay.set_focusable(!non_activating);
         menu::place(&app, overlay);
+        #[cfg(target_os = "windows")]
+        if non_activating {
+            if !panel::show_non_activating(overlay) {
+                dismiss(&app);
+            }
+            return;
+        }
         let _ = overlay.show();
-        if !panel::is_panel() {
+        if !non_activating && !panel::is_panel() {
             let _ = overlay.set_focus();
         }
     }
@@ -498,10 +564,17 @@ pub fn wait_for(ready: impl Fn() -> bool, limit: Duration, every: Duration) -> b
 }
 
 pub fn dismiss<R: Runtime>(app: &AppHandle<R>) {
-    app.state::<LeaderState>().native.menu(false);
+    let state = app.state::<LeaderState>();
+    state.native.menu(false);
+    if matches!(
+        input::session(),
+        input::Session::Windows | input::Session::X11
+    ) {
+        *lock(&state.reported) = None;
+    }
     crate::highlight::report_leader(app, false);
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
-        let _ = overlay.hide();
+        panel::hide(&overlay);
     }
     #[cfg(target_os = "macos")]
     if !panel::is_panel() {
@@ -528,6 +601,11 @@ fn dismiss_and_wait<R: Runtime>(app: &AppHandle<R>) {
         );
     }
     std::thread::sleep(CLOSE_SETTLE);
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+pub(crate) fn simulate_session_lock(app: &AppHandle) -> Result<(), String> {
+    app.state::<LeaderState>().native.simulate_session_lock()
 }
 
 pub fn start(app: &AppHandle) {
@@ -858,10 +936,35 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
             Duration::from_millis(500),
             Duration::from_millis(10),
         );
+        if matches!(
+            input::session(),
+            input::Session::Windows | input::Session::X11
+        ) {
+            let _ = app.run_on_main_thread(move || {
+                let state = overlay.app_handle().state::<LeaderState>();
+                *lock(&state.reported) = Some(Instant::now());
+                state.native.menu(true);
+                let capture = state.native.capture_menu(&overlay);
+                if capture.is_some_and(|id| !state.native.capture_active(id)) {
+                    return;
+                }
+                if let Some(capture) = capture {
+                    let _ = overlay.emit(
+                        ERROR_EVENT,
+                        json!({ "message": message, "capture": capture }),
+                    );
+                } else {
+                    let _ = overlay.emit(ERROR_EVENT, &message);
+                }
+                crate::highlight::report_leader(overlay.app_handle(), true);
+                present(&overlay, capture.is_some());
+            });
+            return;
+        }
         *lock(&app.state::<LeaderState>().reported) = Some(Instant::now());
         let _ = overlay.emit(ERROR_EVENT, &message);
         panel::reveal(&overlay, true);
-        present(&overlay);
+        present(&overlay, false);
         std::thread::sleep(REPORT_GRACE);
         let still_reporting = lock(&app.state::<LeaderState>().reported).is_some();
         if still_reporting
@@ -922,8 +1025,11 @@ pub enum LeaderRequest {
         leader_id: String,
         keys: Vec<String>,
         revision: Option<String>,
+        capture: Option<u64>,
     },
-    Dismiss,
+    Dismiss {
+        capture: Option<u64>,
+    },
     Reveal,
     Activate,
     Open {
@@ -1089,6 +1195,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             leader_id,
             keys,
             revision,
+            capture,
         } => {
             let live = if leader_id == workspace_layer::ID {
                 let handle = app.clone();
@@ -1100,11 +1207,16 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             } else {
                 fresh(&app).await?
             };
+            if capture.is_some_and(|id| !app.state::<LeaderState>().native.capture_active(id)) {
+                return Err("The leader menu has closed.".into());
+            }
             let item = live.find_item(&leader_id, &keys, revision.as_deref())?;
             run_item(&app, item, true).await
         }
-        LeaderRequest::Dismiss => {
-            dismiss(&app);
+        LeaderRequest::Dismiss { capture } => {
+            if capture.is_none_or(|id| app.state::<LeaderState>().native.capture_active(id)) {
+                dismiss(&app);
+            }
             Ok(Value::Null)
         }
         LeaderRequest::Reveal => {
@@ -1416,7 +1528,7 @@ mod tests {
         }))
         .unwrap();
         assert!(
-            matches!(request, LeaderRequest::Run { leader_id, keys, revision } if leader_id == "leader-2" && keys == ["o", "b"] && revision.as_deref() == Some("rev-1"))
+            matches!(request, LeaderRequest::Run { leader_id, keys, revision, .. } if leader_id == "leader-2" && keys == ["o", "b"] && revision.as_deref() == Some("rev-1"))
         );
         let unrevised: LeaderRequest =
             serde_json::from_value(json!({ "kind": "run", "leaderId": "a", "keys": [] })).unwrap();
