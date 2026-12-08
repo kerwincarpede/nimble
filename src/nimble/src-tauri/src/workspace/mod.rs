@@ -7,6 +7,12 @@ mod late;
 #[cfg(test)]
 mod late_tests;
 mod layout;
+#[cfg(target_os = "linux")]
+pub(crate) use layout::leader::remember_leader_window;
+#[cfg(target_os = "windows")]
+pub(crate) use layout::leader::remember_windows_foreground;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) use layout::leader::{LeaderAppWindows, leader_front_window};
 pub(crate) use layout::{Rect as DisplayWorkArea, same_display_areas};
 #[cfg(target_os = "macos")]
 pub(crate) use layout::{display_uuid, screen_number};

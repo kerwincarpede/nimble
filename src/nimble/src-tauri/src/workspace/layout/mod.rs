@@ -9,6 +9,8 @@ use crate::runtime::action::{AppId, Platform, Target};
 
 use super::{apps, profiles::Profile};
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) mod leader;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

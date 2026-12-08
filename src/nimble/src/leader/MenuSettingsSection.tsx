@@ -175,12 +175,14 @@ export default function MenuSettingsSection() {
           </div>
         </section>
       )}
-      {settings && platform === "macos" && (
+      {settings && (platform !== "linux" || !wayland) && (
         <section className="set-group">
           <div className="set-row">
             <div>
               <b>Hide apps already in front</b>
-              <p>Press an app's key while that app is in front to hide it and go back to the app you used before.</p>
+              <p>{platform === "macos"
+                ? "Press an app's key while that app is in front to hide it and go back to the app you used before."
+                : "Press an app's key while it's in front to minimise its windows. Press it again to restore them."}</p>
             </div>
             <Switch label="Hide apps already in front" checked={settings.toggleApps ?? true} onChange={(toggleApps) => change({ toggleApps })} />
           </div>

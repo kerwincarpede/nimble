@@ -5,7 +5,7 @@ pub mod model;
 pub mod panel;
 pub mod portal;
 pub mod shortcut;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 mod toggle;
 pub mod workspace_layer;
 
@@ -143,6 +143,10 @@ pub struct LeaderState {
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
     reported: Mutex<Option<Instant>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    app_windows: Mutex<crate::workspace::LeaderAppWindows>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    menu_front: Mutex<Option<u64>>,
 }
 
 pub const REPORT_GRACE: Duration = Duration::from_millis(1000);
@@ -325,6 +329,12 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
         }
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let previous_front = if close_menu {
+        lock(&app.state::<LeaderState>().menu_front).take()
+    } else {
+        None
+    };
     if close_menu {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || dismiss_and_wait(&handle))
@@ -353,6 +363,30 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
             }
         })?;
         if outcome == DeskOutcome::Done {
+            return Ok(json!(RunOutcome::HandedOff));
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if let Some(target) = toggle::app_of(&action, Platform::current()) {
+        let target = target.clone();
+        let handle = app.clone();
+        let hide = menu::settings(app).toggle_apps;
+        let reused = tauri::async_runtime::spawn_blocking(move || {
+            lock(&handle.state::<LeaderState>().app_windows).run(
+                &handle,
+                &target,
+                previous_front,
+                hide,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .inspect_err(|error| {
+            if close_menu {
+                show_error(app, error);
+            }
+        })?;
+        if reused {
             return Ok(json!(RunOutcome::HandedOff));
         }
     }
@@ -435,6 +469,10 @@ fn present_menu_with_hold<R: Runtime>(
         && let Some(activation) = live.opening(path)
     {
         let state = app.state::<LeaderState>();
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if !state.native.menu_is_open() {
+            *lock(&state.menu_front) = crate::workspace::leader_front_window();
+        }
         *lock(&state.reported) = None;
         if held {
             state.native.open_held_menu();
@@ -498,7 +536,10 @@ pub fn wait_for(ready: impl Fn() -> bool, limit: Duration, every: Duration) -> b
 }
 
 pub fn dismiss<R: Runtime>(app: &AppHandle<R>) {
-    app.state::<LeaderState>().native.menu(false);
+    let state = app.state::<LeaderState>();
+    state.native.menu(false);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    lock(&state.menu_front).take();
     crate::highlight::report_leader(app, false);
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
         let _ = overlay.hide();

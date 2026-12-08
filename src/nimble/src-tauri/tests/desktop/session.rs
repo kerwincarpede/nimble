@@ -30,6 +30,12 @@ pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const HOLD_LEADER_KEY: &str = "F10";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const OTHER_APP: &str = "Other test app";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const LAUNCHED_APP: &str = "Test app opened by Leader Cut";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 
@@ -231,11 +237,41 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             "[highlight]\nenabled = true\ncolor = \"#ff0000\"\nwidth = {HIGHLIGHT_WIDTH}\nplacement = \"outside\"\n"
         ),
     )?;
+    let mut targets = json!({ "windows": { "type": "unavailable" }, "macos": { "type": "unavailable" }, "linux": { "type": "unavailable" } });
+    targets[std::env::consts::OS] = json!({ "type": "app", "app": test_app_id() });
+    let app_cut = json!({ "type": "action", "action": {
+        "label": "Test app", "targets": targets,
+    }});
+    let cut_with_arguments = json!({ "type": "action", "action": {
+        "label": "Test app with arguments", "targets": {
+            "windows": { "type": "app", "app": test_app_id(), "args": ["2"] },
+            "macos": { "type": "unavailable" }, "linux": { "type": "unavailable" },
+        },
+    }});
+    let mut keys = json!({ "a": app_cut });
+    if cfg!(target_os = "windows") {
+        keys["b"] = cut_with_arguments;
+    }
+    let leaders = json!({
+        "leaders": {
+            "main": {
+                "name": "Main", "helpMode": "always",
+                "trigger": { "key": LEADER_KEY, "mode": "tap" },
+                "keys": {
+                    "a": app_cut,
+                    "s": { "type": "workspace", "label": "Test Bench", "profileId": BENCH, "mode": "restore" },
+                },
+            },
+            "held": {
+                "name": "Held", "helpMode": "never",
+                "trigger": { "key": HOLD_LEADER_KEY, "mode": "hold", "holdMs": 600 },
+                "keys": keys,
+            },
+        },
+    });
     fs::write(
         folder.join("leaders.toml"),
-        format!(
-            "[leaders.main]\nname = \"Main\"\nhelpMode = \"always\"\ntrigger = {{ key = \"{LEADER_KEY}\", mode = \"tap\" }}\n\n[leaders.main.keys]\ns = {{ type = \"workspace\", label = \"Test Bench\", profileId = \"{BENCH}\", mode = \"restore\" }}\n"
-        ),
+        toml::to_string(&leaders).map_err(std::io::Error::other)?,
     )?;
     #[cfg(target_os = "windows")]
     for folder in ["Roaming", "Local"] {
@@ -354,6 +390,7 @@ impl Nimble {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command.env(test_build::PROBE_VAR, "1");
+        command.env("NIMBLE_TEST_WINDOW_PREFIX", LAUNCHED_APP);
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
@@ -397,6 +434,42 @@ impl Nimble {
             pid,
             _output: output,
         })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn open_other_app(&self, system: &System) -> Result<TestWindows, String> {
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let binary = self.home.join("other-test-app.exe");
+            fs::copy(test_app_path(), &binary).map_err(|error| error.to_string())?;
+            Command::new(binary)
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", "GIO_LAUNCHED_DESKTOP_FILE_PID=$$ exec \"$0\" 1"])
+                .arg(test_app_path())
+                .env(
+                    "GIO_LAUNCHED_DESKTOP_FILE",
+                    self.home.join("applications/other-test-app.desktop"),
+                );
+            command
+        };
+        command.env("NIMBLE_TEST_WINDOW_PREFIX", OTHER_APP);
+        isolate(&mut command, &self.home);
+        let (pid, output) = start("The other test app", command)?;
+        let title = format!("{OTHER_APP} 1");
+        wait_until("the other test app opens", || system.shown(&title))?;
+        Ok(TestWindows {
+            pid,
+            _output: output,
+        })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn leader(&mut self, request: Value) -> Result<Value, String> {
+        self.request(&json!({ "probe": "leaderRequest", "request": request }))
     }
 
     pub fn request(&mut self, request: &Value) -> Result<Value, String> {

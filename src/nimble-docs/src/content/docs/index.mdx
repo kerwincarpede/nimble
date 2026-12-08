@@ -53,6 +53,8 @@ On macOS, open **Leader Cuts → Workspace shortcuts** to see those same keys on
 
 While Nimble manages windows on macOS, a Leader Cut for an app with a window on another Workspace switches to that Workspace and focuses the app’s window. If **Hide apps already in front** is on, pressing the same shortcut again hides the app only if its window is visible and focused.
 
+On Windows and X11, a Leader Cut brings the app's last used window forward, switching to its virtual desktop if needed. If the app has no open window, the cut opens it. Cuts with a folder also open the app, as do cuts with arguments on Windows. To minimise all of an app's windows when it's already in front, turn on **Hide apps already in front** in **Settings → Leader menu**. Press the same shortcut again to restore the windows the cut minimised.
+
 To change the Workspace key, choose **Edit Workspace key** (the gear) beside **Workspace shortcuts**, then pick Option, Control or Command. **Disabled** stops your Workspace keys and added actions without losing them. Window keys, command keys from `tiling.toml` and shortcuts that use other modifiers keep working. **Restore Workspace defaults…** goes back to Option and restores the suggested keys where they are free. It keeps your other keys and does not take a key from another shortcut. Nimble saves your changes as you make them. If **Save changes automatically** is off, choose **Save Workspace shortcuts**.
 
 A Workspace row can set its own layout:

@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use std::mem::size_of;
 
 use tauri_plugin_global_shortcut::Code;
-use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD,
     KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
@@ -13,9 +14,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    HC_ACTION, KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED,
-    LLKHF_UP, MSG, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_TIMER,
+    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetMessageW,
+    GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_TIMER,
 };
 
 use super::super::hyper::HyperKey;
@@ -61,6 +63,16 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
             let _ = UnhookWindowsHookEx(hook);
             return Err(error);
         }
+        let foreground = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(foreground_changed),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+        crate::workspace::remember_windows_foreground(GetForegroundWindow());
         driver.capability(true, None);
         let mut msg = MSG::default();
         let result = loop {
@@ -89,6 +101,9 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 .unwrap_or_default()
         });
         release_chords(&releases);
+        if !foreground.is_invalid() {
+            let _ = UnhookWinEvent(foreground);
+        }
         let _ = KillTimer(None, timer);
         let _ = UnhookWindowsHookEx(hook);
         if result.is_ok() {
@@ -96,6 +111,18 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
         }
         result
     }
+}
+
+unsafe extern "system" fn foreground_changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    crate::workspace::remember_windows_foreground(window);
 }
 
 fn code(key: u32) -> Option<Code> {

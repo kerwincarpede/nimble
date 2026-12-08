@@ -19,6 +19,10 @@ x11rb::atom_manager! {
     Atoms: AtomCookies {
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_CLOSE_WINDOW,
+        _NET_CURRENT_DESKTOP,
+        _NET_NUMBER_OF_DESKTOPS,
+        _NET_WM_DESKTOP,
         _NET_FRAME_EXTENTS,
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_NAME,
@@ -146,22 +150,11 @@ impl System {
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {
-        let message = ClientMessageEvent::new(
-            32,
+        self.message(
             self.require(title)?,
             self.atoms._NET_ACTIVE_WINDOW,
             [2, CURRENT_TIME, 0, 0, 0],
-        );
-        self.conn
-            .send_event(
-                false,
-                self.root,
-                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                message,
-            )
-            .map_err(text)?
-            .check()
-            .map_err(text)?;
+        )?;
         wait_until(&format!("{title} has focus"), || {
             Ok(self.focused()? == title)
         })
@@ -171,9 +164,11 @@ impl System {
         Ok(())
     }
 
-    pub fn tap(&self, key: &str) -> Result<(), String> {
+    fn key_code(&self, key: &str) -> Result<u8, String> {
         let symbol = match key {
             "F9" => 0xffc6,
+            "F10" => 0xffc7,
+            "A" => u32::from(b'a'),
             "S" => u32::from(b's'),
             _ => return Err(format!("The desktop tests cannot press {key}.")),
         };
@@ -185,21 +180,120 @@ impl System {
             .map_err(text)?
             .reply()
             .map_err(text)?;
-        let code = mapping
+        mapping
             .keysyms
             .chunks(usize::from(mapping.keysyms_per_keycode.max(1)))
             .zip(first..=setup.max_keycode)
             .find_map(|(symbols, code)| (symbols.first() == Some(&symbol)).then_some(code))
-            .ok_or_else(|| format!("The keyboard has no {key} key."))?;
-        for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
-            self.conn
-                .xtest_fake_input(kind, code, CURRENT_TIME, self.root, 0, 0, 0)
-                .map_err(text)?
-                .check()
-                .map_err(text)?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+            .ok_or_else(|| format!("The keyboard has no {key} key."))
+    }
+
+    fn key_event(&self, code: u8, pressed: bool) -> Result<(), String> {
+        let kind = if pressed {
+            KEY_PRESS_EVENT
+        } else {
+            KEY_RELEASE_EVENT
+        };
+        self.conn
+            .xtest_fake_input(kind, code, CURRENT_TIME, self.root, 0, 0, 0)
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn tap(&self, key: &str) -> Result<(), String> {
+        let code = self.key_code(key)?;
+        self.key_event(code, true)?;
+        self.key_event(code, false)
+    }
+
+    pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {
+        let leader = self.key_code(leader)?;
+        self.key_event(leader, true)?;
+        let result = self.tap(cut);
+        result.and(self.key_event(leader, false))
+    }
+
+    fn message(&self, window: Window, kind: u32, data: [u32; 5]) -> Result<(), String> {
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                ClientMessageEvent::new(32, window, kind, data),
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
+    pub fn close(&self, title: &str) -> Result<(), String> {
+        if let Some(window) = self.find(title) {
+            self.message(
+                window,
+                self.atoms._NET_CLOSE_WINDOW,
+                [CURRENT_TIME, 2, 0, 0, 0],
+            )?;
+        }
+        wait_until(&format!("{title} closes"), || {
+            Ok(self.find(title).is_none())
+        })
+    }
+
+    fn current_desktop(&self) -> Result<u32, String> {
+        self.values(
+            self.root,
+            self.atoms._NET_CURRENT_DESKTOP,
+            AtomEnum::CARDINAL,
+        )
+        .first()
+        .copied()
+        .ok_or_else(|| "X11 did not report its current desktop.".into())
+    }
+
+    fn switch_desktop(&self, index: u32) -> Result<(), String> {
+        if self.current_desktop()? == index {
+            return Ok(());
+        }
+        self.message(
+            self.root,
+            self.atoms._NET_CURRENT_DESKTOP,
+            [index, CURRENT_TIME, 0, 0, 0],
+        )?;
+        wait_until("the X11 virtual desktop changes", || {
+            Ok(self.current_desktop()? == index)
+        })
+    }
+
+    pub fn virtual_desktop(&self, original_window: &str) -> Result<VirtualDesktop<'_>, String> {
+        let original = self.current_desktop()?;
+        let count = self.values(
+            self.root,
+            self.atoms._NET_NUMBER_OF_DESKTOPS,
+            AtomEnum::CARDINAL,
+        );
+        if count.first().is_none_or(|count| *count < 2) {
+            return Err("The X11 window manager needs at least two virtual desktops.".into());
+        }
+        if !self.is_on_current_desktop(original_window)? {
+            return Err(format!("{original_window} is off the original desktop."));
+        }
+        self.switch_desktop(u32::from(original == 0))?;
+        Ok(VirtualDesktop {
+            system: self,
+            original,
+        })
+    }
+
+    pub fn is_on_current_desktop(&self, title: &str) -> Result<bool, String> {
+        let desktop = self.values(
+            self.require(title)?,
+            self.atoms._NET_WM_DESKTOP,
+            AtomEnum::CARDINAL,
+        );
+        Ok(desktop.first() == Some(&self.current_desktop()?))
     }
 
     pub fn capture(&self) -> Result<Image, String> {
@@ -233,5 +327,29 @@ impl System {
                 .flat_map(|[blue, green, red, _]| [*red, *green, *blue])
                 .collect(),
         })
+    }
+}
+
+pub struct VirtualDesktop<'a> {
+    system: &'a System,
+    original: u32,
+}
+
+impl VirtualDesktop<'_> {
+    pub fn return_to_original(&mut self, other_window: &str) -> Result<(), String> {
+        if !self.system.is_on_current_desktop(other_window)? {
+            return Err(format!("{other_window} is off the second desktop."));
+        }
+        self.system.switch_desktop(self.original)
+    }
+
+    pub fn finish(self) -> Result<(), String> {
+        self.system.switch_desktop(self.original)
+    }
+}
+
+impl Drop for VirtualDesktop<'_> {
+    fn drop(&mut self) {
+        let _ = self.system.switch_desktop(self.original);
     }
 }

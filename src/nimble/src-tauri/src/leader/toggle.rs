@@ -3,12 +3,15 @@ use crate::runtime::action::{Action, AppId, Platform, Target};
 pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
     match action.targets.for_platform(platform) {
         Target::App {
-            app, folder: None, ..
-        } => Some(app),
+            app,
+            folder: None,
+            args,
+        } if platform != Platform::Windows || args.is_empty() => Some(app),
         _ => None,
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub fn same_bundle(left: &str, right: &str) -> bool {
     let (left, right) = (left.trim(), right.trim());
     !left.is_empty() && left.eq_ignore_ascii_case(right)
@@ -73,6 +76,40 @@ mod tests {
             path: "/tmp".into(),
         });
         assert_eq!(app_of(&folder, Platform::Macos), None);
+    }
+
+    #[test]
+    fn opens_folders_and_windows_app_arguments_without_reusing_a_window() {
+        let app = AppId::Exe {
+            path: "Browser.exe".into(),
+        };
+        let mut cut = action(Target::Unavailable);
+        cut.targets.windows = Target::App {
+            app: app.clone(),
+            folder: None,
+            args: Vec::new(),
+        };
+        assert_eq!(app_of(&cut, Platform::Windows), Some(&app));
+        cut.targets.windows = Target::App {
+            app: app.clone(),
+            folder: None,
+            args: vec!["--profile=Work".into()],
+        };
+        assert_eq!(app_of(&cut, Platform::Windows), None);
+        cut.targets.windows = Target::App {
+            app,
+            folder: Some("C:\\Work".into()),
+            args: Vec::new(),
+        };
+        assert_eq!(app_of(&cut, Platform::Windows), None);
+        cut.targets.linux = Target::App {
+            app: AppId::DesktopId {
+                id: "example-editor".into(),
+            },
+            folder: Some("/tmp".into()),
+            args: Vec::new(),
+        };
+        assert_eq!(app_of(&cut, Platform::Linux), None);
     }
 
     #[test]

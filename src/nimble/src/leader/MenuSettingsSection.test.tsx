@@ -2,13 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { setting } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { HostContext } from "../app/platform";
+import { HostContext, type Host } from "../app/platform";
 import { mockCommands } from "../test/mockCommands";
 import type { LeaderRequest } from "./api";
 import MenuSettingsSection from "./MenuSettingsSection";
 import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
 
-function section({ wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = false }: { wayland?: boolean; saved?: MenuSettings; refuse?: boolean } = {}) {
+function section({ platform = "macos", wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = false }: Partial<Host> & { saved?: MenuSettings; refuse?: boolean } = {}) {
   const calls = mockCommands({
     runtime_request: ({ request }) => {
       if (request.kind === "setSetting") return null;
@@ -24,7 +24,7 @@ function section({ wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = fals
     },
   });
   render(
-    <HostContext.Provider value={{ platform: "macos", wayland }}>
+    <HostContext.Provider value={{ platform, wayland }}>
       <MenuSettingsSection />
     </HostContext.Provider>,
   );
@@ -83,14 +83,20 @@ describe("Settings › Leader menu", () => {
     expect(screen.getByText("The menu appears at once.")).toBeInTheDocument();
   });
 
-  it("turns hiding apps already in front off and on", async () => {
+  it.each(["macos", "windows", "linux"] as const)("saves whether to hide apps already in front on %s", async (platform) => {
     const user = userEvent.setup();
-    const { saves } = section();
+    const { saves } = section({ platform });
     const toggle = await screen.findByRole("switch", { name: "Hide apps already in front" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     await user.click(toggle);
     await waitFor(() => expect(saves()).toEqual([{ ...DEFAULT_MENU_SETTINGS, toggleApps: false }]));
     expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("keeps the app hiding setting out of the Wayland menu", async () => {
+    section({ platform: "linux", wayland: true });
+    await screen.findByRole("radiogroup", { name: "Style" });
+    expect(screen.queryByRole("switch", { name: "Hide apps already in front" })).not.toBeInTheDocument();
   });
 
   it("picks one of four styles", async () => {

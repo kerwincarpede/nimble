@@ -93,6 +93,10 @@ pub(super) fn is_running(id: &str) -> bool {
 }
 
 pub(in crate::workspace) fn owns_pid(id: &str, pid: u32) -> bool {
+    desktop_entry_of_pid(pid).is_some_and(|entry| entry == id)
+}
+
+pub(in crate::workspace) fn desktop_entry_of_pid(pid: u32) -> Option<String> {
     let session = env::var("XDG_SESSION_ID").ok();
     let display = env::var("DISPLAY").ok();
     let desktop = Desktop {
@@ -100,9 +104,8 @@ pub(in crate::workspace) fn owns_pid(id: &str, pid: u32) -> bool {
         display: display.as_deref(),
         wayland: None,
     };
-    fs::read(format!("/proc/{pid}/environ"))
-        .ok()
-        .is_some_and(|bytes| matches_process(&bytes, &pid.to_string(), desktop, id))
+    let bytes = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    launched_entry_on_desktop(&bytes, &pid.to_string(), desktop)
 }
 
 fn dbus_matches(
@@ -189,8 +192,11 @@ fn variable<'a>(bytes: &'a [u8], prefix: &str) -> Option<&'a str> {
 }
 
 fn matches_process(bytes: &[u8], pid: &str, desktop: Desktop<'_>, id: &str) -> bool {
-    launched_entry_in(bytes, pid).is_some_and(|entry| entry == id)
-        && desktop.matches(Desktop::from_process(bytes))
+    launched_entry_on_desktop(bytes, pid, desktop).is_some_and(|entry| entry == id)
+}
+
+fn launched_entry_on_desktop(bytes: &[u8], pid: &str, desktop: Desktop<'_>) -> Option<String> {
+    launched_entry_in(bytes, pid).filter(|_| desktop.matches(Desktop::from_process(bytes)))
 }
 
 #[cfg(test)]

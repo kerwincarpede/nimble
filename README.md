@@ -29,6 +29,8 @@ Installed copies check for updates at startup and every six hours, and ask befor
 
 On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys or add other actions to the same keyboard. The gear beside it changes or turns off the Workspace key.
 
+On Windows and X11, a Leader Cut brings an app's last used window forward or opens the app if it has no window. With **Hide apps already in front** on, pressing the cut while the app is in front minimises its windows. Press it again to restore them.
+
 ## Development
 
 See [docs/development.md](docs/development.md) for building, checks, CI and releases.

@@ -82,6 +82,16 @@ fn main() {
         .collect();
 
     let proxy = events.create_proxy();
+    #[cfg(all(
+        feature = "desktop-tests",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    let launched = std::env::var_os(nimble_lib::test_build::PROBE_VAR).is_some();
+    #[cfg(not(all(
+        feature = "desktop-tests",
+        any(target_os = "linux", target_os = "windows")
+    )))]
+    let launched = false;
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             match parse(&line) {
@@ -93,7 +103,9 @@ fn main() {
                 ),
             }
         }
-        let _ = proxy.send_event(Command::Quit);
+        if !launched {
+            let _ = proxy.send_event(Command::Quit);
+        }
     });
 
     events.run(move |event, target, flow| {
