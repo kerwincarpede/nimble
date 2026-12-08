@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { type CSSProperties } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BAND, clampBand, fittedBand, measuredChrome, useBand, widthKey } from "./band";
@@ -23,26 +24,29 @@ function page(height = 1000) {
 describe("BandSplit", () => {
   beforeEach(() => localStorage.clear());
 
-  it("starts at 65% and moves with the arrow keys, Home and End, within its limits", () => {
+  it("starts at 65% and moves with the arrow keys, Home and End, within its limits", async () => {
+    const user = userEvent.setup();
     const { element, splitter } = page();
     expect(splitter).toHaveAttribute("aria-orientation", "horizontal");
     expect(splitter).toHaveAttribute("aria-valuenow", "65");
     expect(element.style.getPropertyValue("--band")).toBe("0.65");
-    fireEvent.keyDown(splitter, { key: "ArrowDown" });
+    splitter.focus();
+    await user.keyboard("{ArrowDown}");
     expect(splitter).toHaveAttribute("aria-valuenow", "67");
-    fireEvent.keyDown(splitter, { key: "ArrowUp", shiftKey: true });
+    await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
     expect(splitter).toHaveAttribute("aria-valuenow", "59");
-    fireEvent.keyDown(splitter, { key: "Home" });
+    await user.keyboard("{Home}");
     expect(splitter).toHaveAttribute("aria-valuenow", "30");
-    fireEvent.keyDown(splitter, { key: "ArrowUp" });
+    await user.keyboard("{ArrowUp}");
     expect(splitter).toHaveAttribute("aria-valuenow", "30");
-    fireEvent.keyDown(splitter, { key: "End" });
+    await user.keyboard("{End}");
     expect(splitter).toHaveAttribute("aria-valuenow", "85");
-    fireEvent.keyDown(splitter, { key: "x" });
+    await user.keyboard("x");
     expect(splitter).toHaveAttribute("aria-valuenow", "85");
   });
 
-  it("follows a drag down the page and resets on a double-click", () => {
+  it("follows a drag down the page and resets on a double-click", async () => {
+    const user = userEvent.setup();
     const { element, splitter } = page(1000);
     splitter.setPointerCapture = () => {};
     fireEvent.pointerDown(splitter, { isPrimary: true, button: 0, clientY: 650, pointerId: 1 });
@@ -56,7 +60,7 @@ describe("BandSplit", () => {
     fireEvent.lostPointerCapture(splitter, { pointerId: 1 });
     fireEvent.pointerMove(splitter, { clientY: 300, pointerId: 1 });
     expect(splitter).toHaveAttribute("aria-valuenow", "85");
-    fireEvent.doubleClick(splitter);
+    await user.dblClick(splitter);
     expect(splitter).toHaveAttribute("aria-valuenow", "65");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
   });
@@ -71,9 +75,11 @@ describe("BandSplit", () => {
     expect(splitter).toHaveAttribute("aria-valuenow", "65");
   });
 
-  it("remembers the band on this computer", () => {
+  it("remembers the band on this computer", async () => {
+    const user = userEvent.setup();
     const { splitter } = page();
-    fireEvent.keyDown(splitter, { key: "End" });
+    splitter.focus();
+    await user.keyboard("{End}");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.85");
     const { result } = renderHook(() => useBand());
     expect(result.current.value).toBe(0.85);
@@ -197,13 +203,15 @@ describe("sizing the keys to the band", () => {
     document.head.querySelector("style[data-test]")?.remove();
   });
 
-  it("keeps the band the user set when the map's width holds the keys and a tall Leaders column fills it", () => {
+  it("keeps the band the user set when the map's width holds the keys and a tall Leaders column fills it", async () => {
+    const user = userEvent.setup();
     localStorage.setItem("nimble.leaderCuts.mapHeight", "0.8");
     const { page: element, splitter } = bands({ width: 788, key: 50, mapEnd: 553 });
     expect(element.style.getPropertyValue("--band")).toBe("0.8");
     expect(splitter).toHaveAttribute("aria-valuenow", "80");
     expect(element.style.getPropertyValue("--map-chrome")).toBe("");
-    fireEvent.keyDown(splitter, { key: "End" });
+    splitter.focus();
+    await user.keyboard("{End}");
     expect(element.style.getPropertyValue("--band")).toBe("0.85");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.85");
     splitter.setPointerCapture = () => {};
@@ -253,7 +261,8 @@ describe("sizing the keys to the band", () => {
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
   });
 
-  it("fits the band again as the window or the map changes, but not one the user set", () => {
+  it("fits the band again as the window or the map changes, but not one the user set", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     const { sizes, page: element, splitter } = bands({ width: 788, key: 50, mapEnd: 553 });
     expect([...observer.watched]).toContain(element);
@@ -267,13 +276,14 @@ describe("sizing the keys to the band", () => {
     observer.resize();
     expect(element.style.getPropertyValue("--map-chrome")).toBe("293px");
     expect(element.style.getPropertyValue("--band")).toBe("0.593");
-    fireEvent.keyDown(splitter, { key: "ArrowUp" });
+    splitter.focus();
+    await user.keyboard("{ArrowUp}");
     expect(element.style.getPropertyValue("--band")).toBe("0.573");
     sizes.page = rect(0, 1200);
     observer.resize();
     expect(element.style.getPropertyValue("--band")).toBe("0.573");
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.573");
-    fireEvent.doubleClick(splitter);
+    await user.dblClick(splitter);
     expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBeNull();
     expect(element.style.getPropertyValue("--band")).toBe(String(fittedBand({ height: 1200, width: 788, rows: 6, cols: 15, chrome: 293 })));
   });

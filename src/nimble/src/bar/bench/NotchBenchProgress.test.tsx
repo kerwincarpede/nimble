@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import type { BenchProgress } from "../api";
@@ -104,8 +105,9 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
   });
 
-  it("keeps the circular ring on mid-run failures and offers Details only when finished", () => {
-    vi.useFakeTimers();
+  it("keeps the circular ring on mid-run failures and offers Details only when finished", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockCommands({ bar_bench_expand: () => null });
     const onDetails = vi.fn();
 
@@ -130,7 +132,7 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     );
     expect(screen.getByText("1 problem")).toBeInTheDocument();
     const details = screen.getByRole("button", { name: "Details ↗" });
-    fireEvent.click(details);
+    await user.click(details);
     expect(onDetails).toHaveBeenCalledTimes(1);
     expect(details.closest(".bar-bench")).toHaveAttribute("inert");
   });

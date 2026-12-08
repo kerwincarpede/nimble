@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
@@ -74,9 +76,9 @@ function page(platform: Platform = "macos", wayland = false) {
   return render(<HostContext.Provider value={{ platform, wayland }}><WorkspacesPage /></HostContext.Provider>);
 }
 
-async function open(setup: RegExp) {
+async function open(user: UserEvent, setup: RegExp) {
   const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section");
-  fireEvent.click(within(list as HTMLElement).getByRole("button", { name: setup }));
+  await user.click(within(list as HTMLElement).getByRole("button", { name: setup }));
 }
 
 const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}:`) });
@@ -85,17 +87,18 @@ describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
   it("records, saves and reloads every Workspace's key pair", async () => {
+    const user = userEvent.setup();
     const { saves, snapshot } = backend();
     const { unmount } = page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     expect(screen.getByRole("heading", { name: "Keys" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Use the suggested keys…" }));
+    await user.click(screen.getByRole("button", { name: "Use the suggested keys…" }));
     const dialog = screen.getByRole("dialog", { name: "Suggested keys" });
     expect(within(within(dialog).getByRole("region", { name: "Workspaces" })).getAllByRole("row")).toHaveLength(9);
     const windows = within(within(dialog).getByRole("region", { name: "Windows" }));
     expect(windows.getByRole("rowheader", { name: "Focus left" })).toBeVisible();
     expect(windows.getByRole("row", { name: /Keep the display awake/ })).toHaveTextContent("⌥C");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add 27 keys" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add 27 keys" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(saves[0].shortcuts?.direct).toMatchObject({
@@ -111,7 +114,7 @@ describe("Keys", () => {
     expect(screen.getByRole("button", { name: /^Show or hide Nimble: ⌥`\. Press/ })).toBeVisible();
     expect(await screen.findByRole("button", { name: "Switch to Mail: ⌥3. Press to record a new key." })).toBeVisible();
 
-    fireEvent.click(key("Switch to Web"));
+    await user.click(key("Switch to Web"));
     fireEvent.keyDown(key("Switch to Web"), { key: "Alt", code: "AltLeft", altKey: true });
     expect(key("Switch to Web")).toHaveTextContent("⌥…");
     fireEvent.keyDown(key("Switch to Web"), { key: "w", code: "KeyW", altKey: true });
@@ -121,40 +124,41 @@ describe("Keys", () => {
     unmount();
     expect(snapshot().tiling?.shortcuts?.direct?.["Alt+W"]).toBe("workspace-switch Web");
     page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     expect(key("Switch to Web")).toHaveTextContent("⌥W");
     expect(key("Send window to Mail and follow")).toHaveTextContent("⌥⇧3");
     expect(key("Next Workspace")).toHaveTextContent("⌥.");
   });
 
   it("names a clash, moves the key only when asked and refuses reserved keys", async () => {
+    const user = userEvent.setup();
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "focus left", "Alt+4": "workspace-switch Code" } } } });
     page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     const code = key("Switch to Code");
     const recordKeys = () => calls.filter((call) => JSON.stringify(call.payload).includes("recordKeys")).map((call) => JSON.stringify(call.payload).includes('"recording":true'));
-    fireEvent.click(code);
+    await user.click(code);
     expect(recordKeys()).toEqual([true]);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     expect(screen.getByText("⌥J already focuses the window to the left.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Keep ⌥4" }));
+    await user.click(screen.getByRole("button", { name: "Keep ⌥4" }));
     expect(saves).toHaveLength(0);
     expect(recordKeys().slice(-1)).toEqual([false]);
 
-    fireEvent.click(code);
+    await user.click(code);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
-    fireEvent.click(screen.getByRole("button", { name: "Use it here" }));
+    await user.click(screen.getByRole("button", { name: "Use it here" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "workspace-switch Code" });
 
     const web = key("Switch to Web");
-    fireEvent.click(web);
+    await user.click(web);
     fireEvent.keyDown(web, { key: "Tab", code: "Tab", metaKey: true });
     expect(screen.getByRole("alert")).toHaveTextContent("macOS keeps ⌘ Tab. Pick another.");
-    fireEvent.click(web);
+    await user.click(web);
     fireEvent.keyDown(web, { key: " ", code: "Space", ctrlKey: true, altKey: true });
     expect(screen.getByText(/The Main Leader Cut opens with this key/)).toBeVisible();
-    fireEvent.click(web);
+    await user.click(web);
     fireEvent.keyDown(web, { key: "Escape", code: "Escape" });
     expect(saves).toHaveLength(1);
     fireEvent.keyDown(await screen.findByRole("button", { name: /^Switch to Code: ⌥J/ }), { key: "Backspace", code: "Backspace" });
@@ -163,14 +167,16 @@ describe("Keys", () => {
   });
 
   it("stops listening before the manager takes its keys back, and lets go when it closes", async () => {
+    const user = userEvent.setup();
     const { calls } = backend();
     const { unmount } = page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     const recordKeys = () => calls.filter((call) => JSON.stringify(call.payload).includes("recordKeys")).map((call) => JSON.stringify(call.payload).includes('"recording":true'));
-    vi.useFakeTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
+      const timedUser = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const web = key("Switch to Web");
-      fireEvent.click(web);
+      await timedUser.click(web);
       act(() => vi.advanceTimersByTime(10_000));
       fireEvent.keyDown(web, { key: "Alt", code: "AltLeft", altKey: true });
       expect(recordKeys()).toEqual([true, true]);
@@ -179,7 +185,7 @@ describe("Keys", () => {
       act(() => vi.advanceTimersByTime(4_000));
       expect(recordKeys()).toEqual([true, true, false]);
       expect(screen.getByText(/Stopped listening/)).toBeVisible();
-      fireEvent.click(key("Switch to Web"));
+      await timedUser.click(key("Switch to Web"));
       expect(recordKeys()).toEqual([true, true, false, true]);
     } finally {
       vi.useRealTimers();
@@ -189,59 +195,63 @@ describe("Keys", () => {
   });
 
   it("enables At the ends once Previous or Next has a key", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+B": "workspace-back" } } } });
     page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     const wrap = screen.getByRole("radio", { name: "Wrap around" });
     expect(wrap).toBeDisabled();
     expect(screen.getByRole("radio", { name: "Stop" })).toBeDisabled();
     expect(screen.getByText("Set a Previous or Next key first.")).toBeVisible();
-    fireEvent.click(wrap);
+    await user.click(wrap);
     expect(saves).toHaveLength(0);
 
     const previous = key("Previous Workspace");
-    fireEvent.click(previous);
+    await user.click(previous);
     fireEvent.keyDown(previous, { key: "p", code: "KeyP", altKey: true });
     await waitFor(() => expect(wrap).toBeEnabled());
     expect(saves[0].shortcuts?.direct?.["Alt+P"]).toBe("workspace-previous --no-wrap");
   });
 
   it("switches previous and next between stopping and wrapping, and shows an OS refusal", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({
       tiling: { shortcuts: { direct: { "Alt+Period": "workspace-next --no-wrap", "Alt+7": "workspace-switch Mail" } } },
       status: { shortcutError: "Cannot register alt+Digit7: HotKey already registered" },
     });
     page();
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     expect(screen.getByText("Another app holds this key")).toBeVisible();
     expect(screen.getByText("Stop · ⌥. on Mail does nothing")).toBeVisible();
-    fireEvent.click(screen.getByRole("radio", { name: "Wrap around" }));
+    await user.click(screen.getByRole("radio", { name: "Wrap around" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct?.["Alt+Period"]).toBe("workspace-next");
     expect(await screen.findByText("Wrap around · ⌥. on Mail goes to Code")).toBeVisible();
   });
 
   it("renumbers digit keys to the list order", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+3": "workspace-switch Code", "Alt+1": "workspace-switch Mail" } } } });
     page();
-    await open(/^Keys/);
-    fireEvent.click(screen.getByRole("button", { name: "Match digit keys to the order" }));
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Match digit keys to the order" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+1": "workspace-switch Code", "Alt+3": "workspace-switch Mail" });
   });
 
   it("records a key from anywhere in the window, as WebKit doesn't focus a clicked button", async () => {
+    const user = userEvent.setup();
     const { saves } = backend();
     page();
-    await open(/^Keys/);
-    fireEvent.click(key("Focus left"));
+    await open(user, /^Keys/);
+    await user.click(key("Focus left"));
     expect(key("Focus left")).toHaveTextContent("Press keys…");
     fireEvent.keyDown(window, { key: "y", code: "KeyY", altKey: true });
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+Y": "focus left" });
     expect(await screen.findByRole("button", { name: "Focus left: ⌥Y. Press to record a new key." })).toBeVisible();
 
-    fireEvent.click(key("Tiles or Accordion"));
+    await user.click(key("Tiles or Accordion"));
     fireEvent.pointerDown(document.body);
     expect(key("Tiles or Accordion")).toHaveTextContent("—");
     fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
@@ -249,9 +259,10 @@ describe("Keys", () => {
   });
 
   it("says keys are kept for the Mac elsewhere", async () => {
+    const user = userEvent.setup();
     backend({ status: { ownership: "unsupported" } });
     page("windows");
-    await open(/^Keys/);
+    await open(user, /^Keys/);
     expect(screen.getByText(/Saved here and used on your Mac/)).toBeVisible();
     expect(screen.getByText("Window management is available on macOS")).toBeVisible();
   });
@@ -259,9 +270,10 @@ describe("Keys", () => {
 
 describe("Spacing", () => {
   it("links and splits gaps, previews a display and keeps per-display rows", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { inner: 8, outer: 10, displays: [{ name: "SAMSUNG", outer: { top: 680 } }] } });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     const preview = screen.getByRole("img", { name: /HISENSE with gaps: 8 side by side, 8 stacked, 10 top/ });
     for (const edge of ["top", "bottom", "left", "right"]) {
       expect(within(preview).getByText(`10 ${edge}`)).toBeVisible();
@@ -270,40 +282,41 @@ describe("Spacing", () => {
     expect(screen.getByText("680 top")).toBeVisible();
     expect(screen.getAllByText("8 between · 10 around the edge")).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("switch", { name: "Same both ways" }));
+    await user.click(screen.getByRole("switch", { name: "Same both ways" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].inner).toEqual({ horizontal: 8, vertical: 8 });
     const stacked = await screen.findByLabelText("Stacked");
-    fireEvent.change(stacked, { target: { value: "12" } });
-    fireEvent.keyDown(stacked, { key: "Enter" });
+    await replaceText(user, stacked, "12");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].inner).toEqual({ horizontal: 8, vertical: 12 });
 
-    fireEvent.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
+    await user.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
     const top = await screen.findByLabelText("HISENSE Top");
     expect(saves).toHaveLength(2);
     expect(top).toHaveAttribute("placeholder", "10");
-    fireEvent.change(top, { target: { value: "50" } });
-    fireEvent.blur(top);
+    await replaceText(user, top, "50");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].displays?.[1]).toEqual({ name: "HISENSE", outer: { top: 50 } });
     expect(await screen.findByRole("img", { name: /HISENSE with gaps: 8 side by side, 12 stacked, 50 top/ })).toBeVisible();
 
     const cleared = screen.getByLabelText("HISENSE Top");
-    fireEvent.change(cleared, { target: { value: "" } });
-    fireEvent.blur(cleared);
+    await replaceText(user, cleared, "");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(4));
     expect(saves[3].displays).toEqual([{ name: "SAMSUNG", outer: { top: 680 } }]);
     expect(screen.getByLabelText("HISENSE Top")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
+    await user.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
     await waitFor(() => expect(saves).toHaveLength(5));
     expect(saves[4].displays).toBeUndefined();
-    fireEvent.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
+    await user.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
     await waitFor(() => expect(screen.queryByLabelText("HISENSE Top")).not.toBeInTheDocument());
     expect(saves).toHaveLength(5);
   });
 
   it("shows the bar reservation on the chosen display without adding it to the gaps", async () => {
+    const user = userEvent.setup();
     backend({
       tiling: { outer: 10 },
       status: { displays: [hisense, { ...builtIn,
@@ -312,9 +325,9 @@ describe("Spacing", () => {
       }] },
     });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     expect(screen.queryByRole("img", { name: /Workspace bar space reserved/ })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: "B-1" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
     const preview = screen.getByRole("img", { name: /Built-in with gaps:.*Workspace bar space reserved/ });
     expect(within(preview).getByText("10 left")).toBeVisible();
     expect(within(preview).getByText("10 top")).toBeVisible();
@@ -324,14 +337,15 @@ describe("Spacing", () => {
   });
 
   it("shows macOS bottom space separately from the configured gap", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({
       tiling: { outer: { bottom: 8 } },
       status: { displays: [hisense, { ...builtIn, systemBottomInset: 63 }] },
     });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     expect(screen.queryByText(/macOS reserves 63 pt below the usable area/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: "B-1" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
     const preview = screen.getByRole("img", { name: /Built-in with gaps:.*macOS reserves 63 pt at the bottom/ });
     expect(within(preview).getByText("8 bottom")).toBeVisible();
     expect(preview.querySelector("svg")).toHaveAttribute("viewBox", "0 0 1512 1008");
@@ -340,9 +354,10 @@ describe("Spacing", () => {
   });
 
   it("saves a value the stepper changed without leaving the field", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { outer: { top: 40, bottom: 16, left: 16, right: 16 } } });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     vi.useFakeTimers();
     try {
       const left = screen.getByLabelText("Left");
@@ -361,94 +376,99 @@ describe("Spacing", () => {
   });
 
   it("turns display spacing on and off without deleting Accordion overrides", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { inner: 11, displays: [{ id: hisense.id, layout: "accordion" }, { name: "SAMSUNG", layout: "tiles", outer: { top: 40 } }] } });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     const toggle = screen.getByRole("switch", { name: "Own spacing for HISENSE" });
     expect(toggle).not.toBeChecked();
-    fireEvent.click(toggle);
+    await user.click(toggle);
     expect(toggle).toBeChecked();
     const top = screen.getByLabelText("HISENSE Top");
     expect(saves).toHaveLength(0);
-    fireEvent.change(top, { target: { value: "40" } });
-    fireEvent.blur(top);
+    await replaceText(user, top, "40");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion", outer: { top: 40 } });
-    fireEvent.click(toggle);
+    await user.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(saves[1].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion" });
     expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
+    await user.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Remove SAMSUNG spacing" })).not.toBeInTheDocument());
     expect(saves[2].displays?.[1]).toEqual({ name: "SAMSUNG", layout: "tiles" });
   });
 
   it("previews a display override and lets you compare layouts and bring sample windows forward without saving", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { layout: "tiles", displays: [{ id: builtIn.id, layout: "accordion" }], accordionPadding: 30, outer: 16 } });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     expect(screen.getByRole("img", { name: /HISENSE with gaps: .*side by side/ })).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: builtIn.id } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), builtIn.id);
     expect(screen.getByRole("img", { name: /Built-in with gaps: Accordion, 30 offset, 16 top.*Window 2 in front/ })).toBeVisible();
     const samples = within(screen.getByRole("radiogroup", { name: "Front sample window" }));
-    fireEvent.click(samples.getByRole("radio", { name: "Window 3" }));
+    await user.click(samples.getByRole("radio", { name: "Window 3" }));
     expect(samples.getByRole("radio", { name: "Window 3" })).toBeChecked();
     expect(screen.getByRole("img", { name: /Window 3 in front/ })).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview layout" }), { target: { value: "tiles" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview layout" }), "tiles");
     expect(screen.queryByRole("radiogroup", { name: "Front sample window" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Built-in with gaps: .*side by side/ })).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview layout" }), { target: { value: "accordion" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: hisense.id } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview layout" }), "accordion");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), hisense.id);
     expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
     expect(saves).toHaveLength(0);
   });
 
   it("explains rejected numbers and clears the error when corrected", async () => {
+    const user = userEvent.setup();
     const { saves } = backend();
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     const offset = screen.getByRole("spinbutton", { name: "Accordion offset" });
-    fireEvent.change(offset, { target: { value: "12.5" } });
-    fireEvent.keyDown(offset, { key: "Enter" });
+    await replaceText(user, offset, "12.5");
+    await user.keyboard("{Enter}");
     expect(offset).toHaveAttribute("aria-invalid", "true");
     expect(offset).toHaveAccessibleDescription("Enter a whole number from 0 to 5000.");
     expect(saves).toHaveLength(0);
 
-    fireEvent.change(offset, { target: { value: "5001" } });
-    fireEvent.blur(offset);
+    await replaceText(user, offset, "5001");
+    await user.tab();
     expect(screen.getByText("Enter a whole number from 0 to 5000.")).toBeVisible();
     expect(saves).toHaveLength(0);
 
-    fireEvent.change(offset, { target: { value: "12" } });
-    fireEvent.blur(offset);
+    await replaceText(user, offset, "12");
+    await user.tab();
     await waitFor(() => expect(saves[0]).toMatchObject({ accordionPadding: 12 }));
     expect(offset).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByText("Enter a whole number from 0 to 5000.")).toBeNull();
   });
 
   it("edits each edge and is read-only while tiling.toml has a problem", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({ tiling: { outer: { top: 50, bottom: 10, left: 10, right: 10 } } });
     const { unmount } = page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     const left = screen.getByLabelText("Left");
-    fireEvent.change(left, { target: { value: "4" } });
-    fireEvent.keyDown(left, { key: "Enter" });
+    await replaceText(user, left, "4");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].outer).toEqual({ top: 50, bottom: 10, left: 4, right: 10 });
     unmount();
 
     backend({ problem: "tiling.toml line 3 isn't valid." });
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     expect(screen.getByRole("spinbutton", { name: "Around the edge" })).toBeDisabled();
   });
 });
 
 describe("Events", () => {
   it("shows a different example for each empty Event command", async () => {
+    const user = userEvent.setup();
     backend();
     page();
-    await open(/^Events/);
+    await open(user, /^Events/);
     const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
     expect(workspace.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "sketchybar --trigger nimble_workspace_change");
@@ -456,12 +476,13 @@ describe("Events", () => {
   });
 
   it("saves a hook on Enter, inserts variables, runs it now and shows a failure", async () => {
+    const user = userEvent.setup();
     const { saves, hookRuns, calls } = backend({
       tiling: { hooks: { focusChanged: "sketchybr --trigger front_app_switched" } },
       status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: false, code: 127, message: "sh: sketchybr: command not found" } } },
     });
     page();
-    await open(/^Events/);
+    await open(user, /^Events/);
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
     expect(focus.getByText(/Failed · exit 127/)).toBeVisible();
     const output = focus.getByText("sh: sketchybr: command not found");
@@ -471,10 +492,11 @@ describe("Events", () => {
     const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
     expect(workspace.getByText("Not run yet")).toBeVisible();
     const command = workspace.getByRole("textbox", { name: "Command" });
-    fireEvent.change(command, { target: { value: "sketchybar --trigger nimble FOCUSED=" } });
-    fireEvent.click(workspace.getByRole("button", { name: "Insert $NIMBLE_FOCUSED_WORKSPACE" }));
+    await replaceText(user, command, "sketchybar --trigger nimble FOCUSED=");
+    await user.click(workspace.getByRole("button", { name: "Insert $NIMBLE_FOCUSED_WORKSPACE" }));
     expect(command).toHaveValue("sketchybar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"");
-    fireEvent.keyDown(command, { key: "Enter" });
+    command.focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].hooks).toEqual({
       focusChanged: "sketchybr --trigger front_app_switched",
@@ -482,41 +504,42 @@ describe("Events", () => {
     });
 
     const fix = focus.getByRole("textbox", { name: "Command" });
-    fireEvent.change(fix, { target: { value: "sketchybar --trigger front_app_switched" } });
-    fireEvent.blur(fix);
-    fireEvent.click(focus.getByRole("button", { name: "Run now" }));
+    await replaceText(user, fix, "sketchybar --trigger front_app_switched");
+    await user.click(focus.getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(hookRuns).toHaveBeenCalledTimes(1));
     expect(saves).toHaveLength(2);
     expect(calls.find((call) => JSON.stringify(call.payload).includes("runHook"))?.payload).toMatchObject({ request: { hook: "focusChanged", saved: true } });
     expect(saves[1].hooks?.focusChanged).toBe("sketchybar --trigger front_app_switched");
 
-    fireEvent.click(workspace.getByRole("button", { name: "Clear" }));
+    await user.click(workspace.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].hooks).toEqual({ focusChanged: "sketchybar --trigger front_app_switched" });
 
     const actions = within(screen.getByRole("region", { name: "Workspace actions" }));
     expect(actions.getAllByText("· No actions")).toHaveLength(3);
-    fireEvent.click(actions.getByRole("button", { name: "Mail" }));
+    await user.click(actions.getByRole("button", { name: "Mail" }));
     expect(await screen.findByRole("button", { name: "Rename Mail" })).toBeVisible();
   });
 
   it("runs only on macOS", async () => {
+    const user = userEvent.setup();
     backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
     page("linux");
-    await open(/^Events/);
+    await open(user, /^Events/);
     expect(screen.getByText(/Events run on macOS/)).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeDisabled();
   });
 
   it("can't run hooks on Windows and shows a save that lost a race", async () => {
+    const user = userEvent.setup();
     backend({ saveError: "tiling.toml changed on disk. Reload before saving." });
     page("windows");
-    await open(/^Events/);
+    await open(user, /^Events/);
     expect(screen.getByText(/Commands saved here are kept for your Mac/)).toBeVisible();
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
-    fireEvent.change(command, { target: { value: "echo hi" } });
+    await replaceText(user, command, "echo hi");
     expect(screen.getAllByRole("button", { name: "Run now" })[0]).toBeDisabled();
-    fireEvent.keyDown(command, { key: "Enter" });
+    await user.keyboard("{Enter}");
     expect(await screen.findByText(/changed on disk/)).toBeVisible();
     expect(screen.getByText("Changes not saved.")).toBeVisible();
   });
@@ -524,11 +547,12 @@ describe("Events", () => {
 
 describe("Layout", () => {
   it("saves the layout and has no switching choice", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({
       tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout", "Alt+X": "toggle-float" } }, float: [{ appName: "Rider" }] },
     });
     page();
-    await open(/^Layout/);
+    await open(user, /^Layout/);
     expect(screen.getByText(/Switch the active Workspace from Tiles to Accordion to Zones/)).toHaveTextContent("⌥T");
     expect(screen.getByText("Floats · 1")).toBeVisible();
     expect(screen.getByText("OpenWhispr follows focus instead")).toBeVisible();
@@ -536,36 +560,37 @@ describe("Layout", () => {
     expect(screen.queryByRole("radio", { name: /Isolated/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Default Layout" })).toBeVisible();
     expect(screen.getByRole("radio", { name: "Zones" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("radio", { name: /Accordion/ }));
+    await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("accordion");
     // Spacing sits below Layout on the same page, so the offset is already there.
     expect(screen.getByRole("spinbutton", { name: "Accordion offset" })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Edit in Spacing" }));
+    await user.click(await screen.findByRole("button", { name: "Edit in Spacing" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Accordion offset" })).toHaveFocus());
     const offset = await screen.findByRole("spinbutton", { name: "Accordion offset" });
-    fireEvent.change(offset, { target: { value: "40" } });
-    fireEvent.blur(offset);
+    await replaceText(user, offset, "40");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toMatchObject({ layout: "accordion", accordionPadding: 40 });
-    await open(/^Layout/);
+    await open(user, /^Layout/);
     expect(screen.getByText(/Accordion offset · 40 pt/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Floats · 1" }));
+    await user.click(screen.getByRole("button", { name: "Floats · 1" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "App rules" })).toHaveFocus());
   });
 
   it("opens window keys from Layout and adds only the suggested window shortcuts", async () => {
+    const user = userEvent.setup();
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
     page();
-    await open(/^Layout/);
-    fireEvent.click(screen.getByRole("button", { name: "Set window keys" }));
+    await open(user, /^Layout/);
+    await user.click(screen.getByRole("button", { name: "Set window keys" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Windows" })).toHaveFocus());
-    fireEvent.click(screen.getByRole("button", { name: "Use suggested window keys…" }));
+    await user.click(screen.getByRole("button", { name: "Use suggested window keys…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Suggested window keys" }));
     expect(dialog.queryByRole("region", { name: "Workspaces" })).not.toBeInTheDocument();
     expect(dialog.getByRole("rowheader", { name: "Previous window" })).toBeVisible();
     expect(dialog.getByRole("rowheader", { name: "Next window" })).toBeVisible();
-    fireEvent.click(dialog.getByRole("button", { name: /^Add / }));
+    await user.click(dialog.getByRole("button", { name: /^Add / }));
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
     expect(Object.values(direct).filter((command) => typeof command === "string" && command.startsWith("workspace-"))).toEqual(["workspace-switch Code"]);
@@ -575,24 +600,25 @@ describe("Layout", () => {
   });
 
   it("saves the retile animation", async () => {
+    const user = userEvent.setup();
     const { saves } = backend({});
     page();
-    await open(/^Layout and spacing/);
+    await open(user, /^Layout and spacing/);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.queryByRole("spinbutton", { name: "Duration" })).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Animate retiling" }));
+    await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].animation).toEqual({ retile: true });
     const duration = await screen.findByRole("spinbutton", { name: "Duration" });
     expect(duration).toHaveValue(180);
-    fireEvent.change(duration, { target: { value: "300" } });
-    fireEvent.blur(duration);
+    await replaceText(user, duration, "300");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].animation).toEqual({ retile: true, duration: 300 });
-    fireEvent.change(duration, { target: { value: "501" } });
-    fireEvent.blur(duration);
+    await replaceText(user, duration, "501");
+    await user.tab();
     expect(await screen.findByText("Enter a whole number from 0 to 500.")).toBeVisible();
-    fireEvent.click(screen.getByRole("radio", { name: /Linear/ }));
+    await user.click(screen.getByRole("radio", { name: /Linear/ }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].animation).toEqual({ retile: true, duration: 300, easing: "linear" });
     expect(screen.getByLabelText("Hold while dragging")).toBeVisible();
@@ -605,13 +631,14 @@ describe("Layout", () => {
     { name: "X11", platform: "linux", wayland: false },
     { name: "Wayland", platform: "linux", wayland: true },
   ])("replaces layout, spacing, drag and animation controls with one note when $name cannot manage windows", async ({ platform, wayland }) => {
+    const user = userEvent.setup();
     backend({ tiling: { layout: "accordion", animation: { retile: true } }, status: { ownership: "unsupported" } });
     page(platform, wayland);
     const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
     const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
     expect(entry).toHaveTextContent("Available with window management");
     expect(entry).not.toHaveTextContent("Animated");
-    fireEvent.click(entry);
+    await user.click(entry);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
     expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Values saved in tiling\.toml are kept for your Mac\./)).toBeVisible();
@@ -628,6 +655,7 @@ describe("Layout", () => {
     { name: "Windows", platform: "windows" },
     { name: "X11", platform: "linux" },
   ])("shows layout and spacing controls when $name manages windows, with one note for drags and animation", async ({ platform }) => {
+    const user = userEvent.setup();
     const { saves } = backend({
       tiling: { layout: "tiles", animation: { retile: true } },
       status: { ownership: "manager", displays: [hisense, { ...builtIn, systemBottomInset: 63 }] },
@@ -637,7 +665,7 @@ describe("Layout", () => {
     const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
     expect(entry).toHaveTextContent("Tiles");
     expect(entry).not.toHaveTextContent("Animated");
-    fireEvent.click(entry);
+    await user.click(entry);
     expect(screen.getByRole("heading", { name: "Default Layout" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
@@ -648,27 +676,29 @@ describe("Layout", () => {
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Preview display" }), { target: { value: "B-1" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
     expect(screen.queryByText(/macOS reserves/)).toBeNull();
     expect(screen.queryByText(/Automatically hide and show the Dock/)).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: /Accordion/ }));
+    await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("accordion");
   });
 
   it("applies queued overlay changes after a Workspace reorder", async () => {
+    const user = userEvent.setup();
     let finishReorder = () => {};
     const reorderWait = new Promise<void>((resolve) => { finishReorder = resolve; });
     const { calls, snapshot } = backend({ reorderWait });
     page();
     const list = await screen.findByRole("listbox", { name: "Workspaces" });
     const edits = () => calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"edit"'));
-    fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+    list.focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await waitFor(() => expect(edits()).toHaveLength(1));
 
-    await open(/^App rules/);
+    await open(user, /^App rules/);
     const overlay = within(screen.getByRole("region", { name: "Overlay app" }));
-    fireEvent.click(overlay.getByRole("button", { name: "Turn off" }));
+    await user.click(overlay.getByRole("button", { name: "Turn off" }));
     expect(edits()).toHaveLength(1);
 
     finishReorder();
@@ -680,15 +710,16 @@ describe("Layout", () => {
 
 describe("Management strip", () => {
   it.each(["switch", "recover", "pause"] as const)("does not report a failed %s as an unsaved change", async (action) => {
+    const user = userEvent.setup();
     backend({ manageError: "Window action failed" });
     page();
-    fireEvent.click(await screen.findByRole("option", { name: /Code/ }));
+    await user.click(await screen.findByRole("option", { name: /Code/ }));
     await screen.findByRole("button", { name: "Switch to" });
     if (action === "recover") {
-      fireEvent.click(screen.getByRole("button", { name: "More window management actions" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Bring all windows back" }));
+      await user.click(screen.getByRole("button", { name: "More window management actions" }));
+      await user.click(screen.getByRole("menuitem", { name: "Bring all windows back" }));
     } else {
-      fireEvent.click(screen.getByRole("button", { name: action === "switch" ? "Switch to" : "Pause" }));
+      await user.click(screen.getByRole("button", { name: action === "switch" ? "Switch to" : "Pause" }));
     }
     expect(await screen.findByText("Window action failed")).toBeVisible();
     expect(screen.getByText("Changes save as you go.")).toBeVisible();
@@ -696,14 +727,15 @@ describe("Management strip", () => {
   });
 
   it("keeps an earlier save failure after a management action", async () => {
+    const user = userEvent.setup();
     const { manages } = backend({ saveError: "Could not save tiling.toml" });
     page();
-    await open(/^Events/);
+    await open(user, /^Events/);
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
-    fireEvent.change(command, { target: { value: "echo hi" } });
-    fireEvent.keyDown(command, { key: "Enter" });
+    await replaceText(user, command, "echo hi");
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("Changes not saved.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(manages).toEqual([JSON.stringify("pause")]));
     await waitFor(() => expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled());
     expect(screen.getByText("Changes not saved.")).toBeVisible();
@@ -711,10 +743,11 @@ describe("Management strip", () => {
   });
 
   it("names each state and offers one safe next step", async () => {
+    const user = userEvent.setup();
     const { calls } = backend({ status: { workspaceMode: "recoveryPending", recoveryError: null } });
     const { unmount } = page();
     expect(await screen.findByText("Waiting for windows to come back")).toBeVisible();
-    fireEvent.click(within(screen.getByRole("region", { name: "Window management" })).getByRole("button", { name: "Bring all windows back" }));
+    await user.click(within(screen.getByRole("region", { name: "Window management" })).getByRole("button", { name: "Bring all windows back" }));
     await waitFor(() => expect(calls.some((call) => JSON.stringify(call.payload).includes('"action":"recover"'))).toBe(true));
     unmount();
 
@@ -746,7 +779,7 @@ describe("Management strip", () => {
     backend({ status: { shortcutError: "Cannot register alt+Digit7: taken" } });
     page();
     expect(await screen.findByText(/Another app holds some keys. Nimble’s other keys still work./)).toBeVisible();
-    fireEvent.click(screen.getAllByRole("button", { name: "Keys" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Keys" })[0]);
     expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
   });
 
@@ -758,13 +791,14 @@ describe("Management strip", () => {
   });
 
   it("asks before restoring positions", async () => {
+    const user = userEvent.setup();
     const { calls } = backend();
     page();
     await screen.findByText("Managing windows");
-    fireEvent.click(screen.getByRole("button", { name: "More window management actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Restore positions…" }));
+    await user.click(screen.getByRole("button", { name: "More window management actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Restore positions…" }));
     expect(screen.getByRole("dialog", { name: "Restore positions?" })).toBeVisible();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restore and turn off" })));
+    await user.click(screen.getByRole("button", { name: "Restore and turn off" }));
     expect(calls.some((call) => JSON.stringify(call.payload).includes('"action":"restore"'))).toBe(true);
   });
 });

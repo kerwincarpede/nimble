@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dropdown from "./Dropdown";
@@ -22,57 +23,61 @@ function setup() {
 const active = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-activedescendant") ?? "")?.textContent;
 
 describe("Dropdown", () => {
-  it("moves with the arrows, Home and End and chooses with Enter", () => {
+  it("moves with the arrows, Home and End and chooses with Enter", async () => {
+    const user = userEvent.setup();
     const { button, change } = setup();
-    fireEvent.keyDown(button, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     expect(active(button)).toBe("None");
     expect(screen.getByRole("option", { name: "None" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.keyDown(button, { key: "End" });
+    await user.keyboard("{End}");
     expect(active(button)).toBe("Mail");
-    fireEvent.keyDown(button, { key: "ArrowUp" });
+    await user.keyboard("{ArrowUp}");
     expect(active(button)).toBe("Chat");
-    fireEvent.keyDown(button, { key: "Home" });
-    fireEvent.keyDown(button, { key: "ArrowDown" });
-    fireEvent.keyDown(button, { key: "Enter" });
+    await user.keyboard("{Home}");
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Enter}");
     expect(change).toHaveBeenCalledExactlyOnceWith("code");
     expect(button).toHaveTextContent("Code");
     expect(button).toHaveFocus();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("takes focus when a click opens it from elsewhere, so keys reach the list", () => {
+  it("takes focus when a click opens it from elsewhere, so keys reach the list", async () => {
+    const user = userEvent.setup();
     const { button, change } = setup();
     button.blur();
     expect(fireEvent.mouseDown(button)).toBe(false);
-    fireEvent.click(button);
+    await user.click(button);
     expect(button).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Enter}");
     expect(change).toHaveBeenCalledExactlyOnceWith("code");
   });
 
-  it("finds an option by typing, and repeats one letter to step through matches", () => {
+  it("finds an option by typing, and repeats one letter to step through matches", async () => {
+    const user = userEvent.setup();
     const { button } = setup();
-    fireEvent.keyDown(button, { key: "c" });
+    await user.keyboard("c");
     expect(active(button)).toBe("Code");
-    fireEvent.keyDown(button, { key: "c" });
+    await user.keyboard("c");
     expect(active(button)).toBe("Chat");
-    fireEvent.keyDown(button, { key: "Escape" });
+    await user.keyboard("{Escape}");
   });
 
-  it("closes with Escape without passing it on, and on a click outside, a scroll or a resize", () => {
+  it("closes with Escape without passing it on, and on a click outside, a scroll or a resize", async () => {
+    const user = userEvent.setup();
     const { button, change, escape } = setup();
-    fireEvent.click(button);
-    fireEvent.keyDown(button, { key: "Escape" });
+    await user.click(button);
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(escape).not.toHaveBeenCalled();
-    fireEvent.keyDown(button, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(escape).toHaveBeenCalledOnce();
-    for (const close of [() => fireEvent.pointerDown(screen.getByText("Outside")), () => fireEvent.scroll(document), () => fireEvent(window, new Event("resize")), () => fireEvent.keyDown(button, { key: "Tab" })]) {
-      fireEvent.click(button);
+    for (const close of [() => user.click(screen.getByText("Outside")), () => fireEvent.scroll(document), () => fireEvent(window, new Event("resize")), () => user.tab()]) {
+      await user.click(button);
       fireEvent.scroll(screen.getByRole("listbox"));
       expect(screen.getByRole("listbox").parentElement).toBe(document.body);
-      close();
+      await close();
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     }
     expect(change).not.toHaveBeenCalled();

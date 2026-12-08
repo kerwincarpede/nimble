@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import type { LiveWorkspaceRequest, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../api";
@@ -110,13 +111,14 @@ describe("remembered displays", () => {
     expect(actions).toHaveLength(2);
   });
 
-  it("opens the disconnected list and forgets from a display’s pane", () => {
+  it("opens the disconnected list and forgets from a display’s pane", async () => {
+    const user = userEvent.setup();
     const away = [{ id: "H1", name: "HISENSE", workspaces: ["Code"], layout: true, gaps: false, bar: true }];
     const onSelect = vi.fn();
     render(<DesktopMap status={unplugged} rows={rows} tiling={tiling} platform="linux" selection={{ kind: "desktop" }}
       barOn paused={false} onSelect={onSelect} away={away} />);
-    fireEvent.click(screen.getByRole("button", { name: "More desktop map actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
+    await user.click(screen.getByRole("button", { name: "More desktop map actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "disconnected" });
     const another = { id: "A", name: "Acer", workspaces: [], layout: false, gaps: true, bar: false };
     render(<MapPane status={unplugged} rows={rows} tiling={tiling} macos saveStatus={null} onCreate={vi.fn()} onSelect={onSelect}
@@ -126,7 +128,7 @@ describe("remembered displays", () => {
     expect(first).toHaveTextContent("HISENSE");
     expect(first).toHaveTextContent("1 Workspace waiting · Layout · Workspace bar");
     expect(second).toHaveTextContent("AcerSpacing");
-    fireEvent.click(first);
+    await user.click(first);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "display", display: "H1" });
 
     const onForget = vi.fn();
@@ -136,13 +138,13 @@ describe("remembered displays", () => {
     expect(screen.getByText(/^Not connected\. Nimble keeps these settings/)).toBeVisible();
     expect(screen.getByText("Code waits on Built-in")).toBeVisible();
     expect(screen.getByText("Its bar layout and readings")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Forget…" }));
+    await user.click(screen.getByRole("button", { name: "Forget…" }));
     const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
     expect(dialog).toHaveTextContent("Nimble forgets its own layout and its bar layout and readings. Code moves to the main display.");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onForget).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Forget…" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Forget" }));
+    await user.click(screen.getByRole("button", { name: "Forget…" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Forget" }));
     expect(onForget).toHaveBeenCalledWith(away[0]);
   });
 });

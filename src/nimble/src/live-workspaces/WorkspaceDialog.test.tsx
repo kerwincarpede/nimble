@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
@@ -29,78 +30,84 @@ function open(dialogue: WorkspaceDialogue = { kind: "create" }, platform: Platfo
 }
 
 describe("New Workspace", () => {
-  it("fills in the next free number on one screen", () => {
+  it("fills in the next free number on one screen", async () => {
+    const user = userEvent.setup();
     const { onSave, onKeys, name } = open();
     expect(screen.getByRole("button", { name: "1, in use" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "2" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.change(name, { target: { value: "Mail" } });
-    fireEvent.submit(name.closest("form")!);
+    await user.type(name, "Mail");
+    await user.keyboard("{Enter}");
     expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: null, display: "", position: 1 });
     expect(onKeys).toHaveBeenCalledWith("Mail", "2");
   });
 
-  it("goes step by step through the display cards and one keyboard", () => {
+  it("goes step by step through the display cards and one keyboard", async () => {
+    const user = userEvent.setup();
     const { onSave, onKeys, name } = open({ kind: "create", digit: "5" });
-    fireEvent.click(screen.getByRole("button", { name: "Step by step…" }));
+    await user.click(screen.getByRole("button", { name: "Step by step…" }));
     expect(screen.getByText("Step 1 of 3 · Name")).toBeInTheDocument();
     expect(name).toHaveFocus();
     expect(screen.queryByLabelText("Place it")).toBeNull();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-    fireEvent.change(name, { target: { value: "Design" } });
-    fireEvent.submit(name.closest("form")!);
+    await user.type(name, "Design");
+    await user.keyboard("{Enter}");
     expect(screen.getByText("Step 2 of 3 · Display and place")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Main display/ })).toHaveFocus();
     expect(screen.getByLabelText("Place it")).toHaveValue("1");
-    fireEvent.click(screen.getByRole("radio", { name: /DELL/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("radio", { name: /DELL/ }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Design");
-    fireEvent.submit(screen.getByRole("textbox", { name: "Name" }).closest("form")!);
-    fireEvent.submit(document.querySelector("form")!);
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Step 3 of 3 · Keys")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "5" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("checkbox", { name: "No keys for now" }));
+    await user.click(screen.getByRole("checkbox", { name: "No keys for now" }));
     expect(onSave).not.toHaveBeenCalled();
-    fireEvent.submit(document.querySelector("form")!);
+    await user.click(screen.getByRole("button", { name: "Create" }));
     expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Design", color: null, display: "DELL", position: 1 });
     expect(onKeys).not.toHaveBeenCalled();
   });
 
-  it("goes back to one page from the first step, keeping what was typed", () => {
+  it("goes back to one page from the first step, keeping what was typed", async () => {
+    const user = userEvent.setup();
     const { name } = open();
-    fireEvent.click(screen.getByRole("button", { name: "Step by step…" }));
-    fireEvent.change(name, { target: { value: "Notes" } });
-    fireEvent.click(screen.getByRole("button", { name: "All on one page" }));
+    await user.click(screen.getByRole("button", { name: "Step by step…" }));
+    await user.type(name, "Notes");
+    await user.click(screen.getByRole("button", { name: "All on one page" }));
     expect(screen.queryByText(/Step 1 of/)).toBeNull();
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Notes");
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "1, in use" })).toHaveAttribute("title", "In use");
   });
 
-  it("suggests names that aren't taken and offers key 0", () => {
+  it("suggests names that aren't taken and offers key 0", async () => {
+    const user = userEvent.setup();
     const { name } = open();
     const suggested = within(screen.getByRole("group", { name: "Suggested names" }));
     expect(suggested.queryByRole("button", { name: "Code" })).toBeNull();
-    fireEvent.click(suggested.getByRole("button", { name: "Web" }));
+    await user.click(suggested.getByRole("button", { name: "Web" }));
     expect(name).toHaveValue("Web");
     expect(screen.queryByRole("group", { name: "Suggested names" })).toBeNull();
     expect(screen.getByRole("button", { name: "0" })).toBeEnabled();
   });
 
-  it("opens with a shelf's display, and Cancel creates nothing", () => {
+  it("opens with a shelf's display, and Cancel creates nothing", async () => {
+    const user = userEvent.setup();
     const { onSave, onClose } = open({ kind: "create", display: "D" });
     expect(screen.getByLabelText("Display")).toHaveValue("DELL");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("leaves keys out on Windows and Linux", () => {
+  it("leaves keys out on Windows and Linux", async () => {
+    const user = userEvent.setup();
     const { onSave, onKeys, name } = open({ kind: "create" }, "windows");
     expect(screen.queryByRole("group", { name: "Keys" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Step by step…" }));
-    fireEvent.change(name, { target: { value: "Mail" } });
-    fireEvent.submit(name.closest("form")!);
-    fireEvent.submit(document.querySelector("form")!);
+    await user.click(screen.getByRole("button", { name: "Step by step…" }));
+    await user.type(name, "Mail");
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Create" }));
     expect(onSave).toHaveBeenCalled();
     expect(onKeys).not.toHaveBeenCalled();
   });

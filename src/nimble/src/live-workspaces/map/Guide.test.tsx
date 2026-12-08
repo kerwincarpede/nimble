@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Guide from "./Guide";
 import { guideHidden, guideSteps, setGuideHidden } from "./guideSteps";
@@ -15,20 +16,21 @@ describe("setup guide", () => {
     expect(guideSteps([], null, false, false).map((step) => step.title)).toEqual(["Make a Workspace", "Choose its display", "Pick a focus highlight"]);
   });
 
-  it("opens each step and hides with Not now", () => {
+  it("opens each step and hides with Not now", async () => {
+    const user = userEvent.setup();
     const onOpen = vi.fn();
     const onCreate = vi.fn();
     const onHide = vi.fn();
     render(<Guide steps={guideSteps([row], null, true, false)} onOpen={onOpen} onCreate={onCreate} onHide={onHide} />);
     expect(screen.getByText("Setup 1 of 5")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show the bar" }));
+    await user.click(screen.getByRole("button", { name: "Show the bar" }));
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "bar", display: null });
-    fireEvent.click(screen.getByRole("button", { name: "Pick a focus highlight" }));
+    await user.click(screen.getByRole("button", { name: "Pick a focus highlight" }));
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "focus" });
     expect(guideSteps([row], null, true, false)[4].done).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /Make a Workspace/ }));
+    await user.click(screen.getByRole("button", { name: /Make a Workspace/ }));
     expect(onCreate).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await user.click(screen.getByRole("button", { name: "Not now" }));
     expect(onHide).toHaveBeenCalled();
     setGuideHidden(true);
     expect(guideHidden()).toBe(true);

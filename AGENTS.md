@@ -15,6 +15,12 @@ Nimble is a Tauri 2 desktop app for managing Workspaces, Benches and Leader Cuts
 - **Never touch the signing setup.** Leave the updater key, the macOS certificate and their secrets alone, and never regenerate them. Losing them strands every installed copy. The secrets live in the `release` environment, with backups in `~/.nimble-signing/`.
 - **Keep startup thin.** `lib.rs` `run()` only wires modules together; logic lives in modules with their own tests.
 
+## Tests
+
+Start a bug fix with a failing behavioural test that reproduces the problem. Use the tiling scenario builder for engine tests and the stateful IPC fake for Bench and Workspace journeys. Use roles, labels and text to find controls and `user-event` to interact with them.
+
+From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests before running the full checks. See the [testing standards](docs/standards/testing.md).
+
 ## Checks
 
 Run these before you push. CI runs the same ones:

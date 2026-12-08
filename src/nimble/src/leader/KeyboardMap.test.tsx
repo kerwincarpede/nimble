@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { resetSettings, setting } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { unavailableTargets } from "../runtime/types";
+import { mockCommands } from "../test/mockCommands";
 import KeyboardMap from "./KeyboardMap";
 import type { Leader, MenuItem } from "./types";
 
@@ -66,36 +68,38 @@ describe("KeyboardMap", () => {
     expect(screen.queryByText(/or a breadcrumb goes up/)).not.toBeInTheDocument();
   });
 
-  it("fades the keys of other kinds while a kind's tag is on", () => {
+  it("fades the keys of other kinds while a kind's tag is on", async () => {
+    const user = userEvent.setup();
     show();
     const tags = screen.getByRole("group", { name: "Show only" });
     const app = screen.getByRole("button", { name: "A, App, Slack" });
     const folder = screen.getByRole("button", { name: "F, Folder, Notes" });
-    fireEvent.click(within(tags).getByRole("button", { name: "App" }));
+    await user.click(within(tags).getByRole("button", { name: "App" }));
     expect(within(tags).getByRole("button", { name: "App" })).toHaveAttribute("aria-pressed", "true");
     expect(app).not.toHaveClass("dim");
     expect(folder).toHaveClass("dim");
     expect(screen.getByRole("button", { name: "B, free" })).toHaveClass("dim");
-    fireEvent.click(within(tags).getByRole("button", { name: "Folder" }));
+    await user.click(within(tags).getByRole("button", { name: "Folder" }));
     expect(app).toHaveClass("dim");
     expect(folder).not.toHaveClass("dim");
-    fireEvent.click(within(tags).getByRole("button", { name: "Folder" }));
+    await user.click(within(tags).getByRole("button", { name: "Folder" }));
     expect(within(tags).getByRole("button", { name: "Folder" })).toHaveAttribute("aria-pressed", "false");
     expect(app).not.toHaveClass("dim");
     expect(folder).not.toHaveClass("dim");
   });
 
-  it("selects a set key, opens a menu on double-click and picks a free key", () => {
+  it("selects a set key, opens a menu on double-click and picks a free key", async () => {
+    const user = userEvent.setup();
     const { onSelect, onOpen, onFree } = show();
-    fireEvent.click(screen.getByRole("button", { name: "A, App, Slack" }));
+    await user.click(screen.getByRole("button", { name: "A, App, Slack" }));
     expect(onSelect).toHaveBeenCalledWith("a");
-    fireEvent.doubleClick(screen.getByRole("button", { name: "A, App, Slack" }));
+    await user.dblClick(screen.getByRole("button", { name: "A, App, Slack" }));
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.doubleClick(screen.getByRole("button", { name: "M, Menu, Tools" }));
+    await user.dblClick(screen.getByRole("button", { name: "M, Menu, Tools" }));
     expect(onOpen).toHaveBeenCalledWith("m");
-    fireEvent.click(screen.getByRole("button", { name: "Q, free" }));
+    await user.click(screen.getByRole("button", { name: "Q, free" }));
     expect(onFree).toHaveBeenCalledWith("q");
-    fireEvent.doubleClick(screen.getByRole("button", { name: "Q, free" }));
+    await user.dblClick(screen.getByRole("button", { name: "Q, free" }));
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
@@ -104,17 +108,18 @@ describe("KeyboardMap", () => {
     expect(screen.getByRole("button", { name: "A, App, Slack" })).toHaveClass("dup");
   });
 
-  it("asks what a free key should do, and adds that kind", () => {
+  it("asks what a free key should do, and adds that kind", async () => {
+    const user = userEvent.setup();
     const { onAdd, onFree } = show({ adding: "b", direction: 1 });
     expect(screen.getByRole("button", { name: "B, free" })).toHaveAttribute("aria-pressed", "true");
     const menu = screen.getByRole("menu", { name: "Add on b" });
     expect(menu).toHaveTextContent("What should b do?");
     expect(within(menu).getByRole("menuitem", { name: "Open app" })).toHaveFocus();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open folder" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "Open folder" }));
     expect(onAdd).toHaveBeenCalledWith("b", "folder");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Cancel" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "Cancel" }));
     expect(onFree).toHaveBeenLastCalledWith(null);
-    fireEvent.click(screen.getByRole("button", { name: "B, free" }));
+    await user.click(screen.getByRole("button", { name: "B, free" }));
     expect(onFree).toHaveBeenCalledTimes(2);
     expect(onFree).toHaveBeenLastCalledWith(null);
   });
@@ -128,14 +133,15 @@ describe("KeyboardMap", () => {
     expect(onFree).toHaveBeenCalledWith(null);
   });
 
-  it("shows the path in breadcrumbs and goes up from one", () => {
+  it("shows the path in breadcrumbs and goes up from one", async () => {
+    const user = userEvent.setup();
     const { onPath } = show({ path: ["m"], direction: -1 });
     const crumbs = screen.getByRole("navigation", { name: "Menu path" });
     expect(within(crumbs).getByRole("button", { name: "Tools" })).toHaveAttribute("aria-current", "location");
     expect(within(crumbs).getByRole("button", { name: "Main" })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("button", { name: "T, Website, Terminal" })).toBeInTheDocument();
     expect(screen.getByText(/or a breadcrumb goes up/)).toBeInTheDocument();
-    fireEvent.click(within(crumbs).getByRole("button", { name: "Main" }));
+    await user.click(within(crumbs).getByRole("button", { name: "Main" }));
     expect(onPath).toHaveBeenCalledWith([]);
   });
 
@@ -214,7 +220,8 @@ describe("KeyboardMap", () => {
     expect(within(keys).getByRole("button", { name: /^Right Windows, not used in menus/ })).toHaveTextContent("Win");
   });
 
-  it("marks leader keys in place without hiding the item on them", () => {
+  it("marks leader keys in place without hiding the item on them", async () => {
+    const user = userEvent.setup();
     const tab: Leader = { ...main, trigger: { key: "Tab", mode: "tap", holdMs: 300 }, items: [named("Tab", "Switch")] };
     const chord: Leader = { ...other, trigger: { key: "Control+Alt+KeyK", mode: "shortcut", holdMs: 300 } };
     const { onSelect } = show({ leader: tab, leaders: [tab, chord] });
@@ -223,7 +230,7 @@ describe("KeyboardMap", () => {
     expect(own).toHaveClass("leadk");
     expect(own).toHaveTextContent("Switch");
     expect(own).toHaveTextContent("Leader");
-    fireEvent.click(own);
+    await user.click(own);
     expect(onSelect).toHaveBeenCalledWith("Tab");
     const k = within(keys).getByRole("button", { name: "K, free, Code leader's key: ⌃⌥K" });
     expect(k).toHaveClass("oleadk");
@@ -273,7 +280,7 @@ describe("KeyboardMap", () => {
   });
 
   it("fades Caps Lock unless it opens a leader, and marks it as Hyper when Hyper is on", () => {
-    const capsKey = () => document.querySelector<HTMLElement>('.kk[aria-label^="Caps Lock"]')!;
+    const capsKey = () => screen.getByRole("button", { name: /^Caps Lock,/ });
     const { rerender, ...handlers } = show();
     expect(capsKey()).toHaveClass("na");
     expect(within(capsKey()).queryByText("Hyper")).not.toBeInTheDocument();
@@ -297,10 +304,10 @@ describe("KeyboardMap", () => {
     expect(within(capsKey()).getByText("Hyper").closest(".kk-lds")).toBeNull();
     expect(within(capsKey()).getByText("Leader")).toBeInTheDocument();
     expect(capsKey()).toHaveAccessibleName(/Hyper/);
-    expect(document.querySelector('.kk[aria-label^="Left Shift"], .kk[aria-label^="Shift"]')).toHaveClass("na");
+    expect(screen.getByRole("button", { name: /^(Left )?Shift,/ })).toHaveClass("na");
 
     rerender(<KeyboardMap leader={main} {...props} hyper="rightOption" hyperIncludeShift={false} />);
-    const rightOpt = document.querySelector<HTMLElement>('.kk[aria-label^="Right Option"]')!;
+    const rightOpt = screen.getByRole("button", { name: /^Right Option,/ });
     expect(within(rightOpt).getByText("Hyper")).toBeInTheDocument();
     expect(rightOpt).toHaveAccessibleName(/⌃⌥⌘/);
     expect(within(rightOpt).getByText("Hyper").closest(".hyper-label")).toHaveClass("kk-n");
@@ -309,7 +316,7 @@ describe("KeyboardMap", () => {
   });
 
   it("outlines the Hyper key like a leader's own key while the Hyper leader is shown", () => {
-    const capsKey = () => document.querySelector<HTMLElement>('.kk[aria-label^="Caps Lock"]')!;
+    const capsKey = () => screen.getByRole("button", { name: /^Caps Lock,/ });
     const hyperLeader: Leader = { ...other, trigger: { key: "Hyper", mode: "hyper", holdMs: 300 } };
     const { rerender, ...handlers } = show();
     const props = { leaders: [main, hyperLeader], path: [], selectedKey: null, adding: null, direction: 0, ...handlers };
@@ -324,19 +331,26 @@ describe("KeyboardMap", () => {
 });
 
 describe("KeyboardMap's keyboard picker", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    mockCommands({ runtime_request: ({ request }) => {
+      if (request.kind === "setSetting") return null;
+      throw new Error(`Unexpected ${request.kind}`);
+    } });
+  });
 
   const cols = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--cols");
   const rows = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--rows");
 
-  it("shows the full-size keyboard until another is picked, and remembers the pick", () => {
+  it("shows the full-size keyboard until another is picked, and remembers the pick", async () => {
+    const user = userEvent.setup();
     show();
     const chip = screen.getByRole("button", { name: "Keyboard: Magic Keyboard with Numeric Keypad" });
     expect(chip).toHaveAttribute("aria-expanded", "false");
     expect(chip).toHaveTextContent(/^Magic Keyboard \+ Keypad$/);
     expect(cols()).toBe("22.5");
     expect(rows()).toBe("6.5");
-    fireEvent.click(chip);
+    await user.click(chip);
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     expect(menu).toHaveTextContent("Keyboards for macOS");
     const options = within(menu).getAllByRole("menuitemradio");
@@ -348,7 +362,7 @@ describe("KeyboardMap's keyboard picker", () => {
     expect(options[2]).toHaveAttribute("aria-checked", "true");
     expect(options[2].querySelector(".kb-tick")).toBeInTheDocument();
     expect(options[2]).toHaveFocus();
-    fireEvent.click(options[0]);
+    await user.click(options[0]);
     expect(screen.queryByRole("menu", { name: "Keyboard" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keyboard: MacBook keyboard" })).toHaveFocus();
     expect(cols()).toBe("15");
@@ -370,43 +384,51 @@ describe("KeyboardMap's keyboard picker", () => {
     expect(screen.getByRole("button", { name: "Numpad 5, Launch, Numpad five" })).toBeInTheDocument();
   });
 
-  it("falls back to full size for a keyboard another platform offers", () => {
+  it("falls back to full size for a keyboard another platform offers", async () => {
+    const user = userEvent.setup();
     resetSettings({ keyboard: "macbook" });
     render(
       <HostContext.Provider value={{ platform: "linux", wayland: false }}>
         <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard: Full size" }));
+    await user.click(screen.getByRole("button", { name: "Keyboard: Full size" }));
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     expect(menu).toHaveTextContent("Keyboards for Linux");
-    expect(within(menu).getAllByRole("menuitemradio").map((option) => option.querySelector("b")?.textContent)).toEqual(["Laptop", "Tenkeyless", "Full size"]);
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Laptop/ }));
+    const choices = within(menu);
+    expect(choices.getAllByRole("menuitemradio")).toEqual([
+      choices.getByRole("menuitemradio", { name: /^Laptop/ }),
+      choices.getByRole("menuitemradio", { name: /^Tenkeyless/ }),
+      choices.getByRole("menuitemradio", { name: /^Full size/ }),
+    ]);
+    await user.click(within(menu).getByRole("menuitemradio", { name: /^Laptop/ }));
     const keys = screen.getByRole("group", { name: "Keys in this menu" });
     expect(cols()).toBe("15");
     expect(within(keys).getByRole("button", { name: "Insert, free" })).toBeInTheDocument();
     expect(within(keys).queryByRole("button", { name: "Home, free" })).not.toBeInTheDocument();
   });
 
-  it("moves through the keyboards with the arrow keys and closes on Escape or a click elsewhere", () => {
+  it("moves through the keyboards with the arrow keys and closes on Escape or a click elsewhere", async () => {
+    const user = userEvent.setup();
     show();
     const chip = screen.getByRole("button", { name: /^Keyboard:/ });
-    fireEvent.click(chip);
+    await user.click(chip);
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     const options = within(menu).getAllByRole("menuitemradio");
-    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     expect(options[0]).toHaveFocus();
-    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    await user.keyboard("{ArrowUp}");
     expect(options[2]).toHaveFocus();
-    fireEvent.keyDown(menu, { key: "Enter" });
+    await user.keyboard("{Shift}");
     expect(menu).toBeInTheDocument();
-    fireEvent.keyDown(menu, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu", { name: "Keyboard" })).not.toBeInTheDocument();
     expect(chip).toHaveFocus();
-    fireEvent.click(chip);
-    fireEvent.pointerDown(within(screen.getByRole("menu", { name: "Keyboard" })).getAllByRole("menuitemradio")[0]);
+    await user.click(chip);
+    await user.pointer({ keys: "[MouseLeft>]", target: within(screen.getByRole("menu", { name: "Keyboard" })).getAllByRole("menuitemradio")[0] });
     expect(screen.getByRole("menu", { name: "Keyboard" })).toBeInTheDocument();
-    fireEvent.pointerDown(document.body);
+    await user.pointer({ keys: "[/MouseLeft]", target: document.body });
+    await user.click(document.body);
     expect(screen.queryByRole("menu", { name: "Keyboard" })).not.toBeInTheDocument();
     expect(setting("keyboard")).toBeUndefined();
   });
@@ -473,84 +495,88 @@ describe("KeyboardMap's keyboard picker", () => {
     expect(onMoveKey).not.toHaveBeenCalled();
   });
 
-  it("offers the copied key on a free key, and copies, cuts and pastes from the keyboard", () => {
+  it("offers the copied key on a free key, and copies, cuts and pastes from the keyboard", async () => {
+    const user = userEvent.setup();
     const onCopy = vi.fn();
     const onCut = vi.fn();
     const onPaste = vi.fn();
     const { rerender } = show({ onCopy, onCut, onPaste });
-    fireEvent.keyDown(window, { key: "c", metaKey: true });
-    fireEvent.keyDown(window, { key: "v", metaKey: true });
+    await user.keyboard("{Meta>}c{/Meta}");
+    await user.keyboard("{Meta>}v{/Meta}");
     expect(onCopy).not.toHaveBeenCalled();
     expect(onPaste).not.toHaveBeenCalled();
 
     const props = { leader: main, leaders: [main, other], path: [], direction: 0, onPath: vi.fn(), onSelect: vi.fn(), onOpen: vi.fn(), onFree: vi.fn(), onAdd: vi.fn(), onCopy, onCut, onPaste };
     rerender(<KeyboardMap {...props} selectedKey="a" adding="b" clipboard={notes} />);
-    fireEvent.keyDown(window, { key: "c", metaKey: true });
-    fireEvent.keyDown(window, { key: "x", metaKey: true });
+    await user.keyboard("{Meta>}c{/Meta}");
+    await user.keyboard("{Meta>}x{/Meta}");
     expect(onCopy).toHaveBeenCalledWith("a");
     expect(onCut).toHaveBeenCalledWith("a");
     const menu = screen.getByRole("menu", { name: "Add on b" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Paste Notes" }));
-    fireEvent.keyDown(window, { key: "v", metaKey: true });
+    await user.click(within(menu).getByRole("menuitem", { name: "Paste Notes" }));
+    await user.keyboard("{Meta>}v{/Meta}");
     expect(onPaste.mock.calls).toEqual([["b"], ["b"]]);
     const field = document.createElement("input");
     document.body.append(field);
-    fireEvent.keyDown(field, { key: "v", metaKey: true });
+    field.focus();
+    await user.keyboard("{Meta>}v{/Meta}");
     field.remove();
     expect(onPaste).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("group", { name: "Key tools" })).not.toBeInTheDocument();
   });
 
-  it("copies, cuts, pastes over and deletes a key from its right-click menu, and adds from a free key's", () => {
+  it("copies, cuts, pastes over and deletes a key from its right-click menu, and adds from a free key's", async () => {
+    const user = userEvent.setup();
     const onCopy = vi.fn();
     const onCut = vi.fn();
     const onPaste = vi.fn();
     const onDelete = vi.fn();
     const { onSelect, onFree, onOpen, rerender } = show({ onCopy, onCut, onPaste, onDelete });
     const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
-    fireEvent.contextMenu(slackKey, { clientX: 40, clientY: 50 });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey, coords: { clientX: 40, clientY: 50 } });
     expect(onSelect).toHaveBeenCalledWith("a");
     let menu = screen.getByRole("menu", { name: "Key a" });
     expect(within(menu).getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
     expect(within(menu).getByRole("menuitem", { name: "Paste" })).toBeDisabled();
     expect(within(menu).queryByRole("menuitem", { name: /Open menu/ })).not.toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Copy/ }));
+    await user.click(within(menu).getByRole("menuitem", { name: /Copy/ }));
     expect(onCopy).toHaveBeenCalledWith("a");
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
 
-    fireEvent.contextMenu(slackKey);
-    fireEvent.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Cut/ }));
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Cut/ }));
     expect(onCut).toHaveBeenCalledWith("a");
-    fireEvent.contextMenu(slackKey);
-    fireEvent.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledWith("a");
 
     const props = { leader: main, leaders: [main, other], path: [], selectedKey: null, adding: null, direction: 0, onPath: vi.fn(), onSelect, onOpen, onFree, onAdd: vi.fn(), onCopy, onCut, onPaste, onDelete };
     rerender(<KeyboardMap {...props} clipboard={notes} />);
-    fireEvent.contextMenu(slackKey);
-    fireEvent.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Paste Notes" }));
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Paste Notes" }));
     expect(onPaste).toHaveBeenCalledWith("a");
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "M, Menu, Tools" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "M, Menu, Tools" }) });
     menu = screen.getByRole("menu", { name: "Key m" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Open menu/ }));
+    await user.click(within(menu).getByRole("menuitem", { name: /Open menu/ }));
     expect(onOpen).toHaveBeenCalledWith("m");
 
-    fireEvent.contextMenu(slackKey);
-    fireEvent.keyDown(document, { key: "Escape" });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
     expect(slackKey).toHaveFocus();
-    fireEvent.contextMenu(slackKey);
-    fireEvent.pointerDown(document.body);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(document.body);
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "B, free" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "B, free" }) });
     expect(onFree).toHaveBeenLastCalledWith("b");
   });
 
-  it("leaves the system menu alone without clipboard actions", () => {
+  it("leaves the system menu alone without clipboard actions", async () => {
+    const user = userEvent.setup();
     const { onSelect } = show();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "A, App, Slack" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "A, App, Slack" }) });
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { BarSettingsRequest, BarSettingsStatus } from "../../bar/api";
 import { mockCommands } from "../../test/mockCommands";
@@ -6,6 +7,7 @@ import { ReadingControls } from "./BarFocusPanes";
 
 describe("a reading's pane", () => {
   it("shows, hides and moves the reading on that display only", async () => {
+    const user = userEvent.setup();
     let widgets = [{ id: "cpu", enabled: true }, { id: "clock", enabled: true }];
     const requests: BarSettingsRequest[] = [];
     const status = (): BarSettingsStatus => ({ enabled: true, menuBarAutoHide: false, displays: [
@@ -21,7 +23,7 @@ describe("a reading's pane", () => {
     render(<ReadingControls part="clock" displayId="D" place="DELL" onChanged={onChanged} />);
     const toggle = await screen.findByRole("switch", { name: "Show Clock on DELL" });
     expect(screen.queryByRole("switch", { name: "Workspace bar" })).toBeNull();
-    fireEvent.click(toggle);
+    await user.click(toggle);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     const saved = requests.find((request) => request.display);
     expect(saved?.display?.id).toBe("D");
@@ -30,9 +32,9 @@ describe("a reading's pane", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Show Clock on DELL" })).toHaveAttribute("aria-checked", "false"));
     expect(screen.getByRole("button", { name: "Move left" })).toBeDisabled();
     expect(screen.getByText("Hidden. Show it to move it.")).toBeVisible();
-    fireEvent.click(screen.getByRole("switch", { name: "Show Clock on DELL" }));
+    await user.click(screen.getByRole("switch", { name: "Show Clock on DELL" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Move left" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Move left" }));
+    await user.click(screen.getByRole("button", { name: "Move left" }));
     await waitFor(() => expect(requests.filter((request) => request.display)).toHaveLength(3));
   });
 });

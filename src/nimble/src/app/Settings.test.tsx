@@ -1,5 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
@@ -193,16 +194,17 @@ function nav() {
 
 describe("Settings", () => {
   it("opens on General, moves between sections and closes", async () => {
+    const user = userEvent.setup();
     backend();
     const { onClose } = settings();
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.querySelector(".eyebrow")).toBeNull();
     expect(within(nav()).getByRole("button", { name: "General" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("heading", { name: "General" })).toBeInTheDocument();
-    fireEvent.click(within(nav()).getByRole("button", { name: "Updates" }));
+    await user.click(within(nav()).getByRole("button", { name: "Updates" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
     expect(within(nav()).getByRole("button", { name: "Updates" })).toHaveAttribute("aria-current", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -230,12 +232,13 @@ describe("Settings", () => {
 
   describe("General", () => {
     it("turns Start at login on and off through the backend", async () => {
+      const user = userEvent.setup();
       const calls = backend({ startAtLogin: true });
       settings({ platform: "windows" });
       const toggle = screen.getByRole("switch", { name: "Start at login" });
       await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
       expect(screen.getByText("Nimble starts quietly in the notification area when you log in.")).toBeInTheDocument();
-      fireEvent.click(toggle);
+      await user.click(toggle);
       await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
       expect(requests(calls, "setStartAtLogin")).toEqual([{ kind: "setStartAtLogin", enabled: false }]);
       expect(screen.queryByRole("switch", { name: "Resume window management at login" })).toBeNull();
@@ -243,23 +246,24 @@ describe("Settings", () => {
     });
 
     it("can change the resume preference only while Start at login is on", async () => {
+      const user = userEvent.setup();
       const calls = backend();
       settings({ platform: "macos" });
       const start = screen.getByRole("switch", { name: "Start at login" });
       const resume = screen.getByRole("switch", { name: "Resume window management at login" });
       expect(resume).toBeDisabled();
       expect(resume).toHaveAccessibleDescription("Turn on Start at login to use this setting.");
-      fireEvent.click(resume);
+      await user.click(resume);
       expect(requests(calls, "setResumeWindowManagementAtLogin")).toEqual([]);
 
-      fireEvent.click(start);
+      await user.click(start);
       await waitFor(() => expect(resume).toBeEnabled());
       expect(resume).not.toHaveAccessibleDescription();
       expect(resume).toHaveAttribute("aria-checked", "false");
 
-      fireEvent.click(resume);
+      await user.click(resume);
       await waitFor(() => expect(resume).toHaveAttribute("aria-checked", "true"));
-      fireEvent.click(start);
+      await user.click(start);
       await waitFor(() => expect(resume).toBeDisabled());
       expect(resume).toHaveAttribute("aria-checked", "true");
       expect(requests(calls, "setStartAtLogin")).toEqual([
@@ -287,13 +291,14 @@ describe("Settings", () => {
     });
 
     it("says why Start at login could not change", async () => {
+      const user = userEvent.setup();
       backend({
         setStartAtLogin: () => {
           throw new Error("The login items list is locked");
         },
       });
       settings();
-      fireEvent.click(screen.getByRole("switch", { name: "Start at login" }));
+      await user.click(screen.getByRole("switch", { name: "Start at login" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("The login items list is locked");
       expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "false");
     });
@@ -319,6 +324,7 @@ describe("Settings", () => {
 
   describe("Permissions", () => {
     it("on macOS shows what is needed, opens System Settings and rechecks", async () => {
+      const user = userEvent.setup();
       let permissions: Permissions = { accessibility: "needed", inputMonitoring: "allowed" };
       const calls = backend({ permissions: () => permissions });
       settings({ platform: "macos", section: "permissions" });
@@ -331,7 +337,7 @@ describe("Settings", () => {
       expect(within(input).queryByRole("button")).not.toBeInTheDocument();
 
       permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
-      fireEvent.click(within(accessibility).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(accessibility).getByRole("button", { name: "Open System Settings" }));
       await waitFor(() => expect(within(accessibility).getByText("Allowed")).toBeInTheDocument());
       expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "accessibility" }]);
       expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).not.toBeInTheDocument();
@@ -350,6 +356,7 @@ describe("Settings", () => {
     });
 
     it("says why System Settings could not open", async () => {
+      const user = userEvent.setup();
       mockCommands({
         app_info: () => ({ name: "Nimble", version: "0.4.0" }),
         runtime_request: ({ request }) => {
@@ -360,7 +367,7 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      fireEvent.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
     });
 
@@ -409,33 +416,37 @@ describe("Settings", () => {
 
   describe("Configuration", () => {
     it("shows the folder and reveals it in the file manager", async () => {
+      const user = userEvent.setup();
       const calls = backend();
       settings({ platform: "macos", section: "configuration" });
       expect(await screen.findByText("/home/me/.config/nimble")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Show in Finder" }));
+      await user.click(screen.getByRole("button", { name: "Show in Finder" }));
       await waitFor(() => expect(requests(calls, "revealFolder")).toHaveLength(1));
     });
 
     it("changes the folder and says so", async () => {
+      const user = userEvent.setup();
       const calls = backend({ chooseFolder: () => ({ ...SNAPSHOT, folder: "/home/me/Sync/nimble", revision: "r2" }) });
       settings({ section: "configuration" });
       await screen.findByText("/home/me/.config/nimble");
-      fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+      await user.click(screen.getByRole("button", { name: "Change…" }));
       expect(await screen.findByText("/home/me/Sync/nimble")).toBeInTheDocument();
       expect(screen.getByText("Configuration folder changed")).toBeInTheDocument();
       expect(requests(calls, "chooseFolder")).toHaveLength(1);
     });
 
     it("keeps the folder when choosing is cancelled", async () => {
+      const user = userEvent.setup();
       backend({ chooseFolder: () => null });
       settings({ section: "configuration" });
       await screen.findByText("/home/me/.config/nimble");
-      fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+      await user.click(screen.getByRole("button", { name: "Change…" }));
       await waitFor(() => expect(screen.getByText("/home/me/.config/nimble")).toBeInTheDocument());
       expect(screen.queryByText("Configuration folder changed")).not.toBeInTheDocument();
     });
 
     it("imports based on the loaded revision, then on the imported one", async () => {
+      const user = userEvent.setup();
       let revision = 1;
       const calls = backend({
         importConfig: () => {
@@ -445,9 +456,9 @@ describe("Settings", () => {
       });
       settings({ section: "configuration" });
       await screen.findByText("/home/me/.config/nimble");
-      fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+      await user.click(screen.getByRole("button", { name: "Import…" }));
       expect(await screen.findByText("Configuration imported")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+      await user.click(screen.getByRole("button", { name: "Import…" }));
       await waitFor(() => expect(requests(calls, "import")).toHaveLength(2));
       expect(requests(calls, "import")).toEqual([{ kind: "import", basedOn: "r1" }, { kind: "import", basedOn: "r2" }]);
     });
@@ -473,6 +484,7 @@ describe("Settings", () => {
     });
 
     it("renames a legacy Bench file only when asked", async () => {
+      const user = userEvent.setup();
       let renamed = false;
       const calls = backend({
         files: () => [{ ...FILES[1], name: renamed ? "benches.toml" : "workspaces.toml", canRename: !renamed }],
@@ -485,12 +497,13 @@ describe("Settings", () => {
       const rename = await screen.findByRole("button", { name: "Rename to benches.toml" });
       await waitFor(() => expect(rename).toBeEnabled());
       expect(requests(calls, "renameBenchFile")).toEqual([]);
-      fireEvent.click(rename);
+      await user.click(rename);
       expect(await screen.findByRole("button", { name: "Open benches.toml in editor" })).toBeEnabled();
       expect(requests(calls, "renameBenchFile")).toEqual([{ kind: "renameBenchFile", basedOn: "r1" }]);
     });
 
     it("imports on the revision after a change, such as one made in an editor", async () => {
+      const user = userEvent.setup();
       let revision = "r1";
       const calls = backend({ load: () => ({ ...SNAPSHOT, revision }), importConfig: () => ({ ...SNAPSHOT, revision: "r3" }) });
       settings({ section: "configuration" });
@@ -498,28 +511,30 @@ describe("Settings", () => {
       revision = "r2";
       await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r2", file: "tiling" }));
       await waitFor(() => expect(requests(calls, "load")).toHaveLength(2));
-      fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+      await user.click(screen.getByRole("button", { name: "Import…" }));
       await waitFor(() => expect(requests(calls, "import")).toEqual([{ kind: "import", basedOn: "r2" }]));
     });
 
     it("imports a folder and opens a file in the editor", async () => {
+      const user = userEvent.setup();
       const calls = backend({ importConfig: () => ({ ...SNAPSHOT, revision: "r2" }) });
       settings({ section: "configuration" });
-      fireEvent.click(await screen.findByRole("button", { name: "Open leaders.toml in editor" }));
+      await user.click(await screen.findByRole("button", { name: "Open leaders.toml in editor" }));
       await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "leaders" }]));
-      fireEvent.click(screen.getByRole("button", { name: "Import folder…" }));
+      await user.click(screen.getByRole("button", { name: "Import folder…" }));
       expect(await screen.findByText("Configuration imported")).toBeInTheDocument();
       expect(requests(calls, "importFolder")).toEqual([{ kind: "importFolder", basedOn: "r1" }]);
       expect(screen.getByText("settings.toml")).toBeInTheDocument();
     });
 
     it("opens files in VS Code, and the folder too, when VS Code is installed", async () => {
+      const user = userEvent.setup();
       const calls = backend({ vscode: true });
       settings({ section: "configuration" });
-      fireEvent.click(await screen.findByRole("button", { name: "Open leaders.toml in VS Code" }));
+      await user.click(await screen.findByRole("button", { name: "Open leaders.toml in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "leaders" }]));
       expect(screen.queryByRole("button", { name: "Open leaders.toml in editor" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Open in VS Code" }));
+      await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFolderInVsCode")).toEqual([{ kind: "openFolderInVsCode" }]));
     });
 
@@ -533,26 +548,29 @@ describe("Settings", () => {
     });
 
     it("says why opening the folder in VS Code failed", async () => {
+      const user = userEvent.setup();
       backend({ vscode: true, openFolderInVsCode: () => { throw new Error("VS Code could not be opened."); } });
       settings({ section: "configuration" });
-      fireEvent.click(await screen.findByRole("button", { name: "Open in VS Code" }));
+      await user.click(await screen.findByRole("button", { name: "Open in VS Code" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("VS Code could not be opened.");
     });
 
     it("exports, saying so only when a file was written", async () => {
+      const user = userEvent.setup();
       let saved = false;
       const calls = backend({ exported: () => saved });
       settings({ section: "configuration" });
       await screen.findByText("/home/me/.config/nimble");
-      fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+      await user.click(screen.getByRole("button", { name: "Export…" }));
       await waitFor(() => expect(requests(calls, "export")).toHaveLength(1));
       expect(screen.queryByText("Configuration exported")).not.toBeInTheDocument();
       saved = true;
-      fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+      await user.click(screen.getByRole("button", { name: "Export…" }));
       expect(await screen.findByText("Configuration exported")).toBeInTheDocument();
     });
 
     it("says why a configuration request failed", async () => {
+      const user = userEvent.setup();
       backend({
         revealFolder: () => {
           throw new Error("No file manager");
@@ -560,7 +578,7 @@ describe("Settings", () => {
       });
       settings({ section: "configuration" });
       await screen.findByText("/home/me/.config/nimble");
-      fireEvent.click(screen.getByRole("button", { name: "Show in Files" }));
+      await user.click(screen.getByRole("button", { name: "Show in Files" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("No file manager");
     });
 
@@ -589,6 +607,7 @@ describe("Settings", () => {
 
   describe("Updates", () => {
     it("says Nimble is up to date on Stable, and checks again when asked", async () => {
+      const user = userEvent.setup();
       backend();
       const { updates } = settings({ section: "updates" });
       expect(await screen.findByText("Nimble 0.4.0", { selector: "b" })).toBeInTheDocument();
@@ -596,17 +615,18 @@ describe("Settings", () => {
       expect(screen.getByText("Up to date")).toBeInTheDocument();
       expect(screen.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
       expect(screen.getByText("Get updates after they've been tried on Edge.")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+      await user.click(screen.getByRole("button", { name: "Check now" }));
       expect(updates.check).toHaveBeenCalledOnce();
     });
 
-    it("names the version a check found and opens the Updates dialog", () => {
+    it("names the version a check found and opens the Updates dialog", async () => {
+      const user = userEvent.setup();
       backend();
       const available = { info: { current: "0.4.0", version: "0.5.0", date: null, changes: [] }, fake: false };
       const { updates } = settings({ section: "updates", updates: { available } });
       expect(screen.getByText("Nimble 0.5.0 is available")).toBeInTheDocument();
       expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Install…" }));
+      await user.click(screen.getByRole("button", { name: "Install…" }));
       expect(updates.openDialog).toHaveBeenCalledOnce();
     });
 
@@ -624,12 +644,13 @@ describe("Settings", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not check for updates: offline");
     });
 
-    it("switches to Edge, and only when the channel changes", () => {
+    it("switches to Edge, and only when the channel changes", async () => {
+      const user = userEvent.setup();
       backend();
       const { updates } = settings({ section: "updates" });
-      fireEvent.click(screen.getByRole("radio", { name: "Stable" }));
+      await user.click(screen.getByRole("radio", { name: "Stable" }));
       expect(updates.setChannel).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("radio", { name: "Edge" }));
+      await user.click(screen.getByRole("radio", { name: "Edge" }));
       expect(updates.setChannel).toHaveBeenCalledWith("edge");
     });
 
@@ -642,9 +663,10 @@ describe("Settings", () => {
     });
 
     it("says why the channel could not be saved", async () => {
+      const user = userEvent.setup();
       backend();
       settings({ section: "updates", updates: { setChannel: vi.fn(async () => Promise.reject("Could not save the update channel: read-only")) } });
-      fireEvent.click(screen.getByRole("radio", { name: "Edge" }));
+      await user.click(screen.getByRole("radio", { name: "Edge" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the update channel: read-only");
     });
   });
@@ -668,35 +690,38 @@ describe("Settings › Appearance", () => {
   }
 
   it("lives in its own section", async () => {
+    const user = userEvent.setup();
     themed();
     settings();
-    fireEvent.click(within(nav()).getByRole("button", { name: "Appearance" }));
+    await user.click(within(nav()).getByRole("button", { name: "Appearance" }));
     expect(screen.getByRole("heading", { name: "Appearance" })).toBeInTheDocument();
     expect(await screen.findByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "Text size" })).toBeInTheDocument();
   });
 
   it("switches between Auto, Light and Dark and shows the choice at once", async () => {
+    const user = userEvent.setup();
     const calls = themed({ saved: "dark" });
     settings({ section: "appearance" });
     const dark = await screen.findByRole("radio", { name: "Dark" });
     expect(dark).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Always dark.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    await user.click(screen.getByRole("radio", { name: "Light" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     await waitFor(() => expect(calls.some((call) => call.cmd === "set_theme" && (call.payload as { theme: Theme }).theme === "light")).toBe(true));
-    fireEvent.click(screen.getByRole("radio", { name: "Auto" }));
+    await user.click(screen.getByRole("radio", { name: "Auto" }));
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(screen.getByText("Follows your computer's light or dark setting.")).toBeInTheDocument();
     const saves = calls.filter((call) => call.cmd === "set_theme").length;
-    fireEvent.click(screen.getByRole("radio", { name: "Auto" }));
+    await user.click(screen.getByRole("radio", { name: "Auto" }));
     expect(calls.filter((call) => call.cmd === "set_theme")).toHaveLength(saves);
   });
 
   it("goes back and says why when the theme cannot be saved", async () => {
+    const user = userEvent.setup();
     themed({ fail: true });
     settings({ section: "appearance" });
-    fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+    await user.click(await screen.findByRole("radio", { name: "Dark" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the theme: disk full");
     expect(screen.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
     expect(document.documentElement.dataset.theme).toBeUndefined();
@@ -735,15 +760,16 @@ describe("Settings › Appearance", () => {
 
 describe("Settings › About", () => {
   it("sits last and shows the version, channel and system", async () => {
+    const user = userEvent.setup();
     backend();
     settings({ platform: "linux", wayland: true });
     const sections = within(nav()).getAllByRole("button").map((button) => button.textContent);
     expect(sections[sections.length - 1]).toBe("About");
-    fireEvent.click(within(nav()).getByRole("button", { name: "About" }));
+    await user.click(within(nav()).getByRole("button", { name: "About" }));
     expect(screen.getByRole("img", { name: "Nimble" })).toBeInTheDocument();
     expect(await screen.findByText("0.4.0", { selector: ".about-ver" })).toBeInTheDocument();
     expect(screen.getByText("Linux · Wayland")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Updates…" }));
+    await user.click(screen.getByRole("button", { name: "Updates…" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
   });
 
@@ -791,30 +817,32 @@ describe("Settings › About", () => {
   });
 
   it("opens the logs folder and reports when the file manager cannot open it", async () => {
+    const user = userEvent.setup();
     const revealLogsFolder = vi.fn<() => null>().mockReturnValueOnce(null).mockImplementationOnce(() => {
       throw new Error("File manager unavailable");
     });
     const calls = backend({ revealLogsFolder });
     settings({ section: "about" });
     const button = screen.getByRole("button", { name: "Open logs folder" });
-    fireEvent.click(button);
+    await user.click(button);
     await waitFor(() => expect(requests(calls, "revealLogsFolder")).toHaveLength(1));
-    fireEvent.click(button);
+    await user.click(button);
     expect(await screen.findByText(/Could not open logs: .*File manager unavailable/)).toBeInTheDocument();
     expect(requests(calls, "revealLogsFolder")).toHaveLength(2);
   });
 
   it("copies a link instead of opening it", async () => {
+    const user = userEvent.setup();
     backend();
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     settings({ section: "about", platform: "linux" });
     expect(screen.getByText("Linux · X11")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Copy the source code link" }));
+    await user.click(screen.getByRole("button", { name: "Copy the source code link" }));
     expect(writeText).toHaveBeenCalledWith("https://github.com/kerwincarpede/nimble");
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
     writeText.mockRejectedValueOnce(new Error("denied"));
-    fireEvent.click(screen.getByRole("button", { name: "Copy the documentation link" }));
+    await user.click(screen.getByRole("button", { name: "Copy the documentation link" }));
     expect(await screen.findByText("Couldn't copy the link")).toBeInTheDocument();
   });
 });

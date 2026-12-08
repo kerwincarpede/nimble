@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
@@ -103,12 +104,13 @@ describe("Activity", () => {
 });
 
 describe("LeaderCutsSection", () => {
-  it("shows every key that reaches the workspace", () => {
+  it("shows every key that reaches the workspace", async () => {
+    const user = userEvent.setup();
     const onShowLeader = vi.fn();
     render(wrap(<LeaderCutsSection profile={work} onShowLeader={onShowLeader} />, { value: leaders({ leaders: [main] }) }));
     expect(screen.getByText("launches it")).toBeInTheDocument();
     expect(screen.getByText("rearranges its windows")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show in Leader Cuts" }));
+    await user.click(screen.getByRole("button", { name: "Show in Leader Cuts" }));
     expect(onShowLeader).toHaveBeenCalledWith({ leaderId: "main", keys: ["c"] });
     expect(screen.queryByRole("button", { name: "Add a key in Leader Cuts" })).not.toBeInTheDocument();
   });
@@ -123,27 +125,29 @@ describe("LeaderCutsSection", () => {
     expect(screen.queryByText("Numpad5")).not.toBeInTheDocument();
   });
 
-  it("adds a Launch key on a free key of the first leader, then shows it there", () => {
+  it("adds a Launch key on a free key of the first leader, then shows it there", async () => {
+    const user = userEvent.setup();
     const edit = vi.fn();
     const onShowLeader = vi.fn();
     const taken = { type: "workspace" as const, key: "o", label: "Other", profileId: "other", mode: "activate" as const };
     render(wrap(<LeaderCutsSection profile={{ ...work, id: "ops", name: "Ops" }} onShowLeader={onShowLeader} />, { value: leaders({ leaders: [{ ...main, items: [taken] }, second] }, edit) }));
-    fireEvent.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
+    await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
     expect(edit).toHaveBeenCalledExactlyOnceWith({ leaders: [{ ...main, items: [taken, { type: "workspace", key: "p", autoLabel: true, label: "Launch Ops", profileId: "ops", mode: "activate" }] }, second] });
     expect(onShowLeader).toHaveBeenCalledWith({ leaderId: "main", keys: ["p"] });
   });
 
-  it("only opens Leader Cuts when there is no leader or no free key", () => {
+  it("only opens Leader Cuts when there is no leader or no free key", async () => {
+    const user = userEvent.setup();
     const edit = vi.fn();
     const onShowLeader = vi.fn();
     const { unmount } = render(wrap(<LeaderCutsSection profile={work} onShowLeader={onShowLeader} />, { value: leaders({ leaders: [] }, edit) }));
     expect(screen.getByText("No key reaches this Bench yet.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
+    await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
     expect(onShowLeader).toHaveBeenLastCalledWith({ leaderId: null });
     unmount();
     const full = leader("full", "Full", "F5", [..."abcdefghijklmnopqrstuvwxyz0123456789"].map((key) => ({ type: "workspace", key, label: key, profileId: "other", mode: "activate" })));
     render(wrap(<LeaderCutsSection profile={work} onShowLeader={onShowLeader} />, { value: leaders({ leaders: [full] }, edit) }));
-    fireEvent.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
+    await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
     expect(onShowLeader).toHaveBeenLastCalledWith({ leaderId: "full" });
     expect(edit).not.toHaveBeenCalled();
   });

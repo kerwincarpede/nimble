@@ -26,5 +26,5 @@ These apply to `src/nimble/src/`: React, TypeScript (strict) and Vite.
 
 - Vitest with Testing Library. Test files sit beside the code as `*.test.ts(x)`.
 - Fake the backend with `mockCommands` from `src/test/mockCommands.ts`, which wraps `mockIPC` and types each handler's result by Rust command name. Add a command there when the page starts calling it. It returns the calls the page made; assert on the commands and payloads the page sends. `src/test/setup.ts` clears mocks after each test.
-- Test what a user does and sees (role, label, text), not component internals.
+- Follow the [testing standards](testing.md). Find controls by role, label or text and use `user-event` to interact with them.
 - `npm run lint` runs ESLint and `tsc --noEmit`. Both must pass with no `any` or disabled rules left behind.

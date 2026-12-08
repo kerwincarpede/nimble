@@ -1,5 +1,6 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
 import { HostContext } from "../../app/platform";
 import type { Platform } from "../../runtime/types";
@@ -98,6 +99,7 @@ it("dims a stale provider and shows its age, and says a provider has no reading"
 });
 
 it("runs Refresh only when asked, and shows why it could not start", async () => {
+  const user = userEvent.setup();
   const calls = mockCommands({
     ai_usage: () => usage({ providers: [provider()] }),
     ai_usage_refresh: () => { throw "Could not start the AI usage check."; },
@@ -105,12 +107,13 @@ it("runs Refresh only when asked, and shows why it could not start", async () =>
   panel();
   const refresh = await screen.findByRole("button", { name: "Refresh" });
   expect(calls.map(({ cmd }) => cmd)).not.toContain("ai_usage_refresh");
-  fireEvent.click(refresh);
+  await user.click(refresh);
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not start the AI usage check.");
   expect(calls.filter(({ cmd }) => cmd === "ai_usage_refresh")).toHaveLength(1);
 });
 
 it("offers to open the Bar page instead of Refresh with no providers", async () => {
+  const user = userEvent.setup();
   let fail = false;
   const calls = mockCommands({
     ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }),
@@ -120,10 +123,10 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
   const link = await screen.findByRole("button", { name: "Bar page" });
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
   expect(screen.getByText(/Add providers to check/)).toHaveTextContent("Add providers to check on the Bar page.");
-  fireEvent.click(link);
+  await user.click(link);
   await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page"));
   fail = true;
-  fireEvent.click(screen.getByRole("button", { name: "Bar page" }));
+  await user.click(screen.getByRole("button", { name: "Bar page" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This window has no Workspace bar.");
 });
 

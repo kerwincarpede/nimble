@@ -2558,6 +2558,7 @@ pub fn screens(displays: &serde_json::Value) -> Vec<Screen> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::sync::{Arc, Mutex};
 
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
@@ -2598,6 +2599,154 @@ mod tests {
             if let Some(w) = windows.iter_mut().find(|w| w.id == m.id) {
                 w.frame = m.frame;
             }
+        }
+    }
+
+    struct Scenario {
+        engine: Engine,
+        screens: Vec<Screen>,
+        windows: Vec<Observed>,
+        config: TilingConfig,
+    }
+
+    impl Scenario {
+        fn new(screens: Vec<Screen>, windows: Vec<Observed>, config: TilingConfig) -> Self {
+            Self {
+                engine: Engine::default(),
+                screens,
+                windows,
+                config,
+            }
+        }
+
+        fn step(&mut self) -> (Vec<Move>, BTreeMap<WindowId, Rect>) {
+            let moves = self.engine.step(&self.screens, &self.windows, &self.config);
+            settle(&mut self.windows, &moves);
+            let frames = self
+                .windows
+                .iter()
+                .map(|window| (window.id, window.frame))
+                .collect();
+            (moves, frames)
+        }
+    }
+
+    fn tiling_scenarios() -> impl Strategy<Value = (Vec<Screen>, Vec<Observed>, TilingConfig)> {
+        let window_frames = proptest::collection::vec((0..1000, 0..1000, 80..200, 80..200), 1..12);
+        let displays = proptest::collection::vec(
+            (
+                600..2100,
+                600..1600,
+                -600..600,
+                any::<bool>(),
+                window_frames,
+            ),
+            1..4,
+        );
+        (displays, 0..20, 0..24).prop_map(|(displays, inner, outer)| {
+            let mut screens = Vec::new();
+            let mut windows = Vec::new();
+            let mut config = TilingConfig {
+                inner: rules::InnerGapInput::All(inner),
+                outer: rules::Edges {
+                    top: outer,
+                    bottom: outer,
+                    left: outer,
+                    right: outer,
+                },
+                ..TilingConfig::default()
+            };
+            let mut left = -1500;
+            for (index, (width, height, top, accordion, frames)) in displays.into_iter().enumerate()
+            {
+                let id = format!("display-{index}");
+                screens.push(screen(&id, &id, rect(left, top, width, height), index == 0));
+                if accordion {
+                    config.displays.push(rules::DisplayRule {
+                        id: Some(id),
+                        layout: Some(tree::Mode::Accordion),
+                        ..rules::DisplayRule::default()
+                    });
+                }
+                for (x, y, w, h) in frames {
+                    let frame = rect(left + x % (width - w), top + y % (height - h), w, h);
+                    windows.push(window(windows.len() as WindowId + 1, "Editor", frame));
+                }
+                left += width + 40;
+            }
+            (screens, windows, config)
+        })
+    }
+
+    fn contains_frame(area: Rect, frame: Rect) -> bool {
+        frame.width > 0
+            && frame.height > 0
+            && frame.x >= area.x
+            && frame.y >= area.y
+            && frame.x + frame.width <= area.x + area.width
+            && frame.y + frame.height <= area.y + area.height
+    }
+
+    fn frames_overlap(a: Rect, b: Rect) -> bool {
+        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    }
+
+    proptest! {
+        #[test]
+        fn tiled_windows_stay_within_their_original_display(
+            (screens, windows, config) in tiling_scenarios(),
+        ) {
+            let mut scenario = Scenario::new(screens, windows.clone(), config);
+            let (moves, frames) = scenario.step();
+            prop_assert_eq!(moves.len(), windows.len());
+            for window in windows {
+                let display = scenario.screens.iter()
+                    .find(|display| contains_frame(display.work_area, window.frame))
+                    .unwrap();
+                let frame = frames[&window.id];
+                prop_assert!(
+                    contains_frame(display.work_area, frame),
+                    "window {} moved outside {}: {:?}",
+                    window.id, display.id, frame,
+                );
+            }
+        }
+
+        #[test]
+        fn tiled_windows_on_the_same_display_do_not_overlap(
+            (screens, windows, config) in tiling_scenarios(),
+        ) {
+            let mut scenario = Scenario::new(screens, windows.clone(), config);
+            let (_, frames) = scenario.step();
+            for display in &scenario.screens {
+                if scenario.config.layout_for(&display.id, &display.name) == tree::Mode::Accordion {
+                    continue;
+                }
+                let tiled: Vec<_> = windows.iter()
+                    .filter(|window| contains_frame(display.work_area, window.frame))
+                    .map(|window| (window.id, frames[&window.id]))
+                    .collect();
+                for (i, &(id, frame)) in tiled.iter().enumerate() {
+                    for &(other, other_frame) in &tiled[i + 1..] {
+                        prop_assert!(
+                            !frames_overlap(frame, other_frame),
+                            "windows {} and {} overlap on {}: {:?} and {:?}",
+                            id, other, display.id, frame, other_frame,
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn settled_tiles_emit_no_further_moves(
+            (screens, windows, config) in tiling_scenarios(),
+        ) {
+            let mut scenario = Scenario::new(screens, windows, config);
+            let (_, first_frames) = scenario.step();
+            let (moves, next_frames) = scenario.step();
+            prop_assert!(moves.is_empty(), "settled windows moved again: {:?}", moves);
+            prop_assert_eq!(next_frames, first_frames);
         }
     }
 

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Activation, ItemProgress } from "./api";
 import RunProgress from "./RunProgress";
@@ -21,12 +22,13 @@ function renderRun(run: Activation, busy = false) {
 }
 
 describe("RunProgress", () => {
-  it("shows each item's state while a launch runs, and cancels it", () => {
+  it("shows each item's state while a launch runs, and cancels it", async () => {
+    const user = userEvent.setup();
     const { container, onCancel } = renderRun(activation());
     expect(screen.getByRole("region", { name: "Launch progress" })).toBeInTheDocument();
     const disclosure = screen.getByText("Step results (3)");
     expect(disclosure.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(disclosure);
+    await user.click(disclosure);
     expect(disclosure.closest("details")).toHaveAttribute("open");
     const list = screen.getByRole("list", { name: "Things opening" });
     const rows = within(list).getAllByRole("listitem");
@@ -35,7 +37,7 @@ describe("RunProgress", () => {
     expect(container.querySelectorAll(".rail .tick")).toHaveLength(3);
 
     expect(screen.getByRole("status")).toHaveTextContent("Launching Client work…");
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -50,7 +52,8 @@ describe("RunProgress", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
   });
 
-  it("says what a finished launch did and closes with Done", () => {
+  it("says what a finished launch did and closes with Done", async () => {
+    const user = userEvent.setup();
     const { onDone } = renderRun(
       activation({
         state: "finished",
@@ -64,7 +67,7 @@ describe("RunProgress", () => {
     expect(status).toHaveTextContent("Client work is ready · 2 of 2");
     expect(status).not.toHaveClass("bad");
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -90,7 +93,8 @@ describe("RunProgress", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Cancelled · 0 opened, 1 skipped. Anything already open stays open.");
   });
 
-  it("follows a rearrange", () => {
+  it("follows a rearrange", async () => {
+    const user = userEvent.setup();
     const { unmount } = renderRun(
       activation({
         mode: "restore",
@@ -98,7 +102,7 @@ describe("RunProgress", () => {
       }),
     );
     expect(screen.getByRole("region", { name: "Rearranging windows" })).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Step results (1)"));
+    await user.click(screen.getByText("Step results (1)"));
     expect(within(screen.getByRole("list", { name: "Windows" })).getByText("✓ Placed on Studio Display")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Rearranging Client work…");
     unmount();

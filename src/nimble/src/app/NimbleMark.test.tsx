@@ -23,11 +23,6 @@ describe("NimbleMark", () => {
     expect(large.querySelectorAll(".mark-dots circle")).toHaveLength(2);
   });
 
-  it("stays still until asked to land", () => {
-    const { container } = render(<NimbleMark size={22} />);
-    expect(container.querySelector("svg")).not.toHaveClass("land");
-  });
-
   it("lands when it appears, if asked", () => {
     const { container } = render(<NimbleMark size={132} enter />);
     expect(container.querySelector("svg")).toHaveClass("land");

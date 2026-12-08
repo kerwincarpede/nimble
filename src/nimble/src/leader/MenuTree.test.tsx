@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { unavailableTargets } from "../runtime/types";
@@ -76,16 +77,17 @@ describe("MenuTree", () => {
     expect(row("Reapply")).toHaveTextContent("Current Bench");
   });
 
-  it("selects the root or an item from its label or its row", () => {
+  it("selects the root or an item from its label or its row", async () => {
+    const user = userEvent.setup();
     const { onSelect } = show({ selected: "root" });
     expect(screen.getByRole("button", { name: "Leader key" })).toHaveAttribute("aria-current", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Leader key" }));
+    await user.click(screen.getByRole("button", { name: "Leader key" }));
     expect(onSelect).toHaveBeenLastCalledWith("root");
-    fireEvent.click(row("Leader key"));
+    await user.click(row("Leader key"));
     expect(onSelect).toHaveBeenLastCalledWith("root");
-    fireEvent.click(screen.getByRole("button", { name: "Desk" }));
+    await user.click(screen.getByRole("button", { name: "Desk" }));
     expect(onSelect).toHaveBeenLastCalledWith(["m", "x"]);
-    fireEvent.click(row("Slack"));
+    await user.click(row("Slack"));
     expect(onSelect).toHaveBeenLastCalledWith(["a"]);
     expect(onSelect).toHaveBeenCalledTimes(4);
   });
@@ -97,27 +99,34 @@ describe("MenuTree", () => {
     expect(screen.getByRole("button", { name: "Leader key" })).not.toHaveAttribute("aria-current");
   });
 
-  it("collapses and expands a menu", () => {
+  it("collapses and expands a menu", async () => {
+    const user = userEvent.setup();
     const { onToggle } = show({ collapsed: new Set([JSON.stringify(["o"])]) });
     const toolsCaret = screen.getByRole("button", { name: "Collapse Tools" });
     expect(toolsCaret).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(toolsCaret);
+    await user.click(toolsCaret);
     expect(onToggle).toHaveBeenCalledWith(["m"]);
     expect(screen.getByRole("button", { name: "Expand One" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Empty" })).not.toBeInTheDocument();
   });
 
-  it("moves an item up or down with the arrow keys on its grip", () => {
+  it("moves an item up or down with the arrow keys on its grip", async () => {
+    const user = userEvent.setup();
     const { onMove, onSelect } = show();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Paint. Use the arrow keys." }), { key: "ArrowUp" });
+    screen.getByRole("button", { name: "Move Paint. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
     expect(onMove).toHaveBeenLastCalledWith(["b"], { menu: [], index: 0 });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Desk. Use the arrow keys." }), { key: "ArrowDown" });
+    screen.getByRole("button", { name: "Move Desk. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
     expect(onMove).toHaveBeenLastCalledWith(["m", "x"], { menu: ["m"], index: 2 });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Slack. Use the arrow keys." }), { key: "ArrowUp" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }), { key: "Enter" });
+    screen.getByRole("button", { name: "Move Slack. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
+    screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
+    screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }).focus();
+    await user.keyboard("{Enter}");
     expect(onMove).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }));
+    await user.click(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }));
     expect(onSelect).not.toHaveBeenCalled();
   });
 

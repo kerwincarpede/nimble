@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import UpdateDialog from "./UpdateDialog";
 import type { AvailableUpdate } from "./updates";
@@ -44,23 +45,26 @@ function dialog(overrides: Partial<Updates> = {}) {
 }
 
 describe("UpdateDialog", () => {
-  it("shows a check under way, and closes", () => {
+  it("shows a check under way, and closes", async () => {
+    const user = userEvent.setup();
     const { updates, dialog: box } = dialog({ state: "checking" });
     expect(within(box).getByText("Checking for updates…")).toBeInTheDocument();
     expect(within(box).getByText("You have 0.4.0.")).toBeInTheDocument();
-    fireEvent.click(within(box).getAllByRole("button", { name: "Close" })[1]);
+    await user.click(within(box).getAllByRole("button", { name: "Close" })[1]);
     expect(updates.closeDialog).toHaveBeenCalledOnce();
   });
 
-  it("says when Nimble is up to date", () => {
+  it("says when Nimble is up to date", async () => {
+    const user = userEvent.setup();
     const { updates, dialog: box } = dialog();
     expect(within(box).getByText("Nimble is up to date")).toBeInTheDocument();
     expect(within(box).getByText("0.4.0 is the newest version.")).toBeInTheDocument();
-    fireEvent.click(within(box).getByRole("button", { name: "OK" }));
+    await user.click(within(box).getByRole("button", { name: "OK" }));
     expect(updates.closeDialog).toHaveBeenCalledOnce();
   });
 
-  it("shows what an update brings, newest first, and installs it or waits for Later", () => {
+  it("shows what an update brings, newest first, and installs it or waits for Later", async () => {
+    const user = userEvent.setup();
     const { updates, dialog: box } = dialog({ available: AVAILABLE });
     expect(within(box).getByText("Nimble 0.6.0 is available")).toBeInTheDocument();
     expect(within(box).getByText(/^You have 0\.4\.0\. Released /)).toBeInTheDocument();
@@ -69,9 +73,9 @@ describe("UpdateDialog", () => {
     expect(within(newest).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Choose a text size", "See an update's progress"]);
     expect(within(box).getByRole("region", { name: "Changes in 0.5.0" })).toHaveTextContent("Also included");
     expect(within(box).queryByRole("region", { name: "Changes in 0.4.5" })).not.toBeInTheDocument();
-    fireEvent.click(within(box).getByRole("button", { name: "Later" }));
+    await user.click(within(box).getByRole("button", { name: "Later" }));
     expect(updates.closeDialog).toHaveBeenCalledOnce();
-    fireEvent.click(within(box).getByRole("button", { name: "Install and restart" }));
+    await user.click(within(box).getByRole("button", { name: "Install and restart" }));
     expect(updates.install).toHaveBeenCalledOnce();
   });
 
@@ -112,20 +116,22 @@ describe("UpdateDialog", () => {
     expect(pose({ available: AVAILABLE, installError: "bad signature" }).pose).toBeUndefined();
   });
 
-  it("says why an install failed and tries again", () => {
+  it("says why an install failed and tries again", async () => {
+    const user = userEvent.setup();
     const { updates, dialog: box } = dialog({ available: AVAILABLE, installError: "The update could not be installed: bad signature" });
     expect(within(box).getByText("Couldn't update Nimble")).toBeInTheDocument();
     expect(within(box).getByText("Nimble 0.6.0 did not install. You still have 0.4.0.")).toBeInTheDocument();
     expect(within(box).getByRole("alert")).toHaveTextContent("bad signature");
-    fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
     expect(updates.install).toHaveBeenCalledOnce();
   });
 
-  it("says why a check failed and checks again", () => {
+  it("says why a check failed and checks again", async () => {
+    const user = userEvent.setup();
     const { updates, dialog: box } = dialog({ state: "failed", error: "Could not check for updates: offline" });
     expect(within(box).getByText("Couldn't check for updates")).toBeInTheDocument();
     expect(within(box).getByRole("alert")).toHaveTextContent("offline");
-    fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
     expect(updates.check).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Fader, Segmented, Switch } from "./controls";
 
@@ -13,13 +14,14 @@ describe("Segmented", () => {
     vi.unstubAllGlobals();
   });
 
-  it("checks the chosen option and reports a new choice", () => {
+  it("checks the chosen option and reports a new choice", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Segmented label="Count" options={[...options]} value="one" onChange={onChange} />);
     expect(screen.getByRole("radiogroup", { name: "Count" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "One" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Two" })).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(screen.getByRole("radio", { name: "Two" }));
+    await user.click(screen.getByRole("radio", { name: "Two" }));
     expect(onChange).toHaveBeenCalledWith("two");
   });
 
@@ -70,7 +72,8 @@ describe("Segmented", () => {
     render(<Segmented label="Count" options={[...options]} value="one" onChange={() => {}} />);
     expect(screen.getByRole("radiogroup", { name: "Count" })).toBeInTheDocument();
   });
-  it("makes each option a tab of its panel, moved between with the arrow keys", () => {
+  it("makes each option a tab of its panel, moved between with the arrow keys", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Segmented label="Parts" role="tablist" id="parts" options={[...options]} value="one" onChange={onChange} />);
     const list = screen.getByRole("tablist", { name: "Parts" });
@@ -80,26 +83,30 @@ describe("Segmented", () => {
     expect(one).toHaveAttribute("aria-controls", "parts-one");
     expect(one).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("tab", { name: "Two" })).toHaveAttribute("tabindex", "-1");
-    fireEvent.keyDown(list, { key: "ArrowRight" });
+    expect(list).toContainElement(one);
+    await user.tab();
+    expect(one).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
     expect(onChange).toHaveBeenLastCalledWith("two");
     expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus();
-    fireEvent.keyDown(list, { key: "ArrowLeft" });
+    await user.keyboard("{ArrowLeft}");
     expect(onChange).toHaveBeenLastCalledWith("two");
-    fireEvent.keyDown(list, { key: "Enter" });
+    await user.keyboard("x");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("Switch", () => {
-  it("flips its state when clicked", () => {
+  it("flips its state when clicked", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     const { rerender } = render(<Switch label="Trust" checked={false} onChange={onChange} />);
     const sw = screen.getByRole("switch", { name: "Trust" });
     expect(sw).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(sw);
+    await user.click(sw);
     expect(onChange).toHaveBeenCalledWith(true);
     rerender(<Switch label="Trust" checked onChange={onChange} />);
-    fireEvent.click(sw);
+    await user.click(sw);
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { HostContext, type Host } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
@@ -68,6 +69,7 @@ const linuxReading: SystemReading = {
 
 describe("SystemPanel across platforms", () => {
   it("shows Windows wording, page file, uniform cores and Task Manager without macOS-only rows", async () => {
+    const user = userEvent.setup();
     const calls = mockCommands({ open_activity_monitor: () => null });
     const host: Host = { platform: "windows", wayland: false };
 
@@ -77,7 +79,7 @@ describe("SystemPanel across platforms", () => {
     expect(screen.queryByText(/efficiency/i)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Core 1: 40%" })).toBeInTheDocument();
     const taskManager = screen.getByRole("button", { name: "Open Task Manager" });
-    fireEvent.click(taskManager);
+    await user.click(taskManager);
     await waitFor(() => expect(calls).toContainEqual({ cmd: "open_activity_monitor", payload: {} }));
     unmount();
 
@@ -109,6 +111,7 @@ describe("SystemPanel across platforms", () => {
   });
 
   it("shows the installed Linux monitor and hides the button when none is installed", async () => {
+    const user = userEvent.setup();
     mockCommands({
       open_activity_monitor: () => {
         throw new Error("launch failed");
@@ -121,7 +124,7 @@ describe("SystemPanel across platforms", () => {
     expect(screen.queryByText("Page file")).not.toBeInTheDocument();
     expect(screen.queryByText(/Pressure/)).not.toBeInTheDocument();
     expect(screen.queryByText("Wired")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open Mission Center" }));
+    await user.click(screen.getByRole("button", { name: "Open Mission Center" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not open Mission Center.");
     unmount();
 
