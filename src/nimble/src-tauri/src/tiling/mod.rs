@@ -957,6 +957,10 @@ impl Engine {
                 };
                 let frame = if self.fullscreen.get(&key) == Some(&id) {
                     *area
+                } else if zone_layout.is_some() {
+                    minimums
+                        .get(&id)
+                        .map_or(frame, |&minimum| zones::fit_minimum(frame, *area, minimum))
                 } else {
                     zones::fit_minimum(frame, *area, least(id))
                 };
@@ -2433,6 +2437,11 @@ impl Tiler {
                             return Ok(());
                         }
                     } else {
+                        if action == actions::Action::Balance {
+                            for window in tree.windows() {
+                                self.engine.minimums.remove(&window);
+                            }
+                        }
                         self.engine.areas.remove(&key);
                     }
                 }
@@ -4657,6 +4666,10 @@ mod tests {
         assert_eq!(*focused.lock().unwrap(), 1);
         tiler.action(Action::Next, &screens, &config).unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
+        tiler.engine.minimums.insert(1, (700, 0));
+        tiler.action(Action::Balance, &screens, &config).unwrap();
+        assert!(tiler.engine.minimums.is_empty());
+        assert_eq!(windows.lock().unwrap()[0].frame.width, 500);
         tiler
             .action(Action::CloseOthers, &screens, &config)
             .unwrap();
