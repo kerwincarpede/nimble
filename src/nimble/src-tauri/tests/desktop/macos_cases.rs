@@ -911,14 +911,13 @@ fn leaders_and_hide_front() -> Result<(), String> {
     .map_err(|error| error.to_string())?;
 
     let settings = home.join(".config").join("nimble").join("settings.toml");
-    let first_run = Nimble::start_in(home)?;
+    let mut nimble = Nimble::start_in(home)?;
     wait_until("Nimble saves the display's name", || {
-        first_run.cli(&["status"])?;
+        nimble.cli(&["status"])?;
         fs::read_to_string(&settings)
             .map(|text| text.contains("knownDisplays"))
             .map_err(|error| error.to_string())
     })?;
-    let mut nimble = Nimble::start_in(first_run.force_quit()?)?;
     let bounds = system.display_bounds();
     let _windows = nimble.open_windows(&system, 1)?;
     wait_for_input(&mut nimble)?;

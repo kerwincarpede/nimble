@@ -103,7 +103,7 @@ impl Snapshot {
         keys: &[String],
         revision: Option<&str>,
     ) -> Result<MenuItem, String> {
-        if revision.is_some_and(|revision| revision != self.revision) {
+        if revision.is_some_and(|revision| menu_changed(&self.revision, revision)) {
             return Err("The leader menu changed. Reopen it before running an action.".into());
         }
         let leader = self
@@ -715,6 +715,15 @@ fn live_triggers(
         },
         None => (Vec::new(), existing_error.map(str::to_owned)),
     }
+}
+
+fn menu_changed(on_disk: &str, opened: &str) -> bool {
+    let outside_settings =
+        |part: &&str| !matches!(part.split_once('='), Some((runtime::settings::SETTINGS, _)));
+    on_disk
+        .split(';')
+        .filter(outside_settings)
+        .ne(opened.split(';').filter(outside_settings))
 }
 
 fn leaders_changed(on_disk: &str, based_on: &str) -> bool {
@@ -1339,6 +1348,31 @@ mod tests {
                 .unwrap_err()
                 .contains("Reopen it")
         );
+    }
+
+    #[test]
+    fn an_open_menu_still_runs_after_nimble_saves_a_new_display() {
+        let home = tempfile::tempdir().unwrap();
+        let runtime = RuntimeState::open_in(
+            home.path().join("config"),
+            home.path().join("data"),
+            home.path().join("workspaces"),
+            &home.path().join("nimble"),
+        );
+        let store = runtime.store();
+        let live = || Snapshot {
+            revision: store.current_revision().unwrap(),
+            ..two_leaders()
+        };
+        let opened = live().revision;
+        let run = || live().find_item("apps", &["h".into()], Some(&opened));
+
+        runtime.note_displays(&json!([{"id": "H1", "name": "HISENSE"}]));
+        assert_ne!(live().revision, opened);
+        assert_eq!(run(), Ok(workspace_item("h", "home")));
+
+        std::fs::write(store.file("leaders"), "version = 1\n").unwrap();
+        assert!(run().unwrap_err().contains("Reopen it"));
     }
 
     #[test]
