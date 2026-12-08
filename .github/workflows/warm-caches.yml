@@ -1,0 +1,96 @@
+name: Warm caches
+
+# Pull requests can read only their own caches and main's. Releases skip the
+# jobs that need these caches, so this saves them on main. Linux and Windows
+# build only when the toolchain or dependencies change. macOS also builds each
+# commit's app, which pull requests compare themselves with.
+on:
+  push:
+    branches: [main]
+  # TEMPORARY: measures warm caches on this pull request.
+  pull_request:
+
+concurrency:
+  group: warm-caches-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Part of the Rust cache key: keep the CARGO_* values the same as in ci.yml.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  native:
+    name: ${{ matrix.cache }} (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-24.04, windows-latest]
+        cache: [build, desktop-tests]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        id: setup
+        with:
+          cache: ${{ matrix.cache }}
+          save-cache: 'true'
+
+      - name: Build the app as the Build job does
+        if: matrix.cache == 'build' && steps.setup.outputs.cache-hit != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: npm run tauri -- build --no-bundle
+
+      - name: Build the desktop tests
+        if: matrix.cache == 'desktop-tests' && steps.setup.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          npm run build
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        id: setup
+        with:
+          cache: macos
+          save-cache: 'true'
+
+      - name: Read the Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      # Keep the path and key the same as in ci.yml.
+      - uses: actions/cache@v4
+        id: base-cache
+        with:
+          path: ${{ runner.temp }}/nimble-base
+          key: nimble-macos-base-${{ github.sha }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py', '.github/scripts/build_macos_base.sh') }}
+
+      - name: Build the base apps
+        if: steps.base-cache.outputs.cache-hit != 'true' || steps.setup.outputs.cache-hit != 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+        run: .github/scripts/build_macos_base.sh . "${{ runner.temp }}/nimble-base"
+
+      # The Rust tests use fewer features, so some dependencies build again.
+      - name: Build the Rust tests
+        if: steps.setup.outputs.cache-hit != 'true'
+        run: cargo test --locked --no-run --manifest-path src/nimble/src-tauri/Cargo.toml
