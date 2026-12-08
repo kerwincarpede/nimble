@@ -1629,9 +1629,15 @@ impl Tiler {
             return Ok(windows);
         }
         let stale = self.desktop.stale();
+        let topology = self.desktop.isolation_topology().ok();
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if !stale.contains(&window.id) && window.frame != *parked {
+                if !stale.contains(&window.id)
+                    && window.frame != *parked
+                    && !topology
+                        .as_ref()
+                        .is_some_and(|topology| isolation::hidden(window.frame, topology))
+                {
                     return Err("Could not confirm the parked windows' current frames.".into());
                 }
                 window.frame = *logical;
