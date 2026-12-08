@@ -16,6 +16,7 @@ use windows::Win32::System::RemoteDesktop::{
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
@@ -28,14 +29,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DestroyWindow, DispatchMessageW, GA_ROOT, GetAncestor,
-    GetClientRect, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
-    KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP,
-    MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN,
-    WM_XBUTTONUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
-    WTS_SESSION_LOGOFF, WindowFromPoint,
+    CallNextHookEx, CreateWindowExW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND,
+    GA_ROOT, GetAncestor, GetClientRect, GetForegroundWindow, GetMessageW,
+    GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WINEVENT_OUTOFCONTEXT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_LOGOFF,
+    WindowFromPoint,
 };
 use windows::core::w;
 
@@ -153,6 +155,16 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
             let _ = UnhookWindowsHookEx(hook);
             return Err(error);
         }
+        let foreground = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(foreground_changed),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+        crate::workspace::remember_windows_foreground(GetForegroundWindow());
         let mouse = SetWindowsHookExW(
             WH_MOUSE_LL,
             Some(mouse_callback),
@@ -211,6 +223,9 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 .unwrap_or_default()
         });
         release_chords(&releases);
+        if !foreground.is_invalid() {
+            let _ = UnhookWinEvent(foreground);
+        }
         let _ = KillTimer(None, timer);
         let _ = UnhookWindowsHookEx(hook);
         if result.is_ok() {
@@ -218,6 +233,18 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
         }
         result
     }
+}
+
+unsafe extern "system" fn foreground_changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    crate::workspace::remember_windows_foreground(window);
 }
 
 struct SessionWindow(HWND);

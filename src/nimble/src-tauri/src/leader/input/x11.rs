@@ -13,8 +13,8 @@ use x11rb::protocol::xkb::{
     PerClientFlag, SelectEventsAux,
 };
 use x11rb::protocol::xproto::{
-    Allow, ConnectionExt, GrabMode, GrabStatus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask,
-    KeyPressEvent, MapState, ModMask, Window,
+    Allow, Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt, GrabMode, GrabStatus,
+    KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask, KeyPressEvent, MapState, ModMask, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -1140,6 +1140,32 @@ fn take_consumed(gate: &mut InputGate, trigger: u8) -> Vec<u8> {
     muted
 }
 
+fn active_window_property(keyboard: &Keyboard) -> Result<Atom> {
+    let conn = &keyboard.connection;
+    let property = conn
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")?
+        .reply()?
+        .atom;
+    conn.change_window_attributes(
+        keyboard.root,
+        &ChangeWindowAttributesAux::new()
+            .event_mask(x11rb::protocol::xproto::EventMask::PROPERTY_CHANGE),
+    )?
+    .check()?;
+    Ok(property)
+}
+
+fn remember_active_window(keyboard: &Keyboard, property: Atom) -> Result<()> {
+    let value = keyboard
+        .connection
+        .get_property(false, keyboard.root, property, AtomEnum::WINDOW, 0, 1)?
+        .reply()?;
+    if let Some(window) = value.value32().and_then(|mut values| values.next()) {
+        crate::workspace::remember_leader_window(u64::from(window));
+    }
+    Ok(())
+}
+
 const MENU_IDLE: Duration = Duration::from_secs(30);
 
 fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
@@ -1384,6 +1410,10 @@ impl MenuGrab {
 
 fn run(driver: &Driver) -> Result<()> {
     let mut keyboard = Keyboard::new()?;
+    let active = active_window_property(&keyboard).ok();
+    if let Some(property) = active {
+        let _ = remember_active_window(&keyboard, property);
+    }
     let pointer_available = pointer_capture_supported(&keyboard).unwrap_or(false);
     let mut grabbed = Vec::new();
     let mut gate = InputGate::default();
@@ -1473,6 +1503,10 @@ fn run(driver: &Driver) -> Result<()> {
                 }
                 Event::KeyPress(event) => (event, true),
                 Event::KeyRelease(event) => (event, false),
+                Event::PropertyNotify(event) if Some(event.atom) == active => {
+                    let _ = remember_active_window(&keyboard, event.atom);
+                    continue;
+                }
                 Event::MappingNotify(_) | Event::XkbMapNotify(_) => {
                     if let Some(mut capture) = capture.take() {
                         keyboard.replay_hyper(driver, &mut capture, None, &grabbed, &mut queue)?;

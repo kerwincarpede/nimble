@@ -5,7 +5,7 @@ pub mod model;
 pub mod panel;
 pub mod portal;
 pub mod shortcut;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 mod toggle;
 pub mod workspace_layer;
 
@@ -174,6 +174,8 @@ pub struct LeaderState {
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
     reported: Mutex<Option<Instant>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    app_windows: Mutex<crate::workspace::LeaderAppWindows>,
 }
 
 pub const REPORT_GRACE: Duration = Duration::from_millis(1000);
@@ -311,6 +313,16 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>) {
 }
 
 impl LeaderState {
+    fn start_recording(&self) -> u64 {
+        self.native.drop_waiting_menu();
+        let mut bindings = lock(&self.bindings);
+        bindings.registered.clear();
+        bindings.lease = bindings.lease.wrapping_add(1);
+        let lease = bindings.lease;
+        bindings.recording = Some(lease);
+        lease
+    }
+
     fn with_committed_bindings<T>(
         &self,
         select: impl FnOnce(&Bindings) -> Option<T>,
@@ -463,26 +475,6 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
     let foreground = menu.claim(app).await?;
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let focus = match action.targets.for_platform(Platform::current()) {
-        crate::runtime::action::Target::App { app: target, .. } => {
-            foreground.map(|window| (target.clone(), window))
-        }
-        _ => None,
-    };
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let focus = match focus {
-        Some((target, foreground)) => {
-            let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let before = crate::workspace::cut_windows(&handle, &target);
-                (target, foreground, before)
-            })
-            .await
-            .ok()
-        }
-        None => None,
-    };
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if !matches!(menu, CutMenu::Closed) {
@@ -525,6 +517,45 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             return Ok(json!(RunOutcome::HandedOff));
         }
     }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if let Some(target) = toggle::app_of(&action, Platform::current()) {
+        let target = target.clone();
+        let handle = app.clone();
+        let hide = menu::settings(app).toggle_apps;
+        let reused = tauri::async_runtime::spawn_blocking(move || {
+            lock(&handle.state::<LeaderState>().app_windows).run(&handle, &target, hide)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .inspect_err(|error| {
+            if !matches!(menu, CutMenu::Closed) {
+                show_error(app, error);
+            }
+        })?;
+        if reused {
+            return Ok(json!(RunOutcome::HandedOff));
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let focus = match action.targets.for_platform(Platform::current()) {
+        crate::runtime::action::Target::App { app: target, .. } => {
+            foreground.map(|window| (target.clone(), window))
+        }
+        _ => None,
+    };
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let focus = match focus {
+        Some((target, foreground)) => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let before = crate::workspace::cut_windows(&handle, &target);
+                (target, foreground, before)
+            })
+            .await
+            .ok()
+        }
+        None => None,
+    };
     match runtime::run_stored(action).await {
         Ok(outcome) => {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -929,6 +960,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
             Err(error) => {
                 let _ = install_shortcuts(&app, &[]);
                 let mut bindings = lock(&state.bindings);
+                state.native.drop_waiting_menu();
                 bindings.live = None;
                 bindings.targets.clear();
                 bindings.error = Some(error);
@@ -1014,6 +1046,13 @@ fn install_config<R: Runtime>(
     state.native.set_chords(live.chords(triggers));
     {
         let mut bindings = lock(&state.bindings);
+        if bindings
+            .live
+            .as_ref()
+            .is_some_and(|old| menu_changed(&live.revision, &old.revision))
+        {
+            state.native.drop_waiting_menu();
+        }
         bindings.live = Some(live);
         bindings.hyper_shift = include_shift;
         bindings.targets = targets;
@@ -1149,14 +1188,7 @@ fn record<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
     let _update = lock(&state.update);
     let old = lock(&state.bindings).registered.clone();
     shortcut::replace(app, &old, &[])?;
-    let lease = {
-        let mut bindings = lock(&state.bindings);
-        bindings.registered.clear();
-        bindings.lease = bindings.lease.wrapping_add(1);
-        let lease = bindings.lease;
-        bindings.recording = Some(lease);
-        lease
-    };
+    let lease = state.start_recording();
     state.native.pause(true);
     sync_secure_input(app, None);
     let app = app.clone();
@@ -2182,6 +2214,40 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(read_config(Some(&json!({ "items": 3 }))).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_waiting_menu_is_dropped_by_changed_leaders_and_recording() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        let install = |revision: &str| {
+            let live = Snapshot {
+                revision: revision.into(),
+                ..two_leaders()
+            };
+            install_config(app, live, &[], None, true);
+        };
+        let waits_after = |cancel: &dyn Fn()| {
+            state.native.menu(true);
+            state.native.request_menu();
+            cancel();
+            assert_eq!(state.native.menu_is_open(), state.native.has_desktop_menu());
+            state.native.has_desktop_menu()
+        };
+
+        install("leaders=first");
+        assert!(waits_after(&|| install("leaders=first")));
+        assert!(waits_after(&|| install("leaders=first;settings=changed")));
+        assert!(!waits_after(&|| install("leaders=changed")));
+        assert!(!waits_after(&|| dismiss_now(app)));
+        assert!(!waits_after(&|| {
+            state.start_recording();
+        }));
     }
 
     #[test]

@@ -373,6 +373,23 @@ impl NativeInput {
         self.wake_native();
     }
 
+    /// Drops a menu that is still waiting for the keyboard. An open one stays.
+    pub(super) fn drop_waiting_menu(&self) {
+        #[cfg(target_os = "linux")]
+        if self
+            .desktop_menu
+            .current()
+            .is_some_and(|menu| menu.capture == desktop::Capture::Pending)
+        {
+            self.menu(false);
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn request_menu(&self) {
+        self.desktop_menu.request(1, Box::new(|_| {}));
+    }
+
     pub(super) fn open_held_menu(&self) {
         lock(&self.rules).menu_open = true;
     }

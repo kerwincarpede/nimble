@@ -33,6 +33,8 @@ pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const HELD_CUT_KEY: &str = "F8";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const DISABLED_BENCH: &str = "disabled-bench";
@@ -263,6 +265,18 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             }
         })
         .join(", ");
+    // A cut with arguments or a folder opens the app even when it has a window.
+    let new_window = |count: usize| {
+        targets.replace(
+            &format!("app = {app}"),
+            &if cfg!(target_os = "windows") {
+                format!("app = {app}, args = [\"{count}\"]")
+            } else {
+                format!("app = {app}, folder = '{}'", home.display())
+            },
+        )
+    };
+    let one_window = new_window(1);
     let folder_targets = ["windows", "macos", "linux"]
         .map(|platform| {
             format!(
@@ -292,10 +306,24 @@ d = {{ type = "workspace", label = "Broken Bench", profileId = "{DISABLED_BENCH}
 f = {{ type = "action", action = {{ label = "Open folder", targets = {{ {folder_targets} }} }} }}
 w = {{ type = "workspace", label = "Switch Bench", profileId = "{BENCH}", mode = "switch" }}
 o = {{ type = "action", action = {{ label = "Launch app", targets = {{ {targets} }} }} }}
+n = {{ type = "action", action = {{ label = "New window", targets = {{ {one_window} }} }} }}
 "p F2 Numpad1" = {{ type = "workspace", label = "Restore Test Bench", profileId = "{BENCH}", mode = "restore" }}
 s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "restore" }}
 "#));
     }
+    leaders.push_str(&format!(
+        r#"
+[leaders.toggle]
+name = "Held cuts"
+helpMode = "never"
+trigger = {{ key = "{HELD_CUT_KEY}", mode = "hold", holdMs = 600 }}
+
+[leaders.toggle.keys]
+a = {{ type = "action", action = {{ label = "Test app", targets = {{ {targets} }} }} }}
+b = {{ type = "action", action = {{ label = "Two windows", targets = {{ {} }} }} }}
+"#,
+        new_window(2)
+    ));
     fs::write(folder.join("leaders.toml"), leaders)?;
     #[cfg(target_os = "windows")]
     for folder in ["Roaming", "Local"] {
@@ -307,8 +335,9 @@ s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "
         fs::create_dir_all(&entries)?;
         fs::write(
             entries.join(format!("{TEST_APP}.desktop")),
+            // GLib adds a cut's folder to the end, where the test app ignores it.
             format!(
-                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\"\n",
+                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\" 1\n",
                 test_app_path().display()
             ),
         )?;
@@ -601,6 +630,11 @@ impl Nimble {
         wait_until("the other app is open", || {
             system.frame(OTHER_WINDOW).map(|frame| frame.is_some())
         })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn leader(&mut self, request: Value) -> Result<Value, String> {
+        self.request(&json!({ "probe": "leaderRequest", "request": request }))
     }
 
     pub fn request(&mut self, request: &Value) -> Result<Value, String> {

@@ -1,4 +1,9 @@
-use std::{collections::HashSet, mem::size_of, thread, time::Duration};
+use std::{
+    collections::HashSet,
+    mem::size_of,
+    thread,
+    time::{Duration, Instant},
+};
 
 use tauri::AppHandle;
 use windows::{
@@ -10,27 +15,44 @@ use windows::{
             DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
             QueryDisplayConfig,
         },
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Dwm::{
+                DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+                DwmGetWindowAttribute,
+            },
             Gdi::{
                 DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC,
                 HMONITOR, MONITORINFO, MONITORINFOEXW,
             },
         },
+        Storage::{EnhancedStorage::PKEY_AppUserModel_ID, FileSystem::SearchPathW},
+        System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            CoTaskMemFree, CoUninitialize,
+            StructuredStorage::{PropVariantClear, PropVariantToStringAlloc},
+        },
         UI::HiDpi::{
             DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             SetThreadDpiAwarenessContext,
         },
+        UI::Shell::{
+            IVirtualDesktopManager,
+            PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+            VirtualDesktopManager,
+        },
         UI::WindowsAndMessaging::{
-            EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
-            GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
+            EDD_GET_DEVICE_INTERFACE_NAME, EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_OWNER,
+            GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
+            GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
             GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
-            SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-            ShowWindowAsync, WS_EX_TOOLWINDOW,
+            SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS,
+            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos,
+            ShowWindowAsync, SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW,
         },
     },
-    core::{BOOL, PCWSTR},
+    core::{BOOL, HSTRING, PCWSTR, w},
 };
 
 use crate::{
@@ -41,7 +63,16 @@ use crate::{
     },
 };
 
-use super::{Display, Rect, RunningApp, Window, WindowAccess, real_display_name};
+use super::{
+    Display, Rect, RunningApp, Window, WindowAccess,
+    leader::{LeaderWindow, MinimiseRequest},
+    real_display_name,
+};
+
+const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
+// A window on another virtual desktop is in front before Windows finishes
+// switching to it.
+const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
 
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
@@ -120,6 +151,156 @@ impl Desktop {
         (window, _, _): &(HWND, u32, String),
     ) -> Option<String> {
         normal_window(*window).then(|| format!("{:x}", window.0 as usize))
+    }
+
+    pub(super) fn leader_windows(&self, app: &AppId) -> Result<Vec<LeaderWindow>, String> {
+        let resolved = resolve_leader_app(app);
+        let app = resolved.as_ref().unwrap_or(app);
+        let mut windows: Vec<HWND> = Vec::new();
+        unsafe { EnumWindows(Some(collect_top), LPARAM(&raw mut windows as isize)) }
+            .map_err(|error| format!("Could not read Windows application windows. {error}"))?;
+        let mut buffer = vec![0; 32_768];
+        let _com = ComApartment::enter();
+        let desktops: Option<IVirtualDesktopManager> =
+            unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).ok() };
+        Ok(windows
+            .into_iter()
+            .filter_map(|window| {
+                let pid = window_pid(window);
+                (pid != 0
+                    && pid != std::process::id()
+                    && leader_window(window)
+                    && on_virtual_desktop(window, desktops.as_ref())
+                    && leader_app_matches(window, pid, app, &mut buffer))
+                .then_some(LeaderWindow {
+                    id: window.0 as usize as u64,
+                    pid,
+                })
+            })
+            .collect())
+    }
+
+    pub(super) fn leader_front(&self) -> Option<u64> {
+        let front = front_leader_window();
+        (front != 0).then_some(front)
+    }
+
+    pub(super) fn leader_minimised(&self, selected: LeaderWindow) -> bool {
+        let window = HWND(selected.id as usize as *mut _);
+        window_pid(window) == selected.pid && unsafe { IsIconic(window).as_bool() }
+    }
+
+    // A busy app minimises only once it reads its messages. If it answers one and
+    // still is not minimised, the user has brought the window back.
+    pub(super) fn leader_minimising(&self, selected: LeaderWindow) -> bool {
+        let window = HWND(selected.id as usize as *mut _);
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                window,
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                100,
+                None,
+            )
+        };
+        answered.0 == 0
+            || crate::leader::wait_for(
+                || self.leader_minimised(selected),
+                Duration::from_millis(60),
+                Duration::from_millis(10),
+            )
+    }
+
+    pub(super) fn set_leader_minimised(
+        &self,
+        selected: LeaderWindow,
+        minimise: bool,
+    ) -> Result<MinimiseRequest, String> {
+        let window = leader_hwnd(selected)?;
+        let command = if minimise {
+            SW_MINIMIZE
+        } else if unsafe { !IsIconic(window).as_bool() && IsZoomed(window).as_bool() } {
+            // A late minimise may still be queued. SW_RESTORE would shrink this window.
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_RESTORE
+        };
+        if !unsafe { ShowWindowAsync(window, command).as_bool() } {
+            return Err(
+                "Windows refused the request to change the application's minimised state.".into(),
+            );
+        }
+        let observed = crate::leader::wait_for(
+            || {
+                window_pid(window) == selected.pid
+                    && unsafe { IsIconic(window).as_bool() } == minimise
+            },
+            Duration::from_millis(450),
+            Duration::from_millis(15),
+        );
+        Ok(MinimiseRequest { observed })
+    }
+
+    pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
+        let window = leader_hwnd(selected)?;
+        if unsafe { IsIconic(window).as_bool() } {
+            self.set_leader_minimised(selected, false)?;
+        }
+        let target = unsafe {
+            let popup = GetLastActivePopup(window);
+            if IsWindowVisible(popup).as_bool() && !IsIconic(popup).as_bool() {
+                popup
+            } else {
+                window
+            }
+        };
+        let focused = || {
+            front_leader_window() == selected.id
+                && cloak(window) == 0
+                && !unsafe { IsIconic(window).as_bool() }
+        };
+        if focused() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let mut switch_tried = false;
+        let mut was_in_front = false;
+        loop {
+            let in_front = front_leader_window() == selected.id;
+            was_in_front |= in_front;
+            let requesting = started.elapsed() < FOCUS_REQUESTS;
+            if !requesting && !was_in_front {
+                break;
+            }
+            if requesting && !in_front {
+                leader_hwnd(selected)?;
+                crate::foreground::claim();
+                // Windows handles the claim on another thread.
+                std::thread::sleep(Duration::from_millis(10));
+                let _ = unsafe { SetForegroundWindow(target) };
+                if !switch_tried && started.elapsed() >= FOCUS_REQUESTS / 3 {
+                    switch_tried = true;
+                    unsafe { SwitchToThisWindow(target, true) };
+                }
+            }
+            // Another window can take focus back while the closed menu settles.
+            if crate::leader::wait_for(
+                focused,
+                Duration::from_millis(100),
+                Duration::from_millis(10),
+            ) {
+                std::thread::sleep(Duration::from_millis(45));
+                if focused() {
+                    return Ok(());
+                }
+            }
+            if started.elapsed() >= DESKTOP_SWITCH {
+                break;
+            }
+        }
+        Err("Windows did not focus the application window.".into())
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
@@ -460,11 +641,7 @@ fn fallback_name(app: &AppId) -> String {
 fn ignored_class(class: &str) -> bool {
     matches!(
         class,
-        "Progman"
-            | "WorkerW"
-            | "Shell_TrayWnd"
-            | "ApplicationFrameWindow"
-            | "Windows.UI.Core.CoreWindow"
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | APP_FRAME | CORE_WINDOW
     )
 }
 
@@ -472,6 +649,159 @@ fn class_name(window: HWND) -> String {
     let mut name = [0u16; 256];
     let length = unsafe { GetClassNameW(window, &mut name) };
     String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn enter() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+const APP_FRAME: &str = "ApplicationFrameWindow";
+const CORE_WINDOW: &str = "Windows.UI.Core.CoreWindow";
+
+fn on_virtual_desktop(window: HWND, desktops: Option<&IVirtualDesktopManager>) -> bool {
+    if cloak(window) == 0 {
+        return true;
+    }
+    desktops.is_some_and(|desktops| unsafe {
+        desktops
+            .IsWindowOnCurrentVirtualDesktop(window)
+            .is_ok_and(|current| !current.as_bool())
+    })
+}
+
+fn frame_app_id(window: HWND) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
+        let mut value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        let raw = PropVariantToStringAlloc(&value);
+        let _ = PropVariantClear(&raw mut value);
+        let raw = raw.ok()?;
+        let id = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0.cast()));
+        id.filter(|id| !id.is_empty())
+    }
+}
+
+fn leader_app_matches(window: HWND, pid: u32, app: &AppId, buffer: &mut [u16]) -> bool {
+    if class_name(window) != APP_FRAME {
+        return process_matches(pid, app, buffer);
+    }
+    let AppId::Aumid { id } = app else {
+        return false;
+    };
+    if let Some(frame_id) = frame_app_id(window) {
+        return frame_id.eq_ignore_ascii_case(id);
+    }
+    let mut children: Vec<HWND> = Vec::new();
+    let _ = unsafe {
+        EnumChildWindows(
+            Some(window),
+            Some(collect_top),
+            LPARAM(&raw mut children as isize),
+        )
+    };
+    children.into_iter().any(|child| {
+        class_name(child) == CORE_WINDOW && process_matches(window_pid(child), app, buffer)
+    })
+}
+
+fn window_pid(window: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    pid
+}
+
+pub(super) fn front_leader_window() -> u64 {
+    leader_window_id(unsafe { GetForegroundWindow() })
+}
+
+pub(super) fn leader_window_id(foreground: HWND) -> u64 {
+    unsafe {
+        if foreground.0.is_null() {
+            return 0;
+        }
+        let root = GetAncestor(foreground, GA_ROOTOWNER);
+        if root.0.is_null() || leader_window(foreground) {
+            foreground.0 as usize as u64
+        } else {
+            root.0 as usize as u64
+        }
+    }
+}
+
+fn leader_hwnd(selected: LeaderWindow) -> Result<HWND, String> {
+    let window = HWND(selected.id as usize as *mut _);
+    if window_pid(window) == selected.pid && leader_window(window) {
+        Ok(window)
+    } else {
+        Err("The application window closed or changed.".into())
+    }
+}
+
+fn resolve_leader_app(app: &AppId) -> Option<AppId> {
+    let AppId::Exe { path } = app else {
+        return None;
+    };
+    if std::path::Path::new(path).is_absolute() {
+        return None;
+    }
+    let mut buffer = vec![0; 32_768];
+    let len = unsafe {
+        SearchPathW(
+            PCWSTR::null(),
+            &HSTRING::from(path),
+            w!(".exe"),
+            Some(&mut buffer),
+            None,
+        )
+    } as usize;
+    if len == 0 || len >= buffer.len() {
+        return None;
+    }
+    Some(AppId::Exe {
+        path: String::from_utf16(&buffer[..len]).ok()?,
+    })
+}
+
+fn cloak(window: HWND) -> u32 {
+    let mut cloaked = 0u32;
+    let _ = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    cloaked
+}
+
+fn leader_window(window: HWND) -> bool {
+    unsafe {
+        let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+        let class = class_name(window);
+        let taskbar = style & WS_EX_APPWINDOW.0 != 0;
+        IsWindowVisible(window).as_bool()
+            && cloak(window) & !DWM_CLOAKED_SHELL == 0
+            && (taskbar
+                || (GetWindow(window, GW_OWNER).is_err()
+                    && style & WS_EX_NOACTIVATE.0 == 0
+                    && GetWindowTextLengthW(window) != 0))
+            && style & WS_EX_TOOLWINDOW.0 == 0
+            && (class == APP_FRAME || (!ignored_class(&class) && class != "Shell_SecondaryTrayWnd"))
+    }
 }
 
 fn normal_window(window: HWND) -> bool {

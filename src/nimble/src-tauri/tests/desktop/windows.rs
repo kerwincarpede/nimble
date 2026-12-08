@@ -4,31 +4,38 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
                 BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen,
                 CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
                 GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
             },
         },
+        System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
+        },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-                KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-                MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
+                MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D,
+                VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
             },
+            Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, FindWindowW, GetClientRect, GetForegroundWindow,
-                GetSystemMetrics, GetWindowTextW, IsIconic, IsWindowVisible, PostMessageW,
-                SM_CXSCREEN, SM_CYSCREEN, SetCursorPos, SetForegroundWindow, WM_CLOSE,
+                AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
+                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
+                IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
+                SetForegroundWindow, WM_CLOSE,
             },
         },
     },
     core::HSTRING,
 };
 
-use crate::session::{Frame, Image, wait_until};
+use crate::session::{Frame, Image, wait_until, wait_within};
 
 pub struct System;
 
@@ -114,6 +121,38 @@ impl System {
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
     }
 
+    pub fn window_state(&self, title: &str) -> Result<String, String> {
+        let mut cloaked = 0u32;
+        unsafe {
+            DwmGetWindowAttribute(
+                self.require(title)?,
+                DWMWA_CLOAKED,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            )
+        }
+        .map_err(text)?;
+        Ok(format!(
+            "{title} cloaked: {cloaked}, minimised: {}.",
+            self.minimised(title)?
+        ))
+    }
+
+    pub fn keyboard_focus(&self) -> Result<String, String> {
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..GUITHREADINFO::default()
+        };
+        unsafe { GetGUIThreadInfo(0, &raw mut info) }.map_err(text)?;
+        let mut class = [0u16; 256];
+        let length = unsafe { GetClassNameW(info.hwndFocus, &mut class) };
+        Ok(format!(
+            "{:?} is in front and keys go to class {:?}.",
+            self.focused()?,
+            String::from_utf16_lossy(&class[..length.max(0) as usize])
+        ))
+    }
+
     pub fn focus(&self, title: &str) -> Result<(), String> {
         let window = self.require(title)?;
         wait_until(&format!("{title} has focus"), || {
@@ -170,6 +209,45 @@ impl System {
         Ok(())
     }
 
+    pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {
+        self.key(leader, true)?;
+        let result = self.tap(cut);
+        result.and(self.key(leader, false))
+    }
+
+    pub fn close(&self, title: &str) -> Result<(), String> {
+        if let Some(window) = self.find(title) {
+            unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(text)?;
+        }
+        wait_until(&format!("{title} closes"), || {
+            Ok(self.find(title).is_none())
+        })
+    }
+
+    pub fn virtual_desktop(&self, original_window: &str) -> Result<VirtualDesktop<'_>, String> {
+        let desktops = DesktopManager::open()?;
+        let original = self.require(original_window)?;
+        if !desktops.contains(original)? {
+            return Err(format!("{original_window} is off the original desktop."));
+        }
+        let desktop = VirtualDesktop {
+            system: self,
+            desktops,
+            original,
+            other: None,
+            created: true,
+        };
+        desktop_shortcut(VK_D)?;
+        wait_until("Windows switches to its new virtual desktop", || {
+            Ok(!desktop.desktops.contains(original)?)
+        })?;
+        Ok(desktop)
+    }
+
+    pub fn is_on_current_desktop(&self, title: &str) -> Result<bool, String> {
+        DesktopManager::open()?.contains(self.require(title)?)
+    }
+
     pub fn close_focused(&self) -> Result<(), String> {
         unsafe { PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0)) }
             .map_err(text)
@@ -183,6 +261,7 @@ impl System {
     pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
         let key = VIRTUAL_KEY(match key {
             "F2" => 0x71,
+            "F8" => 0x77,
             "F9" => 0x78,
             "F10" => 0x79,
             "Escape" => 0x1b,
@@ -268,7 +347,147 @@ impl System {
     }
 }
 
+fn desktop_shortcut(key: VIRTUAL_KEY) -> Result<(), String> {
+    let modifiers = [VK_LWIN, VK_LCONTROL];
+    let mut inputs = Vec::with_capacity(6);
+    for key in modifiers.into_iter().chain([key]) {
+        inputs.push(keyboard(key, KEYBD_EVENT_FLAGS::default()));
+    }
+    for key in [key].into_iter().chain(modifiers.into_iter().rev()) {
+        inputs.push(keyboard(key, KEYEVENTF_KEYUP));
+    }
+    let count = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    if count as usize == inputs.len() {
+        Ok(())
+    } else {
+        Err("Windows refused the virtual desktop shortcut.".into())
+    }
+}
+
+struct Apartment;
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
+    }
+}
+
+struct DesktopManager {
+    manager: IVirtualDesktopManager,
+    _apartment: Apartment,
+}
+
+impl DesktopManager {
+    fn open() -> Result<Self, String> {
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+            .ok()
+            .map_err(text)?;
+        let apartment = Apartment;
+        let manager =
+            unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }
+                .map_err(text)?;
+        Ok(Self {
+            manager,
+            _apartment: apartment,
+        })
+    }
+
+    fn contains(&self, window: HWND) -> Result<bool, String> {
+        unsafe { self.manager.IsWindowOnCurrentVirtualDesktop(window) }
+            .map(|current| current.as_bool())
+            .map_err(text)
+    }
+
+    fn go_to(&self, window: HWND, direction: VIRTUAL_KEY) -> Result<(), String> {
+        for _ in 0..8 {
+            if self.contains(window)? {
+                return Ok(());
+            }
+            desktop_shortcut(direction)?;
+            if wait_within(
+                Duration::from_millis(500),
+                "Windows switches desktop",
+                || self.contains(window),
+            )
+            .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err("Windows did not return to the expected virtual desktop.".into())
+    }
+}
+
+pub struct VirtualDesktop<'a> {
+    system: &'a System,
+    desktops: DesktopManager,
+    original: HWND,
+    other: Option<HWND>,
+    created: bool,
+}
+
+impl VirtualDesktop<'_> {
+    pub fn return_to_original(&mut self, other_window: &str) -> Result<(), String> {
+        let other = self.system.require(other_window)?;
+        // Windows assigns a new window to its desktop just after showing it.
+        wait_until(&format!("{other_window} is on the second desktop"), || {
+            Ok(self.desktops.contains(other)? && !self.desktops.contains(self.original)?)
+        })?;
+        self.other = Some(other);
+        self.desktops.go_to(self.original, VK_LEFT)
+    }
+
+    pub fn finish(mut self) -> Result<(), String> {
+        self.remove()
+    }
+
+    fn remove(&mut self) -> Result<(), String> {
+        if !self.created {
+            return self.desktops.go_to(self.original, VK_LEFT);
+        }
+        let manager = &self.desktops.manager;
+        let mut closing = None;
+        if let Some(other) = self.other {
+            let original_id = unsafe { manager.GetWindowDesktopId(self.original) }.map_err(text)?;
+            let other_id = unsafe { manager.GetWindowDesktopId(other) }.map_err(text)?;
+            if original_id == other_id {
+                return Err("The test window moved to the original desktop.".into());
+            }
+            self.desktops.go_to(other, VK_RIGHT)?;
+            closing = Some((other, other_id));
+        }
+        // Without a test window, the test never left the desktop it created.
+        if self.desktops.contains(self.original)? {
+            return Err("Windows is already on the original desktop.".into());
+        }
+        desktop_shortcut(VK_F4)?;
+        self.created = false;
+        if let Some((other, other_id)) = closing {
+            wait_until("Windows closes the test desktop", || {
+                Ok(unsafe { manager.GetWindowDesktopId(other) }.map_err(text)? != other_id)
+            })?;
+        }
+        let _ = wait_within(
+            Duration::from_secs(1),
+            "Windows returns to the original desktop",
+            || self.desktops.contains(self.original),
+        );
+        self.desktops.go_to(self.original, VK_LEFT)
+    }
+}
+
+impl Drop for VirtualDesktop<'_> {
+    fn drop(&mut self) {
+        let _ = self.remove();
+    }
+}
+
 fn keyboard(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    let flags = if [VK_LEFT, VK_RIGHT, VK_LWIN].contains(&key) {
+        flags | KEYEVENTF_EXTENDEDKEY
+    } else {
+        flags
+    };
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {

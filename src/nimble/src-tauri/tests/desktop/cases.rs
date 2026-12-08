@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use crate::{
     session::{
-        Frame, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble, OTHER_WINDOW, SavedBench,
-        TestWindows, title, wait_until, wait_within,
+        Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble, OTHER_WINDOW,
+        SavedBench, TestWindows, title, wait_until, wait_within,
     },
     system::System,
 };
@@ -20,6 +20,23 @@ pub const CASES: &[(&str, Case)] = &[
     ("bench placement and focus", bench_placement),
     ("focus highlight", focus_highlight),
     ("tap leader runs a bench", tap_leader),
+    (
+        "Leader Cut focuses, minimises and restores app windows",
+        leader_app_windows,
+    ),
+    (
+        "held Leader Cut launches an app when it has no window",
+        leader_app_launch,
+    ),
+    (
+        "Leader Cut follows an app to its virtual desktop",
+        leader_app_desktop,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Leader Cut opens an app with arguments",
+        leader_app_arguments,
+    ),
     (
         "leader keys keep the text field focused",
         leader_keys_keep_focus,
@@ -322,7 +339,11 @@ fn open_leader_menu_over(system: &System, nimble: &mut Nimble, window: &str) -> 
     for _ in 0..4 {
         system.tap(LEADER_KEY)?;
         opened = wait_within(Duration::from_secs(2), "the leader menu opens", || {
-            system.shown(LEADER_MENU)
+            if system.shown(LEADER_MENU)? {
+                Ok(true)
+            } else {
+                Err(format!("The menu is hidden. {}", system.keyboard_focus()?))
+            }
         });
         if opened.is_ok() {
             break;
@@ -835,8 +856,8 @@ fn leader_opens_new_window() -> Result<(), String> {
     let _windows = nimble.open_windows(&system, 1)?;
     nimble.open_other_app(&system)?;
     open_leader_menu_over(&system, &mut nimble, OTHER_WINDOW)?;
-    expect_choices(&system, &mut nimble, "Launch app")?;
-    system.tap("O")?;
+    expect_choices(&system, &mut nimble, "New window")?;
+    system.tap("N")?;
     closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, LAUNCHED_WINDOW)
 }
@@ -895,4 +916,183 @@ fn leader_opens_folder() -> Result<(), String> {
     closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, OPENED_FOLDER)?;
     system.close_focused()
+}
+
+// Nimble polls until the window has focus and reports an error if it never sees
+// it, so the focus must last before a test moves it elsewhere.
+fn expect_lasting_focus(system: &System, title: &str) -> Result<(), String> {
+    wait_until(&format!("{title} keeps focus"), || {
+        if system.focused()? == title {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        let active = system.focused()?;
+        if active == title {
+            Ok(true)
+        } else {
+            Err(format!("{active:?} has focus."))
+        }
+    })
+}
+
+fn press_app_cut(system: &System, nimble: &mut Nimble, window: &str) -> Result<(), String> {
+    open_leader_menu_over(system, nimble, window)?;
+    expect_choices(system, nimble, "Launch app")?;
+    system.tap("O")?;
+    closed_or_state(system, nimble)
+}
+
+const SECOND_LAUNCHED_WINDOW: &str = "Launched window 2";
+
+struct CutLaunches<'a>(&'a System);
+
+impl Drop for CutLaunches<'_> {
+    fn drop(&mut self) {
+        for window in [LAUNCHED_WINDOW, SECOND_LAUNCHED_WINDOW] {
+            let _ = self.0.close(window);
+        }
+    }
+}
+
+// A launched window closes by itself after five seconds, so each cut checks.
+fn expect_no_launch(system: &System) -> Result<(), String> {
+    if system.shown(LAUNCHED_WINDOW)? {
+        return Err("Nimble launched a second copy of the app.".into());
+    }
+    Ok(())
+}
+
+fn leader_app_windows() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start()?;
+    let windows = nimble.open_windows(&system, 3)?;
+    nimble.open_other_app(&system)?;
+    let first = title(1);
+    let recent = title(2);
+    let minimised = title(3);
+    leaders_ready(&mut nimble)?;
+
+    system.focus(&first)?;
+    system.focus(&recent)?;
+    press_app_cut(&system, &mut nimble, OTHER_WINDOW)?;
+    expect_lasting_focus(&system, &recent)?;
+    expect_no_launch(&system)?;
+
+    system.focus(OTHER_WINDOW)?;
+    windows.tell("minimise 2")?;
+    wait_until("the last used window is manually minimised", || {
+        system.minimised(&recent)
+    })?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    expect_lasting_focus(&system, &recent)?;
+    expect_no_launch(&system)?;
+    if system.minimised(&recent)? || system.shown(LEADER_MENU)? {
+        return Err("The held cut did not restore the last used window without a menu.".into());
+    }
+
+    windows.tell("minimise 3")?;
+    wait_until("the third window is manually minimised", || {
+        system.minimised(&minimised)
+    })?;
+    press_app_cut(&system, &mut nimble, &recent)?;
+    wait_until("the cut minimises the app's open windows", || {
+        let states = [system.minimised(&first)?, system.minimised(&recent)?];
+        if states == [true, true] {
+            return Ok(true);
+        }
+        Err(format!(
+            "Minimised: {states:?}. Menu visible: {}. {}",
+            system.shown(LEADER_MENU)?,
+            system.keyboard_focus()?
+        ))
+    })?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    wait_until("the cut restores both windows it minimised", || {
+        Ok(!system.minimised(&first)? && !system.minimised(&recent)?)
+    })?;
+    expect_lasting_focus(&system, &recent)?;
+    expect_no_launch(&system)?;
+    if !system.minimised(&minimised)? {
+        return Err("The cut restored a window that had already been minimised.".into());
+    }
+
+    let mut settings = nimble.leader(json!({ "kind": "menuSettings" }))?;
+    settings["toggleApps"] = json!(false);
+    nimble.leader(json!({ "kind": "setMenuSettings", "settings": settings }))?;
+    open_leader_menu_over(&system, &mut nimble, &recent)?;
+    nimble.leader(json!({ "kind": "run", "leaderId": "main", "keys": ["o"] }))?;
+    expect_lasting_focus(&system, &recent)?;
+    expect_no_launch(&system)?;
+    wait_until("the menu closes without minimising the app", || {
+        Ok(!system.shown(LEADER_MENU)?
+            && !system.minimised(&first)?
+            && !system.minimised(&recent)?)
+    })?;
+    expect_no_launch(&system)
+}
+
+fn leader_app_launch() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start()?;
+    nimble.open_other_app(&system)?;
+    leaders_ready(&mut nimble)?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    wait_until("the configured app opens", || system.shown(LAUNCHED_WINDOW))?;
+    system.close(LAUNCHED_WINDOW)
+}
+
+fn leader_app_desktop() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start()?;
+    nimble.open_other_app(&system)?;
+    leaders_ready(&mut nimble)?;
+    // Removing the second desktop needs this window, so it closes afterwards.
+    let mut _windows = None;
+    let mut desktop = system.virtual_desktop(OTHER_WINDOW)?;
+    let result = (|| {
+        _windows = Some(nimble.open_windows(&system, 1)?);
+        let target = title(1);
+        desktop.return_to_original(&target)?;
+        system.focus(OTHER_WINDOW)?;
+        if system.is_on_current_desktop(&target)? {
+            return Err("The cut target was already on this virtual desktop.".into());
+        }
+        system.chord(HELD_CUT_KEY, "A")?;
+        wait_until(
+            "the cut switches desktops and focuses the configured window",
+            || {
+                let on_target = system.is_on_current_desktop(&target)?;
+                let on_original = system.is_on_current_desktop(OTHER_WINDOW)?;
+                if on_target && !on_original && system.focused()? == target {
+                    return Ok(true);
+                }
+                Err(format!(
+                    "On the target's desktop: {on_target}. On the original desktop: {on_original}. {} Menu visible: {}. {}",
+                    system.window_state(&target)?,
+                    system.shown(LEADER_MENU)?,
+                    system.keyboard_focus()?
+                ))
+            },
+        )
+    })();
+    result.and(desktop.finish())
+}
+
+#[cfg(target_os = "windows")]
+fn leader_app_arguments() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start()?;
+    let _existing = nimble.open_windows(&system, 1)?;
+    leaders_ready(&mut nimble)?;
+    system.focus(&title(1))?;
+    system.chord(HELD_CUT_KEY, "B")?;
+    wait_until("the app opens with the cut's window-count argument", || {
+        system.shown(SECOND_LAUNCHED_WINDOW)
+    })?;
+    system.close(SECOND_LAUNCHED_WINDOW)?;
+    system.close(LAUNCHED_WINDOW)
 }

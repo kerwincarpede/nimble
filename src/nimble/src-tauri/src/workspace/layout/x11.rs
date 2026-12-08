@@ -17,9 +17,13 @@ use x11rb::{
 };
 
 use crate::runtime::action::AppId;
-use crate::workspace::apps::linux::{entry_ids, launched_entry};
+use crate::workspace::apps::linux::{desktop_entry_of_pid, entry_ids, launched_entry};
 
-use super::{Display, Rect, RunningApp, Window, WindowAccess, real_display_name};
+use super::{
+    Display, Rect, RunningApp, Window, WindowAccess,
+    leader::{LeaderWindow, MinimiseRequest},
+    real_display_name,
+};
 
 x11rb::atom_manager! {
     Atoms: AtomCookies {
@@ -46,8 +50,11 @@ x11rb::atom_manager! {
         _GTK_APPLICATION_ID,
         UTF8_STRING,
         EDID,
+        WM_CHANGE_STATE,
     }
 }
+
+const ICONIC_STATE: u32 = 3;
 
 pub(in crate::workspace) struct Desktop {
     conn: RustConnection,
@@ -81,6 +88,10 @@ fn edid_name(data: &[u8]) -> Option<&str> {
 }
 
 impl Desktop {
+    pub(super) fn has_local_display() -> bool {
+        env::var("DISPLAY").is_ok_and(|display| display.starts_with(':'))
+    }
+
     pub(in crate::workspace) fn open(_: &AppHandle) -> Result<Self, String> {
         let display = env::var("DISPLAY").unwrap_or_default();
         if super::wayland() || !display.starts_with(':') {
@@ -279,11 +290,182 @@ impl Desktop {
         })
     }
 
+    pub(super) fn leader_windows(&self, app: &AppId) -> Result<Vec<LeaderWindow>, String> {
+        let id = desktop_id(app)?;
+        let class = startup_class(id);
+        let mut clients = self.values(
+            self.root,
+            self.atoms._NET_CLIENT_LIST_STACKING,
+            AtomEnum::WINDOW,
+        )?;
+        if clients.is_empty() {
+            clients = self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)?;
+        }
+        Ok(clients
+            .into_iter()
+            .rev()
+            .filter_map(|window| {
+                let pid = self.pid(window).unwrap_or_default();
+                let kinds = self
+                    .values(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM)
+                    .ok()?;
+                let focusable = kinds.is_empty()
+                    || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL)
+                    || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_DIALOG);
+                (focusable && self.leader_owns(window, pid, id, class.as_deref())).then_some(
+                    LeaderWindow {
+                        id: u64::from(window),
+                        pid,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    fn pid(&self, window: u32) -> Option<u32> {
+        self.values(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
+            .ok()?
+            .first()
+            .copied()
+    }
+
+    fn leader_owns(&self, window: u32, pid: u32, id: &str, class: Option<&str>) -> bool {
+        if pid == std::process::id() {
+            return false;
+        }
+        let entry = (pid != 0).then(|| desktop_entry_of_pid(pid)).flatten();
+        let gtk = self.text(
+            window,
+            self.atoms._GTK_APPLICATION_ID,
+            self.atoms.UTF8_STRING,
+        );
+        let wm_class = self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
+        matches_leader_identity(id, class, entry.as_deref(), &gtk, &wm_class)
+    }
+
+    fn active_window(&self) -> Option<u32> {
+        self.values(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
+            .ok()?
+            .first()
+            .copied()
+            .filter(|window| *window != 0)
+    }
+
+    pub(super) fn leader_front(&self) -> Option<u64> {
+        self.active_window().map(u64::from)
+    }
+
+    pub(super) fn leader_minimised(&self, selected: LeaderWindow) -> bool {
+        self.values(selected.id as u32, self.atoms._NET_WM_STATE, AtomEnum::ATOM)
+            .is_ok_and(|values| values.contains(&self.atoms._NET_WM_STATE_HIDDEN))
+    }
+
+    // set_leader_minimised reports an error instead of leaving a request queued.
+    pub(super) fn leader_minimising(&self, _: LeaderWindow) -> bool {
+        false
+    }
+
+    pub(super) fn set_leader_minimised(
+        &self,
+        selected: LeaderWindow,
+        minimise: bool,
+    ) -> Result<MinimiseRequest, String> {
+        let window = selected.id as u32;
+        if self.pid(window).unwrap_or_default() != selected.pid {
+            return Err("The application window closed or changed.".into());
+        }
+        if minimise {
+            self.send_window_message(
+                window,
+                self.atoms.WM_CHANGE_STATE,
+                [ICONIC_STATE, 0, 0, 0, 0],
+            )?;
+        } else {
+            self.activate_window(window)?;
+        }
+        if crate::leader::wait_for(
+            || {
+                self.pid(window).unwrap_or_default() == selected.pid
+                    && self.leader_minimised(selected) == minimise
+            },
+            Duration::from_millis(450),
+            Duration::from_millis(15),
+        ) {
+            Ok(MinimiseRequest { observed: true })
+        } else {
+            Err("The X11 window manager did not change the application's minimised state.".into())
+        }
+    }
+
+    fn send_window_message(&self, window: u32, kind: Atom, data: [u32; 5]) -> Result<(), String> {
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                ClientMessageEvent::new(32, window, kind, data),
+            )
+            .map_err(error)?
+            .check()
+            .map_err(error)
+    }
+
+    fn activate_window(&self, window: u32) -> Result<(), String> {
+        self.send_window_message(
+            window,
+            self.atoms._NET_ACTIVE_WINDOW,
+            [2, CURRENT_TIME, 0, 0, 0],
+        )
+    }
+
+    fn transient_for(&self, window: u32) -> Option<u32> {
+        self.values(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW)
+            .ok()?
+            .first()
+            .copied()
+    }
+
+    pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
+        let window = selected.id as u32;
+        if self.pid(window).unwrap_or_default() != selected.pid {
+            return Err("The window changed before it could be focused.".into());
+        }
+        let desktop = self.values(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL)?;
+        if let Some(&index) = desktop.first()
+            && index != u32::MAX
+            && self.desktop_index()? != Some(index)
+        {
+            self.send_window_message(
+                self.root,
+                self.atoms._NET_CURRENT_DESKTOP,
+                [index, CURRENT_TIME, 0, 0, 0],
+            )?;
+        }
+        let focused = || {
+            self.active_window().is_some_and(|active| {
+                belongs_to(active, window, |dialog| self.transient_for(dialog))
+            }) && !self.leader_minimised(selected)
+        };
+        // A window manager still settling focus from the closed menu or another
+        // restored window can drop or undo a request, so check that it holds.
+        for _ in 0..4 {
+            self.activate_window(window)?;
+            if crate::leader::wait_for(
+                focused,
+                Duration::from_millis(160),
+                Duration::from_millis(15),
+            ) {
+                std::thread::sleep(Duration::from_millis(45));
+                if focused() {
+                    return Ok(());
+                }
+            }
+        }
+        Err("The X11 window manager did not focus the application window.".into())
+    }
+
     fn owned_by(&self, window: u32, id: &str, class: Option<&str>) -> bool {
-        let pid = self
-            .values(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
-            .ok()
-            .and_then(|pids| pids.first().copied());
+        let pid = self.pid(window);
         if pid == Some(std::process::id()) {
             return false;
         }
@@ -433,6 +615,39 @@ fn desktop_id(app: &AppId) -> Result<&str, String> {
         return Err("An X11 window needs a desktop entry ID.".into());
     };
     Ok(id.strip_suffix(".desktop").unwrap_or(id))
+}
+
+fn matches_leader_identity(
+    id: &str,
+    startup_class: Option<&str>,
+    entry: Option<&str>,
+    gtk_id: &[u8],
+    wm_class: &[u8],
+) -> bool {
+    let mut parts = wm_class.split(|byte| *byte == 0);
+    let instance = parts.next().unwrap_or_default();
+    let window_class = parts.next().unwrap_or_default();
+    if startup_class.is_some_and(|class| window_class == class.as_bytes()) {
+        return true;
+    }
+    if let Some(entry) = entry {
+        return entry == id;
+    }
+    let id = id.as_bytes();
+    match gtk_id
+        .split(|byte| *byte == 0)
+        .next()
+        .filter(|id| !id.is_empty())
+    {
+        Some(gtk_id) => gtk_id == id,
+        None => window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id),
+    }
+}
+
+fn belongs_to(window: u32, selected: u32, owner: impl Fn(u32) -> Option<u32>) -> bool {
+    std::iter::successors(Some(window), |window| owner(*window))
+        .take(8)
+        .any(|window| window == selected)
 }
 
 fn startup_class(id: &str) -> Option<String> {
@@ -585,29 +800,45 @@ impl WindowAccess for Desktop {
 
     fn focus(&self, (window, title): &Self::Handle, app: &AppId) -> Result<(), String> {
         self.verify_window(*window, title, app)?;
-        let message = ClientMessageEvent::new(
-            32,
-            *window,
-            self.atoms._NET_ACTIVE_WINDOW,
-            [2, CURRENT_TIME, 0, 0, 0],
-        );
-        self.conn
-            .send_event(
-                false,
-                self.root,
-                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                message,
-            )
-            .map_err(error)?
-            .check()
-            .map_err(error)?;
-        Ok(())
+        self.activate_window(*window)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_an_explicit_startup_class_before_other_window_identities() {
+        let window_class = b"editor\0AppEditor\0";
+        let gtk_id = b"org.example.Editor\0";
+        let matches =
+            |id, class, entry| matches_leader_identity(id, class, entry, gtk_id, window_class);
+        assert!(matches("editor", Some("AppEditor"), None));
+        assert!(!matches("editor", None, None));
+        assert!(!matches("editor", Some("AnotherEditor"), None));
+        assert!(matches("org.example.Editor", None, None));
+
+        assert!(matches("web-app", Some("AppEditor"), Some("browser")));
+        assert!(matches("browser", None, Some("browser")));
+        assert!(!matches("web-app", Some("AnotherApp"), Some("browser")));
+        assert!(!matches("org.example.Editor", None, Some("browser")));
+    }
+
+    #[test]
+    fn counts_a_dialog_as_focus_on_the_window_that_owns_it() {
+        let owner = |window| match window {
+            3 => Some(2),
+            2 => Some(1),
+            8 => Some(9),
+            9 => Some(8),
+            _ => None,
+        };
+        assert!(belongs_to(1, 1, owner));
+        assert!(belongs_to(3, 1, owner));
+        assert!(!belongs_to(1, 3, owner));
+        assert!(!belongs_to(8, 1, owner));
+    }
 
     #[test]
     fn reads_a_real_product_name_from_an_edid_descriptor() {
