@@ -1,4 +1,6 @@
 use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -29,6 +31,16 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "leader dismissal releases the keyboard",
         leader_dismissal_releases_keyboard,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leader shortcut held down opens once without focus",
+        leader_held_shortcut,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leader desktop shortcuts leave no key down",
+        leader_desktop_shortcuts,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -433,6 +445,7 @@ fn leader_keys_keep_focus() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
     let bench = nimble.save_bench()?;
+    leaders_ready(&mut nimble)?;
     focus_field(&system, &mut windows, 2)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")?;
@@ -559,6 +572,102 @@ fn leader_dismissal_releases_keyboard() -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
+fn leader_held_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
+    let t0 = Instant::now();
+    focus_field(&system, &mut windows, 2)?;
+    eprintln!("CTL focus_field {:?}", t0.elapsed());
+    let steady = |time: Duration, menu: bool| {
+        let end = Instant::now() + time;
+        while Instant::now() < end {
+            let (focused, shown) = (system.focused()?, system.shown(LEADER_MENU)?);
+            if focused != title(2) || shown != menu {
+                return Err(format!(
+                    "{focused:?} has focus, and the menu is shown: {shown}, not {menu}."
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    };
+    for key in ["Control", "Alt", "K"] {
+        system.key(key, true)?;
+    }
+    // Past the first auto-repeat, and past the wait for an app holding the keyboard.
+    let held = steady(Duration::from_millis(1500), false);
+    for key in ["K", "Alt", "Control"] {
+        system.key(key, false)?;
+    }
+    held?;
+    let t0 = Instant::now();
+    wait_until("the menu opens when the shortcut is released", || {
+        system.shown(LEADER_MENU)
+    })?;
+    eprintln!("CTL opened {:?}", t0.elapsed());
+    steady(Duration::from_millis(700), true)?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    system.tap("P")?;
+    expect_choices(&system, &mut nimble, "Named key")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "linux")]
+fn leader_desktop_shortcuts() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    let no_key_down = |shortcut: &str| {
+        wait_until(&format!("{shortcut} leaves no key down"), || {
+            let down = system.replayed_keys_down()?;
+            if down.is_empty() {
+                Ok(true)
+            } else {
+                Err(format!("The XTEST keyboard still holds keys {down:?}."))
+            }
+        })
+    };
+    let pause: u64 = std::env::var("HOLDMS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    for menu in [false, true, false, true, false, true, false, true, false, true, false, true] {
+        focus_field(&system, &mut windows, 1)?;
+        focus_field(&system, &mut windows, 2)?;
+        if menu { open_leader_menu(&system, &mut nimble)?; }
+        system.key("Alt", true)?;
+        system.tap("Tab")?;
+        std::thread::sleep(Duration::from_millis(pause));
+        system.key("Alt", false)?;
+        let ok = wait_within(Duration::from_millis(1500), "x", || Ok(system.focused()? == title(1)));
+        eprintln!("CTL menu={menu} ok={}", ok.is_ok());
+        if ok.is_err() { system.tap("Escape")?; std::thread::sleep(Duration::from_millis(300)); }
+    }
+    focus_field(&system, &mut windows, 1)?;
+    focus_field(&system, &mut windows, 2)?;
+    open_leader_menu(&system, &mut nimble)?;
+    system.key("Alt", true)?;
+    let switched = system.tap("Tab");
+    system.key("Alt", false)?;
+    switched?;
+    closed_or_state(&system, &mut nimble)?;
+    wait_until("Alt+Tab reaches the desktop", || {
+        Ok(system.focused()? == title(1))
+    })?;
+    no_key_down("Alt+Tab")?;
+
+    focus_field(&system, &mut windows, 2)?;
+    open_leader_menu(&system, &mut nimble)?;
+    system.tap("Super")?;
+    closed_or_state(&system, &mut nimble)?;
+    no_key_down("Super")?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "linux")]
 fn leader_idle_limit() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
@@ -587,10 +696,19 @@ fn leader_session_lock() -> Result<(), String> {
     expect_field(&mut windows, 2, "a")
 }
 
+/// Cases that press a leader once wait for Nimble to capture its key. Until then
+/// the key goes to the app in front.
+fn leaders_ready(nimble: &mut Nimble) -> Result<(), String> {
+    wait_until("Nimble captures the leader keys", || {
+        Ok(nimble.request(&json!({ "probe": "leaderReady" }))? == true)
+    })
+}
+
 fn leader_focused_fallback() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
     focus_field(&system, &mut windows, 2)?;
     #[cfg(target_os = "linux")]
     {

@@ -97,6 +97,8 @@ struct X11Status {
 struct WindowsApplied {
     menu_ready: std::sync::atomic::AtomicBool,
     #[cfg(feature = "desktop-tests")]
+    simulated_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "desktop-tests")]
     session_window: std::sync::atomic::AtomicUsize,
     version: Mutex<u64>,
     changed: std::sync::Condvar,
@@ -245,28 +247,64 @@ impl NativeInput {
         Ok(())
     }
 
+    /// Opens the menu with its capture, or with `None` when it has to take focus.
+    /// X11 opens it later, on the main thread, once the keyboard is free.
     pub(super) fn capture_menu<R: tauri::Runtime>(
         &self,
         overlay: &tauri::WebviewWindow<R>,
-    ) -> Option<u64> {
-        if !self.capability().available {
-            return None;
+        open: impl FnOnce(Option<u64>) + Send + 'static,
+    ) {
+        #[cfg(target_os = "linux")]
+        if session() == Session::X11
+            && self.capability().available
+            && let Some(window) = x11::menu_window(overlay)
+        {
+            x11::capture_menu(self, overlay.app_handle().clone(), window, open);
+            return;
         }
         #[cfg(target_os = "windows")]
-        {
-            windows::capture_menu(self, overlay)
-        }
+        let capture = self
+            .capability()
+            .available
+            .then(|| windows::capture_menu(self, overlay))
+            .flatten();
+        #[cfg(not(target_os = "windows"))]
+        let (_, capture) = (overlay, None);
+        open(capture);
+    }
+
+    /// A captured menu swallows every key, so a shortcut that arrives while one is
+    /// open or waiting is an auto-repeat. Some virtual displays repeat a held key by
+    /// releasing it, which makes X11 report its shortcut again.
+    pub(super) fn repeats_shortcut(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
-            (session() == Session::X11)
-                .then(|| x11::capture_menu(self, overlay))
-                .flatten()
+            self.desktop_menu
+                .current()
+                .is_some_and(|menu| menu.capture != desktop::Capture::Closing)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-        {
-            let _ = overlay;
-            None
-        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// Whether the keys of the saved leaders are captured by now.
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows"),
+        feature = "desktop-tests"
+    ))]
+    pub(super) fn ready(&self) -> bool {
+        let version = {
+            let rules = lock(&self.rules);
+            if rules.bindings.is_empty() {
+                return false;
+            }
+            rules.version
+        };
+        #[cfg(target_os = "linux")]
+        let applied = lock(&self.x11_applied.status).version;
+        #[cfg(target_os = "windows")]
+        let applied = *lock(&self.windows_applied.version);
+        self.capability().available && applied >= version
     }
 
     pub(super) fn capture_active(&self, id: u64) -> bool {

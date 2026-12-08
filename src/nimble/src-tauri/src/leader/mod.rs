@@ -10,7 +10,7 @@ mod toggle;
 pub mod workspace_layer;
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -312,25 +312,65 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>) {
 }
 
 impl LeaderState {
-    fn with_committed_bindings<T>(&self, select: impl FnOnce(&Bindings) -> Option<T>) -> Option<T> {
-        let _update = self.update.try_lock().ok()?;
+    fn with_committed_bindings<T>(
+        &self,
+        select: impl FnOnce(&Bindings) -> Option<T>,
+    ) -> Result<Option<T>, Updating> {
+        let _update = match self.update.try_lock() {
+            Ok(update) => update,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(Updating),
+        };
         let bindings = lock(&self.bindings);
         if bindings.recording.is_some() {
-            return None;
+            return Ok(None);
         }
-        select(&bindings)
+        Ok(select(&bindings))
     }
 }
 
-fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: u64, held: bool) {
+/// The leaders are being reloaded or saved.
+#[derive(Debug, PartialEq, Eq)]
+struct Updating;
+
+/// Reads the bindings for a key Nimble has already taken from the app in front.
+/// During an update, `again` runs on the main thread once it ends. The main thread
+/// must not wait itself, because registering shortcuts can need it.
+fn committed<R: Runtime, T>(
+    app: &AppHandle<R>,
+    select: impl FnOnce(&LeaderState, &Bindings) -> Option<T>,
+    again: impl FnOnce(&AppHandle<R>) + Send + 'static,
+) -> Option<T> {
     let state = app.state::<LeaderState>();
-    let live = state.with_committed_bindings(|bindings| {
-        bindings
-            .live
-            .as_ref()
-            .filter(|_| state.native.is_current(generation))
-            .cloned()
-    });
+    match state.with_committed_bindings(|bindings| select(&state, bindings)) {
+        Ok(selected) => selected,
+        Err(Updating) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                drop(lock(&app.state::<LeaderState>().update));
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || again(&handle));
+            });
+            None
+        }
+    }
+}
+
+fn current_live(state: &LeaderState, bindings: &Bindings, generation: u64) -> Option<Snapshot> {
+    bindings
+        .live
+        .as_ref()
+        .filter(|_| state.native.is_current(generation))
+        .cloned()
+}
+
+fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: u64, held: bool) {
+    let retry = path.to_vec();
+    let live = committed(
+        app,
+        |state, bindings| current_live(state, bindings, generation),
+        move |app| activate_native(app, &retry, generation, held),
+    );
     if let Some(live) = live {
         present_menu_with_hold(app, live, path, held);
     }
@@ -338,13 +378,12 @@ fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: 
 
 fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation: u64) {
     let state = app.state::<LeaderState>();
-    let live = state.with_committed_bindings(|bindings| {
-        bindings
-            .live
-            .as_ref()
-            .filter(|_| state.native.is_current(generation))
-            .cloned()
-    });
+    let retry = (path.clone(), key.clone());
+    let live = committed(
+        app,
+        |state, bindings| current_live(state, bindings, generation),
+        move |app| choose_native(app, retry.0, retry.1, generation),
+    );
     let Some(live) = live else {
         return;
     };
@@ -509,10 +548,14 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
 }
 
 fn activate_shortcut<R: Runtime>(app: &AppHandle<R>, id: u32) {
-    let state = app.state::<LeaderState>();
-    let activation = state.with_committed_bindings(|bindings| {
-        Some((bindings.live.clone()?, bindings.targets.get(&id)?.clone()))
-    });
+    if app.state::<LeaderState>().native.repeats_shortcut() {
+        return;
+    }
+    let activation = committed(
+        app,
+        |_, bindings| Some((bindings.live.clone()?, bindings.targets.get(&id)?.clone())),
+        move |app| activate_shortcut(app, id),
+    );
     if let Some((live, path)) = activation {
         present_menu(app, live, &path);
     }
@@ -520,8 +563,12 @@ fn activate_shortcut<R: Runtime>(app: &AppHandle<R>, id: u32) {
 
 #[cfg(target_os = "macos")]
 fn activate_secure_path<R: Runtime>(app: &AppHandle<R>, path: &[String]) {
-    let state = app.state::<LeaderState>();
-    let live = state.with_committed_bindings(|bindings| bindings.live.clone());
+    let retry = path.to_vec();
+    let live = committed(
+        app,
+        |_, bindings| bindings.live.clone(),
+        move |app| activate_secure_path(app, &retry),
+    );
     if let Some(live) = live {
         present_menu(app, live, path);
     }
@@ -592,23 +639,32 @@ fn present_menu_now<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[Stri
         } else {
             state.native.menu(true);
         }
-        activation.capture = state.native.capture_menu(&overlay);
-        if activation
-            .capture
-            .is_some_and(|id| !state.native.capture_active(id))
-        {
-            return;
-        }
-        let non_activating = activation.capture.is_some();
-        crate::highlight::report_leader(app, true);
-        *lock(&state.opened) = Some(Opened {
-            activation: activation.clone(),
-            keys: Vec::new(),
+        let menu = overlay.clone();
+        state.native.capture_menu(&overlay, move |capture| {
+            activation.capture = capture;
+            show_menu(&menu, activation);
         });
-        let _ = overlay.emit(ACTIVATE_EVENT, activation);
-        panel::reveal(&overlay, false);
-        present(&overlay, non_activating);
     }
+}
+
+fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
+    let app = overlay.app_handle();
+    let state = app.state::<LeaderState>();
+    if activation
+        .capture
+        .is_some_and(|id| !state.native.capture_active(id))
+    {
+        return;
+    }
+    let non_activating = activation.capture.is_some();
+    crate::highlight::report_leader(app, true);
+    *lock(&state.opened) = Some(Opened {
+        activation: activation.clone(),
+        keys: Vec::new(),
+    });
+    let _ = overlay.emit(ACTIVATE_EVENT, activation);
+    panel::reveal(overlay, false);
+    present(overlay, non_activating);
 }
 
 #[cfg(target_os = "linux")]
@@ -751,6 +807,17 @@ const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 ))]
 pub(crate) fn capture_state(app: &AppHandle) -> Value {
     app.state::<LeaderState>().native.capture_state()
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    feature = "desktop-tests"
+))]
+pub(crate) fn ready(app: &AppHandle) -> bool {
+    let state = app.state::<LeaderState>();
+    state.native.ready()
+        && state.with_committed_bindings(|bindings| bindings.live.as_ref().map(|_| ()))
+            == Ok(Some(()))
 }
 
 fn open_capture(state: &LeaderState) -> Option<Opened> {
@@ -1119,18 +1186,21 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
         ) {
             let _ = app.run_on_main_thread(move || {
                 let state = overlay.app_handle().state::<LeaderState>();
-                *lock(&state.reported) = Some(Instant::now());
                 state.native.menu(true);
-                let capture = state.native.capture_menu(&overlay);
-                if capture.is_some_and(|id| !state.native.capture_active(id)) {
-                    return;
-                }
-                let _ = overlay.emit(
-                    ERROR_EVENT,
-                    json!({ "message": message, "capture": capture }),
-                );
-                crate::highlight::report_leader(overlay.app_handle(), true);
-                present(&overlay, capture.is_some());
+                let menu = overlay.clone();
+                state.native.capture_menu(&overlay, move |capture| {
+                    let state = menu.app_handle().state::<LeaderState>();
+                    if capture.is_some_and(|id| !state.native.capture_active(id)) {
+                        return;
+                    }
+                    *lock(&state.reported) = Some(Instant::now());
+                    let _ = menu.emit(
+                        ERROR_EVENT,
+                        json!({ "message": message, "capture": capture }),
+                    );
+                    crate::highlight::report_leader(menu.app_handle(), true);
+                    present(&menu, capture.is_some());
+                });
             });
             return;
         }
@@ -1715,14 +1785,34 @@ mod tests {
         let current = || {
             state.with_committed_bindings(|bindings| Some(bindings.live.as_ref()?.revision.clone()))
         };
-        assert_eq!(current().as_deref(), Some("old"));
+        assert_eq!(current(), Ok(Some("old".into())));
         {
             let _update = lock(&state.update);
-            assert_eq!(current(), None);
+            assert_eq!(current(), Err(Updating));
             lock(&state.bindings).live = Some(snapshot("saved"));
-            assert_eq!(current(), None);
+            assert_eq!(current(), Err(Updating));
         }
-        assert_eq!(current().as_deref(), Some("saved"));
+        assert_eq!(current(), Ok(Some("saved".into())));
+    }
+
+    #[test]
+    fn a_leader_pressed_during_an_update_opens_after_it() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let state = app.state::<LeaderState>();
+        let (send, opened) = std::sync::mpsc::channel();
+        let update = lock(&state.update);
+        let now = committed(
+            app.handle(),
+            |_, _| Some(()),
+            move |_| send.send(()).unwrap(),
+        );
+        assert_eq!(now, None);
+        assert!(opened.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(update);
+        assert_eq!(opened.recv_timeout(Duration::from_secs(5)), Ok(()));
     }
 
     #[test]

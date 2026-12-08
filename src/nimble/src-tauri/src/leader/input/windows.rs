@@ -83,6 +83,14 @@ pub(super) fn capture_menu<R: tauri::Runtime>(
     if !input.windows_applied.menu_ready.load(Ordering::Acquire) {
         return None;
     }
+    #[cfg(feature = "desktop-tests")]
+    if input
+        .windows_applied
+        .simulated_unavailable
+        .load(Ordering::Acquire)
+    {
+        return None;
+    }
     let window = overlay.hwnd().ok()?.0 as usize;
     let foreground = unsafe { GetForegroundWindow() };
     if foreground.is_invalid() || foreground.0 as usize == window || !supports_capture(foreground)?
@@ -135,6 +143,9 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
     unsafe {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let module = GetModuleHandleW(None)?;
+        // This can be slow at startup. Windows skips a hook whose thread is busy, so
+        // keys pressed meanwhile would miss Nimble.
+        let session_window = SessionWindow::new(HINSTANCE(module.0));
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), Some(HINSTANCE(module.0)), 0)?;
         let timer = SetTimer(None, 0, 8, None);
         if timer == 0 {
@@ -149,7 +160,6 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
             0,
         )
         .ok();
-        let session_window = SessionWindow::new(HINSTANCE(module.0));
         #[cfg(feature = "desktop-tests")]
         driver.input.windows_applied.session_window.store(
             session_window
@@ -284,8 +294,8 @@ unsafe extern "system" fn session_notification(
 pub(super) fn simulate_capture_unavailable(input: &NativeInput) {
     input
         .windows_applied
-        .menu_ready
-        .store(false, Ordering::Release);
+        .simulated_unavailable
+        .store(true, Ordering::Release);
 }
 
 #[cfg(feature = "desktop-tests")]

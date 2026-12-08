@@ -63,6 +63,8 @@ mod probe {
             "leaderMenuView" => leader_menu_view(app),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderCapture" => Ok(crate::leader::capture_state(app)),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderReady" => Ok(crate::leader::ready(app).into()),
             #[cfg(target_os = "windows")]
             "leaderSessionLock" => {
                 crate::leader::simulate_session_lock(app)?;

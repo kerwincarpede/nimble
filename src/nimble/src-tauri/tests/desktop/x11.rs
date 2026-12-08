@@ -2,12 +2,16 @@ use std::time::Duration;
 
 use x11rb::{
     CURRENT_TIME, NONE,
-    connection::Connection,
+    connection::{Connection, RequestConnection as _},
     protocol::{
+        xinput::{
+            self, ConnectionExt as _, DEVICE_KEY_PRESS_EVENT, DEVICE_KEY_RELEASE_EVENT, Device,
+            DeviceType, InputStateData,
+        },
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat, KEY_PRESS_EVENT,
-            KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, MapState, Window,
+            ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT,
+            MapState, Window,
         },
         xtest::ConnectionExt as _,
     },
@@ -33,6 +37,9 @@ pub struct System {
     conn: RustConnection,
     root: Window,
     atoms: Atoms,
+    keyboard: u8,
+    xtest_keyboard: u8,
+    device_events: u8,
 }
 
 fn text(error: impl std::fmt::Display) -> String {
@@ -44,7 +51,37 @@ impl System {
         let (conn, screen) = RustConnection::connect(None).map_err(text)?;
         let root = conn.setup().roots[screen].root;
         let atoms = Atoms::new(&conn).map_err(text)?.reply().map_err(text)?;
-        let system = Self { conn, root, atoms };
+        conn.xinput_xi_query_version(2, 1)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        let devices = conn
+            .xinput_xi_query_device(Device::ALL)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?
+            .infos;
+        let keyboard = |xtest: bool| {
+            devices
+                .iter()
+                .filter(|device| device.type_ == DeviceType::SLAVE_KEYBOARD)
+                .find(|device| String::from_utf8_lossy(&device.name).contains("XTEST") == xtest)
+                .and_then(|device| u8::try_from(device.deviceid).ok())
+                .ok_or("The display lacks a keyboard.")
+        };
+        let device_events = conn
+            .extension_information(xinput::X11_EXTENSION_NAME)
+            .map_err(text)?
+            .ok_or("The display lacks the X Input extension.")?
+            .first_event;
+        let system = Self {
+            keyboard: keyboard(false)?,
+            xtest_keyboard: keyboard(true)?,
+            device_events,
+            conn,
+            root,
+            atoms,
+        };
         wait_until("a window manager is running", || {
             let check = system.atoms._NET_SUPPORTING_WM_CHECK;
             Ok(!system
@@ -253,6 +290,34 @@ impl System {
         self.key(key, false)
     }
 
+    /// The keys still down on the XTEST keyboard, where Nimble replays keys.
+    pub fn replayed_keys_down(&self) -> Result<Vec<usize>, String> {
+        let device = self.xtest_keyboard;
+        self.conn
+            .xinput_open_device(device)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        let state = self
+            .conn
+            .xinput_query_device_state(device)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        Ok(state
+            .classes
+            .iter()
+            .filter_map(|class| match &class.data {
+                InputStateData::Key(state) => Some(state.keys),
+                _ => None,
+            })
+            .flat_map(|keys| (0..256).filter(move |key| keys[key / 8] & (1 << (key % 8)) != 0))
+            .collect())
+    }
+
+    /// Presses the key on the display's own keyboard, as a person would. Nimble
+    /// replays keys on the XTEST keyboard, so using that one would hide keys it
+    /// leaves down.
     pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
         let symbol = match key {
             "F2" => 0xffbf,
@@ -262,6 +327,7 @@ impl System {
             "Backspace" => 0xff08,
             "Tab" => 0xff09,
             "Alt" => 0xffe9,
+            "Super" => 0xffeb,
             "Control" => 0xffe3,
             "Numpad1" => 0xffb1,
             letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => {
@@ -284,12 +350,20 @@ impl System {
             .find_map(|(symbols, code)| symbols.contains(&symbol).then_some(code))
             .ok_or_else(|| format!("The keyboard has no {key} key."))?;
         let kind = if down {
-            KEY_PRESS_EVENT
+            DEVICE_KEY_PRESS_EVENT
         } else {
-            KEY_RELEASE_EVENT
+            DEVICE_KEY_RELEASE_EVENT
         };
         self.conn
-            .xtest_fake_input(kind, code, CURRENT_TIME, self.root, 0, 0, 0)
+            .xtest_fake_input(
+                self.device_events + kind,
+                code,
+                CURRENT_TIME,
+                NONE,
+                0,
+                0,
+                self.keyboard,
+            )
             .map_err(text)?
             .check()
             .map_err(text)?;

@@ -1,14 +1,12 @@
-use std::sync::{Condvar, Mutex};
-#[cfg(target_os = "linux")]
-use std::time::Duration;
+use std::sync::Mutex;
 
 use serde::Serialize;
 
 use super::lock;
 
-/// Long enough to let go of a shortcut. The menu takes focus after this.
+/// Opens a waiting menu with its capture, or with `None` when it has to take focus.
 #[cfg(target_os = "linux")]
-const CAPTURE_WAIT: Duration = Duration::from_millis(500);
+pub(super) type Opening = Box<dyn FnOnce(Option<u64>) + Send>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Capture {
@@ -31,26 +29,39 @@ pub(super) struct Menu {
 struct State {
     next: u64,
     menu: Option<Menu>,
+    #[cfg(target_os = "linux")]
+    opening: Option<Opening>,
+}
+
+impl State {
+    fn open(&mut self, window: usize, capture: Capture) -> u64 {
+        self.next += 1;
+        self.menu = Some(Menu {
+            id: self.next,
+            window,
+            capture,
+        });
+        self.next
+    }
 }
 
 #[derive(Default)]
 pub(super) struct DesktopMenu {
     state: Mutex<State>,
-    changed: Condvar,
 }
 
 impl DesktopMenu {
+    #[cfg(any(target_os = "windows", test))]
     pub fn open(&self, window: usize, capture: Capture) -> u64 {
+        lock(&self.state).open(window, capture)
+    }
+
+    /// Replaces any menu still waiting, which then never opens.
+    #[cfg(target_os = "linux")]
+    pub fn request(&self, window: usize, opening: Opening) -> u64 {
         let mut state = lock(&self.state);
-        state.next += 1;
-        let id = state.next;
-        state.menu = Some(Menu {
-            id,
-            window,
-            capture,
-        });
-        self.changed.notify_all();
-        id
+        state.opening = Some(opening);
+        state.open(window, Capture::Pending)
     }
 
     pub fn current(&self) -> Option<Menu> {
@@ -68,27 +79,12 @@ impl DesktopMenu {
             return false;
         };
         menu.capture = Capture::Active { foreground };
-        self.changed.notify_all();
-        true
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn wait(&self, id: u64) -> bool {
-        let (mut state, _) = self
-            .changed
-            .wait_timeout_while(lock(&self.state), CAPTURE_WAIT, |state| {
-                state
-                    .menu
-                    .is_some_and(|menu| menu.id == id && menu.capture == Capture::Pending)
-            })
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(menu) = state.menu.filter(|menu| menu.id == id) {
-            if matches!(menu.capture, Capture::Active { .. } | Capture::Closing) {
-                return true;
-            }
-            state.menu = None;
+        let opening = state.opening.take();
+        drop(state);
+        if let Some(opening) = opening {
+            opening(Some(id));
         }
-        false
+        true
     }
 
     #[cfg(target_os = "linux")]
@@ -99,7 +95,11 @@ impl DesktopMenu {
             .is_some_and(|menu| menu.id == id && menu.capture == Capture::Pending)
         {
             state.menu = None;
-            self.changed.notify_all();
+            let opening = state.opening.take();
+            drop(state);
+            if let Some(opening) = opening {
+                opening(None);
+            }
         }
     }
 
@@ -119,8 +119,12 @@ impl DesktopMenu {
     }
 
     pub fn clear(&self) {
-        lock(&self.state).menu = None;
-        self.changed.notify_all();
+        let mut state = lock(&self.state);
+        state.menu = None;
+        #[cfg(target_os = "linux")]
+        {
+            state.opening = None;
+        }
     }
 }
 
@@ -155,5 +159,39 @@ mod tests {
         assert!(!input.is_closing(first));
         assert_eq!(input.close(first), None);
         assert_eq!(input.close(replacement), Some(300));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_waiting_menu_opens_once_unless_it_is_replaced_or_dismissed() {
+        use std::sync::mpsc::channel;
+
+        let input = DesktopMenu::default();
+        let (opened, openings) = channel();
+        let request = |name: &'static str| {
+            let opened = opened.clone();
+            let opening: Opening = Box::new(move |capture| opened.send((name, capture)).unwrap());
+            input.request(100, opening)
+        };
+        let replaced = request("replaced");
+        let captured = request("captured");
+        input.reject(replaced);
+        assert!(!input.activate(replaced, 200));
+        assert!(input.activate(captured, 200));
+        assert!(!input.activate(captured, 200));
+        input.reject(captured);
+
+        let dismissed = request("dismissed");
+        input.clear();
+        assert!(!input.activate(dismissed, 200));
+        input.reject(dismissed);
+
+        let focused = request("focused");
+        input.reject(focused);
+        input.reject(focused);
+        assert_eq!(
+            openings.try_iter().collect::<Vec<_>>(),
+            [("captured", Some(captured)), ("focused", None)]
+        );
     }
 }
