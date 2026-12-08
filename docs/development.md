@@ -121,6 +121,22 @@ cargo llvm-cov --manifest-path src-tauri/Cargo.toml --summary-only
 
 On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the test executables would fail to start. `build.rs` turns that off and has the linker embed `windows-app-manifest.xml`, the same manifest, in every binary instead.
 
+### Performance checks
+
+When changing the tiling engine, config loading, the desktop map or the Workspace bar, run these commands from `src/nimble/` on the same machine. Save `pre` before the change, save `post` after it and paste the comparison table in the PR.
+
+```sh
+node scripts/agent-check.mjs perf --save pre
+node scripts/agent-check.mjs perf --save post
+node scripts/agent-check.mjs perf --compare pre post
+```
+
+Criterion measures an initial tiling step with 10, 50 and 200 windows and repeated loads of a temporary config folder with tiling rules, Workspaces and Bench recipes. Vitest measures rendering the desktop map and Workspace bar with 200 windows in jsdom. The first save builds the optimised Rust benchmark.
+
+Each save stores median latency in milliseconds in `.agent-check/snapshot-<name>.json`. The comparison writes `.agent-check/compare-<before>.<after>.json` and prints the before and after medians, percentage change and noise verdict for each benchmark. A positive change means slower. A change is beyond noise when it exceeds both 5% of the before median and the sum of the runs' measured variation. Criterion uses the median's confidence interval and Vitest uses median absolute deviation. The verdict is advisory and the comparison succeeds regardless of its results.
+
+Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.toml --bench performance` or just the frontend benchmarks with `npm exec vitest -- bench --run`. Benchmark runs are separate from the normal test and coverage commands.
+
 ### Desktop tests
 
 The desktop tests open real windows and check that a test build of Nimble captures, places, focuses and highlights them, skips minimised ones, and opens a tap leader from simulated keys. They are apart from `cargo test`, which needs no display; pull request CI runs them in their own Ubuntu 24.04 and Windows jobs, and release runs skip them. Run them locally on Linux or Windows with one command, from `src/nimble/`:

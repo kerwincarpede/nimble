@@ -21,6 +21,8 @@ Start a bug fix with a failing behavioural test that reproduces the problem. Use
 
 From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests before running the full checks. See the [testing standards](docs/standards/testing.md).
 
+When changing the tiling engine, config loading, the desktop map or the Workspace bar, save benchmarks before and after the change and paste the comparison table in the PR. Follow the [performance checks](docs/development.md#performance-checks).
+
 ## Checks
 
 Run these before you push. CI runs the same ones:

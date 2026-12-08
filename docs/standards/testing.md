@@ -17,3 +17,7 @@ Use `mockCommands` to fake individual Tauri commands. For Bench and Workspace jo
 Run `node scripts/agent-check.mjs changed` from `src/nimble/`. It compares the checkout with its merge-base with `origin/main`, or local `main` if the remote ref is unavailable. It includes staged, unstaged and untracked files. Vitest runs changed tests and tests that import changed source files. Cargo filters unit tests by changed module path and uses the closest enclosing module with tests when a file has none. It also runs changed integration test targets. Shared configuration and removed files can trigger a full suite. Run the desktop harness separately when it applies.
 
 Check the pass, fail and skip summary at the end. Use the [full checks](../development.md#checks) before pushing.
+
+## Performance
+
+Save benchmarks before and after changes to the tiling engine, config loading, the desktop map or the Workspace bar. Paste the comparison table in the PR. See the [performance checks](../development.md#performance-checks).

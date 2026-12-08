@@ -8,6 +8,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    benchmark: { include: ["benchmarks/**/*.bench.{ts,tsx}"] },
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
