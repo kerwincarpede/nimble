@@ -10,6 +10,7 @@ pub(crate) mod glass;
 mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod notice;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod overview;
 pub(crate) mod panels;
@@ -173,7 +174,7 @@ pub(crate) struct Snapshot {
 
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
-    has_visible_panels, open_sessions, publish, publish_bench, publish_overview,
+    announce_layout, has_visible_panels, open_sessions, publish, publish_bench, publish_overview,
     showing_bench_progress,
 };
 
@@ -349,7 +350,31 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
         return Err("This window has no Workspace bar.".into());
     }
     #[cfg(target_os = "macos")]
-    return macos::bench_expand(window.app_handle(), window.label(), expanded);
+    return macos::expand(
+        window.app_handle(),
+        window.label(),
+        macos::Expansion::Bench,
+        expanded,
+    );
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = expanded;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn bar_notice_expand(window: WebviewWindow, expanded: bool) -> Result<(), String> {
+    if !window.label().starts_with("bar-") {
+        return Err("This window has no Workspace bar.".into());
+    }
+    #[cfg(target_os = "macos")]
+    return macos::expand(
+        window.app_handle(),
+        window.label(),
+        macos::Expansion::Notice,
+        expanded,
+    );
     #[cfg(not(target_os = "macos"))]
     {
         let _ = expanded;

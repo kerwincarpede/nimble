@@ -6,6 +6,8 @@ import { Icon } from "../app/icons";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
+import { LayoutNoticeCard } from "./notice/LayoutNoticeCard";
+import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
 import { DeviceReadings } from "./device/deviceReadings";
@@ -330,6 +332,12 @@ function Bar() {
     Boolean(panel),
     active.speed,
   );
+  const layoutNotice = useLayoutNotice({
+    ready: Boolean(activeState) && !activeRail,
+    benchShown: Boolean(benchNotch.shown),
+    panelOpen: Boolean(panel),
+    speed: active.speed,
+  });
   const openBenchDetails = () => {
     const profileId = benchNotch.shown?.profileId;
     benchNotch.closeNow();
@@ -502,6 +510,17 @@ function Bar() {
         />
       </div>
     ) : null;
+    const layoutChange = layoutNotice.shown && (
+      <LayoutNoticeCard
+        key={layoutNotice.shown.style}
+        notice={layoutNotice.shown}
+        open={layoutNotice.open}
+        speed={preset.speed}
+        camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
+        blackCentre={!capsuleLayout || preset.sleeve === "black"}
+        fullBar={display.layout === "full"}
+      />
+    );
     const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && benchNotch.fastFlash > 0 ? (
       <span key={benchNotch.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
     ) : null;
@@ -510,6 +529,7 @@ function Bar() {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {layoutChange}
           <Suspense fallback={null}>
             <CentreWing
               leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
@@ -549,6 +569,7 @@ function Bar() {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {layoutChange}
           {groups.centre.filter((id) => id === "workspaces").map(widget)}
           {barFastFlash}
           {floatingBench}
@@ -560,6 +581,7 @@ function Bar() {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {layoutChange}
           <div className="bar-leading" data-panel-owner>
             {workspacesLeft && groups.centre.map(widget)}
             {capsules(groups.left, "left")}
@@ -578,6 +600,7 @@ function Bar() {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {layoutChange}
           <div className="bar-leading" data-panel-owner>
             {groups.left.map(widget)}
             {problem}

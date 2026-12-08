@@ -1,0 +1,114 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockWindows } from "@tauri-apps/api/mocks";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockCommands } from "../../test/mockCommands";
+import BarWindow from "../BarWindow";
+import { BAR_LAYOUT_EVENT, BAR_STATE_EVENT, type BarLayout, type BarState, type BenchProgress, type LayoutNotice } from "../api";
+
+function state(layout: BarLayout = "capsules"): BarState {
+  return {
+    revision: 1,
+    frontApp: null,
+    panel: null,
+    display: { id: "local", notchWidth: 180, notchHeight: 32, notchOffset: 0, layout, narrow: false, widgets: [] },
+    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 3 }] },
+    wing: { id: 1, appeared: true },
+  };
+}
+
+const change = (notice: Partial<LayoutNotice> = {}) => act(() => emit(BAR_LAYOUT_EVENT, {
+  previous: "tiles", layout: "accordion", zoneLayoutName: null, style: "drop", stayMs: 1200, ...notice,
+} satisfies LayoutNotice));
+const send = (next: Partial<BarState>) => act(() => emit(BAR_STATE_EVENT, { ...state(), ...next }));
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const notice = () => screen.queryByRole("status", { name: /^Layout:/ });
+
+async function openBar(layout?: BarLayout) {
+  const calls = mockCommands({ bar_state: () => state(layout), bar_notice_expand: () => null, bar_bench_expand: () => null });
+  render(<BarWindow />);
+  await pass(0);
+  expect(screen.getByRole("main")).toBeInTheDocument();
+  return { expansions: () => calls.filter(({ cmd }) => cmd === "bar_notice_expand").map(({ payload }) => payload) };
+}
+
+describe("layout notice", () => {
+  beforeEach(() => {
+    mockWindows("bar-local");
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("shows the new layout, stays for the chosen time, then folds away", async () => {
+    const bar = await openBar();
+    expect(notice()).toBeNull();
+    await change({ layout: "zones", zoneLayoutName: "Thirds" });
+    expect(notice()).toHaveAccessibleName("Layout: Zones");
+    expect(notice()).toHaveTextContent("ZonesThirds");
+    expect(notice()).toHaveAttribute("data-open");
+    expect(bar.expansions()).toEqual([{ expanded: true }]);
+    await pass(1450);
+    expect(notice()).toHaveAttribute("data-open");
+    await pass(50);
+    expect(notice()).not.toHaveAttribute("data-open");
+    await pass(250);
+    expect(notice()).toBeNull();
+    expect(bar.expansions()).toEqual([{ expanded: true }, { expanded: false }]);
+  });
+
+  it("updates in place and waits again when the layout changes while it is open", async () => {
+    const bar = await openBar();
+    await change();
+    const card = notice();
+    await pass(1300);
+    await change({ previous: "accordion", layout: "zones" });
+    expect(notice()).toBe(card);
+    expect(card).toHaveAccessibleName("Layout: Zones");
+    await pass(1300);
+    expect(card).toHaveAttribute("data-open");
+    expect(bar.expansions()).toEqual([{ expanded: true }]);
+  });
+
+  it.each(["capsules", "full", "centre-wing", "notch-tab"] as const)("marks the new layout among all three on the %s bar", async (layout) => {
+    await openBar(layout);
+    await change({ style: "all" });
+    expect(notice()).toHaveTextContent("TilesAccordionZones");
+    expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Accordion");
+  });
+
+  it("waits for an open panel to close and skips a change that was undone in it", async () => {
+    await openBar();
+    const panel = { id: "clock", session: 1, width: 300, height: 200, inset: 0, lastStart: 0, overview: null } as const;
+    await send({ revision: 2, panel });
+    await change();
+    expect(notice()).toBeNull();
+    await send({ revision: 3, panel: null });
+    expect(notice()).toHaveAccessibleName("Layout: Accordion");
+
+    await send({ revision: 4, panel: { ...panel, session: 2 } });
+    expect(notice()).toBeNull();
+    await change({ previous: "accordion", layout: "zones" });
+    await change({ previous: "zones", layout: "accordion" });
+    await send({ revision: 5, panel: null });
+    expect(notice()).toBeNull();
+  });
+
+  it("gives way to Bench progress", async () => {
+    await openBar();
+    const bench: BenchProgress = {
+      id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
+      settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
+    };
+    await change();
+    await send({ revision: 2, bench });
+    expect(notice()).toBeNull();
+    await change({ layout: "zones" });
+    expect(notice()).toBeNull();
+  });
+
+  it("stays off the rail, whose notch tab shows it", async () => {
+    await openBar("rail-left");
+    await change();
+    expect(notice()).toBeNull();
+  });
+});

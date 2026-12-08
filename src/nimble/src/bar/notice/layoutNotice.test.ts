@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+
+const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true };
+const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true };
+
+describe("layout notice shape", () => {
+  it("hangs under a black extension that is wide enough to hold it", () => {
+    expect(noticeShape("drop", 136, notched)).toMatchObject({ join: "hang", top: 32, width: 136, height: 36 });
+    expect(noticeShape("all", 248, notched)).toMatchObject({ join: "hang", top: 32, width: 248, height: 62 });
+  });
+
+  it("grows as one shape from the screen edge when it is wider than the extension", () => {
+    expect(noticeShape("all", 248, flat)).toEqual({
+      join: "slab", top: 0, width: 248, height: 94, bodyTop: 32, from: { width: 180, height: 32 },
+    });
+    expect(noticeShape("drop", 152, flat)).toMatchObject({ join: "slab", top: 0, width: 180 });
+  });
+
+  it("comes straight out of the camera between numbers on glass", () => {
+    const glass = { ...notched, black: false };
+    expect(noticeShape("drop", 136, glass)).toMatchObject({ join: "stem", top: 0, width: 196, from: { width: 180, height: 32 } });
+    expect(noticeShape("all", 248, glass)).toMatchObject({ join: "slab", width: 374 });
+  });
+
+  it("drops from the bare camera or screen edge when no numbers are in the centre", () => {
+    expect(noticeShape("drop", 136, { ...notched, centre: null })).toMatchObject({ join: "slab", top: 0, width: 196, height: 68 });
+    expect(noticeShape("drop", 136, { ...flat, centre: null })).toMatchObject({ top: 0, width: 136, height: 36, bodyTop: 0 });
+  });
+
+  it("covers every number when it shows in the bar", () => {
+    expect(noticeShape("bar", 330, notched)).toMatchObject({ join: "row", width: 374, height: 32 });
+    expect(noticeShape("bar", 140, { ...flat, centre: null })).toMatchObject({ width: 140, height: 32 });
+  });
+});
+
+it("draws each tiny window inside its 32 by 21 display", () => {
+  expect(miniClip("tiles", 0)).toBe("inset(0px 17px 0px 0px round 2.5px)");
+  expect(miniClip("accordion", 2)).toBe("inset(0px 10px 0px 0px round 2.5px)");
+  expect(miniClip("accordion", 2, true)).toBe("inset(-1.5px 8.5px -1.5px -1.5px round 4px)");
+  expect(miniClip("zones", 2)).toBe("inset(2px 2px 2px 24.4px round 1.2px)");
+});
+
+it("follows the bar's speed", () => {
+  expect(noticeTiming(1.5)).toEqual({ open: 281, close: 210 });
+  expect(noticeTiming(1).open).toBeLessThan(noticeTiming(1.5).open);
+});

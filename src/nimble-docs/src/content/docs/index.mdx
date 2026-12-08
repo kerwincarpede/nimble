@@ -67,6 +67,8 @@ layout = "accordion"
 
 On macOS, press `⌥ T` to cycle through Tiles, Accordion and Zones on the current Workspace, or click it in the bar to choose a layout. To open the same picker from the keyboard, bind **Choose Workspace layout** in **Keys** or use `choose-layout` in `tiling.toml`. The separate `toggle-layout` command switches the focused group between Tiles and Accordion.
 
+When the Workspace bar is on, it briefly shows the new layout at the notch, or at the top centre of a display without one. Select the bar on the map to find **Layout changes**: turn **Show layout changes** off, choose a **Style** (**Drop**, **In the bar** or **All three**) and how long it **Stays for**. In `settings.toml`, this is `layoutNotice` under `[bar]`, with `enabled`, `style` (`"drop"`, `"bar"` or `"all"`) and `stayMs` (500 to 5000).
+
 Hold `⌘` while dragging a window to show the zones on the display under the pointer. Release the mouse on the highlighted zone to place the window and switch the destination Workspace to Zones. A drop on an occupied zone stacks the windows. Drag a window out of its zone without the modifier to float it. The Workspace stays in Zones. The Workspace remembers its layout until you choose another one or select **Use default layout**. Change or disable the drag modifier in **Layout and spacing**.
 
 In Zones, **Move left**, **Move right**, **Move up** and **Move down** use the same keys as in Tiles. The focused window moves to the neighbouring zone. If the zone is occupied, it swaps with the front window. When two zones share the same side, the move follows the longer shared edge.

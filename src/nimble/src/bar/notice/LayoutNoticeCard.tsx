@@ -1,0 +1,121 @@
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { layoutTitle } from "../../live-workspaces/zones/settings";
+import type { LayoutNotice } from "../api";
+import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import "./notice.css";
+
+interface Props {
+  notice: LayoutNotice;
+  open: boolean;
+  speed: number;
+  camera: { width: number; height: number };
+  blackCentre: boolean;
+  fullBar: boolean;
+}
+
+const LAYOUTS: WorkspaceLayout[] = ["tiles", "accordion", "zones"];
+
+function Mini({ layout }: { layout?: WorkspaceLayout }) {
+  return (
+    <span className="bar-notice-mini" data-layout={layout}>
+      <svg viewBox="0 0 32 21">
+        {[0.5, 11.7, 22.9].map((x) => <rect key={x} x={x} y=".5" width="8.6" height="20" rx="2.5" />)}
+      </svg>
+      {[2, 1, 0].flatMap((index) => [true, false].map((edge) => (
+        <i key={`${index}:${edge}`} data-window={index} data-edge={edge || undefined}
+          style={layout && { clipPath: miniClip(layout, index, edge) }} />
+      )))}
+    </span>
+  );
+}
+
+function pose(card: HTMLElement, layout: WorkspaceLayout) {
+  const mini = card.querySelector<HTMLElement>(".bar-notice-live .bar-notice-mini");
+  if (!mini) return;
+  mini.dataset.layout = layout;
+  for (const part of mini.querySelectorAll("i")) {
+    part.style.clipPath = miniClip(layout, Number(part.dataset.window), part.dataset.edge !== undefined);
+  }
+}
+
+function measure(card: HTMLElement, { camera, blackCentre, fullBar }: Props): NoticeSpace & { middle: number | null } {
+  const bar = card.parentElement;
+  const box = bar?.getBoundingClientRect();
+  const wing = bar?.querySelector(".centre-wing");
+  const centre = wing ?? bar?.querySelector(":scope > .bar-centre");
+  const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre };
+  if (!box || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
+  const around = centre?.getBoundingClientRect();
+  const middle = around ? around.left + around.width / 2 : box.left + box.width / 2;
+  const rows = wing ? [...wing.querySelectorAll(".bar-workspace-row")].map((row) => row.getBoundingClientRect()) : around ? [around] : [];
+  const reach = Math.max(0, ...rows.flatMap(({ left, right }) => [middle - left, right - middle]));
+  return {
+    ...space,
+    centre: {
+      width: fullBar ? box.width : around?.width ?? 0,
+      bottom: fullBar ? box.height : (around?.bottom ?? box.top) - box.top,
+      numbers: 2 * reach,
+    },
+    middle: wing || !around ? null : middle - box.left,
+  };
+}
+
+export function LayoutNoticeCard(props: Props) {
+  const { notice, open, speed, camera } = props;
+  const { layout, previous, style, zoneLayoutName } = notice;
+  const card = useRef<HTMLDivElement>(null);
+  const posed = useRef(false);
+
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const { middle, ...space } = measure(element, props);
+    const need = element.querySelector<HTMLElement>(".bar-notice-body")?.offsetWidth ?? 0;
+    const shape = noticeShape(style, need, space);
+    element.dataset.join = shape.join;
+    const lengths = {
+      "--notice-top": shape.top, "--notice-w": shape.width, "--notice-h": shape.height, "--notice-body-top": shape.bodyTop,
+      "--notice-from-w": Math.min(shape.from.width, shape.width), "--notice-from-h": shape.from.height,
+    };
+    for (const [name, value] of Object.entries(lengths)) element.style.setProperty(name, `${value}px`);
+    if (middle !== null) element.style.setProperty("--notice-x", `${middle}px`);
+    if (!posed.current) {
+      posed.current = true;
+      pose(element, previous);
+      void element.offsetWidth;
+    }
+    pose(element, layout);
+    element.toggleAttribute("data-open", open);
+  });
+
+  const timing = noticeTiming(speed);
+  const label = (
+    <span key={layout} className="bar-notice-label">
+      {layoutTitle(layout)}
+      {style === "drop" && layout === "zones" && zoneLayoutName && <small>{zoneLayoutName}</small>}
+    </span>
+  );
+  return (
+    <div ref={card} className="bar-notice" role="status" aria-label={`Layout: ${layoutTitle(layout)}`} data-style={style}
+      data-camera={camera.width > 0 || undefined}
+      style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
+      <div className="bar-notice-skin" />
+      <i className="bar-notice-flare" data-side="left" />
+      <i className="bar-notice-flare" data-side="right" />
+      <div className="bar-notice-body" aria-hidden="true">
+        {style === "all" ? <>
+          <span className="bar-notice-marker" style={{ transform: `translateX(${LAYOUTS.indexOf(layout) * 100}%)` }} />
+          {LAYOUTS.map((choice) => (
+            <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
+              <Mini layout={choice} />{layoutTitle(choice)}
+            </span>
+          ))}
+        </> : <>
+          <span className="bar-notice-live"><Mini /></span>
+          <span className="bar-notice-name">{label}</span>
+        </>}
+      </div>
+    </div>
+  );
+}

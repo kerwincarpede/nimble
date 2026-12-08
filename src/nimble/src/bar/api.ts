@@ -168,6 +168,28 @@ export function barBenchExpand(expanded: boolean): Promise<void> {
   return invoke("bar_bench_expand", { expanded });
 }
 
+export function barNoticeExpand(expanded: boolean): Promise<void> {
+  return invoke("bar_notice_expand", { expanded });
+}
+
+export const BAR_LAYOUT_EVENT = "bar://layout-changed";
+
+export type LayoutNoticeStyle = "drop" | "bar" | "all";
+
+export interface LayoutNotice {
+  previous: WorkspaceLayout;
+  layout: WorkspaceLayout;
+  zoneLayoutName: string | null;
+  style: LayoutNoticeStyle;
+  stayMs: number;
+}
+
+export interface LayoutNoticeSettings {
+  enabled: boolean;
+  style: LayoutNoticeStyle;
+  stayMs: number;
+}
+
 export function barPointerPosition(): Promise<[x: number, y: number]> {
   return invoke("bar_pointer_position");
 }
@@ -234,6 +256,7 @@ export interface BarSettingsStatus {
   kept?: string[];
   preset?: string;
   presets?: BarPresetEntry[];
+  layoutNotice?: LayoutNoticeSettings;
 }
 
 export interface BarPresetEntry {
@@ -262,6 +285,7 @@ export interface BarSettingsRequest {
   openMenuBarSettings?: boolean;
   display?: { id: string; layout?: BarLayout | "auto"; widgets?: BarWidgetSetting[] };
   preset?: BarPresetChange;
+  layoutNotice?: LayoutNoticeSettings;
   /** Deletes one display's bar settings. */
   forget?: string;
 }

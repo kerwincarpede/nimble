@@ -25,6 +25,7 @@ type Commands = {
   bar_state: () => BarState;
   bar_wing_update: (args: { presentation: number; width?: number }) => null;
   bar_bench_expand: (args: { expanded: boolean }) => null;
+  bar_notice_expand: (args: { expanded: boolean }) => null;
   bar_tooltip: (args: { tooltip: BarTooltip | null }) => null;
   bar_pointer_position: () => [x: number, y: number];
   bar_glass_update: (args: { rects: { x: number; y: number; width: number; height: number; radius: number }[] }) => null;

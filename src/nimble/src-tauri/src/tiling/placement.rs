@@ -153,7 +153,11 @@ impl Engine {
             tracked.tree = Some(to.clone());
             tracked.member = member;
         }
+        #[cfg(any(target_os = "macos", test))]
+        let previous = self.current_mode(screens, config, &to);
         self.set_mode(&to, Mode::Zones);
+        #[cfg(any(target_os = "macos", test))]
+        self.record_layout_change(screens, config, &to, previous);
         self.zone_assignments
             .entry(to.clone())
             .or_default()
