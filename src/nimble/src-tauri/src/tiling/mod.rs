@@ -1622,7 +1622,7 @@ impl Tiler {
         let stale = self.desktop.stale();
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if stale.contains(&window.id) || window.frame != *parked {
+                if !stale.contains(&window.id) && window.frame != *parked {
                     return Err("Could not confirm the parked windows' current frames.".into());
                 }
                 window.frame = *logical;

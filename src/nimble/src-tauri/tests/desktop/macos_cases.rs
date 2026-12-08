@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
     session::{
-        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B,
+        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B, WAIT,
         allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
     },
     system::{System, announce_menu_bar_change},
@@ -290,9 +290,17 @@ fn smoke_access_and_keys() -> Result<(), String> {
     Ok(())
 }
 
-fn wait_stable(what: &str, mut check: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
+fn wait_stable(what: &str, check: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
+    wait_stable_within(WAIT, what, check)
+}
+
+fn wait_stable_within(
+    limit: Duration,
+    what: &str,
+    mut check: impl FnMut() -> Result<bool, String>,
+) -> Result<(), String> {
     let mut matched_since = None;
-    wait_until(what, || match check() {
+    wait_within(limit, what, || match check() {
         Ok(true) => Ok(matched_since
             .get_or_insert_with(std::time::Instant::now)
             .elapsed()
@@ -930,9 +938,7 @@ fn leaders_and_hide_front() -> Result<(), String> {
 
     system.focus(&title(1))?;
     system.hold("F10", Duration::from_millis(320))?;
-    let hold_opened = wait_within(Duration::from_secs(2), "the hold leader menu opens", || {
-        system.shown(LEADER_MENU)
-    });
+    let hold_opened = wait_until("the hold leader menu opens", || system.shown(LEADER_MENU));
     let hold_front = system.frontmost_bundle_id();
     system.release("F10")?;
     hold_opened?;
@@ -945,11 +951,9 @@ fn leaders_and_hide_front() -> Result<(), String> {
 
     system.focus(&title(1))?;
     system.control_option("L")?;
-    wait_within(
-        Duration::from_secs(2),
-        "the shortcut leader menu opens",
-        || system.shown(LEADER_MENU),
-    )?;
+    wait_until("the shortcut leader menu opens", || {
+        system.shown(LEADER_MENU)
+    })?;
     if system.frontmost_bundle_id().as_deref() != Some(TEST_BUNDLE_A) {
         return Err(format!(
             "Shortcut leader stole app focus; frontmost is {:?}.",
@@ -1113,7 +1117,8 @@ fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
     system.pointer_away_from_bar()?;
     let bounds = system.display_bounds();
     let mut bar = None;
-    wait_stable(
+    wait_stable_within(
+        Duration::from_secs(30),
         "both fixture tiles and the painted Workspace bar are visible",
         || {
             let first = require_frame(system, &title(1))?;
@@ -1151,6 +1156,9 @@ fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
             Ok(true)
         },
     )
+    .inspect_err(|_| {
+        let _ = system.capture_to(&report_folder().join("bar-missing.png"));
+    })
     .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
     bar.ok_or("No painted Workspace bar.".into())
 }

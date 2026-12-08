@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::system::System;
 
-const WAIT: Duration = Duration::from_secs(8);
+pub const WAIT: Duration = Duration::from_secs(8);
 const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);

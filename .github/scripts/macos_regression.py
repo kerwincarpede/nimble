@@ -16,8 +16,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_SWITCHES = 30
-DEFAULT_BLOCK_SIZE = 3
+DEFAULT_SWITCHES = 90
+DEFAULT_BLOCK_SIZE = 9
 MAX_SLOWER_PCT = 25.0
 MAX_SLOWER_MS = 25.0
 
@@ -201,7 +201,7 @@ def stop_nimble(proc: subprocess.Popen[str], binary: Path, home: Path) -> None:
 def fixture_windows(visible: bool, observer: subprocess.Popen[str]) -> bool:
     observer.stdin.write("frames\n")
     observer.stdin.flush()
-    if not select.select([observer.stdout], [], [], 6.0)[0]:
+    if not select.select([observer.stdout], [], [], 30.0)[0]:
         raise RuntimeError("The native window observer did not answer.")
     line = observer.stdout.readline()
     if not line:

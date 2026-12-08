@@ -6092,6 +6092,63 @@ mod tests {
     }
 
     #[test]
+    fn hidden_windows_stay_hidden_while_their_app_is_slow_to_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(
+                    1,
+                    "com.microsoft.edgemac",
+                    "Microsoft Edge",
+                    10,
+                    40,
+                    300,
+                    300,
+                ),
+                observed_win(2, "com.jetbrains.rider", "Rider", 180, 110, 420, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, dir.path().join("recovery.json"));
+        let mut config = rider_config(true);
+        let settings = || Ok(rider_config(true));
+        manager.tile(&mut config, settings);
+        manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+        let hidden = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
+        assert!(hidden.iter().all(|frame| frame.x >= 999));
+
+        desktop.lock().unwrap().stale.extend([1, 2]);
+        manager.tile(&mut config, settings);
+        manager.tile(&mut config, settings);
+        assert_eq!([frame_in(&desktop, 1), frame_in(&desktop, 2)], hidden);
+        assert!(snapshot(&manager)["workspaceFallbackReason"].is_null());
+
+        desktop.lock().unwrap().stale.clear();
+        desktop.lock().unwrap().windows[0].frame.x = 100;
+        manager.tile(&mut config, settings);
+        assert_eq!(
+            snapshot(&manager)["workspaceFallbackReason"],
+            "Could not confirm the parked windows' current frames."
+        );
+    }
+
+    #[test]
     fn the_next_switch_retries_hiding_after_a_verified_rollback() {
         let dir = tempfile::tempdir().unwrap();
         let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
