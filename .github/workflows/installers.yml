@@ -180,6 +180,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check the Windows installer's files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .github/scripts/check_msi.ps1 -Folder src/nimble/src-tauri/target/release/bundle/msi
+
       - name: Upload installers
         uses: actions/upload-artifact@v7
         with:

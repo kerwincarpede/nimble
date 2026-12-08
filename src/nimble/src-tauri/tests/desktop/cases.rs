@@ -17,7 +17,56 @@ pub const CASES: &[(&str, Case)] = &[
     ("bench placement and focus", bench_placement),
     ("focus highlight", focus_highlight),
     ("tap leader runs a bench", tap_leader),
+    #[cfg(target_os = "windows")]
+    ("terminal commands", terminal_commands),
 ];
+
+#[cfg(target_os = "windows")]
+fn terminal_commands() -> Result<(), String> {
+    let terminal = crate::session::Terminal::open()?;
+    let expect = |what: &str, output: std::process::Output, code: i32, stderr: &str| {
+        let error = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(code) && error.contains(stderr) {
+            Ok(())
+        } else {
+            Err(format!("{what} ended with {}: {error}", output.status))
+        }
+    };
+    let stopped = "Nimble host is stopped.";
+    expect(
+        "status with Nimble closed",
+        terminal.nimble(&["status"])?,
+        1,
+        stopped,
+    )?;
+    expect("nimble", terminal.nimble(&[])?, 0, "")?;
+    wait_within(Duration::from_secs(15), "Nimble answers", || {
+        Ok(terminal.nimble(&["status"])?.status.success())
+    })?;
+    expect(
+        "status > file in PowerShell",
+        terminal.powershell(
+            "(Get-Command nimble).Name > name.txt; nimble status > status.txt; exit $LASTEXITCODE",
+        )?,
+        0,
+        "",
+    )?;
+    let name = terminal.written("name.txt")?;
+    if !name.to_lowercase().contains("nimble.com") {
+        return Err(format!("PowerShell ran {name:?} for nimble."));
+    }
+    let status = terminal.written("status.txt")?;
+    if !status.contains("\"ownership\"") {
+        return Err(format!("PowerShell wrote {status:?} for nimble status."));
+    }
+    expect(
+        "a command with too many arguments",
+        terminal.powershell("nimble status extra; exit $LASTEXITCODE")?,
+        2,
+        "Invalid arguments",
+    )?;
+    terminal.quit_nimble()
+}
 
 const LEADER_MENU: &str = "Nimble leader";
 const TOLERANCE: u32 = 3;

@@ -6,7 +6,9 @@ import { createThrowawayFolder, removeThrowawayFolder } from './throwaway-folder
 
 const project = join(dirname(fileURLToPath(import.meta.url)), '..');
 const report = join(project, '..', '..', '.playwright-mcp', 'desktop-tests');
-const cargo = ['--manifest-path', join('src-tauri', 'Cargo.toml'), '--features', 'desktop-tests'];
+const windows = process.platform === 'win32';
+const features = windows ? 'desktop-tests,windows-cli' : 'desktop-tests';
+const cargo = ['--manifest-path', join('src-tauri', 'Cargo.toml'), '--features', features];
 const running = new Set();
 let throwaway;
 let stopping;
@@ -98,7 +100,8 @@ try {
   if (process.env.NIMBLE_DESKTOP_TESTS_KEEP_DIST !== '1') {
     await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);
   }
-  await run('cargo', ['build', ...cargo, '--bin', 'nimble', '--example', 'test-windows', '--test', 'desktop']);
+  const companion = windows ? ['--bin', 'nimble-cli'] : [];
+  await run('cargo', ['build', ...cargo, '--bin', 'nimble', ...companion, '--example', 'test-windows', '--test', 'desktop']);
   const env = process.platform === 'linux' ? await virtualDesktop() : process.env;
   await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...process.argv.slice(2)], { env });
 } catch (error) {

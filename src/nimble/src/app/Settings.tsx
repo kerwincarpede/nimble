@@ -202,6 +202,7 @@ function General() {
   const [startAtLogin, setStartAtLogin] = useState(false);
   const [resumeAtLogin, setResumeAtLogin] = useState<boolean | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
+  const [canManage, setCanManage] = useState(false);
   const [background, setBackground] = useState<BackgroundStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
@@ -209,15 +210,21 @@ function General() {
     runtime({ kind: "background" }).then(setBackground).catch(() => setBackground(null));
   }, []);
   useEffect(() => {
-    if (platform === "macos") {
+    liveWorkspaces({ kind: "status" })
+      .then((status) => {
+        setLoginReason(status.loginManagementReason ?? null);
+        setCanManage(status.capabilities?.management ?? false);
+      })
+      .catch(() => {});
+  }, []);
+  const canResume = platform === "macos" || canManage;
+  useEffect(() => {
+    if (canResume) {
       runtime({ kind: "resumeWindowManagementAtLogin" })
         .then(setResumeAtLogin)
         .catch((e: unknown) => setMessage(String(e)));
-      liveWorkspaces({ kind: "status" })
-        .then((status) => setLoginReason(status.loginManagementReason ?? null))
-        .catch(() => {});
     }
-  }, [platform]);
+  }, [canResume]);
   const tray = trayName(platform);
   return (
     <>
@@ -237,11 +244,13 @@ function General() {
             onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then(setStartAtLogin).catch((e: unknown) => setMessage(String(e)))}
           />
         </div>
-        {platform === "macos" && (
+        {canResume && (
           <div className="set-row">
             <div>
               <b>Resume window management at login</b>
-              <p>Saved on this Mac only. Nimble turns management on whenever you open it. This setting also turns it on when Nimble starts at login, after bringing back parked windows. It needs Accessibility access, and any other window manager must be off.</p>
+              <p>{platform === "macos"
+                ? "Saved on this Mac only. Nimble turns management on whenever you open it. This setting also turns it on when Nimble starts at login, after bringing back parked windows. It needs Accessibility access, and any other window manager must be off."
+                : "Saved on this computer only. When you open Nimble, management is on or off as you left it. With this setting, that also applies when Nimble starts at login. Otherwise management stays off at login."}</p>
               {!startAtLogin && <p id={resumeReasonId}>Turn on Start at login to use this setting.</p>}
               {loginReason && <p className="msg warn" role="status">Management stayed off when Nimble started. {loginReason} Turn it on from Workspaces when you’re ready.</p>}
             </div>

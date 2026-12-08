@@ -1,5 +1,14 @@
 {
+  "build": {
+    "features": ["windows-bundle"]
+  },
   "bundle": {
-    "targets": ["msi"]
+    "targets": ["msi"],
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["windows/nimble-com.wxs"],
+        "componentRefs": ["NimbleCom"]
+      }
+    }
   }
 }

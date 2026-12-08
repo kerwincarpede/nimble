@@ -15,12 +15,13 @@ mod login_item;
 static LOGIN_ITEM_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) fn autostart_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    #[cfg(target_os = "macos")]
-    let args = Some(vec![login_item::ARG]);
-    #[cfg(not(target_os = "macos"))]
-    let args = None;
-    tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, args)
+    tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec![LOGIN_ARG]),
+    )
 }
+
+const LOGIN_ARG: &str = "--nimble-login-item";
 
 pub const MAIN: &str = "main";
 
@@ -121,7 +122,12 @@ pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(not(target_os = "macos"))]
-    apply_start_at_login(app);
+    {
+        apply_start_at_login(app);
+        if let Err(error) = mark_login_entry(app) {
+            eprintln!("Nimble could not update its login entry: {error}");
+        }
+    }
     let created = (|| -> tauri::Result<()> {
         let menu = Menu::with_items(
             app,
@@ -131,7 +137,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
                     app,
                     "bring-all-back",
                     "Bring all windows back",
-                    cfg!(target_os = "macos"),
+                    crate::tiling::system_support().management,
                     None::<&str>,
                 )?,
                 &MenuItem::with_id(app, "quit", "Quit Nimble", true, None::<&str>)?,
@@ -256,15 +262,15 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Resu
 pub const START_AT_LOGIN: &str = "startAtLogin";
 
 pub fn resume_window_management_at_login(data_folder: &std::path::Path) -> bool {
-    cfg!(target_os = "macos") && login_preference::read(data_folder)
+    crate::tiling::system_support().management && login_preference::read(data_folder)
 }
 
 pub fn set_resume_window_management_at_login(
     data_folder: &std::path::Path,
     enabled: bool,
 ) -> Result<bool, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("Resuming window management at login is only available on macOS.".into());
+    if !crate::tiling::system_support().management {
+        return Err("Window management isn’t available on this system.".into());
     }
     login_preference::save(data_folder, enabled)
 }
@@ -298,6 +304,34 @@ fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     result.map_err(|error| error.to_string())
 }
 
+#[cfg(not(target_os = "macos"))]
+fn mark_login_entry<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
+        return Ok(());
+    };
+    mark_login_entry_once(
+        runtime.data_folder(),
+        || start_at_login(app),
+        || app.autolaunch().enable().map_err(|error| error.to_string()),
+    )
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+fn mark_login_entry_once(
+    data_folder: &std::path::Path,
+    enabled: impl FnOnce() -> Result<bool, String>,
+    rewrite: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let marked = data_folder.join("login-entry-marked");
+    if marked.exists() {
+        return Ok(());
+    }
+    if enabled()? {
+        rewrite()?;
+    }
+    crate::runtime::config::write_atomic(&marked, b"1").map_err(|error| error.to_string())
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     let _item_lock = LOGIN_ITEM_LOCK.lock().unwrap();
@@ -316,9 +350,8 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
     Ok(enabled)
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn has_login_item_marker(args: &[String]) -> bool {
-    args.iter().skip(1).any(|arg| arg == login_item::ARG)
+    args.iter().skip(1).any(|arg| arg == LOGIN_ARG)
 }
 
 #[cfg(target_os = "macos")]
@@ -361,6 +394,43 @@ mod tests {
     }
 
     #[test]
+    fn an_enabled_login_entry_is_rewritten_once_and_retried_after_a_failure() {
+        let folder = tempfile::tempdir().unwrap();
+        let rewrites = std::cell::Cell::new(0);
+        let launch = |enabled, result: Result<(), String>| {
+            mark_login_entry_once(
+                folder.path(),
+                || enabled,
+                || {
+                    rewrites.set(rewrites.get() + 1);
+                    result
+                },
+            )
+        };
+        assert!(launch(Err("unreadable".into()), Ok(())).is_err());
+        assert_eq!(rewrites.get(), 0);
+        assert!(launch(Ok(true), Err("locked".into())).is_err());
+        assert_eq!(rewrites.get(), 1);
+        launch(Ok(true), Ok(())).unwrap();
+        assert_eq!(rewrites.get(), 2);
+        launch(Ok(true), Ok(())).unwrap();
+        assert_eq!(rewrites.get(), 2);
+    }
+
+    #[test]
+    fn a_disabled_login_entry_is_never_turned_on() {
+        let folder = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            mark_login_entry_once(
+                folder.path(),
+                || Ok(false),
+                || panic!("a disabled entry was rewritten"),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
     fn only_the_overlay_closes_on_blur() {
         assert!(dismisses_on_blur("overlay"));
         assert!(!dismisses_on_blur("main"));
@@ -373,13 +443,12 @@ mod tests {
         assert!(!hides_on_close("settings"));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_login_marker_is_for_manager_startup_and_is_not_a_second_launch_action() {
-        let marked = ["nimble".into(), login_item::ARG.into()];
+        let marked = ["nimble".into(), LOGIN_ARG.into()];
         assert!(has_login_item_marker(&marked));
         assert!(!opens_leader(&marked));
         assert!(!has_login_item_marker(&["nimble".into()]));
-        assert!(!has_login_item_marker(&[login_item::ARG.into()]));
+        assert!(!has_login_item_marker(&[LOGIN_ARG.into()]));
     }
 }

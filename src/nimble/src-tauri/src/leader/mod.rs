@@ -226,7 +226,6 @@ fn load_workspace_shortcuts(
     })
 }
 
-#[cfg(unix)]
 pub(crate) fn open_workspace_shortcut(app: &AppHandle, key: String, shortcut: Shortcut) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {

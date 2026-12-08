@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="NimbleCom" Guid="3E5F8347-6D2F-4CA0-A8E1-F5B3C367BE9A">
+        <!-- light.exe runs in target/release/wix/x64. -->
+        <File Id="NimbleComFile" Name="nimble.com" Source="..\..\nimble-cli.exe" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

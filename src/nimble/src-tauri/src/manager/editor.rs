@@ -583,7 +583,6 @@ pub(crate) async fn live_workspace_request(
         .map_err(|error| error.to_string())?
 }
 
-#[cfg(unix)]
 fn switch_workspace_on(manager: &super::Manager, name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Choose a Workspace to switch to.".into());
@@ -596,17 +595,10 @@ pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Choose a Workspace to switch to.".into());
     }
-    #[cfg(unix)]
-    {
-        let manager = super::MANAGER
-            .get()
-            .ok_or("Window management is starting.")?;
-        switch_workspace_on(manager, name)
-    }
-    #[cfg(not(unix))]
-    {
-        Err("Window management is unavailable.".into())
-    }
+    let manager = super::MANAGER
+        .get()
+        .ok_or("Window management is starting.")?;
+    switch_workspace_on(manager, name)
 }
 
 fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
@@ -640,62 +632,46 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
             snapshot(app, &runtime)
         }
         Request::Manage { action } => {
-            #[cfg(unix)]
-            {
-                let manager = super::MANAGER
-                    .get()
-                    .ok_or("Window management is starting.")?;
-                manager.refresh();
-                match action {
-                    Management::Enable => manager.management(true)?,
-                    Management::Disable => manager.management(false)?,
-                    Management::Pause => manager.pause(true),
-                    Management::Resume => manager.pause(false),
-                    Management::Recover => manager.recover(true)?,
-                    Management::RetryRelease => manager.retry_exclusion_release()?,
-                    Management::Restore => manager.recover(false)?,
-                    Management::Switch(_)
-                    | Management::ForgetDisplay(_)
-                    | Management::RememberDisplays(_) => {}
-                }
-                snapshot(app, &runtime)
+            let manager = super::MANAGER
+                .get()
+                .ok_or("Window management is starting.")?;
+            manager.refresh();
+            match action {
+                Management::Enable => manager.management(true)?,
+                Management::Disable => manager.management(false)?,
+                Management::Pause => manager.pause(true),
+                Management::Resume => manager.pause(false),
+                Management::Recover => manager.recover(true)?,
+                Management::RetryRelease => manager.retry_exclusion_release()?,
+                Management::Restore => manager.recover(false)?,
+                Management::Switch(_)
+                | Management::ForgetDisplay(_)
+                | Management::RememberDisplays(_) => {}
             }
-            #[cfg(not(unix))]
-            {
-                let _ = action;
-                Err("Window management is unavailable.".into())
-            }
+            snapshot(app, &runtime)
         }
         Request::RecordKeys { recording } => {
-            #[cfg(unix)]
             if let Some(manager) = super::MANAGER.get() {
                 manager.record_keys(recording);
             }
-            #[cfg(not(unix))]
-            let _ = recording;
             Ok(Value::Null)
         }
         Request::RunHook { hook, saved } => {
-            #[cfg(unix)]
-            {
-                let tiling = runtime
-                    .store()
-                    .read_namespace("tiling")
-                    .map_err(|error| error.to_string())?;
-                let hooks = crate::tiling::TilingConfig::from_namespace(tiling.as_ref())?.hooks;
-                let script = if hook == super::hooks::WORKSPACE_HOOK {
-                    hooks.desk_changed
-                } else {
-                    hooks.focus_changed
-                };
-                let result = super::hooks::run_now(&hook, script.as_deref(), saved)?;
-                serde_json::to_value(result).map_err(|error| error.to_string())
+            if !crate::tiling::system_support().automation {
+                return Err("Events run on macOS. They're saved here for your Mac.".into());
             }
-            #[cfg(not(unix))]
-            {
-                let _ = (hook, saved);
-                Err("Events run on macOS. They're saved here for your Mac.".into())
-            }
+            let tiling = runtime
+                .store()
+                .read_namespace("tiling")
+                .map_err(|error| error.to_string())?;
+            let hooks = crate::tiling::TilingConfig::from_namespace(tiling.as_ref())?.hooks;
+            let script = if hook == super::hooks::WORKSPACE_HOOK {
+                hooks.desk_changed
+            } else {
+                hooks.focus_changed
+            };
+            let result = super::hooks::run_now(&hook, script.as_deref(), saved)?;
+            serde_json::to_value(result).map_err(|error| error.to_string())
         }
         Request::Edit {
             folder,
@@ -709,21 +685,13 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
     }
 }
 
-#[cfg(unix)]
-type Host = super::Manager;
-#[cfg(not(unix))]
-type Host = ();
-
 fn save(
     runtime: &RuntimeState,
     folder: &str,
     based_on: &str,
     edit: &Edit,
 ) -> Result<String, String> {
-    #[cfg(unix)]
     let manager = super::MANAGER.get().map(|manager| &**manager);
-    #[cfg(not(unix))]
-    let manager = None;
     #[cfg(target_os = "macos")]
     if manager.is_none() {
         return Err("Window management is starting. Try again in a moment.".into());
@@ -732,28 +700,22 @@ fn save(
 }
 
 pub(super) fn commit(
-    manager: Option<&Host>,
+    manager: Option<&super::Manager>,
     runtime: &RuntimeState,
     folder: &str,
     based_on: &str,
     edit: &Edit,
 ) -> Result<String, String> {
-    #[cfg(not(unix))]
-    let _ = manager;
-    #[cfg(unix)]
     let _observe = manager.map(|manager| manager.observe.lock().unwrap());
-    #[cfg(unix)]
     let mut state = manager.map(|manager| manager.state.lock().unwrap());
     let data = runtime.workspace_data();
     let store = runtime.lock();
     if store.folder().as_os_str() != std::ffi::OsStr::new(folder) {
         return Err("The configuration folder changed. Reload before saving.".into());
     }
-    #[cfg(unix)]
     if state.as_ref().is_some_and(|state| state.recipes > 0) {
         return Err("Wait for the running Bench to finish before editing Workspaces.".into());
     }
-    #[cfg(unix)]
     let mut config = Config::default();
     let mut seeded = false;
     let result = store.edit_workspaces(
@@ -771,16 +733,10 @@ pub(super) fn commit(
                 seeded = true;
             }
             let updated = edit_file(namespaces, edit)?;
-            #[cfg(unix)]
-            {
-                config = updated;
-            }
-            #[cfg(not(unix))]
-            let _ = updated;
+            config = updated;
             Ok(())
         },
         || {
-            #[cfg(unix)]
             if let (Some(manager), Some(state)) = (manager, state.as_mut()) {
                 if let Edit::Remove { .. } = edit {
                     let screens = crate::tiling::screens(&state.observation.displays);
@@ -803,7 +759,6 @@ pub(super) fn commit(
     );
     let revision = result
         .inspect_err(|_| {
-            #[cfg(unix)]
             if let (Some(manager), Some(state)) = (manager, state.as_mut())
                 && store.has_workspace_edit()
             {
@@ -817,7 +772,6 @@ pub(super) fn commit(
     if seeded {
         let _ = remember(data, |record| record.seeded.insert(folder_key(&store)));
     }
-    #[cfg(unix)]
     if let (Some(manager), Some(state)) = (manager, state.as_mut()) {
         let screens = crate::tiling::screens(&state.observation.displays);
         state.desks.remember_selection(&screens);
@@ -946,7 +900,6 @@ fn leader_keys(leader: Option<&Value>) -> Vec<Value> {
 }
 
 fn status(app: &AppHandle) -> Value {
-    #[cfg(unix)]
     let host = super::MANAGER.get().map(|manager| {
         let state = manager.state.lock().unwrap();
         let mut status = state.snapshot();
@@ -960,7 +913,6 @@ fn status(app: &AppHandle) -> Value {
                     .map_or(0, |name| state.isolation.count_for(name));
                 row["parked"] = json!(parked);
                 state.desks.describe(row, &screens, &apps);
-                #[cfg(target_os = "macos")]
                 if let Some(key) = row["name"].as_str() {
                     row["activeLayout"] =
                         json!(tiler.workspace_mode(&screens, &state.tiling_config, key));
@@ -984,22 +936,10 @@ fn status(app: &AppHandle) -> Value {
             .snapshot_for(&state.desks.config.named);
         status
     });
-    #[cfg(not(unix))]
-    let host: Option<Value> = None;
     let mut status = host.unwrap_or_else(|| json!({"ownership": "unsupported"}));
-    #[cfg(unix)]
-    {
-        status["hooks"] = super::hooks::results();
-    }
+    status["hooks"] = super::hooks::results();
     if status["ownership"] != "manager" || status["displays"].as_array().is_none_or(Vec::is_empty) {
-        #[cfg(unix)]
-        {
-            status["displays"] = crate::workspace::manager_observation(app).displays;
-        }
-        #[cfg(not(unix))]
-        {
-            status["displays"] = crate::workspace::inspect_displays(app)["displays"].clone();
-        }
+        status["displays"] = crate::workspace::manager_observation(app, false).displays;
     }
     add_available_areas(&mut status["displays"], crate::bar::available_area);
     let runtime = app.state::<RuntimeState>();
@@ -2036,7 +1976,6 @@ display = \"built-in\"
         assert!(leader_keys(None).is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn switch_workspace_validates_refreshes_and_switches_without_snapshot_disk_work() {
         use std::sync::Arc;

@@ -8,6 +8,7 @@ import { WorkspacesContext, type SaveState } from "../workspace/useWorkspaces";
 import type { LeaderConfig, LeaderStatus, PortalStatus } from "../leader/types";
 import { CONFIG_CHANGED_EVENT, type RuntimeRequest, type RuntimeResults } from "../runtime/api";
 import type { ConfigSnapshot, Permissions, Platform } from "../runtime/types";
+import type { ManagementStatus } from "../live-workspaces/api";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import type { SettingsSection } from "./openSettings";
 import { HostContext } from "./platform";
@@ -37,6 +38,7 @@ interface Backend {
   files?: () => RuntimeResults["files"];
   renameBenchFile?: () => { revision: string };
   loginReason?: string;
+  capabilities?: ManagementStatus["capabilities"];
 }
 
 const FILES = ["leaders", "workspaces", "tiling", "settings"].map((name) => ({ name: `${name}.toml`, path: `/home/me/.config/nimble/${name}.toml`, exists: name !== "tiling", linked: false, canRename: false }));
@@ -46,7 +48,7 @@ function backend(options: Backend = {}): CommandCall[] {
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
     live_workspace_request: ({ request }) => {
       if (request.kind !== "status") throw new Error(`Unexpected ${request.kind}`);
-      return { ownership: "disabled", displays: [], loginManagementReason: options.loginReason };
+      return { ownership: "disabled", displays: [], loginManagementReason: options.loginReason, capabilities: options.capabilities };
     },
     runtime_request: ({ request }) => {
       switch (request.kind) {
@@ -270,6 +272,20 @@ describe("Settings", () => {
         { kind: "setStartAtLogin", enabled: true },
         { kind: "setStartAtLogin", enabled: false },
       ]);
+      expect(requests(calls, "setResumeWindowManagementAtLogin")).toEqual([
+        { kind: "setResumeWindowManagementAtLogin", enabled: true },
+      ]);
+    });
+
+    it.each<Platform>(["windows", "linux"])("offers the resume preference on %s once it can manage windows", async (platform) => {
+      const user = userEvent.setup();
+      const calls = backend({ startAtLogin: true, capabilities: { management: true } });
+      settings({ platform });
+      const resume = await screen.findByRole("switch", { name: "Resume window management at login" });
+      expect(screen.getByText(/management is on or off as you left it/)).toBeVisible();
+      await waitFor(() => expect(resume).toBeEnabled());
+      await user.click(resume);
+      await waitFor(() => expect(resume).toHaveAttribute("aria-checked", "true"));
       expect(requests(calls, "setResumeWindowManagementAtLogin")).toEqual([
         { kind: "setResumeWindowManagementAtLogin", enabled: true },
       ]);
