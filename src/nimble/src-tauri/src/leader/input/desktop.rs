@@ -6,6 +6,10 @@ use serde::Serialize;
 
 use super::lock;
 
+/// Long enough to let go of a shortcut. The menu takes focus after this.
+#[cfg(target_os = "linux")]
+const CAPTURE_WAIT: Duration = Duration::from_millis(500);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Capture {
     #[cfg(target_os = "linux")]
@@ -72,7 +76,7 @@ impl DesktopMenu {
     pub fn wait(&self, id: u64) -> bool {
         let (mut state, _) = self
             .changed
-            .wait_timeout_while(lock(&self.state), Duration::from_millis(150), |state| {
+            .wait_timeout_while(lock(&self.state), CAPTURE_WAIT, |state| {
                 state
                     .menu
                     .is_some_and(|menu| menu.id == id && menu.capture == Capture::Pending)
@@ -99,17 +103,19 @@ impl DesktopMenu {
         }
     }
 
-    pub fn close(&self, id: u64) -> bool {
+    pub fn close(&self, id: u64) -> Option<usize> {
         let mut state = lock(&self.state);
-        let Some(menu) = state
-            .menu
-            .as_mut()
-            .filter(|menu| menu.id == id && matches!(menu.capture, Capture::Active { .. }))
-        else {
-            return false;
+        let menu = state.menu.as_mut().filter(|menu| menu.id == id)?;
+        let Capture::Active { foreground } = menu.capture else {
+            return None;
         };
         menu.capture = Capture::Closing;
-        true
+        Some(foreground)
+    }
+
+    pub fn is_closing(&self, id: u64) -> bool {
+        self.current()
+            .is_some_and(|menu| menu.id == id && menu.capture == Capture::Closing)
     }
 
     pub fn clear(&self) {
@@ -125,8 +131,29 @@ pub(super) enum MenuInput {
         key: String,
     },
     #[cfg(target_os = "windows")]
-    Click {
+    Pointer {
+        down: bool,
         x: f64,
         y: f64,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pending_cut_cannot_claim_a_dismissed_or_replaced_menu() {
+        let input = DesktopMenu::default();
+        let first = input.open(100, Capture::Active { foreground: 200 });
+        assert_eq!(input.current().map(|menu| menu.id), Some(first));
+        assert_eq!(input.close(first), Some(200));
+        assert_eq!(input.close(first), None);
+        assert!(input.is_closing(first));
+
+        let replacement = input.open(100, Capture::Active { foreground: 300 });
+        assert!(!input.is_closing(first));
+        assert_eq!(input.close(first), None);
+        assert_eq!(input.close(replacement), Some(300));
+    }
 }

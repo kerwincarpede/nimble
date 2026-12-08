@@ -145,6 +145,7 @@ pub struct LeaderState {
     shortcut_runner: std::sync::OnceLock<Box<dyn Fn(MenuItem) + Send + Sync>>,
     hyper: Mutex<hyper::HyperState>,
     menu: Mutex<menu::MenuState>,
+    opened: Mutex<Option<Activation>>,
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
     reported: Mutex<Option<Instant>>,
@@ -310,10 +311,14 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
         return;
     };
     if let Ok(item) = live.find_item(leader_id, keys, None) {
-        let close_menu = state.native.menu_is_open();
+        let menu = if state.native.menu_is_open() {
+            CutMenu::Focused
+        } else {
+            CutMenu::Closed
+        };
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = run_item(&app, item, close_menu).await {
+            if let Err(error) = run_item(&app, item, menu).await {
                 show_error(&app, &error);
             }
         });
@@ -325,32 +330,54 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
     }
 }
 
-async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<Value, String> {
+#[derive(Clone, Copy)]
+enum CutMenu {
+    Closed,
+    Focused,
+    Captured(u64),
+}
+
+impl CutMenu {
+    async fn claim(self, app: &AppHandle) -> Result<Option<usize>, String> {
+        match self {
+            Self::Captured(id) => dismiss_capture(app, id).await.map(Some),
+            Self::Focused | Self::Closed => Ok(None),
+        }
+    }
+}
+
+async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Value, String> {
     let action = match item {
         MenuItem::Action { action, .. } => *action,
         MenuItem::Workspace {
             profile_id, mode, ..
-        } => return run_workspace(app, &profile_id, mode, close_menu).await,
-        MenuItem::Bench(item) => return run_bench(app, item.run, close_menu).await,
+        } => return run_workspace(app, &profile_id, mode, menu).await,
+        MenuItem::Bench(item) => return run_bench(app, item.run, menu).await,
         MenuItem::Submenu { .. } => {
             return Err("That key does not lead to an action.".into());
         }
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
+    let foreground = menu.claim(app).await?;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let focus = match action.targets.for_platform(Platform::current()) {
-        crate::runtime::action::Target::App { app: target, .. } if close_menu => app
-            .state::<LeaderState>()
-            .native
-            .desktop_foreground()
-            .map(|foreground| (target.clone(), foreground)),
+        crate::runtime::action::Target::App { app: target, .. } => {
+            foreground.map(|window| (target.clone(), window))
+        }
         _ => None,
     };
-    if close_menu {
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let _ = foreground;
+    if !matches!(menu, CutMenu::Closed) {
         let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || dismiss_and_wait(&handle))
-            .await
-            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            if matches!(menu, CutMenu::Focused) {
+                dismiss(&handle);
+            }
+            wait_for_close(&handle);
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     }
     #[cfg(target_os = "macos")]
     if let Some(crate::runtime::action::AppId::BundleId { id }) =
@@ -369,7 +396,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, close_menu: bool) -> Result<V
         .map_err(|error| error.to_string())
         .and_then(|result| result)
         .inspect_err(|error| {
-            if close_menu {
+            if matches!(menu, CutMenu::Focused) {
                 show_error(app, error);
             }
         })?;
@@ -491,6 +518,7 @@ fn present_menu_now<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[Stri
         }
         let non_activating = activation.capture.is_some();
         crate::highlight::report_leader(app, true);
+        *lock(&state.opened) = Some(activation.clone());
         let _ = overlay.emit(ACTIVATE_EVENT, activation);
         panel::reveal(&overlay, false);
         present(&overlay, non_activating);
@@ -564,6 +592,18 @@ pub fn wait_for(ready: impl Fn() -> bool, limit: Duration, every: Duration) -> b
 }
 
 pub fn dismiss<R: Runtime>(app: &AppHandle<R>) {
+    if matches!(
+        input::session(),
+        input::Session::Windows | input::Session::X11
+    ) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || dismiss_now(&handle));
+    } else {
+        dismiss_now(app);
+    }
+}
+
+fn dismiss_now<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LeaderState>();
     state.native.menu(false);
     if matches!(
@@ -588,11 +628,36 @@ pub fn dismiss<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+async fn dismiss_capture(app: &AppHandle, id: u64) -> Result<usize, String> {
+    let (reply, mut received) = tauri::async_runtime::channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let foreground = handle.state::<LeaderState>().native.close_capture(id);
+        if foreground.is_some() {
+            dismiss_now(&handle);
+        }
+        let _ = reply.try_send(foreground);
+    })
+    .map_err(|error| error.to_string())?;
+    received
+        .recv()
+        .await
+        .flatten()
+        .ok_or_else(|| "The leader menu has closed.".to_owned())
+}
+
 const CLOSE_LIMIT: Duration = Duration::from_millis(500);
 const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 
-fn dismiss_and_wait<R: Runtime>(app: &AppHandle<R>) {
-    dismiss(app);
+fn open_capture(state: &LeaderState) -> Option<Activation> {
+    lock(&state.opened).clone().filter(|opened| {
+        opened
+            .capture
+            .is_some_and(|id| state.native.capture_active(id))
+    })
+}
+
+fn wait_for_close<R: Runtime>(app: &AppHandle<R>) {
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
         wait_for(
             || !overlay.is_visible().unwrap_or(false),
@@ -608,6 +673,13 @@ pub(crate) fn simulate_session_lock(app: &AppHandle) -> Result<(), String> {
     app.state::<LeaderState>().native.simulate_session_lock()
 }
 
+#[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+pub(crate) fn simulate_capture_unavailable(app: &AppHandle) {
+    app.state::<LeaderState>()
+        .native
+        .simulate_capture_unavailable();
+}
+
 pub fn start(app: &AppHandle) {
     let handle = app.clone();
     let _ = app
@@ -616,7 +688,7 @@ pub fn start(app: &AppHandle) {
         .set(Box::new(move |item| {
             let app = handle.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = run_item(&app, item, false).await {
+                if let Err(error) = run_item(&app, item, CutMenu::Closed).await {
                     show_error(&app, &error);
                 }
             });
@@ -948,14 +1020,10 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
                 if capture.is_some_and(|id| !state.native.capture_active(id)) {
                     return;
                 }
-                if let Some(capture) = capture {
-                    let _ = overlay.emit(
-                        ERROR_EVENT,
-                        json!({ "message": message, "capture": capture }),
-                    );
-                } else {
-                    let _ = overlay.emit(ERROR_EVENT, &message);
-                }
+                let _ = overlay.emit(
+                    ERROR_EVENT,
+                    json!({ "message": message, "capture": capture }),
+                );
                 crate::highlight::report_leader(overlay.app_handle(), true);
                 present(&overlay, capture.is_some());
             });
@@ -1093,7 +1161,7 @@ async fn run_workspace(
     app: &AppHandle,
     profile_id: &str,
     mode: model::WorkspaceMode,
-    close_menu: bool,
+    menu: CutMenu,
 ) -> Result<Value, String> {
     let overlay = app.clone();
     let report = app.clone();
@@ -1106,8 +1174,9 @@ async fn run_workspace(
         app,
         profile_id,
         mode,
+        async { menu.claim(app).await.map(drop) },
         move || {
-            if close_menu {
+            if matches!(menu, CutMenu::Focused) {
                 dismiss(&overlay);
             }
         },
@@ -1120,11 +1189,7 @@ async fn run_workspace(
     .await
 }
 
-async fn run_bench(
-    app: &AppHandle,
-    run: model::BenchRun,
-    close_menu: bool,
-) -> Result<Value, String> {
+async fn run_bench(app: &AppHandle, run: model::BenchRun, menu: CutMenu) -> Result<Value, String> {
     let overlay = app.clone();
     let report = app.clone();
     let action = match run {
@@ -1134,8 +1199,9 @@ async fn run_bench(
     crate::workspace::run_bench(
         app,
         action,
+        async { menu.claim(app).await.map(drop) },
         move || {
-            if close_menu {
+            if matches!(menu, CutMenu::Focused) {
                 dismiss(&overlay);
             }
         },
@@ -1157,7 +1223,12 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             let loaded = tauri::async_runtime::spawn_blocking(move || load_saved(&handle))
                 .await
                 .map_err(|e| e.to_string())??;
-            serde_json::to_value(loaded).map_err(|e| e.to_string())
+            let mut loaded = serde_json::to_value(loaded).map_err(|e| e.to_string())?;
+            // A menu opened while its webview was still starting missed its event.
+            if let Some(activation) = open_capture(&app.state::<LeaderState>()) {
+                loaded["activation"] = json!(activation);
+            }
+            Ok(loaded)
         }
         LeaderRequest::Validate { items } => model::validate(&items).map(|()| Value::Null),
         LeaderRequest::SaveConfig { config, based_on } => {
@@ -1207,14 +1278,18 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             } else {
                 fresh(&app).await?
             };
-            if capture.is_some_and(|id| !app.state::<LeaderState>().native.capture_active(id)) {
-                return Err("The leader menu has closed.".into());
-            }
             let item = live.find_item(&leader_id, &keys, revision.as_deref())?;
-            run_item(&app, item, true).await
+            run_item(
+                &app,
+                item,
+                capture.map_or(CutMenu::Focused, CutMenu::Captured),
+            )
+            .await
         }
         LeaderRequest::Dismiss { capture } => {
-            if capture.is_none_or(|id| app.state::<LeaderState>().native.capture_active(id)) {
+            if let Some(id) = capture {
+                let _ = dismiss_capture(&app, id).await;
+            } else {
                 dismiss(&app);
             }
             Ok(Value::Null)

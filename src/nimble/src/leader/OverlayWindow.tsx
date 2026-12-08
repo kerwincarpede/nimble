@@ -56,14 +56,27 @@ export default function OverlayWindow() {
     let latest = 0;
     let activation = 0;
     let fromActivation = false;
+    let listening = true;
+    const open = (payload: Activation) => {
+      activation += 1;
+      fromActivation = true;
+      latest += 1;
+      setEvents((pending) => pending.filter(({ capture }) => capture === payload.capture));
+      setMenu({ leader: payload.leader, revision: payload.revision, path: payload.path ?? [], activation, capture: payload.capture });
+    };
     const refresh = () => {
-      if (fromActivation) return;
+      if (fromActivation || !listening) return;
       const asked = ++latest;
       const at = activation;
       request({ kind: "load" })
         .then((loaded) => {
+          if (asked !== latest) return;
+          if (loaded.activation) {
+            open(loaded.activation);
+            return;
+          }
           const first = loaded.config.leaders[0];
-          if (asked === latest && first) setMenu({ leader: first, revision: loaded.revision, path: [], activation: at });
+          if (first) setMenu({ leader: first, revision: loaded.revision, path: [], activation: at });
         })
         .catch(() => {});
     };
@@ -76,24 +89,25 @@ export default function OverlayWindow() {
       const at = activation;
       latest += 1;
       fromActivation = true;
-      setEvents((pending) => pending.filter(({ capture }) => capture === payload.capture));
-      setMenu((previous) => ({ ...previous, activation: at, capture: payload.capture, error: payload.message }));
+      const capture = payload.capture ?? undefined;
+      setEvents((pending) => pending.filter((event) => event.capture === capture));
+      setMenu((previous) => ({ ...previous, activation: at, capture, error: payload.message }));
     });
     const stop = listen<Activation | null | undefined>(ACTIVATE_EVENT, (event) => {
       const payload = event.payload;
-      activation += 1;
-      fromActivation = !!payload && typeof payload === "object" && "leader" in payload;
-      if (fromActivation && payload) {
-        latest += 1;
-        setEvents((pending) => pending.filter(({ capture }) => capture === payload.capture));
-        setMenu({ leader: payload.leader, revision: payload.revision, path: payload.path ?? [], activation, capture: payload.capture });
+      if (payload && typeof payload === "object" && "leader" in payload) {
+        open(payload);
       } else {
+        activation += 1;
+        fromActivation = false;
         refresh();
       }
     });
-    refresh();
+    // Load once the listeners work, so a menu that opens meanwhile arrives either way.
+    void Promise.allSettled([input, errors, stop]).then(refresh);
     window.addEventListener("focus", refresh);
     return () => {
+      listening = false;
       latest += 1;
       window.removeEventListener("focus", refresh);
       void errors.then((unlisten) => unlisten()).catch(() => {});

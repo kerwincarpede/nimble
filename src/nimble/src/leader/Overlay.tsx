@@ -33,6 +33,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const [firing, setFiring] = useState<string | null>(null);
   const [reporting, setReporting] = useState(initialError !== undefined);
   const root = useRef<HTMLDivElement>(null);
+  const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const focus = useCallback(() => {
     if (capture === undefined) root.current?.focus();
   }, [capture]);
@@ -131,13 +132,26 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (input.kind === "key") press(input.key);
     else {
       const button = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight)?.closest("button");
-      if (button && root.current?.contains(button)) button.click();
+      if (input.down) {
+        pressedChoice.current = button && root.current?.contains(button) ? { button, path } : null;
+      } else {
+        const pressed = pressedChoice.current;
+        pressedChoice.current = null;
+        if (pressed && pressed.button === button && pressed.path === path && root.current?.contains(button)) {
+          pressed.button.click();
+        }
+      }
     }
     consume?.(input);
   });
 
   useEffect(() => {
-    if (nativeInput) applyNativeInput(nativeInput);
+    if (!nativeInput) return;
+    let listening = true;
+    queueMicrotask(() => {
+      if (listening) applyNativeInput(nativeInput);
+    });
+    return () => { listening = false; };
   }, [nativeInput]);
 
   const onKey = (event: KeyboardEvent) => {

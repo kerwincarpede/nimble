@@ -70,7 +70,7 @@ mod windows {
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetWindowLongW, HWND_TOPMOST, MA_NOACTIVATE, SW_HIDE, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindowAsync, WM_MOUSEACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WM_MOUSEACTIVATE,
         WS_EX_NOACTIVATE,
     };
 
@@ -102,7 +102,7 @@ mod windows {
             && no_activate(HWND(window.0))
         {
             unsafe {
-                let _ = ShowWindowAsync(HWND(window.0), SW_HIDE);
+                let _ = ShowWindow(HWND(window.0), SW_HIDE);
             }
         }
     }

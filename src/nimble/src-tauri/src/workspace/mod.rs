@@ -1031,6 +1031,7 @@ pub async fn run_saved(
     app: &AppHandle,
     profile_id: &str,
     mode: SavedMode,
+    claim: impl Future<Output = Result<(), String>>,
     started: impl FnOnce() + Send + 'static,
     finished: impl FnOnce(Option<String>) + Send + 'static,
 ) -> Result<Value, String> {
@@ -1043,6 +1044,7 @@ pub async fn run_saved(
     })
     .await?;
     ensure_folder(&app.state::<RuntimeState>().store(), &folder)?;
+    claim.await?;
     let hooks = Hooks {
         started: Box::new(started),
         finished: Box::new(finished),
@@ -1080,6 +1082,7 @@ fn resolve_bench_action(
 pub async fn run_bench(
     app: &AppHandle,
     action: BenchAction,
+    claim: impl Future<Output = Result<(), String>>,
     started: impl FnOnce() + Send + 'static,
     finished: impl FnOnce(Option<String>) + Send + 'static,
 ) -> Result<Value, String> {
@@ -1094,6 +1097,7 @@ pub async fn run_bench(
     })
     .await?;
     ensure_folder(&app.state::<RuntimeState>().store(), &folder)?;
+    claim.await?;
     let hooks = Hooks {
         started: Box::new(started),
         finished: Box::new(finished),

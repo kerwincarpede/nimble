@@ -66,6 +66,11 @@ mod probe {
                 crate::leader::simulate_session_lock(app)?;
                 Ok(Value::Null)
             }
+            #[cfg(target_os = "windows")]
+            "leaderCaptureUnavailable" => {
+                crate::leader::simulate_capture_unavailable(app);
+                Ok(Value::Null)
+            }
             "leaderRequest" => {
                 let request: crate::leader::LeaderRequest =
                     serde_json::from_value(value.get("request").cloned().unwrap_or(Value::Null))

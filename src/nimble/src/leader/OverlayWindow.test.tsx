@@ -105,14 +105,33 @@ describe("OverlayWindow", () => {
     ]));
   });
 
+  it("takes keys for a menu that opened before the window was listening", async () => {
+    const { leaderRequests } = start(() => ({
+      ...loaded([leader("main", "Main")]),
+      activation: { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 },
+    }));
+    expect(await screen.findByRole("dialog", { name: "Code leader menu" })).not.toHaveFocus();
+    await act(async () => {
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "m" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } });
+    });
+    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 }));
+  });
+
   it("dispatches a captured click to its choice and lets the current error report be dismissed", async () => {
     const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "windows");
     await screen.findByRole("dialog", { name: "Main leader menu" });
     await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: [], capture: 9 }));
-    const hit = vi.fn(() => screen.getByRole("button", { name: /Tools/ }));
+    const hit = vi.fn<(x: number, y: number) => HTMLElement | null>(() => screen.getByRole("button", { name: /Tools/ }));
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hit });
     try {
-      await act(() => emit(NATIVE_INPUT_EVENT, { capture: 9, input: { kind: "click", x: 0.5, y: 0.25 } }));
+      const pointer = (down: boolean) => emit(NATIVE_INPUT_EVENT, { capture: 9, input: { kind: "pointer", down, x: 0.5, y: 0.25 } });
+      hit.mockReturnValueOnce(null);
+      await act(() => pointer(true));
+      await act(() => pointer(false));
+      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+      await act(() => pointer(true));
+      await act(() => pointer(false));
       expect(hit).toHaveBeenCalledWith(window.innerWidth / 2, window.innerHeight / 4);
       expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code › Tools");
     } finally {
@@ -124,6 +143,19 @@ describe("OverlayWindow", () => {
     expect(screen.getByRole("status")).toHaveTextContent("The action could not start.");
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "Backspace" } }));
     expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10 }]);
+  });
+
+  it("restores focused keys when a captured cut reports an error without capture", async () => {
+    const user = userEvent.setup();
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "windows");
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: [], capture: 9 }));
+    expect(screen.getByRole("dialog", { name: "Code leader menu" })).not.toHaveFocus();
+    await act(() => emit(ERROR_EVENT, { message: "Could not open the app.", capture: null }));
+    expect(screen.getByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("Could not open the app.");
+    await user.keyboard("{Escape}");
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss" }]);
   });
 
   it("opens an activation at the root when it names no path", async () => {

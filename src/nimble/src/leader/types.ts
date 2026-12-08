@@ -41,6 +41,7 @@ export interface LoadedConfig {
   config: LeaderConfig;
   revision: string;
   recoveredFrom: string | null;
+  activation?: Activation;
 }
 
 export interface Activation {
@@ -52,12 +53,12 @@ export interface Activation {
 
 export interface NativeMenuError {
   message: string;
-  capture: number;
+  capture: number | null;
 }
 
 export type NativeMenuInput =
   | { kind: "key"; key: string }
-  | { kind: "click"; x: number; y: number };
+  | { kind: "pointer"; down: boolean; x: number; y: number };
 
 export type PortalStatus = { state: "notUsed" } | { state: "pending" } | { state: "bound" } | { state: "unavailable"; reason: string };
 

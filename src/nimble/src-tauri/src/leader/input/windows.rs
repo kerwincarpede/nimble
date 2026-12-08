@@ -157,11 +157,10 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 .map_or(0, |window| window.0.0 as usize),
             Ordering::Release,
         );
-        driver
-            .input
-            .windows_applied
-            .menu_ready
-            .store(mouse.is_some(), Ordering::Release);
+        driver.input.windows_applied.menu_ready.store(
+            mouse.is_some() && session_window.is_some(),
+            Ordering::Release,
+        );
         driver.capability(true, None);
         let mut msg = MSG::default();
         let result = loop {
@@ -232,14 +231,16 @@ impl SessionWindow {
             )
         }
         .ok()?;
-        let owned = Self(window);
         unsafe {
-            if !SetWindowSubclass(window, Some(session_notification), 1, 0).as_bool() {
-                return None;
+            if SetWindowSubclass(window, Some(session_notification), 1, 0).as_bool()
+                && WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION).is_ok()
+            {
+                Some(Self(window))
+            } else {
+                let _ = DestroyWindow(window);
+                None
             }
-            let _ = WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
         }
-        Some(owned)
     }
 }
 
@@ -280,11 +281,19 @@ unsafe extern "system" fn session_notification(
 }
 
 #[cfg(feature = "desktop-tests")]
+pub(super) fn simulate_capture_unavailable(input: &NativeInput) {
+    input
+        .windows_applied
+        .menu_ready
+        .store(false, Ordering::Release);
+}
+
+#[cfg(feature = "desktop-tests")]
 pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
     let window = input.windows_applied.session_window.load(Ordering::Acquire);
     if window == 0 {
-        return Err("The Windows session notification window is unavailable.".into());
+        return Err("Windows session notifications were not registered.".into());
     }
     unsafe {
         PostMessageW(
@@ -721,13 +730,16 @@ impl Hook {
             if let Some(menu) = menu.filter(|menu| menu.id == held && button.0 == WM_LBUTTONDOWN)
                 && let Some((x, y)) = menu_point(menu, details.pt)
             {
-                (self.driver.menu_input)(menu.id, MenuInput::Click { x, y });
+                (self.driver.menu_input)(menu.id, MenuInput::Pointer { down: false, x, y });
             }
             return true;
         }
         if let Some(menu) = menu {
-            if menu_point(menu, details.pt).is_some() {
+            if let Some((x, y)) = menu_point(menu, details.pt) {
                 self.menu_clicks.insert(button, menu.id);
+                if button.0 == WM_LBUTTONDOWN {
+                    (self.driver.menu_input)(menu.id, MenuInput::Pointer { down: true, x, y });
+                }
                 return true;
             }
             self.driver.close_menu(menu.id);

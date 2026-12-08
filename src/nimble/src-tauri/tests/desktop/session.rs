@@ -32,6 +32,10 @@ pub const LEADER_KEY: &str = "F9";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const OTHER_WINDOW: &str = "Other window 1";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const LAUNCHED_WINDOW: &str = "Launched window 1";
 
 static OPEN: Mutex<Vec<(&str, Child)>> = Mutex::new(Vec::new());
 static HOMES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -231,6 +235,22 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             "[highlight]\nenabled = true\ncolor = \"#ff0000\"\nwidth = {HIGHLIGHT_WIDTH}\nplacement = \"outside\"\n"
         ),
     )?;
+    #[cfg(target_os = "windows")]
+    let app = format!(
+        "{{ kind = \"exe\", path = '{}' }}",
+        test_app_path().display()
+    );
+    #[cfg(target_os = "linux")]
+    let app = format!("{{ kind = \"desktopId\", id = \"{TEST_APP}\" }}");
+    let targets = ["windows", "macos", "linux"]
+        .map(|platform| {
+            if platform == std::env::consts::OS {
+                format!("{platform} = {{ type = \"app\", app = {app} }}")
+            } else {
+                format!("{platform} = {{ type = \"unavailable\" }}")
+            }
+        })
+        .join(", ");
     let mut leaders = String::new();
     for (id, name, key, mode) in [
         ("main", "Tap menu", LEADER_KEY, "tap"),
@@ -248,6 +268,7 @@ p = "More choices"
 "p F2" = "Named key"
 
 [leaders.{id}.keys]
+o = {{ type = "action", action = {{ label = "Launch app", targets = {{ {targets} }} }} }}
 "p F2 Numpad1" = {{ type = "workspace", label = "Restore Test Bench", profileId = "{BENCH}", mode = "restore" }}
 s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "restore" }}
 "#));
@@ -390,7 +411,10 @@ impl Nimble {
             .map_err(|error| format!("Could not write the configuration. {error}"))?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
-        command.env(test_build::PROBE_VAR, "1");
+        command
+            .env(test_build::PROBE_VAR, "1")
+            .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")
+            .env("NIMBLE_TEST_WINDOW_SECONDS", "5");
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
@@ -436,6 +460,21 @@ impl Nimble {
             _output: output,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             output: BufReader::new(output),
+        })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn open_other_app(&self, system: &System) -> Result<(), String> {
+        let program = self
+            .home
+            .join(format!("other-app{}", std::env::consts::EXE_SUFFIX));
+        fs::copy(test_app_path(), &program).map_err(|error| error.to_string())?;
+        let mut command = Command::new(program);
+        isolate(&mut command, &self.home);
+        command.env("NIMBLE_TEST_WINDOW_PREFIX", "Other window");
+        start("The other app", command)?;
+        wait_until("the other app is open", || {
+            system.frame(OTHER_WINDOW).map(|frame| frame.is_some())
         })
     }
 

@@ -288,11 +288,20 @@ impl NativeInput {
         windows::simulate_session_lock(self)
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub(super) fn desktop_foreground(&self) -> Option<usize> {
-        match self.desktop_menu.current()?.capture {
-            desktop::Capture::Active { foreground } => Some(foreground),
-            _ => None,
+    #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+    pub(super) fn simulate_capture_unavailable(&self) {
+        windows::simulate_capture_unavailable(self);
+    }
+
+    pub(super) fn close_capture(&self, id: u64) -> Option<usize> {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.close(id)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = id;
+            None
         }
     }
 
@@ -344,7 +353,7 @@ struct Driver {
 impl Driver {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn close_menu(&self, id: u64) {
-        if self.input.desktop_menu.close(id) {
+        if self.input.desktop_menu.close(id).is_some() {
             (self.menu_close)(id);
         }
     }
@@ -478,10 +487,9 @@ pub fn start(app: &AppHandle) {
                     .state::<LeaderState>()
                     .native
                     .desktop_menu
-                    .current()
-                    .is_some_and(|menu| menu.id == id && menu.capture == desktop::Capture::Closing)
+                    .is_closing(id)
                 {
-                    super::dismiss(&app);
+                    super::dismiss_now(&app);
                 }
             });
         }),

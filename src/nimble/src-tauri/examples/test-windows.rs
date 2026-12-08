@@ -23,6 +23,7 @@ enum Command {
     Close(usize),
     Minimise(usize),
     Restore(usize),
+    Reset(usize),
     Fullscreen(usize, bool),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ReadField(usize),
@@ -43,6 +44,7 @@ fn parse(line: &str) -> Option<Command> {
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "restore" => number().map(Command::Restore),
+        "reset" => number().map(Command::Reset),
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         "field" => number().map(Command::ReadField),
         "fullscreen" => {
@@ -59,16 +61,17 @@ fn parse(line: &str) -> Option<Command> {
     }
 }
 
-fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
+fn start_position(index: usize) -> LogicalPosition<f64> {
     let column = (index % COLUMNS) as f64;
     let row = (index / COLUMNS) as f64;
+    LogicalPosition::new(40.0 + column * (WIDTH + 60.0), 40.0 + row * (HEIGHT + 60.0))
+}
+
+fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
     WindowBuilder::new()
         .with_title(format!("{prefix} {}", index + 1))
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-        .with_position(LogicalPosition::new(
-            40.0 + column * (WIDTH + 60.0),
-            40.0 + row * (HEIGHT + 60.0),
-        ))
+        .with_position(start_position(index))
         .with_background_color((70, 110, 160, 255))
         .build(target)
         .expect("a test window")
@@ -103,9 +106,16 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, close <n>, minimise <n>, restore <n>, fullscreen <n> on|off or quit."
+                    "Use open, close <n>, minimise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
+        }
+        // An app that Nimble launches has no input, so it stays open for a while.
+        if let Some(seconds) = std::env::var("NIMBLE_TEST_WINDOW_SECONDS")
+            .ok()
+            .and_then(|seconds| seconds.parse().ok())
+        {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
         }
         let _ = proxy.send_event(Command::Quit);
     });
@@ -133,6 +143,12 @@ fn main() {
             Event::UserEvent(Command::Restore(index)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     window.set_minimized(false);
+                }
+            }
+            Event::UserEvent(Command::Reset(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    window.set_inner_size(LogicalSize::new(WIDTH, HEIGHT));
+                    window.set_outer_position(start_position(index));
                 }
             }
             Event::UserEvent(Command::Fullscreen(index, on)) => {

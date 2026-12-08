@@ -6,8 +6,8 @@ use x11rb::{
     protocol::{
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConnectionExt as _, EventMask, ImageFormat, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
-            MOTION_NOTIFY_EVENT, MapState, Window,
+            ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat, KEY_PRESS_EVENT,
+            KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, MapState, Window,
         },
         xtest::ConnectionExt as _,
     },
@@ -219,6 +219,33 @@ impl System {
             std::thread::sleep(Duration::from_millis(30));
         }
         Ok(())
+    }
+
+    pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {
+        if held {
+            let status = self
+                .conn
+                .grab_keyboard(
+                    false,
+                    self.root,
+                    CURRENT_TIME,
+                    GrabMode::ASYNC,
+                    GrabMode::ASYNC,
+                )
+                .map_err(text)?
+                .reply()
+                .map_err(text)?
+                .status;
+            if status != GrabStatus::SUCCESS {
+                return Err("The desktop tests could not hold the keyboard.".into());
+            }
+            return Ok(());
+        }
+        self.conn
+            .ungrab_keyboard(CURRENT_TIME)
+            .map_err(text)?
+            .check()
+            .map_err(text)
     }
 
     pub fn tap(&self, key: &str) -> Result<(), String> {
