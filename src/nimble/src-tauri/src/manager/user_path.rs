@@ -28,6 +28,14 @@ pub(super) fn remove(path: &str, folder: &str) -> Option<String> {
     (kept.len() != path.split(';').count()).then(|| kept.join(";"))
 }
 
+pub(super) fn installed(folder: &str, added: bool) -> String {
+    if added {
+        format!("Added {folder} to your PATH. Open a new terminal to use nimble.")
+    } else {
+        format!("{folder} is already on your PATH.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,6 +55,18 @@ mod tests {
             assert_eq!(remove(&added, FOLDER).unwrap_or_default(), other);
         }
         assert_eq!(remove(r"C:\Tools;C:\Nimble2", r"C:\Nimble"), None);
+    }
+
+    #[test]
+    fn installing_says_whether_the_folder_was_added() {
+        assert_eq!(
+            installed(FOLDER, true),
+            format!("Added {FOLDER} to your PATH. Open a new terminal to use nimble.")
+        );
+        assert_eq!(
+            installed(FOLDER, false),
+            format!("{FOLDER} is already on your PATH.")
+        );
     }
 
     #[test]

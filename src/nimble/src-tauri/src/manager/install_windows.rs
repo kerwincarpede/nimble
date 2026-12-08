@@ -125,12 +125,13 @@ pub(super) fn change(install: bool) -> Result<(), String> {
     } else {
         user_path::remove(&path, folder)
     };
+    let added = install && changed.is_some();
     if let Some(path) = changed {
         environment.set_path(&path, kind)?;
         announce();
     }
     if install {
-        println!("Added {folder} to your PATH. Open a new terminal to use nimble.");
+        println!("{}", user_path::installed(folder, added));
     }
     Ok(())
 }

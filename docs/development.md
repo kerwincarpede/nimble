@@ -163,6 +163,14 @@ Two Cargo features make the test build:
 
 To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and webview profile then stay in there, so deleting the folder removes everything.
 
+On Windows, the `terminal commands` case also leaves the test build's `nimble.com` beside `nimble.exe`. To make it without running the tests, from `src/nimble/`:
+
+```powershell
+npm run build
+cargo build --manifest-path src-tauri/Cargo.toml --features desktop-tests,windows-cli --bin nimble --bin nimble-cli
+Copy-Item src-tauri/target/debug/nimble-cli.exe src-tauri/target/debug/nimble.com
+```
+
 ### Live device test
 
 Plain `cargo test` skips this test. On Windows or Linux, it prints the clock, battery, sound and keep-awake readings from your computer, then changes the volume, mute and output and puts them back:
@@ -199,7 +207,7 @@ On Linux, [`.github/scripts/install_linux_deps.py`](../.github/scripts/install_l
 
 Pull requests run `ci.yml`, which links the native app with `tauri build --no-bundle` and produces no installers. That CI step disables link-time optimisation and uses 16 Cargo codegen units.
 
-[`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) is an independent workflow that builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries.
+[`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) is an independent workflow that builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries. On Windows, [`check_msi.ps1`](../.github/scripts/check_msi.ps1) then fails the run unless the `.msi` installs `nimble.exe` and `nimble.com`, and not `nimble-cli.exe`.
 
 Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/` and `tests/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
 
@@ -329,5 +337,7 @@ macOS remembers permissions and keychain access by an app's signature. An ad-hoc
 **Never regenerate either one.** A new updater key strands every installed copy, which then has to be updated by hand; a new certificate makes macOS treat Nimble as a new app. The owner keeps the backups in `~/.nimble-signing/`: `updater.key`, `updater.key.pub` and `updater.password` for the updater key, and `nimble-signing.p12`, `nimble-signing.password` and `cert.pem` for the certificate.
 
 The desktop executable dispatches window manager CLI commands before Tauri starts. To exercise a local build, run the binary with `install-cli`, then use the installed command with the settings window closed. Use `uninstall-cli` before removing the build.
+
+On Windows, `nimble` in a terminal runs `nimble.com`, a console program installed beside `nimble.exe`. Terminals wait only for console programs, so this keeps the output and the exit code. Without a command it opens the app. Hotkey tools and programs without a console should call `nimble.exe`, or a console window flashes up. Cargo builds `nimble.com` as `nimble-cli.exe`, behind the `windows-cli` feature. `tauri.windows.conf.json` turns that on through `windows-bundle`, so Tauri doesn't also install `nimble-cli.exe`, and `windows/nimble-com.wxs` adds the file to the installer.
 
 On Windows, `install-cli` adds the folder holding `nimble.exe` to your user `PATH` and `uninstall-cli` removes it, leaving the other entries alone. Open a new terminal to see the change. Commands reach the running app over a named pipe that only the signed-in user can open, and other computers cannot connect to it. On macOS and Linux they use a Unix socket.
