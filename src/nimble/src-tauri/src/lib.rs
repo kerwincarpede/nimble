@@ -5,6 +5,8 @@ pub mod appearance;
 pub mod background;
 mod bar;
 pub mod dropzone;
+#[cfg(target_os = "windows")]
+mod foreground;
 pub mod highlight;
 pub mod leader;
 pub mod main_window;

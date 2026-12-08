@@ -26,8 +26,8 @@ use windows::{
             EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
             GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
             GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
-            SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-            SetWindowPos, ShowWindowAsync, SwitchToThisWindow, WS_EX_TOOLWINDOW,
+            SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+            ShowWindowAsync, WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, PCWSTR},
@@ -62,21 +62,16 @@ impl Desktop {
         (!window.is_invalid()).then_some(window.0 as usize)
     }
 
-    pub(in crate::workspace) fn focus_cut(
+    pub(in crate::workspace) fn cut_key(&self, handle: &(HWND, u32, String)) -> usize {
+        handle.0.0 as usize
+    }
+
+    /// The app's windows from most to least recently used, which is how Windows lists them.
+    pub(in crate::workspace) fn recent_windows(
         &self,
-        (window, pid, title): &(HWND, u32, String),
         app: &AppId,
-    ) -> Result<(), String> {
-        verify_window(*window, *pid, app, title)?;
-        unsafe {
-            if IsIconic(*window).as_bool() {
-                let _ = ShowWindowAsync(*window, SW_RESTORE);
-            }
-            if !SetForegroundWindow(*window).as_bool() {
-                SwitchToThisWindow(*window, true);
-            }
-        }
-        Ok(())
+    ) -> Result<Vec<Window<(HWND, u32, String)>>, String> {
+        self.windows(app)
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
@@ -373,9 +368,10 @@ impl WindowAccess for Desktop {
 
     fn focus(&self, (window, pid, title): &Self::Handle, app: &AppId) -> Result<(), String> {
         verify_window(*window, *pid, app, title)?;
-        unsafe {
-            let _ = SetForegroundWindow(*window);
+        if unsafe { IsIconic(*window) }.as_bool() {
+            let _ = unsafe { ShowWindowAsync(*window, SW_RESTORE) };
         }
+        crate::foreground::activate(*window);
         Ok(())
     }
 }

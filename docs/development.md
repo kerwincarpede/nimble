@@ -148,7 +148,7 @@ npm run test:desktop -- highlight   # only the cases whose name contains "highli
 
 The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. It exits with an error when a case fails. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first.
 
-- **Linux:** install `xvfb`, `openbox` and `dbus` first (`sudo apt-get install -y xvfb openbox dbus`). The tests run on their own virtual display and D-Bus session, never on yours.
+- **Linux:** install `xvfb`, `openbox`, `dbus` and `libgtk-3-bin` (for `gtk-launch`) first (`sudo apt-get install -y xvfb openbox dbus libgtk-3-bin`). The tests run on their own virtual display and D-Bus session, never on yours.
 - **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
 - **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring, compares 90 interleaved switches with real windows, and captures the bar, Overview panel, zone preview and highlight on both builds. The screenshots use test builds; the timings use normal builds. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 

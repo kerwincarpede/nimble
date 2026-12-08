@@ -1142,23 +1142,61 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
     }
 }
 
+/// How long a running app gets to open a new window before its last one is raised.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) fn focus_cut_app(app: &AppHandle, target: &AppId, foreground: usize) {
+const CUT_REUSE: Duration = Duration::from_millis(1500);
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const CUT_START: Duration = Duration::from_secs(20);
+
+/// The windows an app has before a cut opens it.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn cut_windows(app: &AppHandle, target: &AppId) -> Vec<usize> {
+    let Ok(desktop) = layout::Desktop::open(app) else {
+        return Vec::new();
+    };
+    desktop
+        .windows(target)
+        .unwrap_or_default()
+        .iter()
+        .map(|window| desktop.cut_key(&window.handle))
+        .collect()
+}
+
+/// Brings the app a cut opened to the front, unless the user moves on first.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn focus_cut_app(
+    app: &AppHandle,
+    target: &AppId,
+    mut foreground: usize,
+    before: &[usize],
+) {
     let Ok(desktop) = layout::Desktop::open(app) else {
         return;
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while desktop.foreground() == Some(foreground) {
-        if let Ok(windows) = desktop.windows(target)
-            && let Some(window) = windows.first()
+    let started = std::time::Instant::now();
+    let mut reused = before.is_empty();
+    while started.elapsed() < CUT_START {
+        let windows = desktop.recent_windows(target).unwrap_or_default();
+        if desktop
+            .foreground()
+            .is_some_and(|window| window != foreground)
         {
-            if desktop.foreground() == Some(foreground) {
-                let _ = desktop.focus_cut(&window.handle, target);
-            }
             return;
         }
-        if std::time::Instant::now() >= deadline {
+        if let Some(window) = windows
+            .iter()
+            .find(|window| !before.contains(&desktop.cut_key(&window.handle)))
+        {
+            let _ = desktop.focus(&window.handle, target);
             return;
+        }
+        if !reused && started.elapsed() >= CUT_REUSE {
+            reused = true;
+            if let Some(window) = windows.first() {
+                let _ = desktop.focus(&window.handle, target);
+                std::thread::sleep(layout::POLL);
+                foreground = desktop.foreground().unwrap_or(foreground);
+            }
         }
         std::thread::sleep(layout::POLL);
     }

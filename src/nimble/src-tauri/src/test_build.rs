@@ -121,6 +121,7 @@ mod probe {
             .eval_with_callback(
                 r#"(() => ({
                 label: document.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
+                status: document.querySelector('[role="status"]')?.textContent,
                 path: [...document.querySelectorAll(".ov-crumbs b")].map(name => name.textContent),
                 buttons: [...document.querySelectorAll('[role="dialog"] button')].map(button => {
                     const rect = button.getBoundingClientRect();

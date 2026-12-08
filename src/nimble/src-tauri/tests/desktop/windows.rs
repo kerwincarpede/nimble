@@ -2,7 +2,7 @@ use std::{ffi::c_void, mem::size_of, time::Duration};
 
 use windows::{
     Win32::{
-        Foundation::{HWND, POINT, RECT},
+        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
@@ -20,8 +20,8 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GetClientRect, GetForegroundWindow,
-                GetSystemMetrics, GetWindowTextW, IsIconic, IsWindowVisible, SM_CXSCREEN,
-                SM_CYSCREEN, SetCursorPos, SetForegroundWindow,
+                GetSystemMetrics, GetWindowTextW, IsIconic, IsWindowVisible, PostMessageW,
+                SM_CXSCREEN, SM_CYSCREEN, SetCursorPos, SetForegroundWindow, WM_CLOSE,
             },
         },
     },
@@ -168,6 +168,11 @@ impl System {
             std::thread::sleep(Duration::from_millis(30));
         }
         Ok(())
+    }
+
+    pub fn close_focused(&self) -> Result<(), String> {
+        unsafe { PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+            .map_err(text)
     }
 
     pub fn tap(&self, key: &str) -> Result<(), String> {

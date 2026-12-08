@@ -690,6 +690,13 @@ impl Hook {
         self.altgr_control_swallowed
     }
 
+    /// A key swallowed by a menu stays with it until released, even after the menu closes.
+    fn menu_takes(&self, event: KBDLLHOOKSTRUCT) -> bool {
+        event.dwExtraInfo != REPLAY_TAG
+            && (self.driver.input.has_desktop_menu()
+                || self.menu_keys.contains_key(&encoded(event)))
+    }
+
     fn active_menu(&self) -> Option<Menu> {
         let menu = self.driver.input.desktop_menu.current()?;
         let Capture::Active { foreground } = menu.capture else {
@@ -952,18 +959,16 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const KBDLLHOOKSTRUCT) };
         let down = !event.flags.contains(LLKHF_UP);
-        let menu_open = HOOK.with_borrow(|slot| {
-            slot.as_ref()
-                .is_some_and(|hook| hook.driver.input.has_desktop_menu())
-        });
-        if !menu_open && event.dwExtraInfo != REPLAY_TAG && event.scanCode == ALTGR_CONTROL_SCAN {
+        let for_menu =
+            HOOK.with_borrow(|slot| slot.as_ref().is_some_and(|hook| hook.menu_takes(event)));
+        if !for_menu && event.dwExtraInfo != REPLAY_TAG && event.scanCode == ALTGR_CONTROL_SCAN {
             if HOOK.with_borrow_mut(|slot| {
                 slot.as_mut()
                     .is_some_and(|hook| hook.altgr_control(down, key_is_down))
             }) {
                 return LRESULT(1);
             }
-        } else if accepts(&event) || (menu_open && event.dwExtraInfo != REPLAY_TAG) {
+        } else if accepts(&event) || for_menu {
             let (_, releases) =
                 HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::sync).unwrap_or_default());
             release_chords(&releases);
@@ -1204,6 +1209,41 @@ mod tests {
             hook.event(chord, |_| false),
             Output::Native(Decision::Pass, None)
         ));
+    }
+
+    fn open_menu(hook: &Hook) -> u64 {
+        let foreground = unsafe { GetForegroundWindow() }.0 as usize;
+        let menu = &hook.driver.input.desktop_menu;
+        menu.open(1, Capture::Active { foreground })
+    }
+
+    #[test]
+    fn an_injected_key_released_after_its_menu_closes_works_in_the_next_menu() {
+        let (mut hook, _) = test_hook(None, &[]);
+        let mut escape = key_press(VK_ESCAPE, 0x01);
+        escape.flags |= LLKHF_INJECTED;
+        for _ in 0..2 {
+            open_menu(&hook);
+            assert!(hook.menu_takes(escape));
+            assert_swallowed(hook.event(escape, |_| false));
+            assert!(hook.active_menu().is_none());
+            hook.driver.input.desktop_menu.clear();
+            assert!(hook.menu_takes(key_release(escape)));
+            assert_swallowed(hook.event(key_release(escape), |_| false));
+            assert!(!hook.menu_takes(escape));
+        }
+    }
+
+    #[test]
+    fn altgr_released_after_its_menu_closes_leaves_no_control_key_down() {
+        let (mut hook, _) = test_hook(None, &[]);
+        let control = key_press(VK_LCONTROL, ALTGR_CONTROL_SCAN);
+        open_menu(&hook);
+        assert_swallowed(hook.event(control, |_| false));
+        hook.driver.input.desktop_menu.clear();
+        assert!(hook.menu_takes(key_release(control)));
+        assert_swallowed(hook.event(key_release(control), |_| false));
+        assert!(hook.menu_keys.is_empty());
     }
 
     #[test]

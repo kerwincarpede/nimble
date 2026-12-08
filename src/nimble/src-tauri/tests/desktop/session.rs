@@ -31,6 +31,10 @@ pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 pub const LEADER_KEY: &str = "F9";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const DISABLED_BENCH: &str = "disabled-bench";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const OPENED_FOLDER: &str = "nimble-desktop-folder";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const OTHER_WINDOW: &str = "Other window 1";
@@ -107,6 +111,11 @@ pub fn wait_within(
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub fn opened_folder() -> PathBuf {
+    std::env::temp_dir().join(OPENED_FOLDER)
 }
 
 fn test_app_path() -> PathBuf {
@@ -251,6 +260,14 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             }
         })
         .join(", ");
+    let folder_targets = ["windows", "macos", "linux"]
+        .map(|platform| {
+            format!(
+                "{platform} = {{ type = \"folder\", path = '{}' }}",
+                opened_folder().display()
+            )
+        })
+        .join(", ");
     let mut leaders = String::new();
     for (id, name, key, mode) in [
         ("main", "Tap menu", LEADER_KEY, "tap"),
@@ -268,6 +285,9 @@ p = "More choices"
 "p F2" = "Named key"
 
 [leaders.{id}.keys]
+d = {{ type = "workspace", label = "Broken Bench", profileId = "{DISABLED_BENCH}", mode = "switch" }}
+f = {{ type = "action", action = {{ label = "Open folder", targets = {{ {folder_targets} }} }} }}
+w = {{ type = "workspace", label = "Switch Bench", profileId = "{BENCH}", mode = "switch" }}
 o = {{ type = "action", action = {{ label = "Launch app", targets = {{ {targets} }} }} }}
 "p F2 Numpad1" = {{ type = "workspace", label = "Restore Test Bench", profileId = "{BENCH}", mode = "restore" }}
 s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "restore" }}
@@ -560,6 +580,13 @@ impl Nimble {
                 "rect": { "x": x, "y": 0, "width": 50, "height": height },
             })
         };
+        let mut disabled = json!({
+            "id": DISABLED_BENCH,
+            "name": "Disabled",
+            "items": [{ "id": "off", "label": "Off" }],
+            "disabledItems": ["off"],
+        });
+        disabled["items"][0]["targets"] = targets.clone();
         let bench = json!({
             "id": BENCH,
             "name": "Desktop tests",
@@ -571,7 +598,7 @@ impl Nimble {
             }],
         });
         let mut saved = self.request_with_revision(
-            json!({ "kind": "save", "config": { "profiles": [bench] } }),
+            json!({ "kind": "save", "config": { "profiles": [bench, disabled] } }),
             STALE_SAVE,
         )?;
         let half = area.width / 2;

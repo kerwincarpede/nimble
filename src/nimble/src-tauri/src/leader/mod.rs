@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, WebviewWindow};
 use tauri_plugin_global_shortcut::Shortcut;
+#[cfg(target_os = "windows")]
+use windows::Win32::Foundation::HWND;
 
 use crate::runtime::action::Platform;
 use crate::runtime::executor::RunOutcome;
@@ -161,6 +163,23 @@ pub fn on_blur<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LeaderState>();
     if state.native.has_desktop_menu() {
         return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        crate::foreground::trace(|| {
+            format!(
+                "the menu lost focus with {} in front",
+                crate::foreground::front()
+            )
+        });
+        // Windows also reports a blur while the menu is still coming to the front.
+        if app
+            .get_webview_window(OVERLAY)
+            .and_then(|overlay| overlay.hwnd().ok())
+            .is_some_and(|window| crate::foreground::is_front(HWND(window.0)))
+        {
+            return;
+        }
     }
     let reported = *lock(&state.reported);
     if !within_grace(reported, Instant::now()) {
@@ -330,6 +349,30 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
     }
 }
 
+/// Claims the menu for a Bench. The menu is hidden from then on, so a Bench that
+/// cannot start needs its own report.
+#[derive(Default)]
+struct BenchClaim(std::sync::atomic::AtomicBool);
+
+impl BenchClaim {
+    async fn claim(&self, app: &AppHandle, menu: CutMenu) -> Result<(), String> {
+        if menu.claim(app).await?.is_some() {
+            self.0.store(true, std::sync::atomic::Ordering::Release);
+            #[cfg(target_os = "windows")]
+            crate::foreground::share();
+        }
+        Ok(())
+    }
+
+    fn report(&self, app: &AppHandle, result: Result<Value, String>) -> Result<Value, String> {
+        result.inspect_err(|error| {
+            if self.0.load(std::sync::atomic::Ordering::Acquire) {
+                show_error(app, error);
+            }
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 enum CutMenu {
     Closed,
@@ -366,6 +409,19 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         }
         _ => None,
     };
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let focus = match focus {
+        Some((target, foreground)) => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let before = crate::workspace::cut_windows(&handle, &target);
+                (target, foreground, before)
+            })
+            .await
+            .ok()
+        }
+        None => None,
+    };
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if !matches!(menu, CutMenu::Closed) {
@@ -375,6 +431,10 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
                 dismiss(&handle);
             }
             wait_for_close(&handle);
+            #[cfg(target_os = "windows")]
+            if matches!(menu, CutMenu::Captured(_)) {
+                crate::foreground::share();
+            }
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -407,10 +467,10 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     match runtime::run_stored(action).await {
         Ok(outcome) => {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            if let Some((target, foreground)) = focus {
+            if let Some((target, foreground, before)) = focus {
                 let handle = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    crate::workspace::focus_cut_app(&handle, &target, foreground);
+                    crate::workspace::focus_cut_app(&handle, &target, foreground, &before);
                 });
             }
             if let Some(error) = command_failure(&outcome) {
@@ -571,7 +631,15 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
             }
             return;
         }
+        // Showing the menu activates it, so Nimble needs the right to do that first.
+        #[cfg(target_os = "windows")]
+        crate::foreground::claim();
         let _ = overlay.show();
+        #[cfg(target_os = "windows")]
+        if let Ok(window) = overlay.hwnd() {
+            let raised = crate::foreground::activate(HWND(window.0));
+            crate::foreground::trace(|| format!("the focused menu opened: {raised}"));
+        }
         if !non_activating && !panel::is_panel() {
             let _ = overlay.set_focus();
         }
@@ -1170,11 +1238,12 @@ async fn run_workspace(
         model::WorkspaceMode::Switch => crate::workspace::SavedMode::Switch,
         model::WorkspaceMode::Restore => crate::workspace::SavedMode::Restore,
     };
-    crate::workspace::run_saved(
+    let claim = BenchClaim::default();
+    let result = crate::workspace::run_saved(
         app,
         profile_id,
         mode,
-        async { menu.claim(app).await.map(drop) },
+        claim.claim(app, menu),
         move || {
             if matches!(menu, CutMenu::Focused) {
                 dismiss(&overlay);
@@ -1186,7 +1255,8 @@ async fn run_workspace(
             }
         },
     )
-    .await
+    .await;
+    claim.report(app, result)
 }
 
 async fn run_bench(app: &AppHandle, run: model::BenchRun, menu: CutMenu) -> Result<Value, String> {
@@ -1196,10 +1266,11 @@ async fn run_bench(app: &AppHandle, run: model::BenchRun, menu: CutMenu) -> Resu
         model::BenchRun::Back => crate::workspace::BenchAction::Back,
         model::BenchRun::Reapply => crate::workspace::BenchAction::Reapply,
     };
-    crate::workspace::run_bench(
+    let claim = BenchClaim::default();
+    let result = crate::workspace::run_bench(
         app,
         action,
-        async { menu.claim(app).await.map(drop) },
+        claim.claim(app, menu),
         move || {
             if matches!(menu, CutMenu::Focused) {
                 dismiss(&overlay);
@@ -1211,7 +1282,8 @@ async fn run_bench(app: &AppHandle, run: model::BenchRun, menu: CutMenu) -> Resu
             }
         },
     )
-    .await
+    .await;
+    claim.report(app, result)
 }
 
 #[tauri::command]
