@@ -44,7 +44,6 @@ pub struct Frame {
     pub height: i32,
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Frame {
     pub fn near(self, other: Self, tolerance: u32) -> bool {
         self.x.abs_diff(other.x) <= tolerance
@@ -161,7 +160,12 @@ pub fn allocate_home() -> Result<PathBuf, String> {
 
 #[cfg(target_os = "macos")]
 pub fn nimble_cli(home: &Path, args: &[&str]) -> Result<Value, String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_nimble"))
+    cli_for(Path::new(env!("CARGO_BIN_EXE_nimble")), home, args)
+}
+
+#[cfg(target_os = "macos")]
+fn cli_for(binary: &Path, home: &Path, args: &[&str]) -> Result<Value, String> {
+    let output = Command::new(binary)
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -324,6 +328,8 @@ pub struct Nimble {
     pub pid: u32,
     output: BufReader<ChildStdout>,
     home: PathBuf,
+    #[cfg(target_os = "macos")]
+    binary: PathBuf,
 }
 
 impl Nimble {
@@ -501,7 +507,12 @@ impl Nimble {
 
     #[cfg(target_os = "macos")]
     pub fn start_in(home: PathBuf) -> Result<Self, String> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
+        Self::start_binary(home, Path::new(env!("CARGO_BIN_EXE_nimble")))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn start_binary(home: PathBuf, binary: &Path) -> Result<Self, String> {
+        let mut command = Command::new(binary);
         isolate(&mut command, &home);
         command.env(test_build::PROBE_VAR, "1");
         let (pid, output) = start("Nimble", command)?;
@@ -509,6 +520,7 @@ impl Nimble {
             pid,
             output: BufReader::new(output),
             home,
+            binary: binary.to_owned(),
         };
         nimble.reply()?;
         Ok(nimble)
@@ -516,7 +528,7 @@ impl Nimble {
 
     #[cfg(target_os = "macos")]
     pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
-        nimble_cli(&self.home, args)
+        cli_for(&self.binary, &self.home, args)
     }
 
     #[cfg(target_os = "macos")]

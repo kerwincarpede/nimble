@@ -62,7 +62,32 @@ mod runner {
             return 1;
         }
 
-        let filter = std::env::args().nth(1).unwrap_or_default();
+        let mut args = std::env::args().skip(1);
+        let filter = args.next().unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        if filter == "--observe-windows" {
+            return end_desktop_command(crate::cases::observe_windows());
+        } else if filter == "--capture-comparison" {
+            let (Some(binary), Some(output), None) = (args.next(), args.next(), args.next()) else {
+                return end_desktop_command(Err(
+                    "Supply the app binary and screenshot folder.".into()
+                ));
+            };
+            let (result, _) = limited(move || {
+                crate::cases::capture_comparison(Path::new(&binary), Path::new(&output))
+            });
+            let (closed, leftovers) = session::close_everything();
+            for leftover in &leftovers {
+                eprintln!("{leftover}");
+            }
+            return end_desktop_command(result.and(closed).and_then(|()| {
+                if leftovers.is_empty() {
+                    Ok(())
+                } else {
+                    Err("Could not clean up the screenshot session.".into())
+                }
+            }));
+        }
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(3)
@@ -118,7 +143,20 @@ mod runner {
         i32::from(!passed)
     }
 
-    fn limited(case: fn() -> Result<(), String>) -> (Result<(), String>, bool) {
+    #[cfg(target_os = "macos")]
+    fn end_desktop_command(result: Result<(), String>) -> i32 {
+        match result {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        }
+    }
+
+    fn limited(
+        case: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> (Result<(), String>, bool) {
         let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(AssertUnwindSafe(case))

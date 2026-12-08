@@ -17,8 +17,8 @@ use core_graphics::{
     geometry::{CGPoint, CGRect, CGSize},
     window::{
         copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen,
-        kCGWindowLayer, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly,
-        kCGWindowName,
+        kCGWindowLayer, kCGWindowListExcludeDesktopElements, kCGWindowListOptionAll,
+        kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowOwnerPID,
     },
 };
 use objc2::rc::autoreleasepool;
@@ -54,6 +54,8 @@ unsafe extern "C" {
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRectMakeWithDictionaryRepresentation(
         dictionary: CFDictionaryRef,
         rect: *mut CGRect,
@@ -128,8 +130,61 @@ fn regular_app_pids() -> Vec<i32> {
     })
 }
 
+fn window_info(options: u32) -> Vec<CFDictionary<CFString, CFType>> {
+    let Some(list) = copy_window_info(
+        options | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
+        return Vec::new();
+    };
+    list.get_all_values()
+        .into_iter()
+        .filter(|raw| !raw.is_null())
+        .map(|raw| unsafe { CFDictionary::wrap_under_get_rule(raw.cast()) })
+        .collect()
+}
+
+fn window_string(info: &CFDictionary<CFString, CFType>, key: CFStringRef) -> Option<String> {
+    let key = unsafe { CFString::wrap_under_get_rule(key) };
+    info.find(&key)
+        .and_then(|value| value.downcast::<CFString>())
+        .map(|text| text.to_string())
+}
+
+fn window_frame(info: &CFDictionary<CFString, CFType>) -> Option<Frame> {
+    let bounds = unsafe { CFString::wrap_under_get_rule(kCGWindowBounds) };
+    let dict = info.find(&bounds)?.downcast::<CFDictionary>()?;
+    let mut rect = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(0.0, 0.0));
+    unsafe { CGRectMakeWithDictionaryRepresentation(dict.as_concrete_TypeRef(), &raw mut rect) }
+        .then_some(Frame {
+            x: rect.origin.x.round() as i32,
+            y: rect.origin.y.round() as i32,
+            width: rect.size.width.round() as i32,
+            height: rect.size.height.round() as i32,
+        })
+}
+
+fn named_server_window(title: &str) -> Option<(i32, Frame)> {
+    let owner = unsafe { CFString::wrap_under_get_rule(kCGWindowOwnerPID) };
+    window_info(kCGWindowListOptionAll)
+        .into_iter()
+        .find_map(|info| {
+            if window_string(&info, unsafe { kCGWindowName }).as_deref() != Some(title) {
+                return None;
+            }
+            let pid = info.find(&owner)?.downcast::<CFNumber>()?.to_i32()?;
+            Some((pid, window_frame(&info)?))
+        })
+}
+
 fn find_ax_window(title: &str) -> Option<(i32, CFType)> {
-    for pid in regular_app_pids() {
+    let server = named_server_window(title);
+    let mut pids = regular_app_pids();
+    if let Some((pid, _)) = server {
+        pids.retain(|value| *value != pid);
+        pids.insert(0, pid);
+    }
+    for pid in pids {
         let app = unsafe {
             let raw = AXUIElementCreateApplication(pid);
             if raw.is_null() {
@@ -151,9 +206,41 @@ fn find_ax_window(title: &str) -> Option<(i32, CFType)> {
             if window.type_of() != unsafe { AXUIElementGetTypeID() } {
                 continue;
             }
-            if ax_string(&window, "AXTitle").as_deref() == Some(title) {
+            unsafe { AXUIElementSetMessagingTimeout(window.as_CFTypeRef(), 0.2) };
+            if ax_string(&window, "AXTitle").as_deref() == Some(title)
+                || server.is_some_and(|(owner, frame)| {
+                    owner == pid
+                        && ax_frame(&window).is_some_and(|observed| observed.near(frame, 3))
+                })
+            {
                 return Some((pid, window));
             }
+        }
+    }
+    None
+}
+
+fn ax_named_button(root: CFType, name: &str) -> Option<CFType> {
+    let mut pending = vec![root];
+    for _ in 0..300 {
+        let element = pending.pop()?;
+        if ax_string(&element, "AXRole").as_deref() == Some("AXButton")
+            && ["AXTitle", "AXDescription", "AXLabel"]
+                .into_iter()
+                .any(|key| ax_string(&element, key).as_deref() == Some(name))
+        {
+            return Some(element);
+        }
+        if let Some(children) =
+            attribute(&element, "AXChildren").and_then(|value| value.downcast::<CFArray>())
+        {
+            pending.extend(children.get_all_values().into_iter().filter_map(|raw| {
+                if raw.is_null() {
+                    return None;
+                }
+                let child = unsafe { CFType::wrap_under_get_rule(raw.cast()) };
+                (child.type_of() == unsafe { AXUIElementGetTypeID() }).then_some(child)
+            }));
         }
     }
     None
@@ -227,12 +314,16 @@ fn decode_png(path: &Path) -> Result<Image, String> {
     let rgb = match info.color_type {
         png::ColorType::Rgb => bytes.to_vec(),
         png::ColorType::Rgba => bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect(),
         png::ColorType::Grayscale => bytes.iter().flat_map(|&v| [v, v, v]).collect(),
         png::ColorType::GrayscaleAlpha => bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|pixel| [pixel[0], pixel[0], pixel[0]])
             .collect(),
         other => return Err(format!("Unsupported screenshot colour type {other:?}.")),
@@ -255,7 +346,26 @@ impl System {
                 "macOS Accessibility permission is not granted for the desktop tests.".into(),
             );
         }
+        if !unsafe { CGPreflightPostEventAccess() } {
+            return Err(
+                "macOS refused the desktop harness permission to post input events.".into(),
+            );
+        }
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            return Err(
+                "macOS Screen Recording permission is not granted for the desktop tests.".into(),
+            );
+        }
         Ok(Self)
+    }
+
+    pub fn fullscreen(&self, title: &str) -> Result<bool, String> {
+        let (_, window) =
+            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
+        attribute(&window, "AXFullScreen")
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .map(bool::from)
+            .ok_or_else(|| format!("macOS did not report fullscreen state for {title}."))
     }
 
     pub fn display_bounds(&self) -> Frame {
@@ -269,10 +379,9 @@ impl System {
     }
 
     pub fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
-        let Some((_, window)) = find_ax_window(title) else {
-            return Ok(None);
-        };
-        Ok(ax_frame(&window))
+        Ok(named_server_window(title)
+            .map(|(_, frame)| frame)
+            .or_else(|| find_ax_window(title).and_then(|(_, window)| ax_frame(&window))))
     }
 
     pub fn set_frame(&self, title: &str, target: Frame) -> Result<(), String> {
@@ -308,12 +417,14 @@ impl System {
     }
 
     pub fn shown(&self, title: &str) -> Result<bool, String> {
-        let Some(list) = copy_window_info(
+        Ok(self.visible_frame(title, 1, 1).is_some())
+    }
+
+    pub fn visible_frame(&self, title: &str, min_width: i32, min_height: i32) -> Option<Frame> {
+        let list = copy_window_info(
             kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
             kCGNullWindowID,
-        ) else {
-            return Ok(false);
-        };
+        )?;
         let (name_key, onscreen_key, alpha_key, bounds_key, layer_key) = unsafe {
             (
                 CFString::wrap_under_get_rule(kCGWindowName),
@@ -339,7 +450,7 @@ impl System {
             let onscreen = info
                 .find(&onscreen_key)
                 .and_then(|value| value.downcast::<CFBoolean>())
-                .map_or(true, bool::from);
+                .is_none_or(bool::from);
             let alpha = info
                 .find(&alpha_key)
                 .and_then(|value| value.downcast::<CFNumber>())
@@ -364,13 +475,18 @@ impl System {
                 && alpha > 0.05
                 && layer >= 0
                 && has_bounds
-                && rect.size.width > 1.0
-                && rect.size.height > 1.0
+                && rect.size.width >= f64::from(min_width)
+                && rect.size.height >= f64::from(min_height)
             {
-                return Ok(true);
+                return Some(Frame {
+                    x: rect.origin.x.round() as i32,
+                    y: rect.origin.y.round() as i32,
+                    width: rect.size.width.round() as i32,
+                    height: rect.size.height.round() as i32,
+                });
             }
         }
-        Ok(false)
+        None
     }
 
     pub fn focused(&self) -> Result<String, String> {
@@ -413,6 +529,34 @@ impl System {
             );
             !apps.is_empty() && apps.iter().all(|app| app.isHidden())
         })
+    }
+
+    pub fn press_button(&self, pid: u32, title: &str) -> Result<(), String> {
+        let pid = i32::try_from(pid).map_err(|error| error.to_string())?;
+        let root = unsafe { AXUIElementCreateApplication(pid) };
+        if root.is_null() {
+            return Err("macOS could not read the app’s accessibility tree.".into());
+        }
+        let root = unsafe { CFType::wrap_under_create_rule(root) };
+        unsafe { AXUIElementSetMessagingTimeout(root.as_CFTypeRef(), 0.2) };
+        let mut button = None;
+        wait_until(&format!("the {title} button is accessible"), || {
+            button = ax_named_button(root.clone(), title);
+            Ok(button.is_some())
+        })?;
+        let button = button.ok_or("No accessible Workspace button.")?;
+        let status = unsafe {
+            AXUIElementPerformAction(
+                button.as_CFTypeRef(),
+                CFString::new("AXPress").as_concrete_TypeRef(),
+            )
+        };
+        if status != 0 {
+            return Err(format!(
+                "macOS refused to press {title} (AXPress={status})."
+            ));
+        }
+        Ok(())
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {

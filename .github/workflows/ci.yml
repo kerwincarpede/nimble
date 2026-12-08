@@ -11,6 +11,11 @@ on:
       # Native resources include licenses and other shipped Markdown.
       - 'src/nimble/src-tauri/**/*.md'
   workflow_dispatch:
+    inputs:
+      macos_layout_negative_control:
+        description: Prove the macOS layout check rejects overlapping tiles.
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       version:
@@ -195,6 +200,7 @@ jobs:
   macos:
     name: macOS (Rust tests and build)
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: src/nimble
@@ -237,41 +243,70 @@ jobs:
             "${{ runner.temp }}/nimble-branch/nimble"
           chmod +x "${{ runner.temp }}/nimble-branch/nimble"
 
-      - name: Grant macOS runner permissions for test build
+      - name: Build the macOS harness and grant runner permissions
         if: ${{ inputs.release_id == '' }}
-        working-directory: .
+        shell: bash
         run: |
-          python3 .github/scripts/macos_tcc.py \
-            --client "$PWD/src/nimble/src-tauri/target/debug/nimble" \
+          harness="$(cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --test desktop --no-run --message-format=json | python3 -c '
+          import json, sys
+          paths = [event["executable"] for event in map(json.loads, sys.stdin)
+                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
+          if len(paths) != 1:
+              sys.exit("Expected exactly one native desktop harness executable")
+          print(paths[0])
+          ')"
+          test -x "$harness"
+          python3 ../../.github/scripts/macos_tcc.py \
+            --client "$harness" \
+            --client "$PWD/src-tauri/target/debug/nimble" \
             --client "${{ runner.temp }}/nimble-branch/nimble"
 
       - name: Run macOS regression suite
-        if: ${{ inputs.release_id == '' }}
+        if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
         run: npm run test:desktop
+
+      - name: Verify the macOS layout check catches a deliberately broken layout
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_layout_negative_control }}
+        env:
+          NIMBLE_MACOS_LAYOUT_NEGATIVE_CONTROL: '1'
+        run: |
+          if npm run test:desktop -- 'layouts and workspaces'; then
+            echo 'The layout test unexpectedly passed with overlapping tiles.' >&2
+            exit 1
+          fi
+          grep -F '**fail**: Timed out waiting until two tiles fill the width with the configured gap.' \
+            ../../.playwright-mcp/desktop-tests/report.md
 
       - name: Resolve base commit for macOS comparison
         id: base
-        if: ${{ inputs.release_id == '' }}
+        if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
         working-directory: .
         run: |
-          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
-            sha="${{ github.event.pull_request.base.sha }}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            sha="$(git cat-file commit HEAD | awk '/^parent / && !found++ {print $2}')"
           else
-            git fetch --no-tags --depth=1 origin main
-            sha="$(git rev-parse origin/main)"
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin main:refs/remotes/origin/main
+            else
+              git fetch --no-tags origin main:refs/remotes/origin/main
+            fi
+            sha="$(git merge-base HEAD origin/main)"
           fi
+          test -n "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "rust=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache macOS base build
         id: base-cache
-        if: ${{ inputs.release_id == '' }}
+        if: ${{ steps.base.outputs.sha != '' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/nimble-base
-          key: nimble-macos-base-${{ steps.base.outputs.sha }}
+          key: nimble-macos-base-${{ steps.base.outputs.sha }}-${{ steps.base.outputs.rust }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py') }}
 
       - name: Build macOS base app on cache miss
-        if: ${{ inputs.release_id == '' && steps.base-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.base.outputs.sha != '' && steps.base-cache.outputs.cache-hit != 'true' }}
         working-directory: .
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -289,21 +324,34 @@ jobs:
             npm run tauri -- build --no-bundle --target aarch64-apple-darwin
           )
           mkdir -p "${{ runner.temp }}/nimble-base"
-          cp "${{ github.workspace }}/src/nimble/src-tauri/target/aarch64-apple-darwin/release/nimble" \
-            "${{ runner.temp }}/nimble-base/nimble"
-          chmod +x "${{ runner.temp }}/nimble-base/nimble"
+          cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/nimble" "${{ runner.temp }}/nimble-base/nimble"
+          python3 .github/scripts/prepare_macos_visual_base.py "${{ runner.temp }}/nimble-base-src"
+          cargo build --locked --target aarch64-apple-darwin --features desktop-tests --bin nimble \
+            --manifest-path "${{ runner.temp }}/nimble-base-src/src/nimble/src-tauri/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/debug/nimble" "${{ runner.temp }}/nimble-base/nimble-visual"
 
-      - name: Time interleaved Workspace switches and capture comparison screenshots
-        if: ${{ inputs.release_id == '' }}
+      - name: Time interleaved Workspace switches
+        if: ${{ steps.base.outputs.sha != '' }}
         working-directory: .
         run: |
           python3 .github/scripts/macos_tcc.py \
             --client "${{ runner.temp }}/nimble-base/nimble"
+          shasum -a 256 "${{ runner.temp }}/nimble-base/nimble" "${{ runner.temp }}/nimble-branch/nimble"
           python3 .github/scripts/macos_regression.py \
             --base-bin "${{ runner.temp }}/nimble-base/nimble" \
             --branch-bin "${{ runner.temp }}/nimble-branch/nimble" \
             --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
             --output "$PWD/.playwright-mcp/desktop-tests"
+
+      - name: Capture bar, panel, zone preview and highlight on both builds
+        if: ${{ !cancelled() && inputs.release_id == '' && steps.base.outputs.sha != '' }}
+        run: |
+          python3 ../../.github/scripts/macos_tcc.py --client "${{ runner.temp }}/nimble-base/nimble-visual"
+          report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+            --capture-comparison "${{ runner.temp }}/nimble-base/nimble-visual" "$report/base"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+            --capture-comparison "$PWD/src-tauri/target/debug/nimble" "$report/branch"
 
       - name: Upload macOS regression report and screenshots
         if: ${{ !cancelled() && inputs.release_id == '' }}

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Grant macOS TCC permissions to the Nimble test build on CI runners only."""
 
+from __future__ import annotations
+
 import argparse
 import os
 import sqlite3
@@ -67,10 +69,8 @@ def render_statements(columns: list[str], clients: list[str], services=SERVICES,
     for client in clients:
         for service in services:
             sql, params = build_upsert_sql(columns, service, client, timestamp)
-            rendered = sql
-            for param in params:
-                rendered = rendered.replace("?", sql_literal(param), 1)
-            lines.append(rendered)
+            fragments = sql.split("?")
+            lines.append("".join(part + sql_literal(value) for part, value in zip(fragments, params)) + fragments[-1])
     return "\n".join(lines) + "\n"
 
 
@@ -79,7 +79,7 @@ def table_columns(db_path: Path, use_sudo: bool) -> list[str]:
         with sqlite3.connect(db_path) as conn:
             return [row[1] for row in conn.execute("PRAGMA table_info(access);")]
     result = subprocess.run(
-        ["sudo", "sqlite3", str(db_path), "PRAGMA table_info(access);"],
+        ["sudo", "-n", "/usr/bin/sqlite3", "-bail", str(db_path), "PRAGMA table_info(access);"],
         capture_output=True,
         text=True,
         check=False,
@@ -113,9 +113,15 @@ def grant_clients(
         return True
 
     columns = table_columns(db_path, use_sudo=True)
-    script = render_statements(columns, clients, services=services, now=now)
+    inserts = render_statements(columns, clients, services=services, now=now)
+    checks = [
+        "SELECT count(*) FROM access WHERE auth_value = 2 AND service = "
+        f"{sql_literal(service)} AND client = {sql_literal(client)} AND client_type = {client_type(client)};"
+        for client in clients for service in services
+    ]
+    script = "BEGIN IMMEDIATE;\n" + inserts + "COMMIT;\n" + "\n".join(checks) + "\n"
     result = subprocess.run(
-        ["sudo", "sqlite3", str(db_path)],
+        ["sudo", "-n", "/usr/bin/sqlite3", "-bail", str(db_path)],
         input=script,
         capture_output=True,
         text=True,
@@ -123,6 +129,8 @@ def grant_clients(
     )
     if result.returncode != 0:
         raise PermissionError(result.stderr.strip() or f"sqlite3 exited with {result.returncode}")
+    if result.stdout.splitlines() != ["1"] * len(checks):
+        raise PermissionError("TCC did not retain every requested grant.")
     return True
 
 

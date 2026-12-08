@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Time interleaved macOS Workspace switches and capture base-vs-branch screenshots."""
+"""Time interleaved macOS Workspace switches with two real windows."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import select
 import shutil
 import statistics
 import subprocess
@@ -197,18 +198,55 @@ def stop_nimble(proc: subprocess.Popen[str], binary: Path, home: Path) -> None:
         proc.wait(timeout=5.0)
 
 
-def switch_workspace(binary: Path, home: Path, target: str) -> float:
+def fixture_windows(visible: bool, observer: subprocess.Popen[str]) -> bool:
+    observer.stdin.write("frames\n")
+    observer.stdin.flush()
+    if not select.select([observer.stdout], [], [], 6.0)[0]:
+        raise RuntimeError("The native window observer did not answer.")
+    line = observer.stdout.readline()
+    if not line:
+        raise RuntimeError("The native window observer exited.")
+    return fixture_frames_match(json.loads(line), visible)
+
+
+def fixture_frames_match(state: dict, visible: bool) -> bool:
+    if len(state["windows"]) != 2:
+        return False
+    dx, dy, wide, high = state["display"]
+    for window in state["windows"]:
+        if window is None:
+            return False
+        x, y, width, height = window
+        if width < 1 or height < 1:
+            return False
+        if visible:
+            if not (dx <= x and dy <= y and x + width <= dx + wide and y + height <= dy + high):
+                return False
+        else:
+            overlap_width = max(0, min(x + width, dx + wide) - max(x, dx))
+            overlap_height = max(0, min(y + height, dy + high) - max(y, dy))
+            if overlap_width > 80 or overlap_height > 80:
+                return False
+    return True
+
+
+def wait_fixture_windows(visible: bool, observer: subprocess.Popen[str]) -> None:
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        if fixture_windows(visible, observer):
+            return
+        time.sleep(0.025)
+    condition = "visible" if visible else "parked"
+    raise RuntimeError(f"The two fixture windows were not {condition} after switching.")
+
+
+def switch_workspace(binary: Path, home: Path, target: str, observer: subprocess.Popen[str]) -> float:
     started = time.perf_counter()
     status = run_cli(binary, home, ["workspace-switch", target])
-    elapsed_ms = (time.perf_counter() - started) * 1000.0
     if not any(ws.get("name") == target and ws.get("focused") is True for ws in status.get("workspaces", [])):
         raise RuntimeError(f"{binary} did not switch to Workspace {target}: {status}")
-    return elapsed_ms
-
-
-def capture_screenshot(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["/usr/sbin/screencapture", "-x", "-t", "png", str(path)], check=True)
+    wait_fixture_windows(target == "1", observer)
+    return (time.perf_counter() - started) * 1000.0
 
 
 def run_comparison(
@@ -216,6 +254,7 @@ def run_comparison(
     branch_bin: Path,
     test_windows_bin: Path,
     output_dir: Path,
+    observer: subprocess.Popen[str],
     switches: int = DEFAULT_SWITCHES,
     block_size: int = DEFAULT_BLOCK_SIZE,
 ) -> TimingResult:
@@ -223,13 +262,7 @@ def run_comparison(
     with tempfile.TemporaryDirectory(prefix="nm-", dir="/tmp") as tmp:
         tmp_path = Path(tmp)
         app_bin = build_test_app_bundle(tmp_path, test_windows_bin)
-        homes = {
-            "base": tmp_path / "b",
-            "branch": tmp_path / "p",
-        }
         binaries = {"base": base_bin, "branch": branch_bin}
-        for home in homes.values():
-            write_throwaway_config(home, bar_enabled=False)
 
         windows_proc = subprocess.Popen(
             [str(app_bin), "2"],
@@ -238,33 +271,33 @@ def run_comparison(
             stderr=subprocess.DEVNULL,
             text=True,
         )
-        time.sleep(1.5)
         try:
+            wait_fixture_windows(True, observer)
             samples: dict[str, list[float]] = {"base": [], "branch": []}
-            for side, count in interleaved_schedule(switches, block_size):
+            for index, (side, count) in enumerate(interleaved_schedule(switches, block_size)):
                 binary = binaries[side]
-                home = homes[side]
+                home = tmp_path / f"h{index}"
+                write_throwaway_config(home, bar_enabled=False)
                 proc = start_nimble(binary, home)
                 try:
-                    switch_workspace(binary, home, "2")
-                    switch_workspace(binary, home, "1")
+                    deadline = time.monotonic() + 8.0
+                    while True:
+                        status = run_cli(binary, home, ["status"])
+                        if status.get("tiledWindows") == 2:
+                            break
+                        if status.get("tiledWindows", 0) > 2 or time.monotonic() >= deadline:
+                            raise RuntimeError(f"Expected exactly two managed fixture windows for {side}: {status}")
+                        time.sleep(0.05)
+                    switch_workspace(binary, home, "2", observer)
+                    switch_workspace(binary, home, "1", observer)
                     target = "2"
                     for _ in range(count):
-                        samples[side].append(switch_workspace(binary, home, target))
+                        samples[side].append(switch_workspace(binary, home, target, observer))
                         target = "1" if target == "2" else "2"
                 finally:
                     stop_nimble(proc, binary, home)
 
-            compare_dir = output_dir / "compare"
-            for side in ("base", "branch"):
-                shot_home = tmp_path / f"s-{side[0]}"
-                write_throwaway_config(shot_home, bar_enabled=True)
-                proc = start_nimble(binaries[side], shot_home)
-                try:
-                    time.sleep(1.0)
-                    capture_screenshot(compare_dir / side / "bar-and-highlight.png")
-                finally:
-                    stop_nimble(proc, binaries[side], shot_home)
+            return report_timing(samples, output_dir)
         finally:
             if windows_proc.stdin:
                 try:
@@ -279,6 +312,8 @@ def run_comparison(
                 windows_proc.kill()
                 windows_proc.wait(timeout=5.0)
 
+
+def report_timing(samples: dict[str, list[float]], output_dir: Path) -> TimingResult:
     result = evaluate_timing(samples["base"], samples["branch"])
     report = render_timing_markdown(result)
     (output_dir / "timing.md").write_text(report, encoding="utf-8")
@@ -320,14 +355,31 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform != "darwin" or not (hosted or os.environ.get("NIMBLE_MACOS_DESKTOP_VM") == "1"):
         parser.error("Run the comparison on a GitHub-hosted macOS runner or in an isolated macOS VM.")
 
-    result = run_comparison(
-        base_bin=args.base_bin,
-        branch_bin=args.branch_bin,
-        test_windows_bin=args.test_windows,
-        output_dir=args.output,
-        switches=args.switches,
-        block_size=args.block_size,
+    manifest = Path(__file__).resolve().parents[2] / "src/nimble/src-tauri/Cargo.toml"
+    observer = subprocess.Popen(
+        ["cargo", "test", "--manifest-path", str(manifest), "--features", "desktop-tests", "--test", "desktop", "--", "--observe-windows"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
+    try:
+        result = run_comparison(
+            base_bin=args.base_bin,
+            branch_bin=args.branch_bin,
+            test_windows_bin=args.test_windows,
+            output_dir=args.output,
+            observer=observer,
+            switches=args.switches,
+            block_size=args.block_size,
+        )
+    finally:
+        observer.stdin.close()
+        try:
+            observer.wait(timeout=8.0)
+        except subprocess.TimeoutExpired:
+            observer.kill()
+            observer.wait(timeout=5.0)
+        observer.stdout.close()
     return 1 if result.regressed else 0
 
 
