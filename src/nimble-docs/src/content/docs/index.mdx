@@ -65,7 +65,7 @@ layout = "accordion"
 
 `layout` is `"tiles"`, `"accordion"` or `"zones"`. The Workspace's default takes precedence over the display's default and the top-level layout in `tiling.toml`. You can also set a layout for a specific Workspace on a specific display.
 
-On macOS, press `⌥ T` to cycle through Tiles, Accordion and Zones on the current Workspace, or click it in the bar to choose a layout. To open the same picker from the keyboard, bind **Choose Workspace layout** in **Keys** or use `choose-layout` in `tiling.toml`. The separate `toggle-layout` command switches the focused group between Tiles and Accordion.
+On macOS, press `⌥ T` to cycle through Tiles, Accordion and Zones on the current Workspace, or click it in the bar to choose a layout. To open the same picker from the keyboard, bind **Choose Workspace layout** in **Keys** or use `choose-layout` in `tiling.toml`. Windows keep their zone order when you switch to Tiles or Accordion. Switching back restores their zone assignments. The separate `toggle-layout` command switches the focused group between Tiles and Accordion.
 
 When the Workspace bar is on, it briefly shows the new layout at the notch, or at the top centre of a display without one. Select the bar on the map to find **Layout changes**: turn **Show layout changes** off, choose a **Style** (**Drop**, **In the bar** or **All three**) and how long it **Stays for**. In `settings.toml`, this is `layoutNotice` under `[bar]`, with `enabled`, `style` (`"drop"`, `"bar"` or `"all"`) and `stayMs` (500 to 5000).
 
