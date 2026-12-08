@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
@@ -60,6 +61,18 @@ describe("Overlay", () => {
     expect(screen.getByText("Tap Right ⌘")).toBeInTheDocument();
     expect(screen.getByText(/Press a key, or/)).toBeInTheDocument();
     expect(screen.queryByText("Daily apps and windows")).not.toBeInTheDocument();
+  });
+
+  it("closes on an Escape pressed as soon as the menu is on the page", () => {
+    const calls = mockCommands({ leader_request: () => null });
+    function PressedAtOnce() {
+      useLayoutEffect(() => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      }, []);
+      return <Overlay leader={leaderWith("always")} platform="macos" />;
+    }
+    render(<PressedAtOnce />);
+    expect(calls).toContainEqual({ cmd: "leader_request", payload: { request: { kind: "dismiss" } } });
   });
 
   it("writes how each trigger mode is pressed", () => {
