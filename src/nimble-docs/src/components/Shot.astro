@@ -1,0 +1,15 @@
+---
+// A screenshot of Nimble that follows the page's theme. `name` is a file in src/shots without its ending.
+import type { ImageMetadata } from 'astro';
+interface Props { name: string; alt: string }
+const { name, alt } = Astro.props;
+const shots = import.meta.glob<ImageMetadata>('../shots/*.webp', { eager: true, import: 'default' });
+const themes = (['light', 'dark'] as const).map((theme) => [theme, shots[`../shots/${name}-${theme}.webp`]] as const).filter(([, image]) => image);
+const one = shots[`../shots/${name}.webp`];
+if (!one && themes.length < 2) throw new Error(`No screenshot called ${name}`);
+---
+
+<figure class:list={['nimble-shot not-content', { menu: name.startsWith('menu-') }]} style={`--w:${(one ?? themes[0][1]).width / 2}px`}>
+	{one ? <img src={one.src} width={one.width} height={one.height} alt={alt} loading="lazy" />
+		: themes.map(([theme, image]) => <img class={`only-${theme}`} src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" />)}
+</figure>

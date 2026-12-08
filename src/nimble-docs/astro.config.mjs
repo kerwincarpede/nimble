@@ -12,13 +12,25 @@ export default defineConfig({
 			title: 'Nimble',
 			description:
 				'Open the apps, folders and websites a project needs, put every window where it belongs, and reach it all from one key. For Windows, macOS and Linux.',
-			logo: { src: './src/assets/logo.svg' },
 			favicon: '/favicon.svg',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/kerwincarpede/nimble' }],
 			editLink: {
 				baseUrl: 'https://github.com/kerwincarpede/nimble/edit/main/src/nimble-docs/',
 			},
-			sidebar: ['install'],
+			customCss: ['./src/landing/kit.css', './src/styles/docs.css'],
+			components: {
+				SiteTitle: './src/components/SiteTitle.astro',
+				ThemeProvider: './src/components/ThemeProvider.astro',
+				ThemeSelect: './src/components/ThemeSelect.astro',
+			},
+			sidebar: [
+				{ label: 'Start here', items: ['get-started', 'install', 'updates'] },
+				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key'] },
+				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
+				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'workspace-bar'] },
+				{ label: 'Focus highlight', items: [{ label: 'Overview', slug: 'focus-highlight' }] },
+				{ label: 'Reference', items: ['config-files', 'privacy'] },
+			],
 		}),
 	],
 });

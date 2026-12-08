@@ -1,0 +1,41 @@
+<figure class="demo not-content">
+	<div class="seg" role="group" aria-label="Layout"><button type="button" aria-pressed="true">Tiles</button><button type="button" aria-pressed="false">Accordion</button><button type="button" aria-pressed="false">Zones</button></div>
+	<div class="room" aria-hidden="true"></div>
+</figure>
+
+<script>
+	import { $, $$, appWindow, tiles, accordion, zones, Spring, loop } from '../landing/kit.js';
+
+	const room = $('.room');
+	const wins = ['editor', 'browser', 'chat', 'notes'].map((id) => {
+		const el = appWindow(id);
+		room.append(el);
+		return { el, s: new Spring({ x: 0, y: 0, w: 300, h: 200 }, 200, 22) };
+	});
+	let mode = 0, front = 0;
+	const place = (jump = false) => {
+		const a = { x: 12, y: 12, w: room.clientWidth - 24, h: room.clientHeight - 24 };
+		const rects = [tiles(a, 4, 10), accordion(a, 4, front, a.w < 420 ? 22 : 38), zones(a, 4, 10)][mode];
+		wins.forEach((w, i) => {
+			const { z, ...to } = rects[i];
+			w.el.style.zIndex = z;
+			if (jump) w.s.jump(to); else w.s.to(to);
+		});
+	};
+	const buttons = $$('.seg button');
+	buttons.forEach((b: HTMLButtonElement, i: number) => (b.onclick = () => {
+		mode = i;
+		buttons.forEach((other: HTMLButtonElement, n: number) => other.setAttribute('aria-pressed', String(n === i)));
+		place();
+	}));
+	wins.forEach((w, i) => w.el.addEventListener('click', () => { front = i; place(); }));
+	place(true);
+	addEventListener('resize', () => place(true));
+	loop((dt: number) => wins.forEach((w) => {
+		w.s.step(dt);
+		const v = w.s.v;
+		w.el.style.transform = `translate(${v.x}px, ${v.y}px)`;
+		w.el.style.width = `${v.w}px`;
+		w.el.style.height = `${v.h}px`;
+	}));
+</script>

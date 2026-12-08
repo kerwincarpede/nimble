@@ -1,0 +1,37 @@
+---
+title: Focus highlight
+description: Mark the window you're typing in on macOS, Windows and X11.
+---
+
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">Always know which window you're typing in.</p>
+<p class="only">macOS, Windows and X11</p>
+
+<Shot name="focus" alt="Focus highlight settings, with presets and a preview" />
+
+## Turn it on
+
+Open **Workspaces → Focus highlight** and turn on **Highlight the focused window**.
+
+## Pick a preset
+
+| Preset | What you see |
+| --- | --- |
+| **Frame** | A thin line |
+| **Aura** | A soft glow past the window's edge |
+| **Spotlight** | A hairline, with other windows dimmed |
+| **Corners** | Four brackets in the Workspace's colour |
+| **Tag** | A thin line with a tab in the Workspace's colour |
+| **Flash** | A bold frame that pulses when focus moves |
+
+Change the shape, colour and effects below the presets. Your changes are kept under **Custom**.
+
+## When it shows
+
+- **Signals** turns the mark amber while a leader menu is open, and dashed while window management is paused.
+- **Full screen** hides it over a full-screen window.
+- **While moving** hides it while you drag or resize.
+- **Skip these apps** leaves apps out.
+
+Wayland doesn't let apps draw over other windows. Use your compositor's own focus border there.

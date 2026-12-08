@@ -1,0 +1,38 @@
+---
+title: Leader Cuts
+description: Open apps, folders, websites, commands and Benches with a leader key and one more key.
+---
+
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">Tap one key to open your menu, then press another to go. The app you're in keeps focus while you choose.</p>
+
+<Shot name="leader-cuts" alt="The Leader Cuts page, with a keyboard map above the Main menu" />
+
+## Add a cut
+
+1. Open **Leader Cuts** and choose a dashed key on the keyboard map.
+2. Choose what it opens: an app, folder, website, command, Bench or another menu.
+
+Drag a key to move it. Right-click it to copy, paste or delete it.
+
+## Choose how a leader opens
+
+Open a leader with a tap, a hold, a shortcut or your [Hyper key](/nimble/hyper-key/). A hold can be 100 to 1,000 milliseconds.
+
+| Computer | Keys you can tap or hold |
+| --- | --- |
+| Mac | `Tab`, `Space`, `F1` to `F19`, and the right `⌘`, `⌥` and `⌃` keys |
+| Windows, Linux (X11) | `Tab`, `Space`, `F1` to `F24`, the right modifier keys, `Menu`, `Insert`, `Pause` and `Scroll Lock` |
+| Linux (Wayland) | Use a shortcut. Your desktop asks you to approve it. |
+
+Choose **Add leader** for another key with its own menu.
+
+## Open or hide an app
+
+A cut brings an app's window forward. If the app has no open window, the cut opens it.
+
+- **macOS:** while Nimble manages windows, the cut switches to the window's Workspace first.
+- **Windows and X11:** the cut brings forward the window you used last, switching virtual desktop if needed. Cuts with a folder open the app too, as do cuts with arguments on Windows.
+
+Turn on **Hide apps already in front** in **Settings → Leader menu** to use the same cut to put an app away. On a Mac it hides the app if its window is visible and focused. On Windows and X11 it minimises the app's windows, and pressing it again brings them back.

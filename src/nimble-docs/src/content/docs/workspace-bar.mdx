@@ -1,0 +1,38 @@
+---
+title: Workspace bar
+description: Switch Workspaces and check your Mac from the top of each display.
+---
+
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">Your Workspaces sit at the top of each display, with your Mac's readings beside them.</p>
+<p class="only">macOS only</p>
+
+<Shot name="panel-cpu" alt="The Workspace bar with the CPU panel open" />
+
+## Turn it on
+
+Select the bar on the **Workspaces** map and turn on **Show Workspace bar**. To hide the macOS menu bar behind it, follow the steps under **Hide the macOS menu bar**.
+
+## What it shows
+
+Click a reading to open it.
+
+| Reading | What's inside |
+| --- | --- |
+| **CPU** | Every core, and the apps keeping them busy |
+| **Memory** | What's using it, and how much is left |
+| **Battery** | Time left, the last 12 hours and battery health |
+| **Volume** | The volume, and where sound plays |
+| **Clock** | The date, week numbers and a calendar |
+| **AI usage** | What you have left on Claude, Codex, Copilot and Antigravity |
+
+Click the current Workspace to choose its [layout](/nimble/layouts/).
+
+## AI usage
+
+It's off until you turn it on and add a provider. Nimble uses the sign-in you already have on this Mac, and checks only while the reading is visible. See [Privacy](/nimble/privacy/) for what it contacts.
+
+## Layout changes
+
+When a layout changes, the bar briefly shows the new one at the notch, or at the top centre of a display without one. Under **Layout changes**, turn **Show layout changes** off, pick a **Style** (**Drop**, **In the bar** or **All three**) or change how long it **Stays for**.

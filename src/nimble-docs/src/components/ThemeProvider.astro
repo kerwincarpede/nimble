@@ -1,0 +1,8 @@
+{/* Dark until you choose otherwise. Inlined so the page never flashes the wrong theme. */}
+<script is:inline>
+	(() => {
+		let theme;
+		try { theme = localStorage.getItem('starlight-theme'); } catch {}
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>
