@@ -71,6 +71,11 @@ pub fn dropzone_state(label: String) -> ZoneState {
         })
 }
 
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn current_states() -> Vec<ZoneState> {
+    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::sync::{Mutex, OnceLock};

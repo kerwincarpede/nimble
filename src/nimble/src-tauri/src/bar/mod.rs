@@ -272,6 +272,23 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
     Err("This window has no Workspace bar.".into())
 }
 
+#[cfg(all(feature = "desktop-tests", target_os = "macos"))]
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    macos::probe_panels(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "macos"))]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+    let label = macos::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    macos::open_detail(app, &label, id, false)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "macos"))]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let label = macos::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    macos::close_detail_command(app, &label)
+}
+
 #[tauri::command]
 pub(crate) async fn bar_wing_update(
     window: WebviewWindow,

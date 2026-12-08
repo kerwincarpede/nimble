@@ -1,0 +1,559 @@
+use std::{ffi::c_void, fs, io::BufReader, path::Path, process::Command, ptr, time::Duration};
+
+use core_foundation::{
+    array::CFArray,
+    base::{CFType, CFTypeID, CFTypeRef, TCFType},
+    boolean::CFBoolean,
+    dictionary::{CFDictionary, CFDictionaryRef},
+    number::CFNumber,
+    string::{CFString, CFStringRef},
+};
+use core_graphics::{
+    display::CGDisplay,
+    event::{
+        CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGKeyCode, CGMouseButton, KeyCode,
+    },
+    event_source::{CGEventSource, CGEventSourceStateID},
+    geometry::{CGPoint, CGRect, CGSize},
+    window::{
+        copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen,
+        kCGWindowLayer, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly,
+        kCGWindowName,
+    },
+};
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
+    NSWorkspace,
+};
+use objc2_foundation::NSString;
+
+use crate::session::{Frame, Image, wait_until};
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+    fn AXUIElementGetTypeID() -> CFTypeID;
+    fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+    fn AXUIElementCopyAttributeValue(
+        element: CFTypeRef,
+        attribute: CFStringRef,
+        value: *mut CFTypeRef,
+    ) -> i32;
+    fn AXUIElementSetAttributeValue(
+        element: CFTypeRef,
+        attribute: CFStringRef,
+        value: CFTypeRef,
+    ) -> i32;
+    fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
+    fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
+    fn AXValueGetTypeID() -> CFTypeID;
+    fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGRectMakeWithDictionaryRepresentation(
+        dictionary: CFDictionaryRef,
+        rect: *mut CGRect,
+    ) -> bool;
+}
+
+const POSITION: u32 = 1;
+const SIZE: u32 = 2;
+const LEFT_COMMAND_FLAG: u64 = 0x08;
+const RIGHT_CONTROL_FLAG: u64 = 0x2000;
+const NON_COALESCED_FLAG: u64 = 0x100;
+
+pub struct System;
+
+fn attribute(element: &CFType, name: &str) -> Option<CFType> {
+    let key = CFString::new(name);
+    let mut value = ptr::null();
+    let status = unsafe {
+        AXUIElementCopyAttributeValue(
+            element.as_CFTypeRef(),
+            key.as_concrete_TypeRef(),
+            &raw mut value,
+        )
+    };
+    if status == 0 && !value.is_null() {
+        Some(unsafe { CFType::wrap_under_create_rule(value) })
+    } else {
+        None
+    }
+}
+
+fn ax_string(element: &CFType, name: &str) -> Option<String> {
+    attribute(element, name)?
+        .downcast::<CFString>()
+        .map(|text| text.to_string())
+}
+
+fn ax_frame(element: &CFType) -> Option<Frame> {
+    let position = attribute(element, "AXPosition")?;
+    let size = attribute(element, "AXSize")?;
+    if position.type_of() != unsafe { AXValueGetTypeID() }
+        || size.type_of() != unsafe { AXValueGetTypeID() }
+    {
+        return None;
+    }
+    let mut point = CGPoint::new(0.0, 0.0);
+    let mut extent = CGSize::new(0.0, 0.0);
+    let ok = unsafe {
+        AXValueGetValue(position.as_CFTypeRef(), POSITION, (&raw mut point).cast())
+            && AXValueGetValue(size.as_CFTypeRef(), SIZE, (&raw mut extent).cast())
+    };
+    ok.then_some(Frame {
+        x: point.x.round() as i32,
+        y: point.y.round() as i32,
+        width: extent.width.round() as i32,
+        height: extent.height.round() as i32,
+    })
+}
+
+fn regular_app_pids() -> Vec<i32> {
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|app| {
+                !app.isTerminated()
+                    && app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                    && app.processIdentifier() > 0
+            })
+            .map(|app| app.processIdentifier())
+            .collect()
+    })
+}
+
+fn find_ax_window(title: &str) -> Option<(i32, CFType)> {
+    for pid in regular_app_pids() {
+        let app = unsafe {
+            let raw = AXUIElementCreateApplication(pid);
+            if raw.is_null() {
+                continue;
+            }
+            let element = CFType::wrap_under_create_rule(raw);
+            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.2);
+            element
+        };
+        let Some(windows) = attribute(&app, "AXWindows").and_then(|v| v.downcast::<CFArray>())
+        else {
+            continue;
+        };
+        for raw in windows.get_all_values() {
+            if raw.is_null() {
+                continue;
+            }
+            let window = unsafe { CFType::wrap_under_get_rule(raw) };
+            if window.type_of() != unsafe { AXUIElementGetTypeID() } {
+                continue;
+            }
+            if ax_string(&window, "AXTitle").as_deref() == Some(title) {
+                return Some((pid, window));
+            }
+        }
+    }
+    None
+}
+
+fn key_code(key: &str) -> Result<CGKeyCode, String> {
+    Ok(match key {
+        "F8" => KeyCode::F8,
+        "F9" => KeyCode::F9,
+        "F10" => KeyCode::F10,
+        "Escape" => KeyCode::ESCAPE,
+        "A" | "a" => KeyCode::ANSI_A,
+        "K" | "k" => KeyCode::ANSI_K,
+        "L" | "l" => KeyCode::ANSI_L,
+        "S" | "s" => KeyCode::ANSI_S,
+        _ => return Err(format!("The macOS desktop tests cannot press {key}.")),
+    })
+}
+
+fn event_source() -> Result<CGEventSource, String> {
+    CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
+        .map_err(|()| "macOS could not create a CGEventSource.".into())
+}
+
+fn post_key(code: CGKeyCode, down: bool, flags: CGEventFlags) -> Result<(), String> {
+    let source = event_source()?;
+    let event = CGEvent::new_keyboard_event(source, code, down)
+        .map_err(|()| "macOS could not create a keyboard event.".to_owned())?;
+    event.set_flags(flags);
+    event.post(CGEventTapLocation::HID);
+    Ok(())
+}
+
+fn post_flags(code: CGKeyCode, flags: CGEventFlags) -> Result<(), String> {
+    let source = event_source()?;
+    let event = CGEvent::new_keyboard_event(source, code, true)
+        .map_err(|()| "macOS could not create a modifier event.".to_owned())?;
+    event.set_type(CGEventType::FlagsChanged);
+    event.set_flags(flags);
+    event.post(CGEventTapLocation::HID);
+    Ok(())
+}
+
+fn post_mouse(kind: CGEventType, x: i32, y: i32, flags: CGEventFlags) -> Result<(), String> {
+    let source = event_source()?;
+    let event = CGEvent::new_mouse_event(
+        source,
+        kind,
+        CGPoint::new(f64::from(x), f64::from(y)),
+        CGMouseButton::Left,
+    )
+    .map_err(|()| "macOS could not create a mouse event.".to_owned())?;
+    event.set_flags(flags);
+    event.post(CGEventTapLocation::HID);
+    Ok(())
+}
+
+fn decode_png(path: &Path) -> Result<Image, String> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::STRIP_16 | png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| "Screenshot PNG size overflowed.".to_owned())?;
+    let mut data = vec![0u8; size];
+    let info = reader
+        .next_frame(&mut data)
+        .map_err(|error| error.to_string())?;
+    let bytes = &data[..info.buffer_size()];
+    let rgb = match info.color_type {
+        png::ColorType::Rgb => bytes.to_vec(),
+        png::ColorType::Rgba => bytes
+            .chunks_exact(4)
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect(),
+        png::ColorType::Grayscale => bytes.iter().flat_map(|&v| [v, v, v]).collect(),
+        png::ColorType::GrayscaleAlpha => bytes
+            .chunks_exact(2)
+            .flat_map(|pixel| [pixel[0], pixel[0], pixel[0]])
+            .collect(),
+        other => return Err(format!("Unsupported screenshot colour type {other:?}.")),
+    };
+    let display = CGDisplay::main();
+    let logical_width = display.bounds().size.width.round().max(1.0) as u32;
+    let scale = (info.width / logical_width).max(1);
+    Ok(Image {
+        width: info.width,
+        height: info.height,
+        scale,
+        rgb,
+    })
+}
+
+impl System {
+    pub fn open() -> Result<Self, String> {
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err(
+                "macOS Accessibility permission is not granted for the desktop tests.".into(),
+            );
+        }
+        Ok(Self)
+    }
+
+    pub fn display_bounds(&self) -> Frame {
+        let bounds = CGDisplay::main().bounds();
+        Frame {
+            x: bounds.origin.x.round() as i32,
+            y: bounds.origin.y.round() as i32,
+            width: bounds.size.width.round() as i32,
+            height: bounds.size.height.round() as i32,
+        }
+    }
+
+    pub fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
+        let Some((_, window)) = find_ax_window(title) else {
+            return Ok(None);
+        };
+        Ok(ax_frame(&window))
+    }
+
+    pub fn set_frame(&self, title: &str, target: Frame) -> Result<(), String> {
+        let (_, window) =
+            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
+        let point = CGPoint::new(f64::from(target.x), f64::from(target.y));
+        let size = CGSize::new(f64::from(target.width), f64::from(target.height));
+        unsafe {
+            let pos = AXValueCreate(POSITION, (&raw const point).cast());
+            let ext = AXValueCreate(SIZE, (&raw const size).cast());
+            if pos.is_null() || ext.is_null() {
+                return Err("macOS could not allocate AXValue for window frame.".into());
+            }
+            let pos = CFType::wrap_under_create_rule(pos);
+            let ext = CFType::wrap_under_create_rule(ext);
+            let moved = AXUIElementSetAttributeValue(
+                window.as_CFTypeRef(),
+                CFString::new("AXPosition").as_concrete_TypeRef(),
+                pos.as_CFTypeRef(),
+            );
+            let sized = AXUIElementSetAttributeValue(
+                window.as_CFTypeRef(),
+                CFString::new("AXSize").as_concrete_TypeRef(),
+                ext.as_CFTypeRef(),
+            );
+            if moved != 0 || sized != 0 {
+                return Err(format!(
+                    "macOS refused to move or resize {title} (AXPosition={moved}, AXSize={sized})."
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn shown(&self, title: &str) -> Result<bool, String> {
+        let Some(list) = copy_window_info(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+            kCGNullWindowID,
+        ) else {
+            return Ok(false);
+        };
+        let (name_key, onscreen_key, alpha_key, bounds_key, layer_key) = unsafe {
+            (
+                CFString::wrap_under_get_rule(kCGWindowName),
+                CFString::wrap_under_get_rule(kCGWindowIsOnscreen),
+                CFString::wrap_under_get_rule(kCGWindowAlpha),
+                CFString::wrap_under_get_rule(kCGWindowBounds),
+                CFString::wrap_under_get_rule(kCGWindowLayer),
+            )
+        };
+        for raw in list.get_all_values() {
+            if raw.is_null() {
+                continue;
+            }
+            let info: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(raw.cast()) };
+            let name = info
+                .find(&name_key)
+                .and_then(|value| value.downcast::<CFString>())
+                .map(|text| text.to_string());
+            if name.as_deref() != Some(title) {
+                continue;
+            }
+            let onscreen = info
+                .find(&onscreen_key)
+                .and_then(|value| value.downcast::<CFBoolean>())
+                .map_or(true, bool::from);
+            let alpha = info
+                .find(&alpha_key)
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| value.to_f64())
+                .unwrap_or(1.0);
+            let layer = info
+                .find(&layer_key)
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| value.to_i64())
+                .unwrap_or(0);
+            let mut rect = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(0.0, 0.0));
+            let has_bounds = info
+                .find(&bounds_key)
+                .and_then(|value| value.downcast::<CFDictionary>())
+                .is_some_and(|dict| unsafe {
+                    CGRectMakeWithDictionaryRepresentation(
+                        dict.as_concrete_TypeRef(),
+                        &raw mut rect,
+                    )
+                });
+            if onscreen
+                && alpha > 0.05
+                && layer >= 0
+                && has_bounds
+                && rect.size.width > 1.0
+                && rect.size.height > 1.0
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn focused(&self) -> Result<String, String> {
+        let pid = autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        });
+        let Some(pid) = pid else {
+            return Ok(String::new());
+        };
+        let app = unsafe {
+            let raw = AXUIElementCreateApplication(pid);
+            if raw.is_null() {
+                return Ok(String::new());
+            }
+            let element = CFType::wrap_under_create_rule(raw);
+            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.2);
+            element
+        };
+        let Some(window) = attribute(&app, "AXFocusedWindow") else {
+            return Ok(String::new());
+        };
+        Ok(ax_string(&window, "AXTitle").unwrap_or_default())
+    }
+
+    pub fn frontmost_bundle_id(&self) -> Option<String> {
+        autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .and_then(|app| app.bundleIdentifier())
+                .map(|id| id.to_string())
+        })
+    }
+
+    pub fn is_app_hidden(&self, bundle_id: &str) -> bool {
+        autoreleasepool(|_| {
+            let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+                &NSString::from_str(bundle_id),
+            );
+            !apps.is_empty() && apps.iter().all(|app| app.isHidden())
+        })
+    }
+
+    pub fn focus(&self, title: &str) -> Result<(), String> {
+        let (pid, window) =
+            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
+        autoreleasepool(|_| {
+            if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+                let _ = app.unhide();
+                #[allow(deprecated)]
+                let _ = app
+                    .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+            }
+        });
+        unsafe {
+            AXUIElementSetAttributeValue(
+                window.as_CFTypeRef(),
+                CFString::new("AXMain").as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            );
+            AXUIElementPerformAction(
+                window.as_CFTypeRef(),
+                CFString::new("AXRaise").as_concrete_TypeRef(),
+            );
+        }
+        wait_until(&format!("{title} has focus"), || {
+            Ok(self.focused()? == title)
+        })
+    }
+
+    pub fn tap(&self, key: &str) -> Result<(), String> {
+        let code = key_code(key)?;
+        post_key(code, true, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(35));
+        post_key(code, false, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(35));
+        Ok(())
+    }
+
+    pub fn hold(&self, key: &str, duration: Duration) -> Result<(), String> {
+        let code = key_code(key)?;
+        post_key(code, true, CGEventFlags::empty())?;
+        std::thread::sleep(duration);
+        Ok(())
+    }
+
+    pub fn release(&self, key: &str) -> Result<(), String> {
+        let code = key_code(key)?;
+        post_key(code, false, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(35));
+        Ok(())
+    }
+
+    pub fn shortcut(&self, key: &str, flags: CGEventFlags) -> Result<(), String> {
+        let code = key_code(key)?;
+        post_key(code, true, flags)?;
+        std::thread::sleep(Duration::from_millis(35));
+        post_key(code, false, flags)?;
+        std::thread::sleep(Duration::from_millis(35));
+        Ok(())
+    }
+
+    pub fn hyper_chord(&self, key: &str) -> Result<(), String> {
+        let code = key_code(key)?;
+        let rctrl = CGEventFlags::from_bits_retain(
+            CGEventFlags::CGEventFlagControl.bits() | RIGHT_CONTROL_FLAG | NON_COALESCED_FLAG,
+        );
+        post_flags(KeyCode::RIGHT_CONTROL, rctrl)?;
+        std::thread::sleep(Duration::from_millis(40));
+        post_key(code, true, rctrl)?;
+        std::thread::sleep(Duration::from_millis(40));
+        post_key(code, false, rctrl)?;
+        std::thread::sleep(Duration::from_millis(40));
+        post_flags(KeyCode::RIGHT_CONTROL, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(40));
+        Ok(())
+    }
+
+    pub fn drag(
+        &self,
+        from: (i32, i32),
+        to: (i32, i32),
+        command_held: bool,
+        mut on_hover: impl FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let flags = if command_held {
+            CGEventFlags::from_bits_retain(
+                CGEventFlags::CGEventFlagCommand.bits() | LEFT_COMMAND_FLAG | NON_COALESCED_FLAG,
+            )
+        } else {
+            CGEventFlags::empty()
+        };
+        post_mouse(
+            CGEventType::MouseMoved,
+            from.0,
+            from.1,
+            CGEventFlags::empty(),
+        )?;
+        std::thread::sleep(Duration::from_millis(40));
+        if command_held {
+            post_flags(KeyCode::COMMAND, flags)?;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        post_mouse(CGEventType::LeftMouseDown, from.0, from.1, flags)?;
+        std::thread::sleep(Duration::from_millis(60));
+        let steps = 14;
+        for step in 1..=steps {
+            let x = from.0 + (to.0 - from.0) * step / steps;
+            let y = from.1 + (to.1 - from.1) * step / steps;
+            post_mouse(CGEventType::LeftMouseDragged, x, y, flags)?;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        std::thread::sleep(Duration::from_millis(220));
+        let hover_result = on_hover();
+        post_mouse(CGEventType::LeftMouseUp, to.0, to.1, flags)?;
+        std::thread::sleep(Duration::from_millis(40));
+        if command_held {
+            post_flags(KeyCode::COMMAND, CGEventFlags::empty())?;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        hover_result
+    }
+
+    pub fn capture(&self) -> Result<Image, String> {
+        let temp = tempfile::Builder::new()
+            .prefix("nimble-macos-shot-")
+            .suffix(".png")
+            .tempfile()
+            .map_err(|error| error.to_string())?;
+        self.capture_to(temp.path())?;
+        decode_png(temp.path())
+    }
+
+    pub fn capture_to(&self, path: &Path) -> Result<(), String> {
+        let status = Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-t", "png"])
+            .arg(path)
+            .status()
+            .map_err(|error| format!("Could not run screencapture. {error}"))?;
+        if !status.success() {
+            return Err(format!("screencapture exited with {status}."));
+        }
+        Ok(())
+    }
+}

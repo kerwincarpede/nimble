@@ -3,8 +3,8 @@ use std::io::BufRead;
 use tao::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget},
+    window::{Fullscreen, Window, WindowBuilder},
 };
 
 const WIDTH: f64 = 400.0;
@@ -12,20 +12,55 @@ const HEIGHT: f64 = 280.0;
 const COLUMNS: usize = 2;
 
 enum Command {
+    Open,
+    Close(usize),
     Minimise(usize),
     Restore(usize),
+    Fullscreen(usize, bool),
     Quit,
 }
 
 fn parse(line: &str) -> Option<Command> {
-    let (verb, number) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-    let index = number.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    let mut parts = line.split_whitespace();
+    let verb = parts.next()?;
+    let mut number = || {
+        parts
+            .next()
+            .and_then(|value| value.parse::<usize>().ok())
+            .and_then(|value| value.checked_sub(1))
+    };
     match verb {
-        "minimise" => index.map(Command::Minimise),
-        "restore" => index.map(Command::Restore),
+        "open" => Some(Command::Open),
+        "close" => number().map(Command::Close),
+        "minimise" => number().map(Command::Minimise),
+        "restore" => number().map(Command::Restore),
+        "fullscreen" => {
+            let index = number()?;
+            let on = match parts.next()? {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            };
+            Some(Command::Fullscreen(index, on))
+        }
         "quit" => Some(Command::Quit),
         _ => None,
     }
+}
+
+fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
+    let column = (index % COLUMNS) as f64;
+    let row = (index / COLUMNS) as f64;
+    WindowBuilder::new()
+        .with_title(format!("{prefix} {}", index + 1))
+        .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
+        .with_position(LogicalPosition::new(
+            40.0 + column * (WIDTH + 60.0),
+            40.0 + row * (HEIGHT + 60.0),
+        ))
+        .with_background_color((70, 110, 160, 255))
+        .build(target)
+        .expect("a test window")
 }
 
 fn main() {
@@ -37,22 +72,13 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let prefix = std::env::var("NIMBLE_TEST_WINDOW_PREFIX")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "Test window".into());
     let events = EventLoopBuilder::<Command>::with_user_event().build();
-    let windows: Vec<_> = (0..count)
-        .map(|index| {
-            let column = (index % COLUMNS) as f64;
-            let row = (index / COLUMNS) as f64;
-            WindowBuilder::new()
-                .with_title(format!("Test window {}", index + 1))
-                .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-                .with_position(LogicalPosition::new(
-                    40.0 + column * (WIDTH + 60.0),
-                    40.0 + row * (HEIGHT + 60.0),
-                ))
-                .with_background_color((70, 110, 160, 255))
-                .build(&events)
-                .expect("a test window")
-        })
+    let mut windows: Vec<Option<Window>> = (0..count)
+        .map(|index| Some(build_window(&events, &prefix, index)))
         .collect();
 
     let proxy = events.create_proxy();
@@ -62,30 +88,56 @@ fn main() {
                 Some(command) => {
                     let _ = proxy.send_event(command);
                 }
-                None => eprintln!("Use minimise <number>, restore <number> or quit."),
+                None => eprintln!(
+                    "Use open, close <n>, minimise <n>, restore <n>, fullscreen <n> on|off or quit."
+                ),
             }
         }
         let _ = proxy.send_event(Command::Quit);
     });
 
-    events.run(move |event, _, flow| {
+    events.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(Command::Open) => {
+                let index = windows.len();
+                windows.push(Some(build_window(target, &prefix, index)));
+            }
+            Event::UserEvent(Command::Close(index)) => {
+                if let Some(slot) = windows.get_mut(index) {
+                    slot.take();
+                }
+            }
             Event::UserEvent(Command::Minimise(index)) => {
-                if let Some(window) = windows.get(index) {
+                if let Some(Some(window)) = windows.get(index) {
                     window.set_minimized(true);
                 }
             }
             Event::UserEvent(Command::Restore(index)) => {
-                if let Some(window) = windows.get(index) {
+                if let Some(Some(window)) = windows.get(index) {
                     window.set_minimized(false);
                 }
             }
-            Event::UserEvent(Command::Quit)
-            | Event::WindowEvent {
+            Event::UserEvent(Command::Fullscreen(index, on)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+                }
+            }
+            Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,
+            Event::WindowEvent {
+                window_id,
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *flow = ControlFlow::Exit,
+            } => {
+                for slot in &mut windows {
+                    if slot.as_ref().is_some_and(|window| window.id() == window_id) {
+                        slot.take();
+                    }
+                }
+                if windows.iter().all(Option::is_none) {
+                    *flow = ControlFlow::Exit;
+                }
+            }
             _ => {}
         }
     });

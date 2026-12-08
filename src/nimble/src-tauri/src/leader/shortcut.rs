@@ -161,7 +161,13 @@ mod macos_secure {
     const EVENT_NOT_HANDLED_ERR: i32 = -9874;
     const SHIFT_KEY_MASK: u32 = 0x0200;
     const CONTROL_KEY_MASK: u32 = 0x1000;
+    const COMBINED_SESSION_STATE: i32 = 0;
     const HID_SYSTEM_STATE: i32 = 1;
+    const MODIFIER_STATE: i32 = if cfg!(feature = "simulated-keys") {
+        COMBINED_SESSION_STATE
+    } else {
+        HID_SYSTEM_STATE
+    };
     const RIGHT_CONTROL_FLAG: u64 = 0x2000;
 
     #[repr(C)]
@@ -275,7 +281,7 @@ mod macos_secure {
         }
         let right_ctrl_in_secure = unsafe {
             IsSecureEventInputEnabled()
-                && (CGEventSourceFlagsState(HID_SYSTEM_STATE) & RIGHT_CONTROL_FLAG) != 0
+                && (CGEventSourceFlagsState(MODIFIER_STATE) & RIGHT_CONTROL_FLAG) != 0
         };
         if !right_ctrl_in_secure {
             return EVENT_NOT_HANDLED_ERR;

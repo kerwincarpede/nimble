@@ -203,6 +203,7 @@ impl System {
         Ok(Image {
             width: width as u32,
             height: height as u32,
+            scale: 1,
             rgb: pixels
                 .iter()
                 .flat_map(|[blue, green, red, _]| [*red, *green, *blue])

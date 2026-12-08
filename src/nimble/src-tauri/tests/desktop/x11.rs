@@ -227,6 +227,7 @@ impl System {
         Ok(Image {
             width: u32::from(size.width),
             height: u32::from(size.height),
+            scale: 1,
             rgb: pixels
                 .iter()
                 .flat_map(|[blue, green, red, _]| [*red, *green, *blue])

@@ -1,0 +1,66 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import macos_tcc
+
+
+class MacosTccTests(unittest.TestCase):
+    def test_client_type_distinguishes_bundle_ids_and_paths(self):
+        self.assertEqual(macos_tcc.client_type("com.kerwincarpede.nimble.test"), 0)
+        self.assertEqual(macos_tcc.client_type("/tmp/nimble"), 1)
+
+    def test_grants_all_services_against_sqlite_tcc_schema(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db_path = Path(folder) / "TCC.db"
+            with sqlite3.connect(db_path) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE access (
+                        service TEXT NOT NULL,
+                        client TEXT NOT NULL,
+                        client_type INTEGER NOT NULL,
+                        auth_value INTEGER NOT NULL,
+                        auth_reason INTEGER NOT NULL,
+                        auth_version INTEGER NOT NULL,
+                        csreq BLOB,
+                        policy_id INTEGER,
+                        indirect_object_identifier_type INTEGER,
+                        indirect_object_identifier TEXT DEFAULT 'UNUSED',
+                        indirect_object_code_identity BLOB,
+                        flags INTEGER,
+                        last_modified INTEGER NOT NULL,
+                        PRIMARY KEY (service, client, client_type, indirect_object_identifier)
+                    );
+                    """
+                )
+            macos_tcc.grant_clients(
+                ["com.kerwincarpede.nimble.test", "/tmp/bin/nimble"],
+                db_path=db_path,
+                use_sudo=False,
+                now=1700000000,
+            )
+            with sqlite3.connect(db_path) as conn:
+                rows = conn.execute(
+                    "SELECT service, client, client_type, auth_value FROM access ORDER BY client, service"
+                ).fetchall()
+            self.assertEqual(len(rows), 2 * len(macos_tcc.SERVICES))
+            self.assertIn(
+                ("kTCCServiceAccessibility", "com.kerwincarpede.nimble.test", 0, 2),
+                rows,
+            )
+            self.assertIn(
+                ("kTCCServiceListenEvent", "/tmp/bin/nimble", 1, 2),
+                rows,
+            )
+
+    def test_refuses_to_run_outside_ci_without_explicit_flag(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(macos_tcc.main([]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

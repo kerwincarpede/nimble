@@ -42,9 +42,61 @@ mod probe {
     }
 
     fn answer(app: &AppHandle, line: &str) -> Result<Value, String> {
+        let value: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        if let Some(kind) = value.get("probe").and_then(Value::as_str) {
+            return answer_probe(app, kind, &value);
+        }
         let request: WorkspaceRequest =
-            serde_json::from_str(line).map_err(|error| error.to_string())?;
+            serde_json::from_value(value).map_err(|error| error.to_string())?;
         tauri::async_runtime::block_on(workspace_request(app.clone(), request))
+    }
+
+    fn answer_probe(app: &AppHandle, kind: &str, value: &Value) -> Result<Value, String> {
+        match kind {
+            "systemReading" => serde_json::to_value(crate::bar::system::probe_reading(app))
+                .map_err(|error| error.to_string()),
+            "deviceReading" => serde_json::to_value(crate::bar::device::probe_reading(app))
+                .map_err(|error| error.to_string()),
+            "dropzoneState" => serde_json::to_value(crate::dropzone::current_states())
+                .map_err(|error| error.to_string()),
+            "leaderRequest" => {
+                let request: crate::leader::LeaderRequest =
+                    serde_json::from_value(value.get("request").cloned().unwrap_or(Value::Null))
+                        .map_err(|error| error.to_string())?;
+                tauri::async_runtime::block_on(crate::leader::leader_request(app.clone(), request))
+            }
+            #[cfg(target_os = "macos")]
+            "barState" => Ok(crate::bar::probe_state(app)),
+            #[cfg(target_os = "macos")]
+            "barOpenPanel" => {
+                let panel: crate::bar::panels::PanelId =
+                    serde_json::from_value(value.get("panel").cloned().unwrap_or(Value::Null))
+                        .map_err(|error| error.to_string())?;
+                crate::bar::probe_open_panel(app, panel)?;
+                Ok(json!(true))
+            }
+            #[cfg(target_os = "macos")]
+            "barClosePanel" => {
+                crate::bar::probe_close_panel(app)?;
+                Ok(json!(true))
+            }
+            #[cfg(target_os = "macos")]
+            "barSetLayout" => {
+                let workspace = value
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing workspace name.")?;
+                let layout: Option<crate::tiling::tree::Mode> = match value.get("layout") {
+                    Some(Value::Null) | None => None,
+                    Some(raw) => {
+                        Some(serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?)
+                    }
+                };
+                crate::manager::set_bar_workspace_layout(workspace, layout)?;
+                Ok(json!(true))
+            }
+            _ => Err(format!("Unknown desktop probe request: {kind}.")),
+        }
     }
 
     fn say(reply: &Value) {
