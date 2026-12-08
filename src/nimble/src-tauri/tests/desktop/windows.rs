@@ -2,13 +2,13 @@ use std::{ffi::c_void, mem::size_of, time::Duration};
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
-                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
-                CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
-                ReleaseDC, SRCCOPY, SelectObject,
+                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen,
+                CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+                GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
             },
         },
         System::Com::{
@@ -19,16 +19,16 @@ use windows::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
-                VIRTUAL_KEY, VK_A, VK_B, VK_D, VK_ESCAPE, VK_F4, VK_F9, VK_F10, VK_LCONTROL,
-                VK_LEFT, VK_LWIN, VK_RIGHT, VK_S,
+                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
+                MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D,
+                VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW,
+                AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
                 GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
-                IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetForegroundWindow,
-                WM_CLOSE,
+                IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
+                SetForegroundWindow, WM_CLOSE,
             },
         },
     },
@@ -174,17 +174,45 @@ impl System {
         })
     }
 
-    pub fn tap(&self, key: &str) -> Result<(), String> {
-        let key = key_code(key)?;
-        key_event(key, true)?;
-        key_event(key, false)
+    pub fn client_point(&self, title: &str, x: i32, y: i32) -> Result<(i32, i32), String> {
+        let mut point = POINT { x, y };
+        if !unsafe { ClientToScreen(self.require(title)?, &mut point) }.as_bool() {
+            return Err("Windows could not locate the client point.".into());
+        }
+        Ok((point.x, point.y))
+    }
+
+    pub fn client_fraction(&self, title: &str, x: f64, y: f64) -> Result<(i32, i32), String> {
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(self.require(title)?, &mut rect) }.map_err(text)?;
+        self.client_point(
+            title,
+            (x * f64::from(rect.right)) as i32,
+            (y * f64::from(rect.bottom)) as i32,
+        )
+    }
+
+    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        unsafe { SetCursorPos(x, y) }.map_err(text)?;
+        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+            send(INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dwFlags: flags,
+                        ..MOUSEINPUT::default()
+                    },
+                },
+            })?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        Ok(())
     }
 
     pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {
-        let leader = key_code(leader)?;
-        key_event(leader, true)?;
+        self.key(leader, true)?;
         let result = self.tap(cut);
-        result.and(key_event(leader, false))
+        result.and(self.key(leader, false))
     }
 
     pub fn close(&self, title: &str) -> Result<(), String> {
@@ -218,6 +246,41 @@ impl System {
 
     pub fn is_on_current_desktop(&self, title: &str) -> Result<bool, String> {
         DesktopManager::open()?.contains(self.require(title)?)
+    }
+
+    pub fn close_focused(&self) -> Result<(), String> {
+        unsafe { PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+            .map_err(text)
+    }
+
+    pub fn tap(&self, key: &str) -> Result<(), String> {
+        self.key(key, true)?;
+        self.key(key, false)
+    }
+
+    pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
+        let key = VIRTUAL_KEY(match key {
+            "F2" => 0x71,
+            "F8" => 0x77,
+            "F9" => 0x78,
+            "F10" => 0x79,
+            "Escape" => 0x1b,
+            "Backspace" => 0x08,
+            "Tab" => 0x09,
+            "Alt" => 0xa4,
+            "Control" => 0xa2,
+            "Numpad1" => 0x61,
+            letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => u16::from(letter.as_bytes()[0]),
+            _ => return Err(format!("The desktop tests cannot press {key}.")),
+        });
+        let flags = if down {
+            KEYBD_EVENT_FLAGS::default()
+        } else {
+            KEYEVENTF_KEYUP
+        };
+        send(keyboard(key, flags))?;
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(())
     }
 
     pub fn capture(&self) -> Result<Image, String> {
@@ -282,29 +345,6 @@ impl System {
                 .collect(),
         })
     }
-}
-
-fn key_code(key: &str) -> Result<VIRTUAL_KEY, String> {
-    Ok(match key {
-        "Escape" => VK_ESCAPE,
-        "F9" => VK_F9,
-        "F10" => VK_F10,
-        "A" => VK_A,
-        "B" => VK_B,
-        "S" => VK_S,
-        _ => return Err(format!("The desktop tests cannot press {key}.")),
-    })
-}
-
-fn key_event(key: VIRTUAL_KEY, pressed: bool) -> Result<(), String> {
-    let flags = if pressed {
-        KEYBD_EVENT_FLAGS::default()
-    } else {
-        KEYEVENTF_KEYUP
-    };
-    send(keyboard(key, flags))?;
-    std::thread::sleep(Duration::from_millis(30));
-    Ok(())
 }
 
 fn desktop_shortcut(key: VIRTUAL_KEY) -> Result<(), String> {

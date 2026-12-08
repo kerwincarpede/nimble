@@ -7,12 +7,12 @@ mod late;
 #[cfg(test)]
 mod late_tests;
 mod layout;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) use layout::leader::LeaderAppWindows;
 #[cfg(target_os = "linux")]
 pub(crate) use layout::leader::remember_leader_window;
 #[cfg(target_os = "windows")]
 pub(crate) use layout::leader::remember_windows_foreground;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) use layout::leader::{LeaderAppWindows, leader_front_window};
 pub(crate) use layout::{Rect as DisplayWorkArea, same_display_areas};
 #[cfg(target_os = "macos")]
 pub(crate) use layout::{display_uuid, screen_number};
@@ -1037,6 +1037,7 @@ pub async fn run_saved(
     app: &AppHandle,
     profile_id: &str,
     mode: SavedMode,
+    claim: impl Future<Output = Result<(), String>>,
     started: impl FnOnce() + Send + 'static,
     finished: impl FnOnce(Option<String>) + Send + 'static,
 ) -> Result<Value, String> {
@@ -1049,6 +1050,7 @@ pub async fn run_saved(
     })
     .await?;
     ensure_folder(&app.state::<RuntimeState>().store(), &folder)?;
+    claim.await?;
     let hooks = Hooks {
         started: Box::new(started),
         finished: Box::new(finished),
@@ -1086,6 +1088,7 @@ fn resolve_bench_action(
 pub async fn run_bench(
     app: &AppHandle,
     action: BenchAction,
+    claim: impl Future<Output = Result<(), String>>,
     started: impl FnOnce() + Send + 'static,
     finished: impl FnOnce(Option<String>) + Send + 'static,
 ) -> Result<Value, String> {
@@ -1100,6 +1103,7 @@ pub async fn run_bench(
     })
     .await?;
     ensure_folder(&app.state::<RuntimeState>().store(), &folder)?;
+    claim.await?;
     let hooks = Hooks {
         started: Box::new(started),
         finished: Box::new(finished),
@@ -1140,6 +1144,66 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
             Ok(())
         }
         _ => Err(format!("Unknown bench command: {command}")),
+    }
+}
+
+/// How long a running app gets to open a new window before its last one is raised.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const CUT_REUSE: Duration = Duration::from_millis(1500);
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const CUT_START: Duration = Duration::from_secs(20);
+
+/// The windows an app has before a cut opens it.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn cut_windows(app: &AppHandle, target: &AppId) -> Vec<usize> {
+    let Ok(desktop) = layout::Desktop::open(app) else {
+        return Vec::new();
+    };
+    desktop
+        .windows(target)
+        .unwrap_or_default()
+        .iter()
+        .map(|window| desktop.cut_key(&window.handle))
+        .collect()
+}
+
+/// Brings the app a cut opened to the front, unless the user moves on first.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn focus_cut_app(
+    app: &AppHandle,
+    target: &AppId,
+    mut foreground: usize,
+    before: &[usize],
+) {
+    let Ok(desktop) = layout::Desktop::open(app) else {
+        return;
+    };
+    let started = std::time::Instant::now();
+    let mut reused = before.is_empty();
+    while started.elapsed() < CUT_START {
+        let windows = desktop.recent_windows(target).unwrap_or_default();
+        if desktop
+            .foreground()
+            .is_some_and(|window| window != foreground)
+        {
+            return;
+        }
+        if let Some(window) = windows
+            .iter()
+            .find(|window| !before.contains(&desktop.cut_key(&window.handle)))
+        {
+            let _ = desktop.focus(&window.handle, target);
+            return;
+        }
+        if !reused && started.elapsed() >= CUT_REUSE {
+            reused = true;
+            if let Some(window) = windows.first() {
+                let _ = desktop.focus(&window.handle, target);
+                std::thread::sleep(layout::POLL);
+                foreground = desktop.foreground().unwrap_or(foreground);
+            }
+        }
+        std::thread::sleep(layout::POLL);
     }
 }
 

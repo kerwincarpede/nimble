@@ -103,6 +103,32 @@ impl Desktop {
         Ok(Self { conn, root, atoms })
     }
 
+    pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
+        Some(self.conn.get_input_focus().ok()?.reply().ok()?.focus as usize)
+    }
+
+    pub(in crate::workspace) fn cut_key(&self, handle: &(u32, String)) -> usize {
+        handle.0 as usize
+    }
+
+    pub(in crate::workspace) fn recent_windows(
+        &self,
+        app: &AppId,
+    ) -> Result<Vec<Window<(u32, String)>>, String> {
+        let order = self
+            .values(
+                self.root,
+                self.atoms._NET_CLIENT_LIST_STACKING,
+                AtomEnum::WINDOW,
+            )
+            .unwrap_or_default();
+        let mut windows = self.windows(app)?;
+        windows.sort_by_key(|window| {
+            std::cmp::Reverse(order.iter().position(|listed| *listed == window.handle.0))
+        });
+        Ok(windows)
+    }
+
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
         let supported = self.values(self.root, self.atoms._NET_SUPPORTED, AtomEnum::ATOM)?;
         let required = [
@@ -563,29 +589,6 @@ impl Desktop {
             String::from_utf8_lossy(&name).into_owned()
         }
     }
-}
-
-pub(super) fn front_leader_window() -> u64 {
-    fn active() -> Option<u32> {
-        if super::wayland() || !Desktop::has_local_display() {
-            return None;
-        }
-        let (conn, screen) = RustConnection::connect(None).ok()?;
-        let root = conn.setup().roots[screen].root;
-        let atom = conn
-            .intern_atom(true, b"_NET_ACTIVE_WINDOW")
-            .ok()?
-            .reply()
-            .ok()?
-            .atom;
-        conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 1)
-            .ok()?
-            .reply()
-            .ok()?
-            .value32()?
-            .next()
-    }
-    u64::from(active().unwrap_or_default())
 }
 
 fn xywh(values: &[u32]) -> Option<Rect> {

@@ -128,6 +128,7 @@ pub(crate) struct Isolation {
     journal: Journal,
     load_error: Option<String>,
     parked: BTreeMap<WindowId, Entry>,
+    revealed: Option<WindowId>,
     topology: Option<Topology>,
     pending: bool,
     declined: Option<String>,
@@ -368,11 +369,16 @@ fn in_corner(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> boo
             }))
 }
 
-pub(super) fn hidden(frame: Rect, topology: &Topology) -> bool {
+pub(crate) fn hidden(frame: Rect, topology: &Topology) -> bool {
     offscreen(frame, topology)
         || topology
             .iter()
             .any(|&display| in_corner(frame, display, topology))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn hidden_everywhere(frame: Rect, topology: Option<&Topology>) -> bool {
+    topology.is_none_or(|topology| hidden(frame, topology))
 }
 
 fn parking_display(
@@ -617,7 +623,9 @@ impl Isolation {
         }
         let mut entries = self
             .parked
-            .values()
+            .iter()
+            .filter(|(id, _)| self.revealed != Some(**id))
+            .map(|(_, entry)| entry)
             .filter(|entry| {
                 entry
                     .identity
@@ -664,6 +672,49 @@ impl Isolation {
             self.require_recovery();
         }
         result
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn reveal_early(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        id: WindowId,
+        observed: Option<&Topology>,
+    ) -> bool {
+        let Some(entry) = self.parked.get(&id) else {
+            return false;
+        };
+        if self.pending
+            || self.declined.is_some()
+            || hidden_everywhere(entry.activation, observed)
+            || desktop.isolation_topology().ok().as_ref() != observed
+        {
+            return false;
+        }
+        self.revealed = Some(id);
+        let _ = desktop.place(&[Move {
+            id,
+            frame: entry.activation,
+        }]);
+        true
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn finish_reveal(&mut self) {
+        if self
+            .revealed
+            .take()
+            .is_some_and(|id| self.parked.contains_key(&id))
+        {
+            self.require_recovery();
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn parked_app(&self, id: WindowId) -> Option<&str> {
+        self.parked
+            .get(&id)
+            .map(|entry| entry.identity.bundle_id.as_str())
     }
 
     pub(crate) fn parked_frame(&self, id: WindowId) -> Option<Rect> {
@@ -808,15 +859,16 @@ impl Isolation {
                 continue;
             }
             if let Some((_, before)) = desktop.resolve_isolation(&entry.identity)? {
-                if parks && !hidden(before, &topology) {
+                if !parks || hidden(before, &topology) {
+                    changes.push(Transition {
+                        identity: entry.identity.clone(),
+                        before,
+                        after: entry.activation,
+                        visibility: Visibility::restore_for(hiding),
+                    });
+                } else if self.revealed != Some(id) {
                     return Err("A parked window no longer has its parked frame.".into());
                 }
-                changes.push(Transition {
-                    identity: entry.identity.clone(),
-                    before,
-                    after: entry.activation,
-                    visibility: Visibility::restore_for(hiding),
-                });
             }
             next.remove(&id);
         }
@@ -1033,6 +1085,7 @@ impl Isolation {
         }
         self.journal = committed;
         self.parked = next;
+        self.revealed = None;
         self.skipped.extend(skipped);
         self.topology = Some(topology);
         Ok(())

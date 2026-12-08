@@ -2520,6 +2520,7 @@ dependencies = [
  "futures-util",
  "gethostname",
  "gio",
+ "gtk",
  "libc",
  "notify-debouncer-mini",
  "objc2",

@@ -59,14 +59,28 @@ mod probe {
                 .map_err(|error| error.to_string()),
             "dropzoneState" => serde_json::to_value(crate::dropzone::current_states())
                 .map_err(|error| error.to_string()),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderMenuView" => leader_menu_view(app),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderCapture" => Ok(crate::leader::capture_state(app)),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderReady" => Ok(crate::leader::ready(app).into()),
+            #[cfg(target_os = "windows")]
+            "leaderSessionLock" => {
+                crate::leader::simulate_session_lock(app)?;
+                Ok(Value::Null)
+            }
+            #[cfg(target_os = "windows")]
+            "leaderCaptureUnavailable" => {
+                crate::leader::simulate_capture_unavailable(app);
+                Ok(Value::Null)
+            }
             "leaderRequest" => {
                 let request: crate::leader::LeaderRequest =
                     serde_json::from_value(value.get("request").cloned().unwrap_or(Value::Null))
                         .map_err(|error| error.to_string())?;
                 tauri::async_runtime::block_on(crate::leader::leader_request(app.clone(), request))
             }
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            "leaderPageReady" => Ok(json!(crate::leader::page_ready(app))),
             #[cfg(target_os = "macos")]
             "barState" => Ok(crate::bar::probe_state(app)),
             #[cfg(target_os = "macos")]
@@ -99,6 +113,40 @@ mod probe {
             }
             _ => Err(format!("Unknown desktop probe request: {kind}.")),
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn leader_menu_view(app: &AppHandle) -> Result<Value, String> {
+        let overlay = app
+            .get_webview_window(crate::leader::OVERLAY)
+            .ok_or("No leader window.")?;
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        overlay
+            .eval_with_callback(
+                r#"(() => ({
+                label: document.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
+                status: document.querySelector('[role="status"]')?.textContent,
+                size: [innerWidth, innerHeight],
+                scale: devicePixelRatio,
+                path: [...document.querySelectorAll(".ov-crumbs b")].map(name => name.textContent),
+                buttons: [...document.querySelectorAll('[role="dialog"] button')].map(button => {
+                    const rect = button.getBoundingClientRect();
+                    return {
+                        label: button.querySelector("span")?.textContent,
+                        x: (rect.left + rect.width / 2) / innerWidth,
+                        y: (rect.top + rect.height / 2) / innerHeight,
+                    };
+                }),
+            }))()"#,
+                move |result| {
+                    let _ = send.try_send(result);
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        let result = receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
     fn say(reply: &Value) {

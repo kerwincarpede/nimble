@@ -33,14 +33,18 @@ pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub const HOLD_LEADER_KEY: &str = "F10";
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-pub const OTHER_APP: &str = "Other test app";
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-pub const LAUNCHED_APP: &str = "Test app opened by Leader Cut";
+pub const HELD_CUT_KEY: &str = "F8";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const BENCH: &str = "desktop-tests";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const DISABLED_BENCH: &str = "disabled-bench";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const OPENED_FOLDER: &str = "nimble-desktop-folder";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const OTHER_WINDOW: &str = "Other window 1";
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const LAUNCHED_WINDOW: &str = "Launched window 1";
 
 static OPEN: Mutex<Vec<(&str, Child)>> = Mutex::new(Vec::new());
 static HOMES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -112,6 +116,11 @@ pub fn wait_within(
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub fn opened_folder() -> PathBuf {
+    std::env::temp_dir().join(OPENED_FOLDER)
 }
 
 fn test_app_path() -> PathBuf {
@@ -240,43 +249,82 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
             "[highlight]\nenabled = true\ncolor = \"#ff0000\"\nwidth = {HIGHLIGHT_WIDTH}\nplacement = \"outside\"\n"
         ),
     )?;
-    let mut targets = json!({ "windows": { "type": "unavailable" }, "macos": { "type": "unavailable" }, "linux": { "type": "unavailable" } });
-    targets[std::env::consts::OS] = json!({ "type": "app", "app": test_app_id() });
-    let app_cut = json!({ "type": "action", "action": {
-        "label": "Test app", "targets": targets,
-    }});
-    let cut_with_arguments = json!({ "type": "action", "action": {
-        "label": "Test app with arguments", "targets": {
-            "windows": { "type": "app", "app": test_app_id(), "args": ["2"] },
-            "macos": { "type": "unavailable" }, "linux": { "type": "unavailable" },
-        },
-    }});
-    let mut keys = json!({ "a": app_cut });
-    if cfg!(target_os = "windows") {
-        keys["b"] = cut_with_arguments;
+    #[cfg(target_os = "windows")]
+    let app = format!(
+        "{{ kind = \"exe\", path = '{}' }}",
+        test_app_path().display()
+    );
+    #[cfg(target_os = "linux")]
+    let app = format!("{{ kind = \"desktopId\", id = \"{TEST_APP}\" }}");
+    let targets = ["windows", "macos", "linux"]
+        .map(|platform| {
+            if platform == std::env::consts::OS {
+                format!("{platform} = {{ type = \"app\", app = {app} }}")
+            } else {
+                format!("{platform} = {{ type = \"unavailable\" }}")
+            }
+        })
+        .join(", ");
+    // A cut with arguments or a folder opens the app even when it has a window.
+    let new_window = |count: usize| {
+        targets.replace(
+            &format!("app = {app}"),
+            &if cfg!(target_os = "windows") {
+                format!("app = {app}, args = [\"{count}\"]")
+            } else {
+                format!("app = {app}, folder = '{}'", home.display())
+            },
+        )
+    };
+    let one_window = new_window(1);
+    let folder_targets = ["windows", "macos", "linux"]
+        .map(|platform| {
+            format!(
+                "{platform} = {{ type = \"folder\", path = '{}' }}",
+                opened_folder().display()
+            )
+        })
+        .join(", ");
+    let mut leaders = String::new();
+    for (id, name, key, mode) in [
+        ("main", "Tap menu", LEADER_KEY, "tap"),
+        ("hold", "Hold menu", "F10", "hold"),
+        ("shortcut", "Shortcut menu", "Control+Alt+K", "shortcut"),
+    ] {
+        leaders.push_str(&format!(r#"
+[leaders.{id}]
+name = "{name}"
+helpMode = "always"
+trigger = {{ key = "{key}", mode = "{mode}", holdMs = 200 }}
+
+[leaders.{id}.menus]
+p = "More choices"
+"p F2" = "Named key"
+
+[leaders.{id}.keys]
+d = {{ type = "workspace", label = "Broken Bench", profileId = "{DISABLED_BENCH}", mode = "switch" }}
+f = {{ type = "action", action = {{ label = "Open folder", targets = {{ {folder_targets} }} }} }}
+w = {{ type = "workspace", label = "Switch Bench", profileId = "{BENCH}", mode = "switch" }}
+o = {{ type = "action", action = {{ label = "Launch app", targets = {{ {targets} }} }} }}
+n = {{ type = "action", action = {{ label = "New window", targets = {{ {one_window} }} }} }}
+"p F2 Numpad1" = {{ type = "workspace", label = "Restore Test Bench", profileId = "{BENCH}", mode = "restore" }}
+s = {{ type = "workspace", label = "Test Bench", profileId = "{BENCH}", mode = "restore" }}
+"#));
     }
-    // "held" comes first, so a lost F9 activation shows the wrong menu.
-    let leaders = json!({
-        "leaders": {
-            "held": {
-                "name": "Held", "helpMode": "never",
-                "trigger": { "key": HOLD_LEADER_KEY, "mode": "hold", "holdMs": 600 },
-                "keys": keys,
-            },
-            "main": {
-                "name": "Main", "helpMode": "always",
-                "trigger": { "key": LEADER_KEY, "mode": "tap" },
-                "keys": {
-                    "a": app_cut,
-                    "s": { "type": "workspace", "label": "Test Bench", "profileId": BENCH, "mode": "restore" },
-                },
-            },
-        },
-    });
-    fs::write(
-        folder.join("leaders.toml"),
-        toml::to_string(&leaders).map_err(std::io::Error::other)?,
-    )?;
+    leaders.push_str(&format!(
+        r#"
+[leaders.toggle]
+name = "Held cuts"
+helpMode = "never"
+trigger = {{ key = "{HELD_CUT_KEY}", mode = "hold", holdMs = 600 }}
+
+[leaders.toggle.keys]
+a = {{ type = "action", action = {{ label = "Test app", targets = {{ {targets} }} }} }}
+b = {{ type = "action", action = {{ label = "Two windows", targets = {{ {} }} }} }}
+"#,
+        new_window(2)
+    ));
+    fs::write(folder.join("leaders.toml"), leaders)?;
     #[cfg(target_os = "windows")]
     for folder in ["Roaming", "Local"] {
         fs::create_dir_all(home.join("AppData").join(folder))?;
@@ -287,8 +335,9 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
         fs::create_dir_all(&entries)?;
         fs::write(
             entries.join(format!("{TEST_APP}.desktop")),
+            // GLib adds a cut's folder to the end, where the test app ignores it.
             format!(
-                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\"\n",
+                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\" 1\n",
                 test_app_path().display()
             ),
         )?;
@@ -363,12 +412,33 @@ pub fn close_everything() -> (Result<(), String>, Vec<String>) {
 
 pub struct TestWindows {
     pid: u32,
+    #[cfg(target_os = "macos")]
     _output: ChildStdout,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    output: BufReader<ChildStdout>,
 }
 
 impl TestWindows {
     pub fn tell(&self, command: &str) -> Result<(), String> {
         tell(self.pid, command)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn field(&mut self, number: usize) -> Result<Value, String> {
+        self.tell(&format!("field {number}"))?;
+        let mut line = String::new();
+        loop {
+            match self.output.read_line(&mut line) {
+                Ok(0) => return Err("The test app closed before reporting its field.".into()),
+                Err(error) => return Err(error.to_string()),
+                Ok(_) => {
+                    if let Some(field) = line.strip_prefix("field ") {
+                        return serde_json::from_str(field).map_err(|error| error.to_string());
+                    }
+                }
+            }
+            line.clear();
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -495,8 +565,10 @@ impl Nimble {
         let home = new_home()?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
-        command.env(test_build::PROBE_VAR, "1");
-        command.env("NIMBLE_TEST_WINDOW_PREFIX", LAUNCHED_APP);
+        command
+            .env(test_build::PROBE_VAR, "1")
+            .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")
+            .env("NIMBLE_TEST_WINDOW_SECONDS", "5");
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
@@ -538,38 +610,25 @@ impl Nimble {
         }
         Ok(TestWindows {
             pid,
+            #[cfg(target_os = "macos")]
             _output: output,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            output: BufReader::new(output),
         })
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub fn open_other_app(&self, system: &System) -> Result<TestWindows, String> {
-        #[cfg(target_os = "windows")]
-        let mut command = {
-            let binary = self.home.join("other-test-app.exe");
-            fs::copy(test_app_path(), &binary).map_err(|error| error.to_string())?;
-            Command::new(binary)
-        };
-        #[cfg(target_os = "linux")]
-        let mut command = {
-            let mut command = Command::new("sh");
-            command
-                .args(["-c", "GIO_LAUNCHED_DESKTOP_FILE_PID=$$ exec \"$0\" 1"])
-                .arg(test_app_path())
-                .env(
-                    "GIO_LAUNCHED_DESKTOP_FILE",
-                    self.home.join("applications/other-test-app.desktop"),
-                );
-            command
-        };
-        command.env("NIMBLE_TEST_WINDOW_PREFIX", OTHER_APP);
+    pub fn open_other_app(&self, system: &System) -> Result<(), String> {
+        let program = self
+            .home
+            .join(format!("other-app{}", std::env::consts::EXE_SUFFIX));
+        fs::copy(test_app_path(), &program).map_err(|error| error.to_string())?;
+        let mut command = Command::new(program);
         isolate(&mut command, &self.home);
-        let (pid, output) = start("The other test app", command)?;
-        let title = format!("{OTHER_APP} 1");
-        wait_until("the other test app opens", || system.shown(&title))?;
-        Ok(TestWindows {
-            pid,
-            _output: output,
+        command.env("NIMBLE_TEST_WINDOW_PREFIX", "Other window");
+        start("The other app", command)?;
+        wait_until("the other app is open", || {
+            system.frame(OTHER_WINDOW).map(|frame| frame.is_some())
         })
     }
 
@@ -660,6 +719,13 @@ impl Nimble {
                 "rect": { "x": x, "y": 0, "width": 50, "height": height },
             })
         };
+        let mut disabled = json!({
+            "id": DISABLED_BENCH,
+            "name": "Disabled",
+            "items": [{ "id": "off", "label": "Off" }],
+            "disabledItems": ["off"],
+        });
+        disabled["items"][0]["targets"] = targets.clone();
         let bench = json!({
             "id": BENCH,
             "name": "Desktop tests",
@@ -671,7 +737,7 @@ impl Nimble {
             }],
         });
         let mut saved = self.request_with_revision(
-            json!({ "kind": "save", "config": { "profiles": [bench] } }),
+            json!({ "kind": "save", "config": { "profiles": [bench, disabled] } }),
             STALE_SAVE,
         )?;
         let half = area.width / 2;

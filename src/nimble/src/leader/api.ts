@@ -13,10 +13,9 @@ export type LeaderRequest =
   | ({ kind: "setHyper" } & HyperConfig)
   | { kind: "menuSettings" }
   | { kind: "setMenuSettings"; settings: MenuSettings }
-  | { kind: "run"; leaderId: string; keys: string[]; revision?: string }
+  | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number }
   | { kind: "open"; leaderId: string }
-  | { kind: "dismiss" }
-  | { kind: "ready" }
+  | { kind: "dismiss"; capture?: number }
   | { kind: "reveal" }
   | { kind: "activate" };
 
@@ -32,7 +31,6 @@ export interface LeaderResults {
   run: RunOutcome | WorkspaceActivation;
   open: null;
   dismiss: null;
-  ready: null;
   reveal: null;
   activate: null;
 }
@@ -42,6 +40,8 @@ export const ACTIVATE_EVENT = "leader://activate";
 export const TRIGGER_STATUS_EVENT = "leader://trigger-status";
 
 export const MENU_SETTINGS_EVENT = "leader://menu-settings";
+
+export const NATIVE_INPUT_EVENT = "leader://native-input";
 
 export const ERROR_EVENT = "leader://error";
 

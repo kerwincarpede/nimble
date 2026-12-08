@@ -41,13 +41,31 @@ export interface LoadedConfig {
   config: LeaderConfig;
   revision: string;
   recoveredFrom: string | null;
+  activation?: Activation;
+  keys?: NativeMenuEvent[];
+}
+
+export interface NativeMenuEvent {
+  capture: number;
+  seq?: number;
+  input: NativeMenuInput;
 }
 
 export interface Activation {
   leader: Leader;
   revision: string;
   path: string[];
+  capture?: number;
 }
+
+export interface NativeMenuError {
+  message: string;
+  capture: number | null;
+}
+
+export type NativeMenuInput =
+  | { kind: "key"; key: string }
+  | { kind: "pointer"; down: boolean; x: number; y: number };
 
 export type PortalStatus = { state: "notUsed" } | { state: "pending" } | { state: "bound" } | { state: "unavailable"; reason: string };
 

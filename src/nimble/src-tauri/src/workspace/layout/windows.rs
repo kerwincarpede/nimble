@@ -36,7 +36,6 @@ use windows::{
             DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             SetThreadDpiAwarenessContext,
         },
-        UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput},
         UI::Shell::{
             IVirtualDesktopManager,
             PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
@@ -75,18 +74,6 @@ const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
 // switching to it.
 const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
 
-// Windows lets the app behind the last input change the window in front. The
-// keyboard hook swallows a held cut's keys, so Nimble never receives them. An
-// empty mouse event gives Nimble that right without moving the pointer.
-fn claim_last_input() {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        ..INPUT::default()
-    };
-    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
-    std::thread::sleep(Duration::from_millis(10));
-}
-
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
 impl Desktop {
@@ -99,6 +86,23 @@ impl Desktop {
             );
         }
         Ok(Self(previous))
+    }
+
+    pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
+        let window = unsafe { GetForegroundWindow() };
+        (!window.is_invalid()).then_some(window.0 as usize)
+    }
+
+    pub(in crate::workspace) fn cut_key(&self, handle: &(HWND, u32, String)) -> usize {
+        handle.0.0 as usize
+    }
+
+    /// The app's windows from most to least recently used, which is how Windows lists them.
+    pub(in crate::workspace) fn recent_windows(
+        &self,
+        app: &AppId,
+    ) -> Result<Vec<Window<(HWND, u32, String)>>, String> {
+        self.windows(app)
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
@@ -272,7 +276,9 @@ impl Desktop {
             }
             if requesting && !in_front {
                 leader_hwnd(selected)?;
-                claim_last_input();
+                crate::foreground::claim();
+                // Windows handles the claim on another thread.
+                std::thread::sleep(Duration::from_millis(10));
                 let _ = unsafe { SetForegroundWindow(target) };
                 if !switch_tried && started.elapsed() >= FOCUS_REQUESTS / 3 {
                     switch_tried = true;
@@ -543,9 +549,10 @@ impl WindowAccess for Desktop {
 
     fn focus(&self, (window, pid, title): &Self::Handle, app: &AppId) -> Result<(), String> {
         verify_window(*window, *pid, app, title)?;
-        unsafe {
-            let _ = SetForegroundWindow(*window);
+        if unsafe { IsIconic(*window) }.as_bool() {
+            let _ = unsafe { ShowWindowAsync(*window, SW_RESTORE) };
         }
+        crate::foreground::activate(*window);
         Ok(())
     }
 }

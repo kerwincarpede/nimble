@@ -8,6 +8,8 @@ On macOS, the **Zones** layout fills numbered areas in order and keeps each area
 
 On macOS, click the current Workspace in the bar to choose **Tiles**, **Accordion** or **Zones**. Hold `⌘` while dragging a window to see the zones on the display under the pointer. Dropping on the highlighted zone switches that Workspace to **Zones** and leaves it there until you change its layout. Press `⌥ T` to cycle through Tiles, Accordion and Zones. Windows keep their zone order when you switch to Tiles or Accordion. Switching back restores their zone assignments. In Zones, the directional move keys place the window in an empty zone or swap it with the front window in the next zone. Change the drag modifier in **Layout and spacing** or the shortcut in **Keys**.
 
+On macOS, choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+
 
 ## Install
 
@@ -30,6 +32,8 @@ Installed copies check for updates at startup and every six hours, and ask befor
 On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys or add other actions to the same keyboard. The gear beside it changes or turns off the Workspace key.
 
 On Windows and X11, a Leader Cut brings an app's last used window forward or opens the app if it has no window. With **Hide apps already in front** on, pressing the cut while the app is in front minimises its windows. Press it again to restore them.
+
+Leader menus on macOS, Windows and X11 keep your current app focused while you make a choice. On Windows and X11, press `Esc`, click outside the menu, or use a desktop shortcut such as `Alt+Tab` to close it. The menu takes focus when native capture is unavailable, including when an administrator window is active on Windows. On X11, the menu closes after 30 seconds without keyboard or pointer activity.
 
 ## Development
 

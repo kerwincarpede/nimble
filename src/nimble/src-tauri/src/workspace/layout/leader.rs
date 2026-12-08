@@ -49,14 +49,6 @@ pub(crate) fn remember_windows_foreground(window: windows::Win32::Foundation::HW
     remember_leader_window(super::windows::leader_window_id(window));
 }
 
-pub(crate) fn leader_front_window() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    let front = super::x11::front_leader_window();
-    #[cfg(target_os = "windows")]
-    let front = super::windows::front_leader_window();
-    (front != 0).then_some(front)
-}
-
 #[derive(Default)]
 pub(crate) struct LeaderAppWindows {
     hidden: HashMap<String, HiddenApp>,
@@ -180,7 +172,6 @@ impl LeaderAppWindows {
         &mut self,
         handle: &AppHandle,
         app: &AppId,
-        previous_front: Option<u64>,
         hide: bool,
     ) -> Result<bool, String> {
         #[cfg(target_os = "linux")]
@@ -188,7 +179,7 @@ impl LeaderAppWindows {
             return Ok(false);
         }
         let desktop = Desktop::open(handle)?;
-        let front = previous_front.or_else(|| desktop.leader_front());
+        let front = desktop.leader_front();
         let windows = desktop.leader_windows(app)?;
         let key = super::super::apps::identity_key(app);
         let hidden = self.hidden.remove(&key);

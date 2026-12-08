@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod desktop;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
@@ -65,6 +67,8 @@ struct Rules {
 pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    desktop_menu: Arc<desktop::DesktopMenu>,
     #[cfg(target_os = "macos")]
     macos_waker: Arc<Mutex<Option<macos::RunLoopWaker>>>,
     #[cfg(target_os = "linux")]
@@ -91,6 +95,11 @@ struct X11Status {
 #[cfg(target_os = "windows")]
 #[derive(Default)]
 struct WindowsApplied {
+    menu_ready: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "desktop-tests")]
+    simulated_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "desktop-tests")]
+    session_window: std::sync::atomic::AtomicUsize,
     version: Mutex<u64>,
     changed: std::sync::Condvar,
 }
@@ -238,13 +247,147 @@ impl NativeInput {
         Ok(())
     }
 
+    /// Opens the menu with its capture, or with `None` when it has to take focus.
+    /// X11 opens it later, on the main thread, once the keyboard is free.
+    pub(super) fn capture_menu<R: tauri::Runtime>(
+        &self,
+        overlay: &tauri::WebviewWindow<R>,
+        open: impl FnOnce(Option<u64>) + Send + 'static,
+    ) {
+        #[cfg(target_os = "linux")]
+        if session() == Session::X11
+            && self.capability().available
+            && let Some(window) = x11::menu_window(overlay)
+        {
+            x11::capture_menu(self, overlay.app_handle().clone(), window, open);
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        let capture = self
+            .capability()
+            .available
+            .then(|| windows::capture_menu(self, overlay))
+            .flatten();
+        #[cfg(not(target_os = "windows"))]
+        let (_, capture) = (overlay, None);
+        open(capture);
+    }
+
+    /// A captured menu swallows every key, so a shortcut that arrives while one is
+    /// open or waiting is an auto-repeat. Some virtual displays repeat a held key by
+    /// releasing it, which makes X11 report its shortcut again.
+    pub(super) fn repeats_shortcut(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.desktop_menu
+                .current()
+                .is_some_and(|menu| menu.capture != desktop::Capture::Closing)
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// Whether the keys of the saved leaders are captured by now.
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows"),
+        feature = "desktop-tests"
+    ))]
+    pub(super) fn ready(&self) -> bool {
+        let version = {
+            let rules = lock(&self.rules);
+            if rules.bindings.is_empty() {
+                return false;
+            }
+            rules.version
+        };
+        #[cfg(target_os = "linux")]
+        let applied = lock(&self.x11_applied.status).version;
+        #[cfg(target_os = "windows")]
+        let applied = *lock(&self.windows_applied.version);
+        self.capability().available && applied >= version
+    }
+
+    pub(super) fn capture_active(&self, id: u64) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.current().is_some_and(|menu| {
+                menu.id == id && matches!(menu.capture, desktop::Capture::Active { .. })
+            })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = id;
+            false
+        }
+    }
+
+    #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+    pub(crate) fn simulate_session_lock(&self) -> Result<(), String> {
+        windows::simulate_session_lock(self)
+    }
+
+    #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
+    pub(super) fn simulate_capture_unavailable(&self) {
+        windows::simulate_capture_unavailable(self);
+    }
+
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows"),
+        feature = "desktop-tests"
+    ))]
+    pub(super) fn capture_state(&self) -> serde_json::Value {
+        serde_json::json!(self.desktop_menu.current().map(|menu| format!("{menu:?}")))
+    }
+
+    pub(super) fn close_capture(&self, id: u64) -> Option<usize> {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.close(id)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
+    pub(super) fn has_desktop_menu(&self) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.desktop_menu.current().is_some()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        false
+    }
+
     pub(super) fn menu(&self, open: bool) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if !open {
+            self.desktop_menu.clear();
+        }
         {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
             rules.cancelled += 1;
         }
         self.wake_native();
+    }
+
+    /// Drops a menu that is still waiting for the keyboard. An open one stays.
+    pub(super) fn drop_waiting_menu(&self) {
+        #[cfg(target_os = "linux")]
+        if self
+            .desktop_menu
+            .current()
+            .is_some_and(|menu| menu.capture == desktop::Capture::Pending)
+        {
+            self.menu(false);
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn request_menu(&self) {
+        self.desktop_menu.request(1, Box::new(|_| {}));
     }
 
     pub(super) fn open_held_menu(&self) {
@@ -262,11 +405,22 @@ struct Driver {
     activate: Arc<dyn Fn(Vec<String>, u64, bool) + Send + Sync>,
     choose: Arc<dyn Fn(Vec<String>, String, u64) + Send + Sync>,
     notify: Arc<dyn Fn() + Send + Sync>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    menu_input: Arc<dyn Fn(u64, desktop::MenuInput) + Send + Sync>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    menu_close: Arc<dyn Fn(u64) + Send + Sync>,
     #[cfg(target_os = "macos")]
     secure_input: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
 impl Driver {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn close_menu(&self, id: u64) {
+        if self.input.desktop_menu.close(id).is_some() {
+            (self.menu_close)(id);
+        }
+    }
+
     fn capability(&self, available: bool, error: Option<String>) {
         let next = Capability { available, error };
         let changed = {
@@ -362,10 +516,47 @@ pub fn start(app: &AppHandle) {
     let on_activate = app.clone();
     let on_change = app.clone();
     let on_choose = app.clone();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let on_menu_input = app.clone();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let on_menu_close = app.clone();
     #[cfg(target_os = "macos")]
     let on_secure = app.clone();
     let driver = Driver {
         input,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        menu_input: Arc::new(move |id, event| {
+            let app = on_menu_input.clone();
+            let _ = on_menu_input.run_on_main_thread(move || {
+                let input = &app.state::<LeaderState>().native;
+                if input.capture_active(id)
+                    && let Some(overlay) = app.get_webview_window(super::OVERLAY)
+                {
+                    let key = matches!(event, desktop::MenuInput::Key { .. });
+                    let event = super::lock(&app.state::<LeaderState>().opened)
+                        .as_mut()
+                        .map_or_else(
+                            || serde_json::json!({ "capture": id, "input": event }),
+                            |opened| opened.record(id, &event, key),
+                        );
+                    let _ = overlay.emit(super::NATIVE_INPUT_EVENT, event);
+                }
+            });
+        }),
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        menu_close: Arc::new(move |id| {
+            let app = on_menu_close.clone();
+            let _ = on_menu_close.run_on_main_thread(move || {
+                if app
+                    .state::<LeaderState>()
+                    .native
+                    .desktop_menu
+                    .is_closing(id)
+                {
+                    super::dismiss_now(&app);
+                }
+            });
+        }),
         activate: Arc::new(move |path, generation, held| {
             let app = on_activate.clone();
             let _ = on_activate
@@ -1105,6 +1296,10 @@ mod tests {
                 })
             },
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             #[cfg(target_os = "macos")]
             secure_input: Arc::new(|_| {}),
         };
@@ -1145,6 +1340,10 @@ mod tests {
                     })
                 },
                 notify: Arc::new(|| {}),
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                menu_input: Arc::new(|_, _| {}),
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                menu_close: Arc::new(|_| {}),
                 secure_input: Arc::new(|_| {}),
             };
             let mut hold = trigger(TriggerMode::Hold);
@@ -1229,6 +1428,10 @@ mod tests {
                 Arc::new(move |path, _, _| lock(&activated).push(path))
             },
             choose: Arc::new(|_, _, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             notify: {
                 let notifications = notifications.clone();
                 Arc::new(move || {
@@ -1586,6 +1789,10 @@ mod tests {
             },
             choose: Arc::new(|_, _, _| {}),
             notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
             #[cfg(target_os = "macos")]
             secure_input: Arc::new(|_| {}),
         };
