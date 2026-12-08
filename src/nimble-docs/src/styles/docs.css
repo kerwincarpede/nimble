@@ -1,4 +1,4 @@
-/* The docs are one window on Nimble's desktop: a black page, a focus ring and Nimble's own colours. */
+/* The docs are one window on Nimble's desktop: a black page and Nimble's own colours. */
 :root, ::backdrop {
   --sl-font: "Instrument Sans Variable";
   --sl-font-mono: "Geist Mono Variable";
@@ -43,7 +43,7 @@
 }
 body { -webkit-font-smoothing: antialiased; }
 /* The window's edge stays put while the page scrolls inside it */
-body::before { content: ""; position: fixed; z-index: 6; inset: var(--sl-nav-height) var(--edge) var(--edge); border-radius: 14px; box-shadow: 0 0 0 3px var(--accent), 0 0 0 60px var(--desk); pointer-events: none; }
+body::before { content: ""; position: fixed; z-index: 6; inset: var(--sl-nav-height) var(--edge) var(--edge); border-radius: 14px; box-shadow: 0 0 0 60px var(--desk); pointer-events: none; }
 .page > header.header { --stray: #8297ff; background: var(--desk); border: 0; color: #fff; padding-inline-start: 1.5rem; }
 header .logo { color: #fff; font-size: 22px; padding: 4px; }
 header .social-icons::after { display: none; }
