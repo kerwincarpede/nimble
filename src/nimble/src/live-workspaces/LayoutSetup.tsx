@@ -98,6 +98,23 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
         </label>
         <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
       </section>}
+      {!macos && snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
+        <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
+        <label className="ws-zone-drag-key">
+          Hold while dragging
+          <select value={tiling.desktopZoneDragModifier ?? "control"} disabled={disabled}
+            onChange={(event) => {
+              const modifier = event.target.value;
+              if (modifier === "off" || modifier === "control" || modifier === "shift" || modifier === "alt") {
+                void save((current) => ({ ...current, desktopZoneDragModifier: modifier }));
+              }
+            }}>
+            <option value="control">Ctrl</option><option value="shift">Shift</option>
+            <option value="alt">Alt</option><option value="off">Off</option>
+          </select>
+        </label>
+        <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. Windows and Linux share this key; your Mac keeps its own.</p>
+      </section>}
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">
         <h3 id="ws-layout-keys-title">Using layouts</h3>
         <p>{macos
@@ -127,7 +144,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
             ]} />
           <p className="ws-muted">Windows that can’t keep up jump to their tiles, and nothing animates while macOS is set to Reduce motion.</p>
         </>}
-      </section> : <section className="ws-card" aria-labelledby="ws-drag-animation-title">
+      </section> : !snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-drag-animation-title">
         <h3 id="ws-drag-animation-title">Dragging and animation</h3>
         <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation work on macOS. Values saved in tiling.toml are kept for your Mac.</p>
       </section>}

@@ -684,6 +684,22 @@ describe("Layout", () => {
     expect(saves[0].layout).toBe("accordion");
   });
 
+  it("saves a separate zone drag key where Windows supports dragging", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({
+      tiling: { zoneDragModifier: "shift" },
+      status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true } },
+    });
+    page("windows");
+    await open(user, /^Layout and spacing/);
+    const key = screen.getByLabelText("Hold while dragging");
+    expect(key).toHaveValue("control");
+    expect(screen.queryByRole("heading", { name: "Dragging and animation" })).toBeNull();
+    await user.selectOptions(key, "Alt");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ zoneDragModifier: "shift", desktopZoneDragModifier: "alt" });
+  });
+
   it("applies queued overlay changes after a Workspace reorder", async () => {
     const user = userEvent.setup();
     let finishReorder = () => {};

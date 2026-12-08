@@ -19,7 +19,7 @@ use crate::highlight::{LayoutChange, begin_layout_change};
 
 use super::animation::{Action, AnimationConfig, Animator};
 use super::isolation::{Identity, IdentityError, Topology};
-use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowId};
+use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId};
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -479,6 +479,7 @@ fn focused_window_app(known: &[Known]) -> Option<FocusedWindowApp> {
             return None;
         }
         Some(FocusedWindowApp {
+            app_ids: Vec::new(),
             window: matching_window(known.iter().filter(|k| k.pid == pid), &window),
             name: app.localizedName().map(|name| name.to_string()),
             bundle_id: app.bundleIdentifier().map(|id| id.to_string()),
@@ -824,6 +825,7 @@ impl AxDesktop {
         for (window, frame) in identified {
             let id = self.identify(app.pid, window);
             found.push(Observed {
+                app_ids: Vec::new(),
                 id,
                 bundle_id: app.bundle_id.clone(),
                 app_name: app.name.clone(),
@@ -1032,15 +1034,18 @@ fn display_topology() -> Result<Topology, String> {
 }
 
 impl Desktop for AxDesktop {
-    fn capture_elements(&self) -> Vec<(WindowId, CFType)> {
+    fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         self.known
             .iter()
-            .map(|known| (known.id, known.element.clone()))
+            .map(|known| (known.id, WindowHandle::new(known.element.clone())))
             .collect()
     }
 
-    fn identify(&mut self, pid: i32, element: CFType) -> Result<WindowId, String> {
-        Ok(AxDesktop::identify(self, pid, element))
+    fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
+        let element = window
+            .native::<CFType>()
+            .ok_or("Window identity is unavailable.")?;
+        Ok(AxDesktop::identify(self, pid, element.clone()))
     }
 
     fn isolation_topology(&self) -> Result<Topology, String> {
@@ -1308,6 +1313,35 @@ impl Desktop for AxDesktop {
     }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
+    }
+    fn focus_owner(&self) -> Option<super::FocusOwner> {
+        use objc2_app_kit::NSApplicationActivationPolicy;
+        let app = autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+                .map(|app| app.processIdentifier())
+                .filter(|pid| u32::try_from(*pid) != Ok(std::process::id()))
+        })?;
+        let element = unsafe { AXUIElementCreateApplication(app) };
+        if element.is_null() {
+            return None;
+        }
+        let element = unsafe { CFType::wrap_under_create_rule(element) };
+        set_timeout(&element).ok()?;
+        let window = attribute(&element, "AXFocusedWindow")
+            .ok()
+            .flatten()
+            .and_then(|window| {
+                matching_window(self.known.iter().filter(|known| known.pid == app), &window)
+            });
+        Some(super::FocusOwner { app, window })
+    }
+    fn app_shown(&self, pid: i32) -> bool {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| !app.isHidden() && !app.isTerminated())
+        })
     }
     fn pointer(&self) -> Option<(i32, i32)> {
         pointer_position()

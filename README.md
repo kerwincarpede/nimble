@@ -8,6 +8,8 @@ On macOS, the **Zones** layout fills numbered areas in order and keeps each area
 
 On macOS, click the current Workspace in the bar to choose **Tiles**, **Accordion** or **Zones**. Hold `⌘` while dragging a window to see the zones on the display under the pointer. Dropping on the highlighted zone switches that Workspace to **Zones** and leaves it there until you change its layout. Press `⌥ T` to cycle through Tiles, Accordion and Zones. Windows keep their zone order when you switch to Tiles or Accordion. Switching back restores their zone assignments. In Zones, the directional move keys place the window in an empty zone or swap it with the front window in the next zone. Change the drag modifier in **Layout and spacing** or the shortcut in **Keys**.
 
+On macOS, choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+
 
 ## Install
 

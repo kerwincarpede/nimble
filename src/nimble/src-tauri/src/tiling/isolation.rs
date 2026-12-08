@@ -1,5 +1,8 @@
 use super::rules::{PendingExclusionRelease, ReleaseState};
-use super::{DeskView, Desktop, Move, Observed, Rect, Screen, WindowId, screen_for};
+use super::{
+    AppRef, DeskView, Desktop, Hiding, Move, Observed, Rect, Screen, WindowId, screen_for,
+};
+use crate::runtime::action::AppId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -59,6 +62,8 @@ struct Entry {
     identity: Identity,
     #[serde(skip)]
     app_name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    app_ids: Vec<AppId>,
     desk: String,
     display: String,
     original: Rect,
@@ -67,11 +72,48 @@ struct Entry {
     parked: Rect,
 }
 
+impl Entry {
+    fn app(&self) -> AppRef<'_> {
+        AppRef {
+            bundle_id: Some(&self.identity.bundle_id),
+            app_ids: &self.app_ids,
+            name: &self.app_name,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Visibility {
+    #[default]
+    Unchanged,
+    Minimise,
+    Restore,
+}
+
+impl Visibility {
+    fn restore_for(hiding: Hiding) -> Self {
+        match hiding {
+            Hiding::Park => Self::Unchanged,
+            Hiding::Minimise => Self::Restore,
+        }
+    }
+
+    fn reversed(self) -> Self {
+        match self {
+            Self::Unchanged => Self::Unchanged,
+            Self::Minimise => Self::Restore,
+            Self::Restore => Self::Minimise,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Transition {
     identity: Identity,
     before: Rect,
     after: Rect,
+    #[serde(skip)]
+    visibility: Visibility,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -86,6 +128,7 @@ pub(crate) struct Isolation {
     journal: Journal,
     load_error: Option<String>,
     parked: BTreeMap<WindowId, Entry>,
+    revealed: Option<WindowId>,
     topology: Option<Topology>,
     pending: bool,
     declined: Option<String>,
@@ -93,7 +136,6 @@ pub(crate) struct Isolation {
     used: bool,
 }
 
-#[cfg(any(test, target_os = "macos"))]
 fn read(path: &Path) -> Result<Journal, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -139,6 +181,7 @@ fn read(path: &Path) -> Result<Journal, String> {
 fn save(path: &Path, journal: &Journal) -> Result<(), String> {
     let bytes = serde_json::to_vec(&(1, journal)).map_err(|error| error.to_string())?;
     crate::runtime::config::write_atomic(path, &bytes).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
     if let Some(folder) = path.parent() {
         std::fs::File::open(folder)
             .and_then(|directory| directory.sync_all())
@@ -166,7 +209,11 @@ pub(crate) fn admit(topology: &Topology, screens: &[Screen]) -> Result<Option<St
         })
         .collect();
     if usable.is_empty() {
-        return Err("The display arrangement does not match the screens macOS reports.".into());
+        return Err(if cfg!(target_os = "macos") {
+            "The display arrangement does not match the screens macOS reports.".into()
+        } else {
+            "The display arrangement does not match the connected displays.".into()
+        });
     }
     let mut notes = Vec::new();
     let skipped: Vec<&str> = screens
@@ -322,11 +369,16 @@ fn in_corner(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> boo
             }))
 }
 
-pub(super) fn hidden(frame: Rect, topology: &Topology) -> bool {
+pub(crate) fn hidden(frame: Rect, topology: &Topology) -> bool {
     offscreen(frame, topology)
         || topology
             .iter()
             .any(|&display| in_corner(frame, display, topology))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn hidden_everywhere(frame: Rect, topology: Option<&Topology>) -> bool {
+    topology.is_none_or(|topology| hidden(frame, topology))
 }
 
 fn parking_display(
@@ -400,6 +452,51 @@ fn move_verified(
     }
 }
 
+fn set_minimised(
+    desktop: &mut dyn Desktop,
+    identity: &Identity,
+    minimise: bool,
+) -> Result<(), String> {
+    let (id, _) = desktop
+        .resolve_isolation(identity)?
+        .ok_or("The window closed during the desk change.")?;
+    if desktop.minimised(id)? == minimise {
+        return Ok(());
+    }
+    desktop.set_minimised(id, minimise)?;
+    if desktop.minimised(id)? == minimise {
+        Ok(())
+    } else if minimise {
+        Err("A window did not minimise.".into())
+    } else {
+        Err("A minimised window did not come back.".into())
+    }
+}
+
+fn change_verified(
+    desktop: &mut dyn Desktop,
+    change: &Transition,
+    frame: Rect,
+    visibility: Visibility,
+    topology: &Topology,
+) -> Result<Rect, String> {
+    if visibility == Visibility::Restore {
+        set_minimised(desktop, &change.identity, false)?;
+    }
+    let actual = move_verified(desktop, change, frame, topology)?;
+    if visibility == Visibility::Minimise {
+        set_minimised(desktop, &change.identity, true)?;
+    }
+    Ok(actual)
+}
+
+fn out_of_view(desktop: &dyn Desktop, id: WindowId, frame: Rect, topology: &Topology) -> bool {
+    match desktop.hiding() {
+        Hiding::Park => hidden(frame, topology),
+        Hiding::Minimise => desktop.minimised(id).unwrap_or(true),
+    }
+}
+
 fn preflight_window(
     desktop: &mut dyn Desktop,
     id: WindowId,
@@ -426,7 +523,6 @@ pub(crate) struct Switch<'a> {
 }
 
 impl Isolation {
-    #[cfg(any(test, target_os = "macos"))]
     pub(crate) fn open(path: Result<PathBuf, String>) -> Self {
         match path.and_then(|path| read(&path).map(|journal| (path, journal))) {
             Ok((path, journal)) => {
@@ -507,7 +603,7 @@ impl Isolation {
         self.parked.keys().copied().collect()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn parked_bundle(&self, bundle_id: &str) -> Option<&str> {
         self.parked
             .values()
@@ -515,16 +611,21 @@ impl Isolation {
             .find(|id| id.eq_ignore_ascii_case(bundle_id.trim()))
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn repark_visible_app(
         &mut self,
         desktop: &mut dyn Desktop,
         bundle_id: &str,
         topology: &Topology,
     ) -> Result<(), String> {
+        if desktop.hiding() == Hiding::Minimise {
+            return Ok(());
+        }
         let mut entries = self
             .parked
-            .values()
+            .iter()
+            .filter(|(id, _)| self.revealed != Some(**id))
+            .map(|(_, entry)| entry)
             .filter(|entry| {
                 entry
                     .identity
@@ -556,6 +657,7 @@ impl Isolation {
                     identity: entry.identity.clone(),
                     before,
                     after: entry.parked,
+                    visibility: Visibility::Unchanged,
                 };
                 if move_verified(desktop, &change, change.after, topology)? != entry.parked {
                     return Err("The app window could not return to its parked frame.".into());
@@ -570,6 +672,49 @@ impl Isolation {
             self.require_recovery();
         }
         result
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn reveal_early(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        id: WindowId,
+        observed: Option<&Topology>,
+    ) -> bool {
+        let Some(entry) = self.parked.get(&id) else {
+            return false;
+        };
+        if self.pending
+            || self.declined.is_some()
+            || hidden_everywhere(entry.activation, observed)
+            || desktop.isolation_topology().ok().as_ref() != observed
+        {
+            return false;
+        }
+        self.revealed = Some(id);
+        let _ = desktop.place(&[Move {
+            id,
+            frame: entry.activation,
+        }]);
+        true
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn finish_reveal(&mut self) {
+        if self
+            .revealed
+            .take()
+            .is_some_and(|id| self.parked.contains_key(&id))
+        {
+            self.require_recovery();
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn parked_app(&self, id: WindowId) -> Option<&str> {
+        self.parked
+            .get(&id)
+            .map(|entry| entry.identity.bundle_id.as_str())
     }
 
     pub(crate) fn parked_frame(&self, id: WindowId) -> Option<Rect> {
@@ -632,6 +777,16 @@ impl Isolation {
         admit(topology, screens)
     }
 
+    pub(crate) fn admission_for(
+        &self,
+        hiding: Hiding,
+        topology: &Topology,
+        screens: &[Screen],
+    ) -> Result<Option<String>, String> {
+        let note = self.admission(topology, screens)?;
+        Ok(note.filter(|_| hiding == Hiding::Park))
+    }
+
     pub(crate) fn decline(&mut self, error: String) {
         self.declined = Some(error);
         self.require_recovery();
@@ -689,6 +844,8 @@ impl Isolation {
             .path
             .as_ref()
             .ok_or("Workspace recovery storage is unavailable.")?;
+        let hiding = desktop.hiding();
+        let parks = hiding == Hiding::Park;
         let mut next = self.parked.clone();
         let mut changes = Vec::new();
         for (&id, entry) in &self.parked {
@@ -702,14 +859,16 @@ impl Isolation {
                 continue;
             }
             if let Some((_, before)) = desktop.resolve_isolation(&entry.identity)? {
-                if !hidden(before, &topology) {
+                if !parks || hidden(before, &topology) {
+                    changes.push(Transition {
+                        identity: entry.identity.clone(),
+                        before,
+                        after: entry.activation,
+                        visibility: Visibility::restore_for(hiding),
+                    });
+                } else if self.revealed != Some(id) {
                     return Err("A parked window no longer has its parked frame.".into());
                 }
-                changes.push(Transition {
-                    identity: entry.identity.clone(),
-                    before,
-                    after: entry.activation,
-                });
             }
             next.remove(&id);
         }
@@ -771,13 +930,15 @@ impl Isolation {
                 }
                 Err(error) => return Err(error.into()),
             };
-            if before != window.frame || hidden(before, &topology) {
+            if before != window.frame || (parks && hidden(before, &topology)) {
                 return Err("A desk window changed during preflight.".into());
             }
             let after = if visible {
                 transfer
                     .expect("visible unchanged windows were skipped")
                     .frame
+            } else if !parks {
+                before
             } else {
                 match parking_display(screens, &topology, destination, before)
                     .and_then(|parking| parking_frame(before, parking, &topology))
@@ -800,6 +961,7 @@ impl Isolation {
             let entry = Entry {
                 identity: identity.clone(),
                 app_name: window.app_name.clone(),
+                app_ids: window.app_ids.clone(),
                 desk: desk.clone(),
                 display: screen.id.clone(),
                 original: before,
@@ -815,6 +977,11 @@ impl Isolation {
                 identity,
                 before,
                 after,
+                visibility: if visible || parks {
+                    Visibility::Unchanged
+                } else {
+                    Visibility::Minimise
+                },
             });
         }
         let now = desktop.isolation_topology()?;
@@ -858,7 +1025,8 @@ impl Isolation {
                     return Err("A desk window changed before it could be moved.".into());
                 }
                 attempted += 1;
-                change.after = move_verified(desktop, change, change.after, &topology)?;
+                change.after =
+                    change_verified(desktop, change, change.after, change.visibility, &topology)?;
             }
             verify_frames(desktop, &changes, |change| change.after)?;
             if desktop.isolation_topology()? != topology {
@@ -891,7 +1059,14 @@ impl Isolation {
                         undone = false;
                         break;
                     }
-                    undone &= move_verified(desktop, change, change.before, &topology).is_ok();
+                    undone &= change_verified(
+                        desktop,
+                        change,
+                        change.before,
+                        change.visibility.reversed(),
+                        &topology,
+                    )
+                    .is_ok();
                 }
                 if undone
                     && verify_frames(desktop, &changes, |change| change.before).is_ok()
@@ -910,6 +1085,7 @@ impl Isolation {
         }
         self.journal = committed;
         self.parked = next;
+        self.revealed = None;
         self.skipped.extend(skipped);
         self.topology = Some(topology);
         Ok(())
@@ -917,14 +1093,14 @@ impl Isolation {
 
     pub(crate) fn pending_for_excluded(
         &self,
-        is_excluded: impl Fn(Option<&str>, &str) -> bool,
+        is_excluded: impl Fn(AppRef<'_>) -> bool,
         state: ReleaseState,
         reason: Option<&str>,
     ) -> Vec<PendingExclusionRelease> {
         self.journal
             .entries
             .iter()
-            .filter(|entry| is_excluded(Some(entry.identity.bundle_id.as_str()), &entry.app_name))
+            .filter(|entry| is_excluded(entry.app()))
             .map(|entry| PendingExclusionRelease {
                 bundle_id: entry.identity.bundle_id.clone(),
                 app_name: entry.app_name.clone(),
@@ -940,12 +1116,12 @@ impl Isolation {
         desktop: &mut dyn Desktop,
         screens: &[Screen],
         observed_topology: Option<&Topology>,
-        is_excluded: impl Fn(Option<&str>, &str) -> bool,
+        is_excluded: impl Fn(AppRef<'_>) -> bool,
     ) -> Result<ReleaseReport, (String, Vec<PendingExclusionRelease>)> {
         let mut matching = Vec::new();
         let mut kept = Vec::new();
         for entry in &self.journal.entries {
-            if is_excluded(Some(entry.identity.bundle_id.as_str()), &entry.app_name) {
+            if is_excluded(entry.app()) {
                 matching.push(entry.clone());
             } else {
                 kept.push(entry.clone());
@@ -1001,6 +1177,9 @@ impl Isolation {
             return Err(block_all(changed(), &matching));
         }
         let mut unresolved = Vec::new();
+        let hiding = desktop.hiding();
+        let parks = hiding == Hiding::Park;
+        let unseen = |frame: Rect| parks && hidden(frame, &topology);
         let mut blocked = Vec::new();
         let mut restored = Vec::new();
         let mut gone = Vec::new();
@@ -1011,28 +1190,35 @@ impl Isolation {
             }
             match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => gone.push(entry.clone()),
-                Ok(Some((id, before))) if !hidden(before, &topology) => {
+                Ok(Some((id, before))) if !out_of_view(desktop, id, before, &topology) => {
                     restored.push((entry.clone(), id));
                 }
                 Ok(Some((id, before))) => {
                     let target = if drawable
                         .iter()
                         .any(|screen| fits(entry.activation, screen.work_area))
-                        && !hidden(entry.activation, &topology)
+                        && !unseen(entry.activation)
                     {
                         Ok(entry.activation)
                     } else {
                         restore_frame(entry, &drawable)
                     };
                     match target {
-                        Ok(after) if !hidden(after, &topology) => {
+                        Ok(after) if !unseen(after) => {
                             let change = Transition {
                                 identity: entry.identity.clone(),
                                 before,
                                 after,
+                                visibility: Visibility::restore_for(hiding),
                             };
-                            match move_verified(desktop, &change, after, &topology) {
-                                Ok(actual) if !hidden(actual, &topology) => {
+                            match change_verified(
+                                desktop,
+                                &change,
+                                after,
+                                change.visibility,
+                                &topology,
+                            ) {
+                                Ok(actual) if !unseen(actual) => {
                                     restored.push((entry.clone(), id));
                                 }
                                 Ok(_) => {
@@ -1102,7 +1288,9 @@ impl Isolation {
                     released_identities.insert(entry.identity);
                     released_ids.insert(id);
                 }
-                Ok(Some((resolved_id, frame))) if !hidden(frame, &topology) => {
+                Ok(Some((resolved_id, frame)))
+                    if !out_of_view(desktop, resolved_id, frame, &topology) =>
+                {
                     released_identities.insert(entry.identity);
                     released_ids.insert(id);
                     released_ids.insert(resolved_id);
@@ -1216,6 +1404,7 @@ impl Isolation {
         if screens.is_empty() {
             return Err(changed());
         }
+        let parks = desktop.hiding() == Hiding::Park;
         let mut unresolved = Vec::new();
         let mut restored = Vec::new();
         for entry in &self.journal.entries {
@@ -1225,15 +1414,18 @@ impl Isolation {
             let returned = match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => true,
                 Ok(Some((_, before))) => restore_frame(entry, &screens).is_ok_and(|after| {
-                    if hidden(after, &topology) {
+                    if parks && hidden(after, &topology) {
                         return false;
                     }
                     let change = Transition {
                         identity: entry.identity.clone(),
                         before,
                         after,
+                        visibility: Visibility::Unchanged,
                     };
-                    if move_verified(desktop, &change, after, &topology).is_ok() {
+                    let shown = parks || set_minimised(desktop, &entry.identity, false).is_ok();
+                    let moved = move_verified(desktop, &change, after, &topology).is_ok();
+                    if shown && (moved || !parks) {
                         restored.push((entry, after));
                         true
                     } else {
@@ -1249,7 +1441,8 @@ impl Isolation {
         for (entry, after) in restored {
             match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => {}
-                Ok(Some((_, frame))) if frame == after => {}
+                Ok(Some((_, frame))) if parks && frame == after => {}
+                Ok(Some((id, _))) if !parks && desktop.minimised(id) == Ok(false) => {}
                 _ => unresolved.push(entry.clone()),
             }
         }
@@ -1285,6 +1478,19 @@ impl Isolation {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_stable_recovery_file_loads_and_saves_with_the_same_fields() {
+        let stable = include_str!("../../tests/fixtures/stable-v0.44.1/desk-recovery.json");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("desk-recovery.json");
+        std::fs::write(&path, stable).unwrap();
+        let journal = read(&path).unwrap();
+        assert_eq!((journal.entries.len(), journal.pending.len()), (1, 1));
+        assert!(Isolation::open(Ok(path.clone())).needs_recovery());
+        save(&path, &journal).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), stable.trim_end());
+    }
+
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect {
             x,
@@ -1317,6 +1523,7 @@ mod tests {
 
     fn window(id: WindowId, x: i32, y: i32) -> Observed {
         Observed {
+            app_ids: Vec::new(),
             id,
             bundle_id: None,
             app_name: "Fixture".into(),
@@ -1342,9 +1549,39 @@ mod tests {
         change_topology_after_move: Option<Topology>,
         change_topology_after_undo: Option<Topology>,
         mirrored: bool,
+        minimised: Option<BTreeSet<WindowId>>,
+        refuse_minimise: Option<WindowId>,
     }
 
     impl Desktop for Fake {
+        fn hiding(&self) -> Hiding {
+            if self.minimised.is_some() {
+                Hiding::Minimise
+            } else {
+                Hiding::Park
+            }
+        }
+
+        fn minimised(&self, id: WindowId) -> Result<bool, String> {
+            Ok(self
+                .minimised
+                .as_ref()
+                .is_some_and(|windows| windows.contains(&id)))
+        }
+
+        fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
+            if minimise && self.refuse_minimise == Some(id) {
+                return Ok(());
+            }
+            let windows = self.minimised.as_mut().ok_or("Minimising is off.")?;
+            if minimise {
+                windows.insert(id);
+            } else {
+                windows.remove(&id);
+            }
+            Ok(())
+        }
+
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             unreachable!("The transaction only uses a supplied observation and live identity reads")
         }
@@ -1491,6 +1728,63 @@ mod tests {
     }
 
     #[test]
+    fn minimising_hides_and_restores_windows_where_they_were() {
+        let (mut fake, windows, screens) = window_setup();
+        fake.minimised = Some(BTreeSet::new());
+        let frames = fake.frames.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let mut desks = view();
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_eq!(fake.minimised, Some([1, 2].into()));
+        assert_eq!(fake.frames, frames);
+        assert_eq!(read(&path).unwrap().entries.len(), 2);
+
+        fake.minimised = Some([2].into());
+        fake.frames.insert(1, rect(30, 35, 90, 80));
+        desks.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_eq!(fake.minimised, Some(BTreeSet::new()));
+        assert_eq!(fake.frames, frames);
+        assert!(read(&path).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_refused_minimise_brings_the_other_windows_back() {
+        let (mut fake, windows, screens) = window_setup();
+        fake.minimised = Some(BTreeSet::new());
+        fake.refuse_minimise = Some(2);
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        assert!(switch(&mut isolation, &mut fake, &windows, &screens, &view()).is_err());
+        assert_eq!(fake.minimised, Some(BTreeSet::new()));
+        assert!(!isolation.has_entries());
+    }
+
+    #[test]
+    fn minimised_windows_come_back_after_a_crash() {
+        let (mut fake, windows, screens) = window_setup();
+        fake.minimised = Some(BTreeSet::new());
+        let frames = fake.frames.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        drop(isolation);
+
+        let mut restarted = Isolation::open(Ok(path));
+        assert!(restarted.needs_recovery());
+        let topology = fake.topology.clone();
+        restarted
+            .recover(&mut fake, &screens, Some(&topology))
+            .unwrap();
+        assert_eq!(fake.minimised, Some(BTreeSet::new()));
+        assert_eq!(fake.frames, frames);
+        assert!(!restarted.has_entries());
+    }
+
+    #[test]
     fn parks_only_this_displays_inactive_members_and_reads_back_on_switch() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("recovery.json");
@@ -1527,8 +1821,8 @@ mod tests {
         fake.frames.insert(1, by_hand);
         let topology = fake.topology.clone();
         let report = isolation
-            .release_excluded(&mut fake, &screens, Some(&topology), |bundle_id, _| {
-                bundle_id == Some("org.nimble.Test")
+            .release_excluded(&mut fake, &screens, Some(&topology), |app| {
+                app.bundle_id == Some("org.nimble.Test")
             })
             .unwrap();
         assert_eq!(fake.frames[&1], by_hand, "never snapped back");
@@ -2056,6 +2350,7 @@ mod tests {
             &fake.topology,
             &view,
             &[Observed {
+                app_ids: Vec::new(),
                 frame: clamped,
                 ..windows[0].clone()
             }]
@@ -2158,6 +2453,7 @@ mod tests {
         lowest_top: i32,
     ) -> (Fake, Vec<Observed>, Vec<Screen>) {
         let observed = |id, app_name: &str, frame| Observed {
+            app_ids: Vec::new(),
             id,
             bundle_id: None,
             app_name: app_name.into(),
@@ -2234,7 +2530,7 @@ mod tests {
         let topology = fake.topology.clone();
         let mut reopened = Isolation::open(Ok(path.clone()));
         let report = reopened
-            .release_excluded(&mut fake, &screens, Some(&topology), |_, _| true)
+            .release_excluded(&mut fake, &screens, Some(&topology), |_| true)
             .unwrap();
         assert_eq!(report.released_ids, [1, 2, 3].into());
         for window in &windows {

@@ -40,7 +40,6 @@ pub struct Hit {
     pub rect: Rect,
 }
 
-#[cfg(any(unix, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OverlayOrder {
     Above(u32),

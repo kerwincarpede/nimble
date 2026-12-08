@@ -10,7 +10,7 @@ pub const LABEL_PREFIX: &str = "dropzone-";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const STATE_EVENT: &str = "dropzone://state";
 
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DropPreview {
     Tile(Rect, Zone, crate::tiling::dropzone::OverlayOrder),
@@ -86,7 +86,7 @@ mod macos {
 
     use super::{DropPreview, LABEL_PREFIX, STATE_EVENT, states_for};
     use crate::tiling::Rect;
-    use crate::tiling::dropzone::OverlayOrder;
+    use crate::tiling::{dropzone::OverlayOrder, zones::Modifiers};
 
     static SHOWN: Mutex<Option<DropPreview>> = Mutex::new(None);
 
@@ -96,7 +96,7 @@ mod macos {
         let _ = APP.set(app);
     }
 
-    pub fn follow(modifiers: Option<u64>) {
+    pub fn follow(modifiers: Option<Modifiers>) {
         let Some(app) = APP.get() else {
             return;
         };
@@ -233,7 +233,7 @@ pub fn install(app: tauri::AppHandle<tauri::Wry>) {
 }
 
 #[cfg(target_os = "macos")]
-pub fn follow(modifiers: Option<u64>) {
+pub fn follow(modifiers: Option<crate::tiling::zones::Modifiers>) {
     macos::follow(modifiers);
 }
 

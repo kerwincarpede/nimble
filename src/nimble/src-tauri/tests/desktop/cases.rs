@@ -77,10 +77,59 @@ pub const CASES: &[(&str, Case)] = &[
         "leader brings an opened folder to the front",
         leader_opens_folder,
     ),
+    #[cfg(target_os = "windows")]
+    ("terminal commands", terminal_commands),
 ];
 
 #[cfg(target_os = "windows")]
 use crate::session::{OPENED_FOLDER, opened_folder};
+
+#[cfg(target_os = "windows")]
+fn terminal_commands() -> Result<(), String> {
+    let terminal = crate::session::Terminal::open()?;
+    let expect = |what: &str, output: std::process::Output, code: i32, stderr: &str| {
+        let error = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(code) && error.contains(stderr) {
+            Ok(())
+        } else {
+            Err(format!("{what} ended with {}: {error}", output.status))
+        }
+    };
+    let stopped = "Nimble host is stopped.";
+    expect(
+        "status with Nimble closed",
+        terminal.nimble(&["status"])?,
+        1,
+        stopped,
+    )?;
+    expect("nimble", terminal.nimble(&[])?, 0, "")?;
+    wait_within(Duration::from_secs(15), "Nimble answers", || {
+        Ok(terminal.nimble(&["status"])?.status.success())
+    })?;
+    expect(
+        "status > file in PowerShell",
+        terminal.powershell(
+            "(Get-Command nimble).Name > name.txt; nimble status > status.txt; exit $LASTEXITCODE",
+        )?,
+        0,
+        "",
+    )?;
+    let name = terminal.written("name.txt")?;
+    if !name.to_lowercase().contains("nimble.com") {
+        return Err(format!("PowerShell ran {name:?} for nimble."));
+    }
+    let status = terminal.written("status.txt")?;
+    if !status.contains("\"ownership\"") {
+        return Err(format!("PowerShell wrote {status:?} for nimble status."));
+    }
+    expect(
+        "a command with too many arguments",
+        terminal.powershell("nimble status extra; exit $LASTEXITCODE")?,
+        2,
+        "Invalid arguments",
+    )?;
+    terminal.quit_nimble()
+}
 
 const LEADER_MENU: &str = "Nimble leader";
 
@@ -632,18 +681,30 @@ fn leader_desktop_shortcuts() -> Result<(), String> {
             }
         })
     };
-    let pause: u64 = std::env::var("HOLDMS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-    for menu in [false, true, false, true, false, true, false, true, false, true, false, true] {
+    let pause: u64 = std::env::var("HOLDMS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    for menu in [
+        false, true, false, true, false, true, false, true, false, true, false, true,
+    ] {
         focus_field(&system, &mut windows, 1)?;
         focus_field(&system, &mut windows, 2)?;
-        if menu { open_leader_menu(&system, &mut nimble)?; }
+        if menu {
+            open_leader_menu(&system, &mut nimble)?;
+        }
         system.key("Alt", true)?;
         system.tap("Tab")?;
         std::thread::sleep(Duration::from_millis(pause));
         system.key("Alt", false)?;
-        let ok = wait_within(Duration::from_millis(1500), "x", || Ok(system.focused()? == title(1)));
+        let ok = wait_within(Duration::from_millis(1500), "x", || {
+            Ok(system.focused()? == title(1))
+        });
         eprintln!("CTL menu={menu} ok={}", ok.is_ok());
-        if ok.is_err() { system.tap("Escape")?; std::thread::sleep(Duration::from_millis(300)); }
+        if ok.is_err() {
+            system.tap("Escape")?;
+            std::thread::sleep(Duration::from_millis(300));
+        }
     }
     focus_field(&system, &mut windows, 1)?;
     focus_field(&system, &mut windows, 2)?;

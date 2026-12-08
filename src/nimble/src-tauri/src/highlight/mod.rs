@@ -369,9 +369,10 @@ fn shows(settings: &HighlightSettings, focused: Option<&Focused>) -> bool {
     let Some(focused) = focused else {
         return false;
     };
+    let full_screen = settings.hide_in_full_screen && focused.full_screen;
     settings.enabled
         && !helper(focused)
-        && !(settings.hide_in_full_screen && focused.full_screen)
+        && !full_screen
         && !settings.ignores(&focused.app)
         && focused.rect.width > 0.0
         && focused.rect.height > 0.0
@@ -405,10 +406,8 @@ fn marked(inner: &Inner) -> bool {
     }
     let signal = signal(&inner.settings, inner.leader, inner.context.paused);
     let native = inner.native && signal.is_none();
-    !native
-        && !inner.overview
-        && !(inner.settings.hide_while_moving && inner.moving)
-        && shows(&inner.settings, inner.focused.as_ref())
+    let moving = inner.settings.hide_while_moving && inner.moving;
+    !native && !inner.overview && !moving && shows(&inner.settings, inner.focused.as_ref())
 }
 
 fn state_for(inner: &Inner, display: Display) -> HighlightState {

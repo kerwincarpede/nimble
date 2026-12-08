@@ -24,6 +24,7 @@ fn tiling_step(criterion: &mut Criterion) {
     for count in [10, 50, 200] {
         let windows: Vec<_> = (0..count)
             .map(|index| Observed {
+                app_ids: Vec::new(),
                 id: index + 1,
                 bundle_id: Some("com.example.Editor".into()),
                 app_name: "Editor".into(),

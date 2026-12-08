@@ -7,6 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "windows")]
+use std::process::Output;
+
 use nimble_lib::test_build;
 use serde_json::{Value, json};
 
@@ -438,17 +441,99 @@ pub struct Nimble {
     binary: PathBuf,
 }
 
+#[cfg(target_os = "windows")]
+pub struct Terminal {
+    home: PathBuf,
+    folder: PathBuf,
+}
+
+#[cfg(target_os = "windows")]
+impl Terminal {
+    pub fn open() -> Result<Self, String> {
+        let home = new_home()?;
+        let folder = Path::new(env!("CARGO_BIN_EXE_nimble"))
+            .parent()
+            .expect("the build folder")
+            .to_owned();
+        fs::copy(folder.join("nimble-cli.exe"), folder.join("nimble.com"))
+            .map_err(|error| format!("Could not copy nimble.com. {error}"))?;
+        Ok(Self { home, folder })
+    }
+
+    pub fn nimble(&self, args: &[&str]) -> Result<Output, String> {
+        let mut command = Command::new(self.folder.join("nimble.com"));
+        command.args(args);
+        self.output(command)
+    }
+
+    pub fn powershell(&self, script: &str) -> Result<Output, String> {
+        let mut command = Command::new("powershell.exe");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        self.output(command)
+    }
+
+    fn output(&self, mut command: Command) -> Result<Output, String> {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let folders = std::iter::once(self.folder.clone()).chain(std::env::split_paths(&path));
+        isolate(&mut command, &self.home);
+        command
+            .env(
+                "PATH",
+                std::env::join_paths(folders).map_err(|e| e.to_string())?,
+            )
+            .current_dir(&self.home)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("Could not run {command:?}. {error}"))
+    }
+
+    pub fn written(&self, name: &str) -> Result<String, String> {
+        let mut bytes = fs::read(self.home.join(name)).map_err(|error| error.to_string())?;
+        bytes.retain(|byte| *byte != 0);
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    pub fn quit_nimble(&self) -> Result<(), String> {
+        let app = self.folder.join("nimble.exe");
+        let quit = self.powershell(&format!(
+            "Get-Process nimble -ErrorAction SilentlyContinue | Where-Object Path -eq '{}' | Stop-Process -Force -PassThru | Wait-Process -Timeout 10",
+            app.display().to_string().replace('\'', "''")
+        ))?;
+        if quit.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Could not quit Nimble. {}",
+                String::from_utf8_lossy(&quit.stderr)
+            ))
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        let _ = self.quit_nimble();
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn new_home() -> Result<PathBuf, String> {
+    let home = tempfile::Builder::new()
+        .prefix("nimble-desktop-home-")
+        .tempdir()
+        .map_err(|error| error.to_string())?
+        .keep();
+    lock(&HOMES).push(home.clone());
+    write_configuration(&home)
+        .map_err(|error| format!("Could not write the configuration. {error}"))?;
+    Ok(home)
+}
+
 impl Nimble {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
-        let home = tempfile::Builder::new()
-            .prefix("nimble-desktop-home-")
-            .tempdir()
-            .map_err(|error| error.to_string())?
-            .keep();
-        lock(&HOMES).push(home.clone());
-        write_configuration(&home)
-            .map_err(|error| format!("Could not write the configuration. {error}"))?;
+        let home = new_home()?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command

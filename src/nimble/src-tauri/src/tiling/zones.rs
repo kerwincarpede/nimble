@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::runtime::action::Platform;
+
 use super::actions::Direction;
 use super::tree::{InnerGaps, Orientation, Rect, WindowId};
 
@@ -18,20 +20,79 @@ pub enum DragModifier {
     Command,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DesktopDragModifier {
+    Off,
+    Shift,
+    #[default]
+    Control,
+    Alt,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
+impl Modifiers {
+    const SHIFT: Self = Self {
+        shift: true,
+        control: false,
+        alt: false,
+        command: false,
+    };
+    const CONTROL: Self = Self {
+        shift: false,
+        control: true,
+        alt: false,
+        command: false,
+    };
+    const ALT: Self = Self {
+        shift: false,
+        control: false,
+        alt: true,
+        command: false,
+    };
+    const COMMAND: Self = Self {
+        shift: false,
+        control: false,
+        alt: false,
+        command: true,
+    };
+}
+
 impl DragModifier {
-    #[cfg(target_os = "macos")]
-    pub(super) fn held(self, flags: u64) -> bool {
-        const SHIFT: u64 = 1 << 17;
-        const CONTROL: u64 = 1 << 18;
-        const OPTION: u64 = 1 << 19;
-        const COMMAND: u64 = 1 << 20;
-        let flag = match self {
-            Self::Off => return false,
-            Self::Shift => SHIFT,
-            Self::Control => CONTROL,
-            Self::Command => COMMAND,
-        };
-        flags & (SHIFT | CONTROL | OPTION | COMMAND) == flag
+    fn held(self, modifiers: Modifiers) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Shift => modifiers == Modifiers::SHIFT,
+            Self::Control => modifiers == Modifiers::CONTROL,
+            Self::Command => modifiers == Modifiers::COMMAND,
+        }
+    }
+}
+
+impl DesktopDragModifier {
+    fn held(self, modifiers: Modifiers) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Shift => modifiers == Modifiers::SHIFT,
+            Self::Control => modifiers == Modifiers::CONTROL,
+            Self::Alt => modifiers == Modifiers::ALT,
+        }
+    }
+}
+
+impl super::TilingConfig {
+    pub(super) fn zone_key_held(&self, platform: Platform, modifiers: Modifiers) -> bool {
+        match platform {
+            Platform::Macos => self.zone_drag_modifier.held(modifiers),
+            Platform::Windows | Platform::Linux => self.desktop_zone_drag_modifier.held(modifiers),
+        }
     }
 }
 
@@ -312,6 +373,28 @@ pub(super) fn fit_minimum(frame: Rect, area: Rect, (min_width, min_height): (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_system_reads_its_own_zone_drag_key() {
+        let config: crate::tiling::TilingConfig =
+            serde_json::from_value(serde_json::json!({"zoneDragModifier": "shift"})).unwrap();
+        assert!(config.zone_key_held(Platform::Macos, Modifiers::SHIFT));
+        assert!(!config.zone_key_held(Platform::Macos, Modifiers::CONTROL));
+        for platform in [Platform::Windows, Platform::Linux] {
+            assert!(config.zone_key_held(platform, Modifiers::CONTROL));
+            assert!(!config.zone_key_held(platform, Modifiers::SHIFT));
+            assert!(!config.zone_key_held(
+                platform,
+                Modifiers {
+                    shift: true,
+                    ..Modifiers::CONTROL
+                }
+            ));
+        }
+        let default = crate::tiling::TilingConfig::default();
+        assert!(default.zone_key_held(Platform::Macos, Modifiers::COMMAND));
+        assert!(!default.zone_key_held(Platform::Macos, Modifiers::default()));
+    }
 
     #[test]
     fn a_directional_move_prefers_the_longer_shared_edge_and_follows_display_rotation() {

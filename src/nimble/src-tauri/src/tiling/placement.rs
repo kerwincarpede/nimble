@@ -1,10 +1,9 @@
 use serde::Serialize;
 
 use super::{Engine, Rect, Screen, TilingConfig, WindowId, fit_frame, tree::Mode};
-#[cfg(target_os = "macos")]
 use crate::dropzone::DropPreview;
-#[cfg(any(target_os = "macos", test))]
-use crate::tiling::tree::Orientation;
+use crate::runtime::action::Platform;
+use crate::tiling::{tree::Orientation, zones::Modifiers};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +32,6 @@ pub(super) struct Placement {
 }
 
 #[derive(Default)]
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub(super) enum Gesture {
     #[default]
     Ordinary,
@@ -41,7 +39,6 @@ pub(super) enum Gesture {
     Cancel,
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub(super) struct Targets {
     pub(super) area: Rect,
     pub(super) preview: ZonePreview,
@@ -49,7 +46,6 @@ pub(super) struct Targets {
 }
 
 impl Engine {
-    #[cfg(any(target_os = "macos", test))]
     pub(super) fn targets(
         &self,
         id: WindowId,
@@ -153,10 +149,8 @@ impl Engine {
             tracked.tree = Some(to.clone());
             tracked.member = member;
         }
-        #[cfg(any(target_os = "macos", test))]
         let previous = self.current_mode(screens, config, &to);
         self.set_mode(&to, Mode::Zones);
-        #[cfg(any(target_os = "macos", test))]
         self.record_layout_change(screens, config, &to, previous);
         self.zone_assignments
             .entry(to.clone())
@@ -242,10 +236,7 @@ impl super::Tiler {
                 .then_some(window)
             })
             .collect();
-        #[cfg(unix)]
         let frontmost = self.desktop.frontmost(&occupants);
-        #[cfg(not(unix))]
-        let frontmost: Option<WindowId> = None;
         if let Some(other) = frontmost.or_else(|| occupants.first().copied()) {
             assignments.insert(other, source.clone());
         }
@@ -256,10 +247,14 @@ impl super::Tiler {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl super::Tiler {
-    pub(crate) fn drag_preview(&self, screens: &[Screen], modifiers: u64) -> Option<DropPreview> {
-        if !self.active {
+    pub(crate) fn drag_preview(
+        &self,
+        screens: &[Screen],
+        modifiers: Modifiers,
+    ) -> Option<DropPreview> {
+        if !self.active || !self.desktop.support().drag {
             return None;
         }
         let point = self.desktop.pointer()?;
@@ -274,10 +269,10 @@ impl super::Tiler {
             .map(|(rect, zone, order)| DropPreview::Tile(rect, zone, order))
     }
 
-    pub(crate) fn zone_key_held(&self, modifiers: u64) -> bool {
+    pub(crate) fn zone_key_held(&self, modifiers: Modifiers) -> bool {
         self.engine
             .config
             .as_ref()
-            .is_some_and(|config| config.zone_drag_modifier.held(modifiers))
+            .is_some_and(|config| config.zone_key_held(Platform::current(), modifiers))
     }
 }
