@@ -1,0 +1,48 @@
+---
+title: Layouts
+description: Arrange a Workspace's windows as Tiles, an Accordion or Zones.
+---
+
+import LayoutDemo from '../../components/LayoutDemo.astro';
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">A layout decides how the windows on a Workspace share the screen. Press <kbd>⌥ T</kbd> for the next one.</p>
+<p class="only">macOS only</p>
+
+<LayoutDemo />
+
+## Choose a layout
+
+| Layout | What it does | Good for |
+| --- | --- | --- |
+| **Tiles** | Shows every window side by side. | Two to four windows |
+| **Accordion** | Puts one window in front, with the edges of the others showing. | Small screens |
+| **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
+
+You can also click the current Workspace in the bar and pick one. The Workspace remembers it until you choose another or select **Use default layout**. To open that picker from the keyboard, set **Choose Workspace layout** in **Keys**.
+
+## Move a window
+
+- Drag it onto another window's **centre** to swap them.
+- Drag it onto an **edge** to insert it there.
+- Hold `⌘` while you drag to drop it in a [zone](/nimble/zones/).
+
+In an Accordion, click an edge that's showing to bring that window forward.
+
+## Set the default
+
+Open **Workspaces → Layout and spacing** and pick a display under **Spacing**. Each display can have its own layout and gaps. **Accordion offset** sets how much of the windows behind peeks out.
+
+**Preview layout** compares Tiles and Accordion without moving your windows or saving anything.
+
+<Shot name="layouts" alt="Layout and spacing, with Tiles selected" />
+
+Give one Workspace its own layout in `tiling.toml`:
+
+```toml
+[[workspaces.named]]
+name = "Mail"
+layout = "accordion"
+```
+
+Use `"tiles"`, `"accordion"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display.

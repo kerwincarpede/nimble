@@ -222,7 +222,7 @@ Release runs (`release.yml`) call `ci.yml` with `version` and `release_id`, whic
 
 ## Docs site
 
-The site in `src/nimble-docs/` is built with [Starlight](https://starlight.astro.build/) and served from GitHub Pages at <https://kerwincarpede.github.io/nimble/>, so every link inside it starts with the `/nimble` base. It has a splash home page (`src/content/docs/index.mdx`) and the Install page (`src/content/docs/install.mdx`, served at `/nimble/install/`). It is a workspace of the root `package.json`, so its dependencies are in the one lockfile. To preview it, from the repository root:
+The site in `src/nimble-docs/` is built with [Starlight](https://starlight.astro.build/) and served from GitHub Pages at <https://kerwincarpede.github.io/nimble/>, so every link inside it starts with the `/nimble` base. The home page is `src/pages/index.astro`, with its scripts and styles in `src/landing/`. Its opening plays once per browser; add `?intro` to the address to see it again. The docs pages are in `src/content/docs/`, such as `install.mdx` at `/nimble/install/`, and the sidebar is set in `astro.config.mjs`. The screenshots in `src/shots/` come from Nimble's production build with sample data; `capture/capture.mjs` explains how to retake them. It is a workspace of the root `package.json`, so its dependencies are in the one lockfile. To preview it, from the repository root:
 
 ```sh
 npm ci

@@ -1,0 +1,69 @@
+---
+title: Config files
+description: The files Nimble keeps in your config folder, and the settings you may want to edit by hand.
+---
+
+<p class="lead">Nimble keeps its settings in plain TOML files in <code>~/.config/nimble</code>.</p>
+
+| File | What's in it |
+| --- | --- |
+| `benches.toml` | Your Benches |
+| `leaders.toml` | Your leaders and their menus |
+| `tiling.toml` | Workspaces, layouts, keys and the focus highlight |
+| `settings.toml` | Settings for this computer |
+
+An older `workspaces.toml` with Benches in it still works, and so do `desk-*` commands.
+
+## Preferred displays
+
+In a `[[profiles.layouts.placements]]` entry in `benches.toml`, list displays by name, ID or both:
+
+```toml
+preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
+```
+
+A matching ID tells monitors with the same name apart. If the list is empty or missing, `displayId` sets the preference.
+
+Nimble records each display's work area under `displayWorkAreas` in the setup's `[[profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
+
+## Workspace layouts for a Bench
+
+In a `[[profiles]]` entry in `benches.toml`:
+
+```toml
+workspaceLayouts = { Code = "tiles", Mail = "accordion", Review = "unchanged" }
+```
+
+An existing `workspaceLayout` still applies to Workspaces without their own entry. `"unchanged"` is **Leave as it is**, and overrides it.
+
+## Workspaces
+
+Named Workspaces are set in `[workspaces]` in `tiling.toml`:
+
+```toml
+[[workspaces.named]]
+name = "Mail"
+layout = "accordion"
+```
+
+## Layout commands
+
+Use these in `tiling.toml` key bindings:
+
+- `choose-layout` opens the layout picker.
+- `toggle-layout` switches the focused group between Tiles and Accordion.
+
+## Layout changes in the bar
+
+In `settings.toml`:
+
+```toml
+[bar]
+layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
+```
+
+`style` is `"drop"`, `"bar"` or `"all"`. `stayMs` is 500 to 5000.
+
+## Known displays
+
+`knownDisplays` in `settings.toml` keeps each display's name by ID, so Nimble can name it while it's unplugged. **Forget…** on the Workspaces map removes it.

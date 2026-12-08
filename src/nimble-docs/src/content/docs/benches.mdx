@@ -1,0 +1,46 @@
+---
+title: Benches
+description: Save the apps, folders, websites and commands a project needs, and open them all at once.
+---
+
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">A Bench remembers what a project needs and where each window goes. Open it, and your desk is set.</p>
+
+<Shot name="benches" alt="The Benches page, with an arrangement across two displays" />
+
+## Make a Bench
+
+1. Open **Benches** and choose **New**.
+2. Choose **From what's open now** to keep your current apps and window positions, or **Start blank**.
+3. Name it, check the list and choose **Create Bench**.
+
+On Wayland, start blank and add each app yourself.
+
+## Run it
+
+| Button | What it does |
+| --- | --- |
+| **Launch** | Opens everything in order, then puts each window in its saved place. |
+| **Switch** | Opens only what isn't running. Open windows stay where they are. |
+| **Rearrange** | Moves open windows back to their saved places. Opens nothing. |
+
+Give a Bench a key in [Leader Cuts](/nimble/leader-cuts/) to run it from anywhere. For a command that should run every time you switch, turn on **Run again on Switch**.
+
+## Change what opens
+
+Everything the Bench opens is under **What opens**.
+
+- Double-click a row to change its name, app, folder or arguments.
+- Drag a row's handle to change the order.
+- Choose **Remove from Bench** in the row menu to remove an app and its saved windows. **Undo** brings them back.
+
+In a narrow window, open **App details** from the row menu to change placement or leave an app out. **Recent runs** in the Bench's header menu shows the last five runs.
+
+## Finish in a Workspace
+
+<p class="only">macOS only</p>
+
+While Nimble manages windows, **Launch** and **Switch** put newly opened windows in their saved Workspaces, then show the **Landing Workspace**.
+
+Under **Workspace layouts**, choose **Tiles**, **Accordion**, **Zones** or **Leave as it is** for each Workspace. The layout stays until you change it. A run only changes the Workspaces its enabled items use on your current displays, and the Landing Workspace.

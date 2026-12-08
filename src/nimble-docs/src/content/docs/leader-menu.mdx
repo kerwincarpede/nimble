@@ -1,0 +1,44 @@
+---
+title: Leader menu
+description: Choose how the leader menu looks and where it opens.
+---
+
+import Shot from '../../components/Shot.astro';
+
+<p class="lead">Pick the menu that suits you in <strong>Settings → Leader menu</strong>.</p>
+
+## Glass list
+
+A row for each key, with its label and type.
+
+<Shot name="menu-glassList" alt="The Glass list menu" />
+
+## Key grid
+
+Each choice sits where its key is on your keyboard.
+
+<Shot name="menu-keyGrid" alt="The Key grid menu" />
+
+## Dock
+
+One strip of labelled keys.
+
+<Shot name="menu-dock" alt="The Dock menu" />
+
+## Ring
+
+Keys around a hub.
+
+<Shot name="menu-ring" alt="The Ring menu" />
+
+## Place and look
+
+Choose where the menu opens, on which **Screen**, how **See-through** and round it is, and its **Motion**. On Wayland, your desktop decides where it opens.
+
+## Close the menu
+
+Press `Esc` or click outside it. On Windows and X11, a desktop shortcut such as `Alt+Tab` closes it too, and on X11 it closes after 30 seconds without keyboard or pointer activity.
+
+:::note
+The menu takes focus when Nimble can't capture keys in the background, for example while an administrator window is active on Windows.
+:::
