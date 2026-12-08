@@ -14,7 +14,7 @@ interface Props {
 export default function NimbleMark({ size = 96, enter = false, cue = 0, pose, fill = null }: Props) {
   const clip = `nm${useId().replace(/[^\w-]/g, "")}`;
   const detail = size >= 40;
-  const classes = ["mark", enter || cue > 0 ? "land" : "", pose ? `pose-${pose}` : ""].filter(Boolean).join(" ");
+  const classes = ["mark", enter || cue > 0 ? "shuffle" : "", pose ? `pose-${pose}` : ""].filter(Boolean).join(" ");
   const level = fill === null ? null : Math.min(1, Math.max(0, fill));
   return (
     <svg key={cue} className={classes} viewBox="0 0 120 120" width={size} height={size} aria-hidden="true" focusable="false">

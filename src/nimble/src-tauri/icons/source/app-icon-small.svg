@@ -2,19 +2,20 @@
   <title>Nimble</title>
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0.6" y2="1">
-      <stop offset="0" stop-color="#6c80f5"/>
-      <stop offset="1" stop-color="#3b4fcb"/>
+      <stop offset="0" stop-color="#2b2d30"/>
+      <stop offset="1" stop-color="#0a0b0c"/>
     </linearGradient>
   </defs>
-  <!-- The tile, in the accent -->
+  <!-- The tile, and a hairline rim that keeps its edge on a background of the same colour -->
   <rect x="24" y="24" width="976" height="976" rx="216" fill="url(#tile)"/>
+  <rect x="28" y="28" width="968" height="968" rx="212" fill="none" stroke="#808388" stroke-opacity="0.38" stroke-width="8"/>
   <!-- The mark, drawn on a 120 grid as in src/app/NimbleMark.tsx -->
-  <g transform="translate(162 168) scale(5.8333)">
+  <g transform="translate(116 128) scale(6.5)">
     <!-- The main window -->
     <rect x="14" y="16" width="42" height="88" rx="11" fill="#ffffff"/>
     <!-- A second window, settled -->
-    <rect x="64" y="64" width="42" height="40" rx="11" fill="#ffffff" fill-opacity="0.5"/>
+    <rect x="64" y="64" width="42" height="40" rx="11" fill="#7c7f84"/>
     <!-- The stray tile, tilted just above its slot -->
-    <rect x="64" y="16" width="42" height="40" rx="11" fill="#f6b032" transform="translate(6 -7) rotate(-13 85 36)"/>
+    <rect x="64" y="16" width="42" height="40" rx="11" fill="#8297ff" transform="translate(6 -7) rotate(-13 85 36)"/>
   </g>
 </svg>

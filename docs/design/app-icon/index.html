@@ -1,0 +1,99 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap">
+<title>Nimble app icon options</title>
+<style>
+:root{color-scheme:light dark;--background:light-dark(#fff,#101113);--foreground:light-dark(#16181c,#ecedef);--muted-foreground:light-dark(#565c66,#a0a4ad);--border:light-dark(#e3e5e9,#33363c);--secondary:light-dark(#f4f5f7,#1c1d21);--ring:light-dark(#16181c,#ecedef);--radius:10px}
+body{background:var(--background);color:var(--foreground);font-family:"Instrument Sans",system-ui,sans-serif}
+.page{max-width:760px;margin:0 auto;padding:32px 16px}
+*{box-sizing:border-box}body{margin:0;font-size:14px;line-height:1.45}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.page{display:grid;gap:22px}
+.hero{display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:center}
+.hero .big{width:260px;padding:0;border-radius:56px}
+.hero h2{margin:0 0 4px;font-size:24px;letter-spacing:-.02em;font-weight:600}
+.hero p{margin:0;color:var(--muted-foreground);min-height:42px}
+.lab{font-size:12px;color:var(--muted-foreground);margin:0 0 8px}
+.motions{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+.motions button{padding:6px 12px;border:1px solid var(--border);border-radius:8px}
+.motions button:hover{background:var(--secondary)}
+.motions button[aria-pressed=true]{background:var(--foreground);color:var(--background);border-color:var(--foreground)}
+.hero p.mnote{margin-top:10px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.opt{padding:12px 8px 10px;border-radius:12px;border:1px solid transparent;display:grid;justify-items:center;gap:8px}
+.opt:hover{background:var(--secondary)}
+.opt[aria-pressed=true]{border-color:var(--foreground)}
+.opt .ic{width:100px;max-width:100%}
+.ic{display:block;position:relative;aspect-ratio:1}
+.ic svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:visible}
+.ic .inv{clip-path:circle(0% at 64.3% 36.9%)}
+.ctx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.box{border-radius:var(--radius);padding:16px;display:flex;align-items:center;justify-content:center;gap:14px;min-height:92px}
+.box .ic{flex:none}
+.wl{background:linear-gradient(130deg,#dfe7ee,#f4ece2)}.wd{background:linear-gradient(130deg,#20262e,#0d1014)}
+.tl{background:#f6f6f7;color:#1b1c1f}.td{background:#191a1d;color:#eeeef0}
+.logo{display:inline-flex;align-items:center;gap:10px;font:650 30px/1 "Instrument Sans",sans-serif;letter-spacing:-.035em}
+.logo svg{width:34px;height:34px;overflow:visible}
+.logo .i{position:relative}.logo .i i{position:absolute;left:50%;top:.1em;width:.2em;height:.2em;margin-left:-.1em;border-radius:.045em;transform:translate(.05em,-.06em) rotate(-14deg)}
+.m rect,.m .dots{transform-box:fill-box;transform-origin:50% 50%}
+.stray{transform:translate(6px,-7px) rotate(-13deg)}
+@media(max-width:560px){.hero{grid-template-columns:1fr;justify-items:center;gap:16px}.hero>div{width:100%}.hero .big{width:200px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ctx{grid-template-columns:1fr}}
+</style></head><body><main class="page">
+<section class="hero"><button class="big" id="big" aria-label="Play the motion"></button>
+<div><h2 id="name"></h2><p id="note"></p><div class="motions" id="motions"></div><p class="mnote" id="mnote"></p></div></section>
+<section><p class="lab">Black and white</p><div class="grid" id="bw"></div></section>
+<section><p class="lab">Colour</p><div class="grid" id="col"></div></section>
+<section><p class="lab">In the Dock at 64, 32 and 16 px, and the logo inside the app</p><div class="ctx" id="ctx"></div></section>
+</main><script>
+const O=[
+{id:'ink',n:'Ink',g:'bw',t:'White windows on black. The same mark with the colour taken out.',bg:['#2b2d30','#0a0b0c'],main:'#fff',side:'#7c7f84',stray:'#fff',slot:'#6a6d72',al:'#4b62e3',ad:'#8297ff'},
+{id:'paper',n:'Paper',g:'bw',t:'Black windows on white. Bright in a dark Dock, quieter in a light one.',bg:['#ffffff','#e6e7e9'],main:'#111214',side:'#a0a3a8',stray:'#111214',slot:'#a9acb1',al:'#1b1c1f',ad:'#eeeef0'},
+{id:'split',n:'Split',g:'bw',t:'Half black, half white. The line runs through the gap between the windows, so each side inverts the other.',split:1,bg:['#0c0c0d','#ffffff'],main:'#fff',side:'#6b6b6b',stray:'#fff',slot:'#5c5c5c',al:'#1b1c1f',ad:'#eeeef0'},
+{id:'outline',n:'Outline',g:'bw',t:'Your menu bar icon on a black tile, so the two match exactly.',line:1,bg:['#2b2d30','#0a0b0c'],main:'#fff',side:'#85888d',stray:'#fff',al:'#1b1c1f',ad:'#eeeef0'},
+{id:'blue',n:'Ink and blue',g:'col',t:'The chosen icon: black and white, with the tilted window in the blue of the logo inside the app.',bg:['#2b2d30','#0a0b0c'],main:'#fff',side:'#7c7f84',stray:'#8297ff',slot:'#6a6d72',al:'#4b62e3',ad:'#8297ff'},
+{id:'ember',n:'Ink and amber',g:'col',t:'Black and white, with the old icon\'s amber kept on the tilted window.',bg:['#2b2d30','#0a0b0c'],main:'#fff',side:'#7c7f84',stray:'#f6b032',slot:'#6a6d72',al:'#e79a10',ad:'#f6b032'},
+{id:'amber',n:'Amber',g:'col',t:'The leader key colour takes over the tile. Black windows, white stray.',bg:['#fbc04a','#ee9d12'],main:'#17140d',side:'#8f6716',stray:'#fff',slot:'#9a6c10',al:'#e79a10',ad:'#f6b032'},
+{id:'verm',n:'Vermilion',g:'col',t:'The loudest one. White windows on red-orange, with a black stray.',bg:['#ff6a45','#dc3a17'],main:'#fff',side:'#ffb5a0',stray:'#1a0f0c',slot:'#ffb09a',al:'#dc3a17',ad:'#ff6a45'},
+{id:'pine',n:'Pine',g:'col',t:'Cream windows on deep green, with a lime stray.',bg:['#1f5c48','#0c3327'],main:'#f5f1e4',side:'#7fa08f',stray:'#c9ee5a',slot:'#6c9582',al:'#1f6b52',ad:'#c9ee5a'}];
+const M={land:['Land','The motion before Shuffle: the window flies in, sits straight for a beat, then pops back to its tilt.'],
+invert:['Invert','The window drops into its slot and the colours flip outward from the impact, then flip back.'],
+shuffle:['Shuffle','The three windows step through two other layouts and come home, like switching layouts in Nimble.'],
+bump:['Bump','The window lands hard enough to shove the other two, and everything springs back.'],
+draw:['Draw','The windows trace their outlines, then fill in. The tilted one goes last.']};
+let cur=O.find(o=>o.id==='blue'),mo='shuffle',uid=0;
+const inverse=o=>o.split?{...o,bg:[o.bg[1],o.bg[0]]}:{...o,bg:[o.main,o.main],main:o.bg[1],stray:o.stray===o.main||o.stray==='#fff'?o.bg[1]:o.stray};
+function mark(o,d){const k=o.line?3.75:0,r=(c,x,y,w,h,f,cls='',fl=1)=>`<rect class="${c} w ${cls}" x="${x+k}" y="${y+k}" width="${w-2*k}" height="${h-2*k}" rx="${11-k}" fill="${fl?f:'none'}" stroke="${f}" stroke-width="${o.line?7.5:0}" pathLength="1"/>`;
+return (d&&o.slot&&!o.line?`<rect class="slot" x="65.5" y="17.5" width="39" height="37" rx="10" fill="none" stroke="${o.slot}" stroke-width="2.4" stroke-dasharray="5.5 4.5"/>`:'')
++r('main',14,16,42,88,o.main,'',!o.line)+(d&&!o.line?`<g class="dots" fill="${o.split?'#777':o.bg[1]}" fill-opacity=".55"><circle cx="24" cy="26" r="2.6"/><circle cx="32" cy="26" r="2.6"/></g>`:'')
++r('side',64,64,42,40,o.side,'',!o.line)+r('stray',64,16,42,40,o.stray)}
+function svg(o,d,c=''){const g='g'+(++uid);const st=o.split?`<stop offset=".5" stop-color="${o.bg[0]}"/><stop offset=".5" stop-color="${o.bg[1]}"/>`:`<stop offset="0" stop-color="${o.bg[0]}"/><stop offset="1" stop-color="${o.bg[1]}"/>`;
+return `<svg class="m ${c}" viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="0" x2="${o.split?1:.6}" y2="${o.split?0:1}">${st}</linearGradient></defs><g style="isolation:isolate"><rect x="24" y="24" width="976" height="976" rx="216" fill="url(#${g})"/><rect x="28" y="28" width="968" height="968" rx="212" fill="none" stroke="#808388" stroke-opacity=".38" stroke-width="8"/><g style="${o.split?'mix-blend-mode:difference':''}"><g transform="translate(116 128) scale(6.5)">${mark(o,d)}</g></g></g></svg>`}
+const icon=(o,s,px)=>`<span class="ic" ${s?`style="width:${s}px"`:''}>${svg(o,(px||s||100)>44)}${(px||s||100)>44?svg(inverse(o),true,'inv'):''}</span>`;
+const T='translate(6px,-7px) rotate(-13deg)',S='cubic-bezier(.3,1.7,.5,1)',E='cubic-bezier(.3,.7,.1,1)',IN='cubic-bezier(.5,0,.9,.6)';
+function play(el,m){el.getAnimations({subtree:true}).forEach(a=>a.cancel());
+const A=(q,f,t,x={})=>el.querySelectorAll(q).forEach(e=>e.animate(f,{duration:t,fill:'backwards',...x}));
+const fly=[{transform:'translate(48px,-60px) rotate(-70deg) scale(.5)',opacity:0,easing:IN},{offset:.3,transform:'none',opacity:1},{offset:.37,transform:'translateY(1.5px) scale(1.04,.95)'},{offset:.46,transform:'none'},{offset:.64,transform:'none',easing:S},{transform:T,opacity:1}];
+const gone=(a,b)=>[{opacity:1},{offset:a,opacity:1},{offset:a+.04,opacity:0},{offset:b,opacity:0},{opacity:1}];
+if(m==='land'){A('.main',[{transform:'scale(.82)',opacity:0},{}],450,{easing:E});A('.dots',[{opacity:0},{}],450);A('.side',[{transform:'scale(.82)',opacity:0},{}],450,{delay:80,easing:E});A('.stray',fly,1250);A('.slot',gone(.26,.64),1250)}
+if(m==='invert'){const t=1900;A('.stray',[{transform:T,easing:IN},{offset:.13,transform:'none'},{offset:.17,transform:'translateY(1.5px) scale(1.04,.95)'},{offset:.21,transform:'none'},{offset:.62,transform:'none',easing:S},{offset:.85,transform:T},{transform:T}],t);A('.slot',gone(.1,.65),t);
+A('.inv',[{clipPath:'circle(0% at 64.3% 36.9%)'},{offset:.13,clipPath:'circle(0% at 64.3% 36.9%)',easing:'cubic-bezier(.4,0,.3,1)'},{offset:.42,clipPath:'circle(110% at 64.3% 36.9%)'},{offset:.6,clipPath:'circle(110% at 64.3% 36.9%)',easing:'cubic-bezier(.4,0,.3,1)'},{offset:.95,clipPath:'circle(0% at 64.3% 36.9%)'},{clipPath:'circle(0% at 64.3% 36.9%)'}],t)}
+if(m==='shuffle'){const t=2200,k=cur.line?3.75:0;const P=(x,y,w,h)=>({x:x+k+'px',y:y+k+'px',width:w-2*k+'px',height:h-2*k+'px'});
+const seq=(a,b,c,r0,r1)=>[{...a,...r0},{offset:.1,...a,...r1,easing:E},{offset:.28,...b,...r1},{offset:.42,...b,...r1,easing:E},{offset:.6,...c,...r1},{offset:.7,...c,...r1,easing:E},{offset:.86,...a,...r1,easing:S},{...a,...r0}];
+const N={transform:'none'},R={transform:T};
+A('.main',seq(P(14,16,42,88),P(14,16,92,40),P(64,16,42,88),N,N),t);A('.side',seq(P(64,64,42,40),P(64,64,42,40),P(14,64,42,40),N,N),t);A('.stray',seq(P(64,16,42,40),P(14,64,42,40),P(14,16,42,40),R,N),t);
+const D=x=>({transform:`translateX(${x}px)`});A('.dots',seq(D(0),D(0),D(50),{},{}),t);A('.slot',gone(.05,.88),t)}
+if(m==='bump'){const t=1300;A('.stray',[{transform:T,easing:'ease-out'},{offset:.22,transform:'translate(10px,-17px) rotate(-22deg)',easing:'cubic-bezier(.6,0,1,.6)'},{offset:.36,transform:'translate(-2px,3px) scale(1.06,.93)'},{offset:.48,transform:'none'},{offset:.62,transform:'none',easing:S},{transform:T}],t);
+A('.side',[{transform:'none'},{offset:.35,transform:'none',easing:'ease-out'},{offset:.42,transform:'translateY(6px) scale(1.07,.84)',easing:S},{offset:.75,transform:'none'},{transform:'none'}],t);
+A('.main,.dots',[{transform:'none'},{offset:.35,transform:'none',easing:'ease-out'},{offset:.43,transform:'translateX(-6px) rotate(-3deg)',easing:S},{offset:.78,transform:'none'},{transform:'none'}],t);A('.slot',gone(.3,.64),t)}
+if(m==='draw'){const w=cur.line?7.5:3.5,e=cur.line?7.5:0;[['.main',0],['.side',220],['.stray',440]].forEach(([q,d])=>A(q,[{strokeDasharray:'1 1',strokeDashoffset:1,strokeWidth:w,fillOpacity:0,easing:E},{offset:.6,strokeDasharray:'1 1',strokeDashoffset:0,strokeWidth:w,fillOpacity:0},{strokeDasharray:'1 1',strokeDashoffset:0,strokeWidth:e,fillOpacity:1}],950,{delay:d}));A('.dots,.slot',[{opacity:0},{}],300,{delay:1250})}}
+const $=i=>document.getElementById(i);
+const logo=(o,ink,ac,bg)=>`<span class="logo"><svg class="m" viewBox="0 0 120 120">${mark({main:ink,side:ink==='#1b1c1f'?'#ababad':'#616165',stray:ac,bg:[bg,bg]},false)}</svg><span>n<span class="i">ı<i style="background:${ac}"></i></span>mble</span></span>`;
+function draw(p){$('big').innerHTML=icon(cur,0,260);$('name').textContent=cur.n;$('note').textContent=cur.t;$('mnote').textContent=M[mo][1];
+$('motions').innerHTML=Object.entries(M).map(([k,v])=>`<button data-m="${k}" aria-pressed="${k===mo}">${v[0]}</button>`).join('');
+for(const g of['bw','col'])$(g).innerHTML=O.filter(o=>o.g===g).map(o=>`<button class="opt" data-o="${o.id}" aria-pressed="${o===cur}">${icon(o,0,100)}<span>${o.n}</span></button>`).join('');
+const d=icon(cur,64)+icon(cur,32)+icon(cur,16);
+$('ctx').innerHTML=`<div class="box wl">${d}</div><div class="box wd">${d}</div><div class="box tl">${logo(cur,'#1b1c1f',cur.al,'#f6f6f7')}</div><div class="box td">${logo(cur,'#eeeef0',cur.ad,'#191a1d')}</div>`;
+if(p)play($('big'),mo)}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;let f;if(b.dataset.o){cur=O.find(o=>o.id===b.dataset.o);f=`[data-o=${cur.id}]`}if(b.dataset.m){mo=b.dataset.m;f=`[data-m=${mo}]`}draw(true);if(f)document.querySelector(f).focus({preventScroll:true})});
+draw(false);
+</script></body></html>

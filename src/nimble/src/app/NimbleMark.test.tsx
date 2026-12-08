@@ -23,19 +23,19 @@ describe("NimbleMark", () => {
     expect(large.querySelectorAll(".mark-dots circle")).toHaveLength(2);
   });
 
-  it("lands when it appears, if asked", () => {
+  it("shuffles when it appears, if asked", () => {
     const { container } = render(<NimbleMark size={132} enter />);
-    expect(container.querySelector("svg")).toHaveClass("land");
+    expect(container.querySelector("svg")).toHaveClass("shuffle");
   });
 
-  it("lands again on each cue by drawing itself afresh", () => {
+  it("shuffles again on each cue by drawing itself afresh", () => {
     const { container, rerender } = render(<NimbleMark size={22} cue={0} />);
     const first = container.querySelector("svg");
-    expect(first).not.toHaveClass("land");
+    expect(first).not.toHaveClass("shuffle");
 
     rerender(<NimbleMark size={22} cue={1} />);
     const second = container.querySelector("svg");
-    expect(second).toHaveClass("land");
+    expect(second).toHaveClass("shuffle");
     expect(second).not.toBe(first);
 
     rerender(<NimbleMark size={22} cue={2} />);

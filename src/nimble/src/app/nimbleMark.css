@@ -10,19 +10,36 @@
 .mark-stray { fill: var(--accent); transform-origin: 50% 50%; transform: translate(6px, -7px) rotate(-13deg); transition: transform var(--d3) var(--ease); }
 .mark:hover .mark-stray { transform: translate(2px, -2px) rotate(-5deg); }
 
-.mark.land .mark-main { animation: markWin 450ms var(--ease) backwards; }
-.mark.land .mark-side { animation: markWin 450ms var(--ease) 80ms backwards; }
-.mark.land .mark-stray { animation: markStray 1250ms backwards; }
-.mark.land .mark-slot { animation: markSlot 1250ms backwards; }
-@keyframes markWin { from { transform: scale(0.82); opacity: 0; } }
-@keyframes markStray {
-  0% { transform: translate(48px, -60px) rotate(-70deg) scale(0.5); opacity: 0; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
-  30% { transform: none; opacity: 1; animation-timing-function: ease-out; }
-  37% { transform: translateY(1.5px) scale(1.04, 0.95); }
-  46%, 64% { transform: none; animation-timing-function: var(--snap); }
-  100% { transform: translate(6px, -7px) rotate(-13deg); }
+.mark.shuffle .mark-main > rect { animation: markShuffleMain 2200ms; }
+.mark.shuffle .mark-dots { animation: markShuffleDots 2200ms; }
+.mark.shuffle .mark-side { animation: markShuffleSide 2200ms; }
+.mark.shuffle .mark-stray { animation: markShuffleStray 2200ms; }
+.mark.shuffle .mark-slot { animation: markShuffleSlot 2200ms; }
+@keyframes markShuffleMain {
+  0%, 10% { x: 14px; y: 16px; width: 42px; height: 88px; animation-timing-function: var(--ease); }
+  28%, 42% { x: 14px; y: 16px; width: 92px; height: 40px; animation-timing-function: var(--ease); }
+  60%, 70% { x: 64px; y: 16px; width: 42px; height: 88px; animation-timing-function: var(--ease); }
+  86%, 100% { x: 14px; y: 16px; width: 42px; height: 88px; }
 }
-@keyframes markSlot { 0%, 25% { opacity: 1; } 30%, 64% { opacity: 0; } 80%, 100% { opacity: 1; } }
+@keyframes markShuffleDots {
+  0%, 42% { transform: none; animation-timing-function: var(--ease); }
+  60%, 70% { transform: translateX(50px); animation-timing-function: var(--ease); }
+  86%, 100% { transform: none; }
+}
+@keyframes markShuffleSide {
+  0%, 42% { x: 64px; animation-timing-function: var(--ease); }
+  60%, 70% { x: 14px; animation-timing-function: var(--ease); }
+  86%, 100% { x: 64px; }
+}
+@keyframes markShuffleStray {
+  0% { x: 64px; y: 16px; transform: translate(6px, -7px) rotate(-13deg); }
+  10% { x: 64px; y: 16px; transform: translate(0, 0) rotate(0deg); animation-timing-function: var(--ease); }
+  28%, 42% { x: 14px; y: 64px; transform: translate(0, 0) rotate(0deg); animation-timing-function: var(--ease); }
+  60%, 70% { x: 14px; y: 16px; transform: translate(0, 0) rotate(0deg); animation-timing-function: var(--ease); }
+  86% { x: 64px; y: 16px; transform: translate(0, 0) rotate(0deg); animation-timing-function: var(--snap); }
+  100% { x: 64px; y: 16px; transform: translate(6px, -7px) rotate(-13deg); }
+}
+@keyframes markShuffleSlot { 0%, 5% { opacity: 1; } 9%, 88% { opacity: 0; } 100% { opacity: 1; } }
 
 .mark.pose-peek .mark-stray { animation: markPeek 1.6s ease-in-out infinite; }
 @keyframes markPeek {
@@ -64,11 +81,10 @@
 .logo-i { position: relative; display: inline-block; }
 .logo-i i { position: absolute; left: 50%; top: 0.1em; width: 0.2em; height: 0.2em; margin-left: -0.1em; border-radius: 0.045em; background: var(--accent); transform: translate(0.05em, -0.06em) rotate(-14deg); transition: transform var(--d3) var(--ease); }
 .logo:hover .logo-i i { transform: translate(0.02em, -0.02em) rotate(-5deg); }
-.logo-word.land .logo-i i { animation: logoTittle 1250ms backwards; }
+.logo-word.shuffle .logo-i i { animation: logoTittle 2200ms; }
 @keyframes logoTittle {
-  0% { transform: translate(0.5em, -0.9em) rotate(-80deg); opacity: 0; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
-  30% { transform: none; opacity: 1; }
-  46%, 64% { transform: none; animation-timing-function: var(--snap); }
+  0% { transform: translate(0.05em, -0.06em) rotate(-14deg); }
+  10%, 86% { transform: translate(0, 0) rotate(0deg); animation-timing-function: var(--snap); }
   100% { transform: translate(0.05em, -0.06em) rotate(-14deg); }
 }
 

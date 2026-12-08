@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Nimble</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#2b2d30"/>
+      <stop offset="1" stop-color="#0a0b0c"/>
+    </linearGradient>
+  </defs>
+  <!-- The tile, and a hairline rim that keeps its edge on a background of the same colour -->
+  <rect x="24" y="24" width="976" height="976" rx="216" fill="url(#tile)"/>
+  <rect x="28" y="28" width="968" height="968" rx="212" fill="none" stroke="#808388" stroke-opacity="0.38" stroke-width="8"/>
+  <!-- The mark, drawn on a 120 grid as in src/app/NimbleMark.tsx -->
+  <g transform="translate(116 128) scale(6.5)">
+    <!-- Its slot, dashed: where the stray tile is about to land -->
+    <rect x="65.5" y="17.5" width="39" height="37" rx="10" fill="none" stroke="#6a6d72" stroke-width="2.4" stroke-dasharray="5.5 4.5"/>
+    <!-- The main window -->
+    <rect x="14" y="16" width="42" height="88" rx="11" fill="#ffffff"/>
+    <circle cx="24" cy="26" r="2.6" fill="#0a0b0c" fill-opacity=".55"/>
+    <circle cx="32" cy="26" r="2.6" fill="#0a0b0c" fill-opacity=".55"/>
+    <!-- A second window, settled -->
+    <rect x="64" y="64" width="42" height="40" rx="11" fill="#7c7f84"/>
+    <!-- The stray tile, tilted just above its slot -->
+    <rect x="64" y="16" width="42" height="40" rx="11" fill="#f6b032" transform="translate(6 -7) rotate(-13 85 36)"/>
+  </g>
+</svg>
