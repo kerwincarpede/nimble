@@ -32,11 +32,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 `npm run test:coverage` fails below 90% of lines or 83% of branches. CI runs the Rust tests under `cargo llvm-cov`, which needs the `llvm-tools-preview` rustup component, instead of `cargo test`, and fails below 59% of lines.
 
-For changes to window, highlight or leader code on Linux or Windows, also run `npm run test:desktop` from `src/nimble`. CI does not run it. See [docs/development.md](docs/development.md#desktop-tests).
+For changes to window, highlight or leader code on Linux or Windows, also run `npm run test:desktop` from `src/nimble`. Pull request CI runs it on Ubuntu 24.04 and Windows. See [docs/development.md](docs/development.md#desktop-tests).
 
 ## CI
 
-`.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, and links the app without bundling on three runners for every pull request. macOS tests and links in one job, since GitHub runs at most five macOS jobs at a time per account.
+`.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, the desktop tests on Ubuntu 24.04 and Windows, and links the app without bundling on three runners for every pull request. macOS tests and links in one job, since GitHub runs at most five macOS jobs at a time per account.
 
 `.github/workflows/installers.yml` is the separate installer check. Pull requests do not run it automatically. Run it on your branch whenever a change touches packaging inputs (`src-tauri/` outside `src/` and `tests/`, a binary in `src-tauri/src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers:
 

@@ -158,6 +158,37 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: npm run tauri -- build --no-bundle
 
+  # Opens, places, focuses and minimises real windows with a test build of
+  # Nimble. Releases skip it, so a slow runner can't hold one up.
+  desktop-tests:
+    if: inputs.release_id == ''
+    name: Desktop tests (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+
+      - name: Install a virtual display and window manager
+        if: runner.os == 'Linux'
+        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus
+
+      - name: Test on a real desktop
+        working-directory: src/nimble
+        run: npm run test:desktop
+
+      - name: Upload the report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-${{ matrix.platform }}
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+
   # One job runs the Rust tests and links the app on macOS. GitHub runs at most
   # five macOS jobs at a time per account, so each run takes one macOS runner
   # rather than two. Releases skip the link, since installers.yml builds there.
