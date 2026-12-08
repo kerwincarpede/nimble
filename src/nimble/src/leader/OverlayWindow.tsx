@@ -5,7 +5,7 @@ import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT, leader as request } from "./api";
 import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
 import Overlay from "./Overlay";
-import { newLeader, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
+import { newLeader, type Activation, type Leader, type NativeMenuError, type NativeMenuEvent, type NativeMenuInput } from "./types";
 
 interface MenuSnapshot {
   leader: Leader;
@@ -16,11 +16,6 @@ interface MenuSnapshot {
   error?: string;
 }
 
-interface NativeEvent {
-  capture: number;
-  input: NativeMenuInput;
-}
-
 function usable(settings: MenuSettings | null | undefined): MenuSettings {
   return settings && typeof settings === "object" ? { ...DEFAULT_MENU_SETTINGS, ...settings } : DEFAULT_MENU_SETTINGS;
 }
@@ -29,7 +24,7 @@ export default function OverlayWindow() {
   const [platform, setPlatform] = useState<Platform>("macos");
   const [menu, setMenu] = useState<MenuSnapshot>(() => ({ leader: newLeader("Leader"), path: [], activation: 0 }));
   const [settings, setSettings] = useState<MenuSettings>(DEFAULT_MENU_SETTINGS);
-  const [events, setEvents] = useState<NativeEvent[]>([]);
+  const [events, setEvents] = useState<NativeMenuEvent[]>([]);
   const current = events.find(({ capture }) => capture === menu.capture);
   const consume = useCallback((input: NativeMenuInput) => {
     setEvents((pending) => pending.filter((event) => event.input !== input));
@@ -57,11 +52,20 @@ export default function OverlayWindow() {
     let activation = 0;
     let fromActivation = false;
     let listening = true;
-    const open = (payload: Activation) => {
+    let openCapture: number | undefined;
+    let loadedKeys = 0;
+    const open = (payload: Activation, keys: NativeMenuEvent[] = []) => {
+      // Loading and the event can both deliver the same menu.
+      if (payload.capture !== undefined && payload.capture === openCapture) return;
+      openCapture = payload.capture;
+      loadedKeys = keys.length;
       activation += 1;
       fromActivation = true;
       latest += 1;
-      setEvents((pending) => pending.filter(({ capture }) => capture === payload.capture));
+      setEvents((pending) => [
+        ...keys,
+        ...pending.filter(({ capture, seq, input }) => capture === payload.capture && (input.kind !== "key" || (seq ?? Infinity) > keys.length)),
+      ]);
       setMenu({ leader: payload.leader, revision: payload.revision, path: payload.path ?? [], activation, capture: payload.capture });
     };
     const refresh = () => {
@@ -72,7 +76,7 @@ export default function OverlayWindow() {
         .then((loaded) => {
           if (asked !== latest) return;
           if (loaded.activation) {
-            open(loaded.activation);
+            open(loaded.activation, loaded.keys);
             return;
           }
           const first = loaded.config.leaders[0];
@@ -80,7 +84,8 @@ export default function OverlayWindow() {
         })
         .catch(() => {});
     };
-    const input = listen<NativeEvent>(NATIVE_INPUT_EVENT, ({ payload }) => {
+    const input = listen<NativeMenuEvent>(NATIVE_INPUT_EVENT, ({ payload }) => {
+      if (payload.input.kind === "key" && payload.capture === openCapture && (payload.seq ?? Infinity) <= loadedKeys) return;
       setEvents((pending) => [...pending.slice(-63), payload]);
     });
     const errors = listen<string | NativeMenuError>(ERROR_EVENT, ({ payload }) => {
@@ -90,6 +95,8 @@ export default function OverlayWindow() {
       latest += 1;
       fromActivation = true;
       const capture = payload.capture ?? undefined;
+      openCapture = capture;
+      loadedKeys = 0;
       setEvents((pending) => pending.filter((event) => event.capture === capture));
       setMenu((previous) => ({ ...previous, activation: at, capture, error: payload.message }));
     });

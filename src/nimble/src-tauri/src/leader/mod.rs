@@ -42,6 +42,29 @@ struct Activation {
     capture: Option<u64>,
 }
 
+/// The last menu opened, with the captured keys it was sent. Its webview loads
+/// this in case it was still starting and missed the events.
+#[derive(Debug, Clone)]
+struct Opened {
+    activation: Activation,
+    keys: Vec<Value>,
+}
+
+impl Opened {
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
+    fn record(&mut self, capture: u64, input: &impl Serialize, key: bool) -> Value {
+        let seq = self.keys.len() + 1;
+        let event = json!({ "capture": capture, "seq": seq, "input": input });
+        if key && self.activation.capture == Some(capture) && seq <= MISSED_KEYS {
+            self.keys.push(event.clone());
+        }
+        event
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+const MISSED_KEYS: usize = 64;
+
 #[derive(Debug, Clone)]
 struct Snapshot {
     config: LeaderConfig,
@@ -147,7 +170,7 @@ pub struct LeaderState {
     shortcut_runner: std::sync::OnceLock<Box<dyn Fn(MenuItem) + Send + Sync>>,
     hyper: Mutex<hyper::HyperState>,
     menu: Mutex<menu::MenuState>,
-    opened: Mutex<Option<Activation>>,
+    opened: Mutex<Option<Opened>>,
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
     reported: Mutex<Option<Instant>>,
@@ -578,7 +601,10 @@ fn present_menu_now<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[Stri
         }
         let non_activating = activation.capture.is_some();
         crate::highlight::report_leader(app, true);
-        *lock(&state.opened) = Some(activation.clone());
+        *lock(&state.opened) = Some(Opened {
+            activation: activation.clone(),
+            keys: Vec::new(),
+        });
         let _ = overlay.emit(ACTIVATE_EVENT, activation);
         panel::reveal(&overlay, false);
         present(&overlay, non_activating);
@@ -600,7 +626,9 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
             window.set_focus_on_map(!non_activating);
         }
         let first = !PRESENTED.swap(true, std::sync::atomic::Ordering::SeqCst);
-        if !first {
+        // Capture realizes the window on X11, so it can take its place before it shows.
+        // Moving it afterwards would shift the choices under the pointer.
+        if !first || non_activating {
             menu::place(&app, overlay);
         }
         let _ = overlay.show();
@@ -717,9 +745,18 @@ async fn dismiss_capture(app: &AppHandle, id: u64) -> Result<usize, String> {
 const CLOSE_LIMIT: Duration = Duration::from_millis(500);
 const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 
-fn open_capture(state: &LeaderState) -> Option<Activation> {
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    feature = "desktop-tests"
+))]
+pub(crate) fn capture_state(app: &AppHandle) -> Value {
+    app.state::<LeaderState>().native.capture_state()
+}
+
+fn open_capture(state: &LeaderState) -> Option<Opened> {
     lock(&state.opened).clone().filter(|opened| {
         opened
+            .activation
             .capture
             .is_some_and(|id| state.native.capture_active(id))
     })
@@ -1297,8 +1334,9 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
                 .map_err(|e| e.to_string())??;
             let mut loaded = serde_json::to_value(loaded).map_err(|e| e.to_string())?;
             // A menu opened while its webview was still starting missed its event.
-            if let Some(activation) = open_capture(&app.state::<LeaderState>()) {
-                loaded["activation"] = json!(activation);
+            if let Some(opened) = open_capture(&app.state::<LeaderState>()) {
+                loaded["activation"] = json!(opened.activation);
+                loaded["keys"] = json!(opened.keys);
             }
             Ok(loaded)
         }
@@ -1394,6 +1432,28 @@ async fn fresh(app: &AppHandle) -> Result<Snapshot, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_menu_keeps_the_keys_its_webview_may_have_missed() {
+        let live = Snapshot {
+            config: LeaderConfig {
+                leaders: vec![leader("a", "Tab", model::TriggerMode::Tap, vec![])],
+            },
+            revision: "rev-1".into(),
+        };
+        let mut activation = live.opening(&["a".into()]).unwrap();
+        activation.capture = Some(3);
+        let mut opened = Opened {
+            activation,
+            keys: Vec::new(),
+        };
+        let first = opened.record(3, &"p", true);
+        opened.record(3, &"click", false);
+        opened.record(2, &"old", true);
+        let second = opened.record(3, &"s", true);
+        assert_eq!(second, json!({ "capture": 3, "seq": 2, "input": "s" }));
+        assert_eq!(opened.keys, [first, second]);
+    }
+
     #[test]
     fn a_leader_save_conflicts_only_with_leaders_toml_changes() {
         use crate::runtime::config::ConfigStore;

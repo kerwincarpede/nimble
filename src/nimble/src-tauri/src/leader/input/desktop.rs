@@ -10,7 +10,7 @@ use super::lock;
 #[cfg(target_os = "linux")]
 const CAPTURE_WAIT: Duration = Duration::from_millis(500);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Capture {
     #[cfg(target_os = "linux")]
     Pending,
@@ -20,7 +20,7 @@ pub(super) enum Capture {
     Closing,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Menu {
     pub id: u64,
     pub window: usize,

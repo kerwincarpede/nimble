@@ -293,6 +293,14 @@ impl NativeInput {
         windows::simulate_capture_unavailable(self);
     }
 
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows"),
+        feature = "desktop-tests"
+    ))]
+    pub(super) fn capture_state(&self) -> serde_json::Value {
+        serde_json::json!(self.desktop_menu.current().map(|menu| format!("{menu:?}")))
+    }
+
     pub(super) fn close_capture(&self, id: u64) -> Option<usize> {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
@@ -469,13 +477,14 @@ pub fn start(app: &AppHandle) {
                 if input.capture_active(id)
                     && let Some(overlay) = app.get_webview_window(super::OVERLAY)
                 {
-                    let _ = overlay.emit(
-                        super::NATIVE_INPUT_EVENT,
-                        serde_json::json!({
-                            "capture": id,
-                            "input": event,
-                        }),
-                    );
+                    let key = matches!(event, desktop::MenuInput::Key { .. });
+                    let event = super::lock(&app.state::<LeaderState>().opened)
+                        .as_mut()
+                        .map_or_else(
+                            || serde_json::json!({ "capture": id, "input": event }),
+                            |opened| opened.record(id, &event, key),
+                        );
+                    let _ = overlay.emit(super::NATIVE_INPUT_EVENT, event);
                 }
             });
         }),

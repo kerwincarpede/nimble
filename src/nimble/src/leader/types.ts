@@ -42,6 +42,13 @@ export interface LoadedConfig {
   revision: string;
   recoveredFrom: string | null;
   activation?: Activation;
+  keys?: NativeMenuEvent[];
+}
+
+export interface NativeMenuEvent {
+  capture: number;
+  seq?: number;
+  input: NativeMenuInput;
 }
 
 export interface Activation {

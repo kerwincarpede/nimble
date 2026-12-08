@@ -118,6 +118,24 @@ describe("OverlayWindow", () => {
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 }));
   });
 
+  it("runs keys pressed while it was starting once, and keeps its place when the same menu arrives twice", async () => {
+    const activation = { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 };
+    const key = (seq: number, name: string) => ({ capture: 8, seq, input: { kind: "key" as const, key: name } });
+    const { leaderRequests } = start(() => ({ ...loaded([leader("main", "Main")]), activation, keys: [key(1, "m")] }));
+    const path = () => screen.getByRole("navigation", { name: "Menu path" });
+    await waitFor(() => expect(path()).toHaveTextContent("Code › Tools"));
+    await act(async () => {
+      await emit(ACTIVATE_EVENT, activation);
+      await emit(NATIVE_INPUT_EVENT, key(1, "m"));
+    });
+    expect(path()).toHaveTextContent("Code › Tools");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await act(() => emit(NATIVE_INPUT_EVENT, key(2, "t")));
+    await waitFor(() => expect(leaderRequests().filter(({ kind }) => kind === "run")).toEqual([
+      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
+    ]));
+  });
+
   it("dispatches a captured click to its choice and lets the current error report be dismissed", async () => {
     const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "windows");
     await screen.findByRole("dialog", { name: "Main leader menu" });

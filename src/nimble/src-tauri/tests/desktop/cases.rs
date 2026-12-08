@@ -244,14 +244,18 @@ fn focus_highlight() -> Result<(), String> {
     })
 }
 
-fn open_leader_menu(system: &System) -> Result<(), String> {
-    open_leader_menu_over(system, &title(2))
+fn open_leader_menu(system: &System, nimble: &mut Nimble) -> Result<(), String> {
+    open_leader_menu_over(system, nimble, &title(2))
 }
 
-fn open_leader_menu_over(system: &System, window: &str) -> Result<(), String> {
+fn open_leader_menu_over(system: &System, nimble: &mut Nimble, window: &str) -> Result<(), String> {
     system.focus(window)?;
     wait_until("the earlier leader menu closes", || {
-        system.shown(LEADER_MENU).map(|shown| !shown)
+        if system.shown(LEADER_MENU)? {
+            Err(menu_state(system, nimble))
+        } else {
+            Ok(true)
+        }
     })?;
     let mut opened = Ok(());
     for _ in 0..4 {
@@ -280,7 +284,7 @@ fn tap_leader() -> Result<(), String> {
     let mut closed = Ok(());
     for _ in 0..3 {
         let bench = nimble.save_bench()?;
-        open_leader_menu(&system)?;
+        open_leader_menu(&system, &mut nimble)?;
         let mut stale = false;
         for _ in 0..4 {
             system.tap("S")?;
@@ -292,6 +296,10 @@ fn tap_leader() -> Result<(), String> {
             }
             stale = nimble.revision()? != bench.revision;
             if stale {
+                // Choosing from a changed configuration leaves a report open until it
+                // is dismissed. The app below never lost focus, so focusing it does not.
+                system.tap("Escape")?;
+                closed_or_state(&system, &mut nimble)?;
                 break;
             }
         }
@@ -299,7 +307,7 @@ fn tap_leader() -> Result<(), String> {
             break;
         }
     }
-    closed
+    closed.map_err(|error| format!("{error} {}", menu_state(&system, &mut nimble)))
 }
 
 fn expect_field(windows: &mut TestWindows, number: usize, expected: &str) -> Result<(), String> {
@@ -350,26 +358,68 @@ fn menu_view(nimble: &mut Nimble) -> Result<Value, String> {
     nimble.request(&json!({ "probe": "leaderMenuView" }))
 }
 
-fn expect_choices(nimble: &mut Nimble, choice: &str) -> Result<(), String> {
+fn menu_state(system: &System, nimble: &mut Nimble) -> String {
+    let view = menu_view(nimble).unwrap_or_else(Value::String);
+    let capture = nimble
+        .request(&json!({ "probe": "leaderCapture" }))
+        .unwrap_or_else(Value::String);
+    format!(
+        "The menu is shown: {:?}, at {:?}. {:?} has focus. Capture: {capture}. View: {view}.",
+        system.shown(LEADER_MENU),
+        system.frame(LEADER_MENU),
+        system.focused()
+    )
+}
+
+fn expect_choices(system: &System, nimble: &mut Nimble, choice: &str) -> Result<(), String> {
     wait_until(&format!("the menu offers {choice}"), || {
-        let view = menu_view(nimble)?;
-        Ok(view["buttons"]
-            .as_array()
-            .is_some_and(|buttons| buttons.iter().any(|button| button["label"] == choice)))
+        if button_position(&menu_view(nimble)?, choice).is_some() {
+            Ok(true)
+        } else {
+            Err(menu_state(system, nimble))
+        }
     })
 }
 
+fn button_position(view: &Value, choice: &str) -> Option<(f64, f64)> {
+    let buttons = view["buttons"].as_array()?;
+    let button = buttons.iter().find(|button| button["label"] == choice)?;
+    Some((button["x"].as_f64()?, button["y"].as_f64()?))
+}
+
+/// A webview lays itself out a moment after its window changes size, and the menu
+/// animates in. A person clicks a button that has stopped moving, so this does too.
 fn click_choice(system: &System, nimble: &mut Nimble, choice: &str) -> Result<(), String> {
-    expect_choices(nimble, choice)?;
-    let view = menu_view(nimble)?;
-    let position = view["buttons"]
-        .as_array()
-        .and_then(|buttons| {
-            let button = buttons.iter().find(|button| button["label"] == choice)?;
-            Some((button["x"].as_f64()?, button["y"].as_f64()?))
-        })
-        .ok_or_else(|| format!("No screen position for {choice}."))?;
-    system.click(system.client_fraction(LEADER_MENU, position.0, position.1)?)
+    let mut last = None;
+    let mut target = None;
+    wait_until(&format!("{choice} stops moving"), || {
+        let view = menu_view(nimble)?;
+        let Some((x, y)) = button_position(&view, choice) else {
+            return Err(menu_state(system, nimble));
+        };
+        let far = system.client_fraction(LEADER_MENU, 1.0, 1.0)?;
+        let origin = system.client_point(LEADER_MENU, 0, 0)?;
+        let scale = view["scale"].as_f64().unwrap_or(1.0);
+        let fills = [far.0 - origin.0, far.1 - origin.1]
+            .into_iter()
+            .zip([&view["size"][0], &view["size"][1]])
+            .all(|(window, page)| {
+                (f64::from(window) - page.as_f64().unwrap_or_default() * scale).abs() <= 2.0
+            });
+        let now = Some((system.client_fraction(LEADER_MENU, x, y)?, origin, far));
+        if fills && now == last {
+            target = now;
+            return Ok(true);
+        }
+        last = now;
+        Err(menu_state(system, nimble))
+    })?;
+    let (point, ..) = target.ok_or_else(|| format!("No screen position for {choice}."))?;
+    system.click(point)
+}
+
+fn closed_or_state(system: &System, nimble: &mut Nimble) -> Result<(), String> {
+    closed(system).map_err(|error| format!("{error} {}", menu_state(system, nimble)))
 }
 
 fn closed(system: &System) -> Result<(), String> {
@@ -425,16 +475,16 @@ fn leader_keys_keep_focus() -> Result<(), String> {
         expect_field(&mut windows, 2, "a")?;
         system.tap("Z")?;
         system.tap("P")?;
-        expect_choices(&mut nimble, "Named key")?;
+        expect_choices(&system, &mut nimble, "Named key")?;
         system.tap("F2")?;
-        expect_choices(&mut nimble, "Restore Test Bench")?;
+        expect_choices(&system, &mut nimble, "Restore Test Bench")?;
         system.tap("Backspace")?;
-        expect_choices(&mut nimble, "Named key")?;
+        expect_choices(&system, &mut nimble, "Named key")?;
         system.tap("F2")?;
-        expect_choices(&mut nimble, "Restore Test Bench")?;
+        expect_choices(&system, &mut nimble, "Restore Test Bench")?;
         expect_field(&mut windows, 2, "a")?;
         system.tap("Numpad1")?;
-        closed(&system)?;
+        closed_or_state(&system, &mut nimble)?;
         expect_placed(&system, &bench)?;
         focus_field(&system, &mut windows, 2)?;
         expect_field(&mut windows, 2, "a")?;
@@ -452,54 +502,54 @@ fn leader_clicks_keep_focus() -> Result<(), String> {
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")?;
 
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     click_choice(&system, &mut nimble, "More choices")?;
-    expect_choices(&mut nimble, "Named key")?;
+    expect_choices(&system, &mut nimble, "Named key")?;
     expect_field(&mut windows, 2, "a")?;
     click_choice(&system, &mut nimble, "Named key")?;
-    expect_choices(&mut nimble, "Restore Test Bench")?;
+    expect_choices(&system, &mut nimble, "Restore Test Bench")?;
     expect_field(&mut windows, 2, "a")?;
     click_choice(&system, &mut nimble, "Restore Test Bench")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     expect_placed(&system, &bench)?;
 
     focus_field(&system, &mut windows, 2)?;
     system.tap("B")?;
     expect_field(&mut windows, 2, "ab")?;
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     // Far enough from the last click that the two are not a double-click.
     let point = system.client_point(&title(2), FIELD_POINT.0 + 100, FIELD_POINT.1)?;
     system.click(point)?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     system.tap("C")?;
     expect_field(&mut windows, 2, "abc")
 }
 
 fn leader_dismissal_releases_keyboard() -> Result<(), String> {
     let system = System::open()?;
-    let nimble = Nimble::start()?;
+    let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
     focus_field(&system, &mut windows, 2)?;
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     system.tap("Escape")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")?;
 
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     system.focus(&title(1))?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 1)?;
     system.tap("B")?;
     expect_field(&mut windows, 1, "b")?;
 
     focus_field(&system, &mut windows, 2)?;
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     system.key("Alt", true)?;
     let switched = system.tap("Tab");
     system.key("Alt", false)?;
     switched?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     wait_until("Alt+Tab reaches the desktop", || {
         Ok(system.focused()? == title(1))
     })?;
@@ -511,10 +561,10 @@ fn leader_dismissal_releases_keyboard() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn leader_idle_limit() -> Result<(), String> {
     let system = System::open()?;
-    let nimble = Nimble::start()?;
+    let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
     focus_field(&system, &mut windows, 2)?;
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     wait_within(
         Duration::from_secs(35),
         "the unused menu reaches its X11 idle limit",
@@ -530,9 +580,9 @@ fn leader_session_lock() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
     focus_field(&system, &mut windows, 2)?;
-    open_leader_menu(&system)?;
+    open_leader_menu(&system, &mut nimble)?;
     nimble.request(&json!({ "probe": "leaderSessionLock" }))?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")
 }
@@ -564,11 +614,11 @@ fn leader_focused_fallback() -> Result<(), String> {
     })?;
     #[cfg(target_os = "linux")]
     system.hold_keyboard(false)?;
-    expect_choices(&mut nimble, "More choices")?;
+    expect_choices(&system, &mut nimble, "More choices")?;
     system.tap("P")?;
-    expect_choices(&mut nimble, "Named key")?;
+    expect_choices(&system, &mut nimble, "Named key")?;
     system.tap("Escape")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 2)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")
@@ -578,10 +628,10 @@ fn leader_launches_app() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
     nimble.open_other_app(&system)?;
-    open_leader_menu_over(&system, OTHER_WINDOW)?;
-    expect_choices(&mut nimble, "Launch app")?;
+    open_leader_menu_over(&system, &mut nimble, OTHER_WINDOW)?;
+    expect_choices(&system, &mut nimble, "Launch app")?;
     system.tap("O")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, LAUNCHED_WINDOW)
 }
 
@@ -605,10 +655,10 @@ fn leader_opens_new_window() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let _windows = nimble.open_windows(&system, 1)?;
     nimble.open_other_app(&system)?;
-    open_leader_menu_over(&system, OTHER_WINDOW)?;
-    expect_choices(&mut nimble, "Launch app")?;
+    open_leader_menu_over(&system, &mut nimble, OTHER_WINDOW)?;
+    expect_choices(&system, &mut nimble, "Launch app")?;
     system.tap("O")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, LAUNCHED_WINDOW)
 }
 
@@ -618,10 +668,10 @@ fn leader_switches_bench() -> Result<(), String> {
     let _windows = nimble.open_windows(&system, 2)?;
     nimble.save_bench()?;
     nimble.open_other_app(&system)?;
-    open_leader_menu_over(&system, OTHER_WINDOW)?;
-    expect_choices(&mut nimble, "Switch Bench")?;
+    open_leader_menu_over(&system, &mut nimble, OTHER_WINDOW)?;
+    expect_choices(&system, &mut nimble, "Switch Bench")?;
     system.tap("W")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, &title(1))
 }
 
@@ -631,8 +681,8 @@ fn leader_reports_failed_bench() -> Result<(), String> {
     let mut windows = nimble.open_windows(&system, 2)?;
     nimble.save_bench()?;
     focus_field(&system, &mut windows, 2)?;
-    open_leader_menu(&system)?;
-    expect_choices(&mut nimble, "Broken Bench")?;
+    open_leader_menu(&system, &mut nimble)?;
+    expect_choices(&system, &mut nimble, "Broken Bench")?;
     system.tap("D")?;
     wait_until("the menu reports that the Bench cannot start", || {
         let view = menu_view(&mut nimble)?;
@@ -649,7 +699,7 @@ fn leader_reports_failed_bench() -> Result<(), String> {
     })?;
     expect_field(&mut windows, 2, "")?;
     system.tap("Escape")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")
 }
@@ -660,10 +710,10 @@ fn leader_opens_folder() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     std::fs::create_dir_all(opened_folder()).map_err(|error| error.to_string())?;
     nimble.open_other_app(&system)?;
-    open_leader_menu_over(&system, OTHER_WINDOW)?;
-    expect_choices(&mut nimble, "Open folder")?;
+    open_leader_menu_over(&system, &mut nimble, OTHER_WINDOW)?;
+    expect_choices(&system, &mut nimble, "Open folder")?;
     system.tap("F")?;
-    closed(&system)?;
+    closed_or_state(&system, &mut nimble)?;
     expect_focus(&system, OPENED_FOLDER)?;
     system.close_focused()
 }

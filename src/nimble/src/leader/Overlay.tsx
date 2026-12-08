@@ -50,8 +50,10 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     focus();
     const stops = [
       listen<Partial<Activation> | null | undefined>(ACTIVATE_EVENT, (event) => {
+        // OverlayWindow opens a captured menu, and ignores one it already shows.
+        if (event.payload?.capture !== undefined) return;
         reset(event.payload?.path ?? []);
-        if (event.payload?.capture === undefined) focus();
+        focus();
       }),
       listen<string | NativeMenuError>(ERROR_EVENT, (event) => {
         if (typeof event.payload !== "string") return;

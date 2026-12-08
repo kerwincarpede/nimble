@@ -61,6 +61,8 @@ mod probe {
                 .map_err(|error| error.to_string()),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderMenuView" => leader_menu_view(app),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderCapture" => Ok(crate::leader::capture_state(app)),
             #[cfg(target_os = "windows")]
             "leaderSessionLock" => {
                 crate::leader::simulate_session_lock(app)?;
@@ -122,6 +124,8 @@ mod probe {
                 r#"(() => ({
                 label: document.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
                 status: document.querySelector('[role="status"]')?.textContent,
+                size: [innerWidth, innerHeight],
+                scale: devicePixelRatio,
                 path: [...document.querySelectorAll(".ov-crumbs b")].map(name => name.textContent),
                 buttons: [...document.querySelectorAll('[role="dialog"] button')].map(button => {
                     const rect = button.getBoundingClientRect();
