@@ -83,7 +83,16 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
     match event {
         WindowEvent::CloseRequested { api, .. } if hides_on_close(window.label()) => {
             api.prevent_close();
-            let _ = window.hide();
+            if window.label() == crate::leader::OVERLAY
+                && matches!(
+                    crate::leader::input::session(),
+                    crate::leader::input::Session::Windows | crate::leader::input::Session::X11
+                )
+            {
+                crate::leader::dismiss(window.app_handle());
+            } else {
+                let _ = window.hide();
+            }
         }
         WindowEvent::Focused(false) if dismisses_on_blur(window.label()) => {
             crate::leader::on_blur(window.app_handle());

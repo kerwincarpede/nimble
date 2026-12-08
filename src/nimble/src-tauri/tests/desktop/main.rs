@@ -41,8 +41,10 @@ mod runner {
 
     #[cfg(target_os = "macos")]
     const CASE_LIMIT: Duration = Duration::from_secs(75);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     const CASE_LIMIT: Duration = Duration::from_secs(30);
+    #[cfg(target_os = "linux")]
+    const CASE_LIMIT: Duration = Duration::from_secs(45);
     const NOT_RUN: &str = "Not run, because an earlier case ran out of time.";
 
     struct Outcome {

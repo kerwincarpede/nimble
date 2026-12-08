@@ -1,10 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Platform } from "../runtime/types";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
-import { ACTIVATE_EVENT, MENU_SETTINGS_EVENT } from "./api";
+import { ACTIVATE_EVENT, ERROR_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT } from "./api";
 import type { MenuSettings } from "./menuSettings";
 import OverlayWindow from "./OverlayWindow";
 import type { Leader, LoadedConfig } from "./types";
@@ -82,6 +82,98 @@ describe("OverlayWindow", () => {
 
     await user.click(screen.getByRole("button", { name: /Desk/ }));
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9" }));
+  });
+
+  it("queues native submenu keys for the current menu without taking DOM focus", async () => {
+    const user = userEvent.setup();
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "linux");
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 }));
+    const dialog = screen.getByRole("dialog", { name: "Code leader menu" });
+    expect(dialog).not.toHaveFocus();
+    await user.keyboard("m");
+    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+
+    await act(async () => {
+      await emit(NATIVE_INPUT_EVENT, { capture: 7, input: { kind: "key", key: "Escape" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "m" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } });
+    });
+    await waitFor(() => expect(leaderRequests()).toEqual([
+      { kind: "load" },
+      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
+    ]));
+  });
+
+  it("takes keys for a menu that opened before the window was listening", async () => {
+    const { leaderRequests } = start(() => ({
+      ...loaded([leader("main", "Main")]),
+      activation: { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 },
+    }));
+    expect(await screen.findByRole("dialog", { name: "Code leader menu" })).not.toHaveFocus();
+    await act(async () => {
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "m" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } });
+    });
+    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 }));
+  });
+
+  it("runs keys pressed while it was starting once, and keeps its place when the same menu arrives twice", async () => {
+    const activation = { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 };
+    const key = (seq: number, name: string) => ({ capture: 8, seq, input: { kind: "key" as const, key: name } });
+    const { leaderRequests } = start(() => ({ ...loaded([leader("main", "Main")]), activation, keys: [key(1, "m")] }));
+    const path = () => screen.getByRole("navigation", { name: "Menu path" });
+    await waitFor(() => expect(path()).toHaveTextContent("Code › Tools"));
+    await act(async () => {
+      await emit(ACTIVATE_EVENT, activation);
+      await emit(NATIVE_INPUT_EVENT, key(1, "m"));
+    });
+    expect(path()).toHaveTextContent("Code › Tools");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await act(() => emit(NATIVE_INPUT_EVENT, key(2, "t")));
+    await waitFor(() => expect(leaderRequests().filter(({ kind }) => kind === "run")).toEqual([
+      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
+    ]));
+  });
+
+  it("dispatches a captured click to its choice and lets the current error report be dismissed", async () => {
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "windows");
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: [], capture: 9 }));
+    const hit = vi.fn<(x: number, y: number) => HTMLElement | null>(() => screen.getByRole("button", { name: /Tools/ }));
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hit });
+    try {
+      const pointer = (down: boolean) => emit(NATIVE_INPUT_EVENT, { capture: 9, input: { kind: "pointer", down, x: 0.5, y: 0.25 } });
+      hit.mockReturnValueOnce(null);
+      await act(() => pointer(true));
+      await act(() => pointer(false));
+      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+      await act(() => pointer(true));
+      await act(() => pointer(false));
+      expect(hit).toHaveBeenCalledWith(window.innerWidth / 2, window.innerHeight / 4);
+      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code › Tools");
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+    }
+    await act(() => emit(ERROR_EVENT, { message: "The action could not start.", capture: 10 }));
+    expect(screen.getByRole("status")).toHaveTextContent("The action could not start.");
+    await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "t" } }));
+    expect(screen.getByRole("status")).toHaveTextContent("The action could not start.");
+    await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "Backspace" } }));
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10 }]);
+  });
+
+  it("restores focused keys when a captured cut reports an error without capture", async () => {
+    const user = userEvent.setup();
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]), () => "windows");
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: [], capture: 9 }));
+    expect(screen.getByRole("dialog", { name: "Code leader menu" })).not.toHaveFocus();
+    await act(() => emit(ERROR_EVENT, { message: "Could not open the app.", capture: null }));
+    expect(screen.getByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("Could not open the app.");
+    await user.keyboard("{Escape}");
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss" }]);
   });
 
   it("opens an activation at the root when it names no path", async () => {

@@ -31,6 +31,8 @@ Installed copies check for updates at startup and every six hours, and ask befor
 
 On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys or add other actions to the same keyboard. The gear beside it changes or turns off the Workspace key.
 
+Leader menus on macOS, Windows and X11 keep your current app focused while you make a choice. On Windows and X11, press `Esc`, click outside the menu, or use a desktop shortcut such as `Alt+Tab` to close it. The menu takes focus when native capture is unavailable, including when an administrator window is active on Windows. On X11, the menu closes after 30 seconds without keyboard or pointer activity.
+
 ## Development
 
 See [docs/development.md](docs/development.md) for building, checks, CI and releases.

@@ -35,6 +35,7 @@ pub fn reveal<R: Runtime>(overlay: &WebviewWindow<R>, revealed: bool) {
 
 #[cfg(target_os = "macos")]
 pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
+    let _ = overlay.set_focusable(true);
     if let Ok(window) = overlay.ns_window()
         && !window.is_null()
     {
@@ -43,8 +44,88 @@ pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn convert<R: Runtime>(_overlay: &WebviewWindow<R>) {}
+
+#[cfg(target_os = "windows")]
+pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
+    windows::guard_mouse_activation(overlay);
+}
+
+#[cfg(target_os = "windows")]
+pub fn show_non_activating<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
+    windows::show_non_activating(overlay)
+}
+
+pub fn hide<R: Runtime>(overlay: &WebviewWindow<R>) {
+    #[cfg(target_os = "windows")]
+    windows::hide_non_activating(overlay);
+    let _ = overlay.hide();
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use tauri::{Runtime, WebviewWindow};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongW, HWND_TOPMOST, MA_NOACTIVATE, SW_HIDE, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WM_MOUSEACTIVATE,
+        WS_EX_NOACTIVATE,
+    };
+
+    pub(super) fn guard_mouse_activation<R: Runtime>(overlay: &WebviewWindow<R>) {
+        if let Ok(window) = overlay.hwnd() {
+            unsafe {
+                let _ = SetWindowSubclass(HWND(window.0), Some(mouse_activation), 1, 0);
+            }
+        }
+    }
+
+    pub(super) fn show_non_activating<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
+        overlay.hwnd().is_ok_and(|window| unsafe {
+            SetWindowPos(
+                HWND(window.0),
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+            .is_ok()
+        })
+    }
+
+    pub(super) fn hide_non_activating<R: Runtime>(overlay: &WebviewWindow<R>) {
+        if let Ok(window) = overlay.hwnd()
+            && no_activate(HWND(window.0))
+        {
+            unsafe {
+                let _ = ShowWindow(HWND(window.0), SW_HIDE);
+            }
+        }
+    }
+
+    fn no_activate(window: HWND) -> bool {
+        unsafe { (GetWindowLongW(window, GWL_EXSTYLE) as u32) & WS_EX_NOACTIVATE.0 != 0 }
+    }
+
+    unsafe extern "system" fn mouse_activation(
+        window: HWND,
+        message: u32,
+        parameter: WPARAM,
+        details: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if message == WM_MOUSEACTIVATE && no_activate(window) {
+            LRESULT(MA_NOACTIVATE as isize)
+        } else {
+            unsafe { DefSubclassProc(window, message, parameter, details) }
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 pub(crate) use macos::swappable;

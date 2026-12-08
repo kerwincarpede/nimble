@@ -24,9 +24,10 @@ use windows::{
         },
         UI::WindowsAndMessaging::{
             EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
-            GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-            IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SWP_ASYNCWINDOWPOS,
-            SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, WS_EX_TOOLWINDOW,
+            GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
+            SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+            ShowWindowAsync, WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, PCWSTR},
@@ -54,6 +55,23 @@ impl Desktop {
             );
         }
         Ok(Self(previous))
+    }
+
+    pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
+        let window = unsafe { GetForegroundWindow() };
+        (!window.is_invalid()).then_some(window.0 as usize)
+    }
+
+    pub(in crate::workspace) fn cut_key(&self, handle: &(HWND, u32, String)) -> usize {
+        handle.0.0 as usize
+    }
+
+    /// The app's windows from most to least recently used, which is how Windows lists them.
+    pub(in crate::workspace) fn recent_windows(
+        &self,
+        app: &AppId,
+    ) -> Result<Vec<Window<(HWND, u32, String)>>, String> {
+        self.windows(app)
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
@@ -350,9 +368,10 @@ impl WindowAccess for Desktop {
 
     fn focus(&self, (window, pid, title): &Self::Handle, app: &AppId) -> Result<(), String> {
         verify_window(*window, *pid, app, title)?;
-        unsafe {
-            let _ = SetForegroundWindow(*window);
+        if unsafe { IsIconic(*window) }.as_bool() {
+            let _ = unsafe { ShowWindowAsync(*window, SW_RESTORE) };
         }
+        crate::foreground::activate(*window);
         Ok(())
     }
 }

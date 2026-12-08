@@ -212,7 +212,7 @@ jobs:
 
       - name: Install a virtual display and window manager
         if: runner.os == 'Linux'
-        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus
+        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus libgtk-3-bin
 
       - name: Test on a real desktop
         working-directory: src/nimble

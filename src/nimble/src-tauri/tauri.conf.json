@@ -34,7 +34,8 @@
         "resizable": false,
         "transparent": true,
         "shadow": false,
-        "focus": false
+        "focus": false,
+        "focusable": false
       }
     ],
     "macOSPrivateApi": true,

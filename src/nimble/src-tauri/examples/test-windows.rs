@@ -7,6 +7,13 @@ use tao::{
     window::{Fullscreen, Window, WindowBuilder},
 };
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[path = "test_support/text_fields.rs"]
+mod text_fields;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use text_fields::TextFields;
+
 const WIDTH: f64 = 400.0;
 const HEIGHT: f64 = 280.0;
 const COLUMNS: usize = 2;
@@ -16,7 +23,10 @@ enum Command {
     Close(usize),
     Minimise(usize),
     Restore(usize),
+    Reset(usize),
     Fullscreen(usize, bool),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    ReadField(usize),
     Quit,
 }
 
@@ -34,6 +44,9 @@ fn parse(line: &str) -> Option<Command> {
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "restore" => number().map(Command::Restore),
+        "reset" => number().map(Command::Reset),
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        "field" => number().map(Command::ReadField),
         "fullscreen" => {
             let index = number()?;
             let on = match parts.next()? {
@@ -48,16 +61,17 @@ fn parse(line: &str) -> Option<Command> {
     }
 }
 
-fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
+fn start_position(index: usize) -> LogicalPosition<f64> {
     let column = (index % COLUMNS) as f64;
     let row = (index / COLUMNS) as f64;
+    LogicalPosition::new(40.0 + column * (WIDTH + 60.0), 40.0 + row * (HEIGHT + 60.0))
+}
+
+fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
     WindowBuilder::new()
         .with_title(format!("{prefix} {}", index + 1))
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-        .with_position(LogicalPosition::new(
-            40.0 + column * (WIDTH + 60.0),
-            40.0 + row * (HEIGHT + 60.0),
-        ))
+        .with_position(start_position(index))
         .with_background_color((70, 110, 160, 255))
         .build(target)
         .expect("a test window")
@@ -81,6 +95,9 @@ fn main() {
         .map(|index| Some(build_window(&events, &prefix, index)))
         .collect();
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut fields = TextFields::new(windows.iter().flatten());
+
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -89,9 +106,16 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, close <n>, minimise <n>, restore <n>, fullscreen <n> on|off or quit."
+                    "Use open, close <n>, minimise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
+        }
+        // An app that Nimble launches has no input, so it stays open for a while.
+        if let Some(seconds) = std::env::var("NIMBLE_TEST_WINDOW_SECONDS")
+            .ok()
+            .and_then(|seconds| seconds.parse().ok())
+        {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
         }
         let _ = proxy.send_event(Command::Quit);
     });
@@ -101,7 +125,10 @@ fn main() {
         match event {
             Event::UserEvent(Command::Open) => {
                 let index = windows.len();
-                windows.push(Some(build_window(target, &prefix, index)));
+                let window = build_window(target, &prefix, index);
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                fields.add(&window);
+                windows.push(Some(window));
             }
             Event::UserEvent(Command::Close(index)) => {
                 if let Some(slot) = windows.get_mut(index) {
@@ -118,9 +145,21 @@ fn main() {
                     window.set_minimized(false);
                 }
             }
+            Event::UserEvent(Command::Reset(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    window.set_inner_size(LogicalSize::new(WIDTH, HEIGHT));
+                    window.set_outer_position(start_position(index));
+                }
+            }
             Event::UserEvent(Command::Fullscreen(index, on)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+                }
+            }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            Event::UserEvent(Command::ReadField(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    fields.report(window);
                 }
             }
             Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,
