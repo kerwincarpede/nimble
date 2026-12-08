@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
 import { keyLabel } from "../app/keys";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
@@ -39,8 +39,9 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setFiring(null);
   }, []);
 
+  useLayoutEffect(focus, [focus]);
+
   useEffect(() => {
-    focus();
     const stops = [
       listen<Partial<Activation> | null | undefined>(ACTIVATE_EVENT, (event) => {
         reset(event.payload?.path ?? []);
