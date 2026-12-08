@@ -1314,6 +1314,35 @@ impl Desktop for AxDesktop {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
     }
+    fn focus_owner(&self) -> Option<super::FocusOwner> {
+        use objc2_app_kit::NSApplicationActivationPolicy;
+        let app = autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+                .map(|app| app.processIdentifier())
+                .filter(|pid| u32::try_from(*pid) != Ok(std::process::id()))
+        })?;
+        let element = unsafe { AXUIElementCreateApplication(app) };
+        if element.is_null() {
+            return None;
+        }
+        let element = unsafe { CFType::wrap_under_create_rule(element) };
+        set_timeout(&element).ok()?;
+        let window = attribute(&element, "AXFocusedWindow")
+            .ok()
+            .flatten()
+            .and_then(|window| {
+                matching_window(self.known.iter().filter(|known| known.pid == app), &window)
+            });
+        Some(super::FocusOwner { app, window })
+    }
+    fn app_shown(&self, pid: i32) -> bool {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| !app.isHidden() && !app.isTerminated())
+        })
+    }
     fn pointer(&self) -> Option<(i32, i32)> {
         pointer_position()
     }

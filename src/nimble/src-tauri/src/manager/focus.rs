@@ -1,3 +1,87 @@
+use crate::tiling::{Desktop, FocusOwner, WindowId};
+use std::time::{Duration, Instant};
+
+pub(super) const FOCUS_SETTLE: Duration = Duration::from_millis(120);
+const AFTER_SWITCH: Duration = Duration::from_millis(500);
+const AFTER_OVERVIEW: Duration = Duration::from_millis(400);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FocusChange {
+    pub window: WindowId,
+    from: FocusOwner,
+    to: FocusOwner,
+}
+
+impl FocusChange {
+    pub(super) fn chosen_by_user(&self, desktop: &dyn Desktop) -> bool {
+        desktop.focus_owner() == Some(self.to)
+            && desktop.app_shown(self.from.app)
+            && (self.from.app != self.to.app
+                || self
+                    .from
+                    .window
+                    .is_none_or(|window| desktop.live_frame(window).is_ok()))
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct FocusTrail {
+    last: Option<FocusOwner>,
+    quiet_until: Option<Instant>,
+}
+
+impl FocusTrail {
+    pub(super) fn switched(&mut self, owner: Option<FocusOwner>, now: Instant) {
+        self.record(owner);
+        self.quiet_until = Some(now + AFTER_SWITCH);
+    }
+
+    pub(super) fn sample(
+        &mut self,
+        owner: Option<FocusOwner>,
+        now: Instant,
+    ) -> Option<FocusChange> {
+        let from = self.last;
+        self.record(owner);
+        if self.quiet_until.is_some_and(|until| now < until) {
+            return None;
+        }
+        let (from, to) = (from?, owner?);
+        let window = to.window?;
+        (from.window != Some(window)).then_some(FocusChange { window, from, to })
+    }
+
+    fn record(&mut self, owner: Option<FocusOwner>) {
+        let Some(mut owner) = owner else {
+            return;
+        };
+        if let Some(last) = self.last.filter(|last| last.app == owner.app) {
+            owner.window = owner.window.or(last.window);
+        }
+        self.last = Some(owner);
+    }
+}
+
+#[derive(Debug, Default)]
+struct Overview {
+    open: bool,
+    closed: Option<Instant>,
+}
+
+impl Overview {
+    fn hear(&mut self, open: bool, now: Instant) {
+        self.open = open;
+        self.closed = (!open).then_some(now);
+    }
+
+    fn in_use(&self, now: Instant) -> bool {
+        self.open
+            || self
+                .closed
+                .is_some_and(|at| now.duration_since(at) < AFTER_OVERVIEW)
+    }
+}
+
 #[derive(Debug, Default)]
 struct Front {
     pid: Option<i32>,
@@ -20,15 +104,21 @@ impl Front {
 #[cfg(target_os = "macos")]
 mod native {
     use super::super::Event;
-    use super::Front;
+    use super::{Front, Overview};
     use core_foundation::{
         base::{CFType, CFTypeRef, TCFType},
         string::{CFString, CFStringRef},
     };
     use objc2::rc::autoreleasepool;
-    use objc2_app_kit::NSWorkspace;
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+    use objc2_foundation::NSString;
     use std::sync::mpsc::Sender;
-    use std::{cell::Cell, ffi::c_void, ptr, time::Duration};
+    use std::{
+        cell::Cell,
+        ffi::c_void,
+        ptr,
+        time::{Duration, Instant},
+    };
 
     type AxObserverCallback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
 
@@ -60,11 +150,21 @@ mod native {
     }
 
     const SLICE: f64 = 0.03;
+    const OVERVIEW_SLICE: f64 = 0.004;
+    const CHOICE_TIME: Duration = Duration::from_millis(150);
+    const DOCK_CHECK: Duration = Duration::from_secs(2);
+    const DOCK_NOTIFICATIONS: [&str; 4] = [
+        "AXExposeShowAllWindows",
+        "AXExposeShowFrontWindows",
+        "AXExposeShowDesktop",
+        "AXExposeExit",
+    ];
     const IDLE: Duration = Duration::from_millis(250);
     const NOTIFICATIONS: [&str; 2] = ["AXFocusedWindowChanged", "AXMainWindowChanged"];
 
     thread_local! {
         static NOTIFIED: Cell<bool> = const { Cell::new(false) };
+        static OVERVIEW: Cell<Option<bool>> = const { Cell::new(None) };
     }
 
     struct Observer {
@@ -75,7 +175,7 @@ mod native {
     }
 
     impl Observer {
-        fn new(pid: i32) -> Option<Self> {
+        fn new(pid: i32, notifications: &[&str]) -> Option<Self> {
             let mut observer: CFTypeRef = ptr::null();
             let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
             if created != 0 || observer.is_null() {
@@ -87,7 +187,7 @@ mod native {
                 return None;
             }
             let element = unsafe { CFType::wrap_under_create_rule(element) };
-            for name in NOTIFICATIONS {
+            for name in notifications {
                 let name = CFString::new(name);
                 unsafe {
                     AXObserverAddNotification(
@@ -126,10 +226,26 @@ mod native {
     unsafe extern "C" fn on_notification(
         _observer: CFTypeRef,
         _element: CFTypeRef,
-        _notification: CFStringRef,
+        notification: CFStringRef,
         _refcon: *mut c_void,
     ) {
-        let _ = NOTIFIED.try_with(|notified| notified.set(true));
+        let name = unsafe { CFString::wrap_under_get_rule(notification) }.to_string();
+        if name.starts_with("AXExpose") {
+            let _ = OVERVIEW.try_with(|overview| overview.set(Some(name != "AXExposeExit")));
+        } else {
+            let _ = NOTIFIED.try_with(|notified| notified.set(true));
+        }
+    }
+
+    fn dock_pid() -> Option<i32> {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+                "com.apple.dock",
+            ))
+            .iter()
+            .map(|app| app.processIdentifier())
+            .find(|pid| *pid > 0)
+        })
     }
 
     fn frontmost_pid() -> Option<i32> {
@@ -143,15 +259,24 @@ mod native {
     pub(in crate::manager) fn watch(
         events: Sender<Event>,
         wanted: impl Fn() -> bool + Send + 'static,
+        follow_choice: impl Fn() -> bool + Send + 'static,
     ) {
         let _ = std::thread::Builder::new()
             .name("nimble-focus".into())
             .spawn(move || {
                 let mut front = Front::default();
                 let mut observer: Option<Observer> = None;
+                let mut dock: Option<Observer> = None;
+                let mut dock_checked: Option<Instant> = None;
+                let mut overview = Overview::default();
+                let mut choosing: Option<Instant> = None;
                 loop {
                     if !wanted() {
                         observer = None;
+                        dock = None;
+                        dock_checked = None;
+                        overview = Overview::default();
+                        choosing = None;
                         front.pause();
                         std::thread::sleep(IDLE);
                         continue;
@@ -159,11 +284,43 @@ mod native {
                     let pid = frontmost_pid();
                     if observer.as_ref().map(|o| o.pid) != pid {
                         let trusted = unsafe { AXIsProcessTrusted() };
-                        observer = pid.filter(|_| trusted).and_then(Observer::new);
+                        observer = pid
+                            .filter(|_| trusted)
+                            .and_then(|pid| Observer::new(pid, &NOTIFICATIONS));
                     }
-                    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, SLICE, 0) };
+                    if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
+                        dock_checked = Some(Instant::now());
+                        let found = dock_pid();
+                        if dock.as_ref().map(|o| o.pid) != found {
+                            let trusted = unsafe { AXIsProcessTrusted() };
+                            dock = found
+                                .filter(|_| trusted)
+                                .and_then(|pid| Observer::new(pid, &DOCK_NOTIFICATIONS));
+                            overview = Overview::default();
+                        }
+                    }
+                    let slice = if overview.in_use(Instant::now()) {
+                        OVERVIEW_SLICE
+                    } else {
+                        SLICE
+                    };
+                    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, slice, 0) };
+                    let now = Instant::now();
+                    if let Some(open) = OVERVIEW.with(Cell::take) {
+                        overview.hear(open, now);
+                    }
                     let notified = NOTIFIED.with(|notified| notified.replace(false));
-                    if front.sample(pid, notified) && events.send(Event::Wake).is_err() {
+                    let mut wake = front.sample(pid, notified);
+                    if wake && overview.in_use(now) {
+                        choosing.get_or_insert(now + CHOICE_TIME);
+                    }
+                    if let Some(until) = choosing {
+                        wake = follow_choice() || now >= until;
+                        if wake {
+                            choosing = None;
+                        }
+                    }
+                    if wake && events.send(Event::Wake).is_err() {
                         return;
                     }
                 }
@@ -176,7 +333,59 @@ pub(super) use native::watch;
 
 #[cfg(test)]
 mod tests {
-    use super::Front;
+    use super::{AFTER_OVERVIEW, AFTER_SWITCH, FocusTrail, Front, Overview};
+    use crate::tiling::{FocusOwner, WindowId};
+    use std::time::Instant;
+
+    fn owner(app: i32, window: Option<WindowId>) -> Option<FocusOwner> {
+        Some(FocusOwner { app, window })
+    }
+
+    #[test]
+    fn a_launcher_or_dialog_returning_focus_is_not_a_new_choice() {
+        let now = Instant::now();
+        let mut trail = FocusTrail::default();
+        assert!(trail.sample(owner(1, Some(10)), now).is_none());
+        assert!(trail.sample(None, now).is_none());
+        assert!(trail.sample(owner(1, Some(10)), now).is_none());
+        assert!(trail.sample(owner(1, None), now).is_none());
+        assert!(trail.sample(owner(1, Some(10)), now).is_none());
+    }
+
+    #[test]
+    fn choosing_the_same_window_after_the_desktop_is_a_new_choice() {
+        let now = Instant::now();
+        let mut trail = FocusTrail::default();
+        trail.sample(owner(1, Some(10)), now);
+        assert!(trail.sample(owner(2, None), now).is_none());
+        let change = trail.sample(owner(1, Some(10)), now);
+        assert_eq!(change.map(|change| change.window), Some(10));
+    }
+
+    #[test]
+    fn mission_control_stays_in_use_briefly_after_it_closes() {
+        let now = Instant::now();
+        let mut overview = Overview::default();
+        assert!(!overview.in_use(now));
+        overview.hear(true, now);
+        assert!(overview.in_use(now + AFTER_OVERVIEW * 10));
+        overview.hear(false, now);
+        assert!(overview.in_use(now));
+        assert!(!overview.in_use(now + AFTER_OVERVIEW));
+    }
+
+    #[test]
+    fn a_late_activation_after_a_switch_is_ignored() {
+        let now = Instant::now();
+        let mut trail = FocusTrail::default();
+        trail.switched(owner(1, Some(10)), now);
+        assert!(trail.sample(owner(2, Some(20)), now).is_none());
+        assert!(
+            trail
+                .sample(owner(1, Some(10)), now + AFTER_SWITCH)
+                .is_some()
+        );
+    }
 
     #[test]
     fn wakes_on_app_activation_and_focus_notifications_only() {

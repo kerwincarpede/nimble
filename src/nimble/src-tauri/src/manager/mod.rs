@@ -96,12 +96,19 @@ enum DeskRequest<'a> {
     Restored(crate::tiling::WindowId),
     #[cfg(any(target_os = "macos", test))]
     App(&'a str),
+    #[cfg(any(target_os = "macos", test))]
+    Window {
+        id: crate::tiling::WindowId,
+        early: bool,
+    },
 }
 
 impl DeskRequest<'_> {
     fn unavailable(&self, error: impl Into<String>) -> Result<DeskOutcome, String> {
         match self {
             Self::Command { .. } | Self::Restored(_) => Err(error.into()),
+            #[cfg(any(target_os = "macos", test))]
+            Self::Window { .. } => Err(error.into()),
             #[cfg(any(target_os = "macos", test))]
             Self::App(_) => Ok(DeskOutcome::OpenApp),
         }
@@ -144,6 +151,10 @@ struct State {
     support: Support,
     screens: Vec<Screen>,
     focused_window_app: Option<FocusedWindowApp>,
+    #[cfg(any(target_os = "macos", test))]
+    focus_trail: focus::FocusTrail,
+    #[cfg(any(target_os = "macos", test))]
+    focus_change: Option<focus::FocusChange>,
     requested: bool,
     quitting: bool,
     paused: bool,
@@ -365,6 +376,10 @@ impl Manager {
                 support,
                 screens,
                 focused_window_app: None,
+                #[cfg(any(target_os = "macos", test))]
+                focus_trail: focus::FocusTrail::default(),
+                #[cfg(any(target_os = "macos", test))]
+                focus_change: None,
                 requested: false,
                 quitting: false,
                 paused: false,
@@ -1268,6 +1283,65 @@ impl Manager {
         self.execute_desk_action(DeskRequest::App(bundle_id), |_| Ok(None))
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    fn note_focus(state: &mut State, tiler: &mut Tiler, isolated: bool) {
+        let owner = tiler.desktop().focus_owner();
+        let change = state.focus_trail.sample(owner, std::time::Instant::now());
+        state.focus_change = change.filter(|change| {
+            isolated && state.tiling() && state.isolation.parked_frame(change.window).is_some()
+        });
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn follow_focus(&self) {
+        let Some(change) = self.state.lock().unwrap().focus_change.take() else {
+            return;
+        };
+        std::thread::sleep(focus::FOCUS_SETTLE);
+        if !change.chosen_by_user(self.tiler.lock().unwrap().desktop()) {
+            return;
+        }
+        if let Err(error) = self.execute_desk_action(
+            DeskRequest::Window {
+                id: change.window,
+                early: false,
+            },
+            |_| Ok(None),
+        ) {
+            eprintln!("Could not switch to the focused window's Workspace: {error}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn follow_choice(&self) -> bool {
+        let change = {
+            let mut state = self.state.lock().unwrap();
+            let mut tiler = self.tiler.lock().unwrap();
+            let known: Vec<_> = tiler.observed.iter().map(|window| window.id).collect();
+            let focused = tiler.desktop().focus_owner().and_then(|owner| owner.window);
+            if focused.is_none() || tiler.desktop().frontmost(&known) != focused {
+                return false;
+            }
+            Self::note_focus(&mut state, &mut tiler, true);
+            state
+                .focus_change
+                .take()
+                .filter(|change| change.chosen_by_user(tiler.desktop()))
+        };
+        let Some(change) = change else {
+            return true;
+        };
+        let request = DeskRequest::Window {
+            id: change.window,
+            early: true,
+        };
+        if let Err(error) = self.execute_desk_action(request, |_| Ok(None)) {
+            eprintln!("Could not switch to the chosen window's Workspace: {error}");
+        }
+        self.state.lock().unwrap().isolation.finish_reveal();
+        true
+    }
+
     fn execute_desk_action(
         &self,
         request: DeskRequest<'_>,
@@ -1289,7 +1363,19 @@ impl Manager {
                 return Ok(DeskOutcome::OpenApp);
             }
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(_) => ("desk-switch", None, false, false),
+            DeskRequest::Window { id, .. }
+                if !state.tiling() || state.isolation.parked_frame(id).is_none() =>
+            {
+                return Ok(DeskOutcome::Done);
+            }
+            #[cfg(any(target_os = "macos", test))]
+            DeskRequest::App(_) | DeskRequest::Window { .. } => ("desk-switch", None, false, false),
+        };
+        #[cfg(any(target_os = "macos", test))]
+        let requested_app = match request {
+            DeskRequest::App(bundle_id) => Some(bundle_id.to_owned()),
+            DeskRequest::Window { id, .. } => state.isolation.parked_app(id).map(str::to_owned),
+            DeskRequest::Command { .. } | DeskRequest::Restored(_) => None,
         };
         if state.ownership() != "manager" {
             return Err(state.ownership().into());
@@ -1306,7 +1392,21 @@ impl Manager {
         }
         let mut tiler = self.tiler.lock().unwrap();
         #[cfg(target_os = "macos")]
-        if let DeskRequest::App(bundle_id) = request
+        let _early_change =
+            matches!(request, DeskRequest::Window { .. }).then(|| tiler.desktop().layout_change());
+        #[cfg(any(target_os = "macos", test))]
+        if let DeskRequest::Window { id, early: true } = request {
+            let State {
+                isolation,
+                observed_topology,
+                ..
+            } = &mut *state;
+            if isolation.reveal_early(tiler.desktop(), id, observed_topology.as_ref()) {
+                tiler.expect_revealed(id);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(bundle_id) = &requested_app
             && let Some(parked_bundle) = state.isolation.parked_bundle(bundle_id)
         {
             crate::tiling::macos::unhide_app(parked_bundle);
@@ -1318,7 +1418,7 @@ impl Manager {
                 .unavailable("Restore the pending Workspace windows before changing Workspaces.");
         }
         #[cfg(any(target_os = "macos", test))]
-        if let (DeskRequest::App(bundle_id), Some(topology)) = (&request, &topology) {
+        if let (Some(bundle_id), Some(topology)) = (&requested_app, &topology) {
             #[cfg(target_os = "macos")]
             let _layout_change = tiler.desktop().layout_change();
             state
@@ -1398,18 +1498,20 @@ impl Manager {
                 desks.switch_to_window(&desk, window, &tiler.observed, &screens)
             }
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(bundle_id) => {
+            DeskRequest::App(_) | DeskRequest::Window { .. } => {
+                let wanted = |window: &crate::tiling::Observed| match request {
+                    DeskRequest::Window { id, .. } => window.id == id,
+                    _ => window
+                        .bundle_id
+                        .as_deref()
+                        .zip(requested_app.as_deref())
+                        .is_some_and(|(id, app)| id.eq_ignore_ascii_case(app.trim())),
+                };
                 let stale = tiler.desktop().stale();
                 let candidates = tiler
                     .observed
                     .iter()
-                    .filter(|window| {
-                        !stale.contains(&window.id)
-                            && window
-                                .bundle_id
-                                .as_deref()
-                                .is_some_and(|id| id.eq_ignore_ascii_case(bundle_id.trim()))
-                    })
+                    .filter(|window| !stale.contains(&window.id) && wanted(window))
                     .map(|window| {
                         let (x, y) = window.frame.centre();
                         let visible = state.isolation.parked_frame(window.id).is_none()
@@ -1545,6 +1647,11 @@ impl Manager {
             state.desks.assign(id, &desk);
         }
         Self::sample_window_app(&mut state, &mut tiler);
+        #[cfg(any(target_os = "macos", test))]
+        {
+            let owner = tiler.desktop().focus_owner();
+            state.focus_trail.switched(owner, std::time::Instant::now());
+        }
         let current_desk = state.desks.focus().0.to_owned();
         let tiling = state.tiling();
         state.actions.observe(
@@ -1560,7 +1667,7 @@ impl Manager {
         }
         match request {
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(_) => focus_result?,
+            DeskRequest::App(_) | DeskRequest::Window { .. } => focus_result?,
             DeskRequest::Command { .. } | DeskRequest::Restored(_) => drop(focus_result),
         }
         overlay_error.map_or(Ok(DeskOutcome::Done), Err)
@@ -1927,6 +2034,8 @@ impl Manager {
                 changed
             });
         }
+        #[cfg(any(target_os = "macos", test))]
+        self.follow_focus();
         sample
     }
 
@@ -2076,6 +2185,8 @@ impl Manager {
             }
         }
         state.tiling_error = error;
+        #[cfg(any(target_os = "macos", test))]
+        Self::note_focus(state, tiler, topology.is_some());
         let changed = before
             != (
                 state.tiled,
@@ -2376,7 +2487,8 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         #[cfg(target_os = "macos")]
         {
             let watched = manager.clone();
-            focus::watch(tx.clone(), move || {
+            let follower = manager.clone();
+            let wanted = move || {
                 watched
                     .subscribers
                     .load(std::sync::atomic::Ordering::Relaxed)
@@ -2385,7 +2497,8 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                         .state
                         .try_lock()
                         .map_or(true, |state| state.requested)
-            });
+            };
+            focus::watch(tx.clone(), wanted, move || follower.follow_choice());
         }
         #[cfg(target_os = "macos")]
         {
@@ -4822,6 +4935,14 @@ mod tests {
     struct IsolatedFake(Arc<Mutex<IsolatedDesktopState>>);
 
     impl IsolatedFake {
+        fn app(window: &crate::tiling::Observed) -> i32 {
+            window
+                .bundle_id
+                .iter()
+                .flat_map(|id| id.bytes())
+                .fold(1, |pid, byte| (pid * 31 + i32::from(byte)) % 1_000_003)
+        }
+
         fn identity(
             id: crate::tiling::WindowId,
             bundle_id: &str,
@@ -4889,6 +5010,31 @@ mod tests {
                 .focused
                 .filter(|id| !state.hidden_or_protected.contains(id))
                 .ok_or_else(|| "No eligible focused window.".into())
+        }
+
+        fn focus_owner(&self) -> Option<crate::tiling::FocusOwner> {
+            let state = self.0.lock().unwrap();
+            let window = state.windows.iter().find(|w| Some(w.id) == state.focused)?;
+            Some(crate::tiling::FocusOwner {
+                app: Self::app(window),
+                window: Some(window.id),
+            })
+        }
+
+        fn frontmost(
+            &self,
+            candidates: &[crate::tiling::WindowId],
+        ) -> Option<crate::tiling::WindowId> {
+            let state = self.0.lock().unwrap();
+            state.focused.filter(|id| candidates.contains(id))
+        }
+
+        fn app_shown(&self, pid: i32) -> bool {
+            let state = self.0.lock().unwrap();
+            state
+                .windows
+                .iter()
+                .any(|w| Self::app(w) == pid && !state.hidden_or_protected.contains(&w.id))
         }
 
         fn live_frame(&self, id: crate::tiling::WindowId) -> Result<crate::tiling::Rect, String> {
@@ -5107,6 +5253,197 @@ mod tests {
         });
         manager.refresh();
         manager
+    }
+
+    struct FocusJourney {
+        desktop: Arc<Mutex<IsolatedDesktopState>>,
+        manager: Manager,
+        _dir: tempfile::TempDir,
+    }
+
+    impl FocusJourney {
+        fn start() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+                minimised: None,
+                windows: vec![
+                    observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                    observed_win(2, "com.example.Browser", "Browser", 20, 40, 300, 300),
+                    observed_win(3, "com.example.Browser", "Browser", 30, 40, 300, 300),
+                ],
+                hidden_or_protected: Default::default(),
+                focused: Some(1),
+                raised: Vec::new(),
+                closed: Vec::new(),
+                topology: isolated_topology(),
+                stale: Default::default(),
+                unavailable: Default::default(),
+                permission_lost: false,
+                fresh_snapshot: true,
+                refuse_parking: None,
+                written: Vec::new(),
+            }));
+            let observation = Arc::new(Mutex::new(Observation {
+                displays: isolated_displays(),
+                ..observation()
+            }));
+            let manager = isolated_manager(
+                desktop.clone(),
+                observation,
+                dir.path().join("recovery.json"),
+            );
+            let journey = Self {
+                desktop,
+                manager,
+                _dir: dir,
+            };
+            journey.tick();
+            journey.focus(2);
+            journey
+                .manager
+                .desk_command("desk-send", Some("2"), false)
+                .unwrap();
+            journey.focus(1);
+            journey.wait_and_tick();
+            assert_eq!(journey.workspace(), "1");
+            assert!(journey.parked(2));
+            journey
+        }
+
+        fn focus(&self, id: crate::tiling::WindowId) {
+            self.desktop.lock().unwrap().focused = Some(id);
+        }
+
+        fn tick(&self) {
+            self.manager
+                .tile(&mut rider_config(false), || Ok(rider_config(false)));
+        }
+
+        fn wait_and_tick(&self) {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            self.tick();
+        }
+
+        fn workspace(&self) -> String {
+            self.manager.state.lock().unwrap().desks.focus().0.into()
+        }
+
+        fn parked(&self, id: crate::tiling::WindowId) -> bool {
+            let state = self.manager.state.lock().unwrap();
+            state.isolation.parked_frame(id).is_some()
+        }
+    }
+
+    #[test]
+    fn choosing_a_hidden_window_in_mission_control_switches_to_its_workspace() {
+        let journey = FocusJourney::start();
+        journey.focus(2);
+        journey.tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(2));
+        assert!(journey.parked(1));
+        assert_eq!(journey.desktop.lock().unwrap().focused, Some(2));
+
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        journey.focus(1);
+        journey.tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+    }
+
+    #[test]
+    fn a_mission_control_choice_appears_first_and_is_never_hidden_again() {
+        let journey = FocusJourney::start();
+        let before = journey.desktop.lock().unwrap().written.len();
+        journey.focus(2);
+        assert!(journey.manager.follow_choice());
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(2));
+        assert!(journey.parked(1));
+        {
+            let desktop = journey.desktop.lock().unwrap();
+            let written = &desktop.written[before..];
+            assert_eq!(written[0].id, 2);
+            assert!(
+                written
+                    .iter()
+                    .filter(|movement| movement.id == 2)
+                    .all(|movement| !crate::tiling::isolation::hidden(
+                        movement.frame,
+                        &desktop.topology
+                    ))
+            );
+        }
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert_eq!(journey.manager.state.lock().unwrap().tiling_error, None);
+    }
+
+    #[test]
+    fn a_failed_switch_after_an_early_reveal_brings_every_window_back() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().fresh_snapshot = false;
+        journey.focus(2);
+        assert!(journey.manager.follow_choice());
+        journey.desktop.lock().unwrap().fresh_snapshot = true;
+        journey.tick();
+        let desktop = journey.desktop.lock().unwrap();
+        assert!(
+            desktop
+                .windows
+                .iter()
+                .all(|window| !crate::tiling::isolation::hidden(window.frame, &desktop.topology))
+        );
+    }
+
+    #[test]
+    fn choosing_another_window_of_the_same_app_switches_to_its_workspace() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey.tick();
+        assert_eq!(journey.workspace(), "1");
+        journey.focus(2);
+        journey.tick();
+        assert_eq!(journey.workspace(), "2");
+    }
+
+    #[test]
+    fn closing_quitting_or_hiding_does_not_pull_you_to_another_workspace() {
+        let closed = FocusJourney::start();
+        closed.focus(3);
+        closed.tick();
+        closed.desktop.lock().unwrap().windows.retain(|w| w.id != 3);
+        closed.focus(2);
+        closed.tick();
+        assert_eq!(closed.workspace(), "1");
+
+        let quit = FocusJourney::start();
+        quit.desktop.lock().unwrap().windows.retain(|w| w.id != 1);
+        quit.focus(2);
+        quit.tick();
+        assert_eq!(quit.workspace(), "1");
+
+        let hidden = FocusJourney::start();
+        hidden.desktop.lock().unwrap().hidden_or_protected.insert(1);
+        hidden.focus(2);
+        hidden.tick();
+        assert_eq!(hidden.workspace(), "1");
+    }
+
+    #[test]
+    fn an_empty_workspace_stays_open_while_macos_keeps_the_old_window_focused() {
+        let journey = FocusJourney::start();
+        journey
+            .manager
+            .desk_command("desk-switch", Some("3"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        journey.tick();
+        assert_eq!(journey.workspace(), "3");
+        journey.focus(2);
+        journey.tick();
+        assert_eq!(journey.workspace(), "2");
     }
 
     #[test]
