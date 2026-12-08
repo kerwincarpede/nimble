@@ -584,6 +584,14 @@ fn layouts_and_workspaces() -> Result<(), String> {
         let second = require_frame(&system, &title(2))?;
         Ok(is_parked(first, bounds) && second.near(full, TOLERANCE))
     })?;
+
+    system.focus(&title(2))?;
+    system.select(&title(1))?;
+    wait_until("selecting a hidden window shows its Workspace", || {
+        let first = require_frame(&system, &title(1))?;
+        let second = require_frame(&system, &title(2))?;
+        Ok(first.near(full, TOLERANCE) && is_parked(second, bounds))
+    })?;
     Ok(())
 }
 

@@ -529,6 +529,11 @@ impl Desks {
     }
 
     #[cfg(any(target_os = "macos", test))]
+    pub fn desk_of(&self, id: WindowId) -> Option<&str> {
+        self.members.get(&id).map(String::as_str)
+    }
+
+    #[cfg(any(target_os = "macos", test))]
     pub fn app_window(
         &self,
         candidates: impl Iterator<Item = (WindowId, bool)>,

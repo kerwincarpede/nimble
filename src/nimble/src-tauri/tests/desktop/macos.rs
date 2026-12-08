@@ -458,6 +458,26 @@ impl System {
         Ok(())
     }
 
+    pub fn select(&self, title: &str) -> Result<(), String> {
+        let mut found = None;
+        wait_until(&format!("Accessibility exposes {title}"), || {
+            found = find_ax_window(title, self.server_frame(title));
+            Ok(found.is_some())
+        })?;
+        let (_, window) = found.ok_or("No accessible test window.")?;
+        let selected = unsafe {
+            AXUIElementSetAttributeValue(
+                window.as_CFTypeRef(),
+                CFString::new("AXMain").as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            )
+        };
+        if selected != 0 {
+            return Err(format!("macOS refused to select {title} ({selected})."));
+        }
+        Ok(())
+    }
+
     pub fn shown(&self, title: &str) -> Result<bool, String> {
         Ok(self.visible_frame(title, 1, 1).is_some())
     }

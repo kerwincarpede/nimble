@@ -702,6 +702,13 @@ struct App {
     overlay: bool,
 }
 
+fn app_shown(pid: i32) -> bool {
+    autoreleasepool(|_| {
+        objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .is_some_and(|app| !app.isHidden() && !app.isTerminated())
+    })
+}
+
 pub(super) fn app_pids() -> Vec<i32> {
     running_apps("").into_iter().map(|app| app.pid).collect()
 }
@@ -1339,17 +1346,23 @@ impl Desktop for AxDesktop {
             .and_then(server_frame)
             .or_else(|| self.live_frame(id).ok())
     }
+    fn still_open(&self, id: WindowId) -> bool {
+        self.known
+            .iter()
+            .find(|known| known.id == id)
+            .is_some_and(|known| {
+                app_shown(known.pid)
+                    && matches!(attribute(&known.element, "AXRole"), Ok(Some(_)))
+                    && flag(&known.element, "AXMinimized") == Ok(false)
+            })
+    }
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         let known = self
             .known
             .iter()
             .find(|k| k.id == id)
             .ok_or("Window closed.")?;
-        let visible = autoreleasepool(|_| {
-            objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(known.pid)
-                .is_some_and(|app| !app.isHidden() && !app.isTerminated())
-        });
-        if !visible {
+        if !app_shown(known.pid) {
             return Err("Window is no longer visible.".into());
         }
         eligible(&known.element, false)

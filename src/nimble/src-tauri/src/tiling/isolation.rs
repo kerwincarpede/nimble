@@ -516,6 +516,13 @@ impl Isolation {
     }
 
     #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn parked_app(&self, id: WindowId) -> Option<&str> {
+        self.parked
+            .get(&id)
+            .map(|entry| entry.identity.bundle_id.as_str())
+    }
+
+    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn repark_visible_app(
         &mut self,
         desktop: &mut dyn Desktop,

@@ -1329,6 +1329,10 @@ pub trait Desktop: Send {
     fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
         Err("Window frame is unavailable.".into())
     }
+    #[cfg(any(target_os = "macos", test))]
+    fn still_open(&self, id: WindowId) -> bool {
+        self.live_frame(id).is_ok()
+    }
     #[cfg(unix)]
     fn drag_frame(&self, id: WindowId) -> Option<Rect> {
         self.live_frame(id).ok()
