@@ -20,9 +20,6 @@
 
 .bar-bench-shell {
   --bench-w: max(var(--bench-notch-w), var(--bench-from-w, 0px));
-  --bench-inset-x: max(0px, calc((var(--bench-w) - var(--bench-from-w, var(--bar-camera-width, 0px))) / 2));
-  --bench-inset-y: max(0px, calc(var(--bench-notch-h) - var(--bench-from-h, var(--notch-height, 0px))));
-  --bench-closed-clip: inset(0 var(--bench-inset-x) var(--bench-inset-y) round 0 0 var(--sleeve-r, 12px) var(--sleeve-r, 12px));
   position: absolute;
   top: var(--bench-top, 0px);
   left: calc(50% - var(--bench-w) / 2);
@@ -47,62 +44,30 @@
 
 .bar-bench-surface {
   position: absolute;
-  inset: 0;
+  inset: 0 calc(-1 * var(--bench-flare, 0px));
+  box-sizing: border-box;
+  padding-inline: var(--bench-flare, 0px);
   background: #000;
-  clip-path: var(--bench-closed-clip);
+  clip-path: var(--bench-closed);
   transition: clip-path var(--bench-base) var(--bench-morph);
   animation: bar-bench-grow var(--bench-base) var(--bench-morph) backwards;
 }
 
 .bar-bench-shell[data-open] > .bar-bench-surface {
-  clip-path: inset(0 0 0 round 0 0 var(--bench-notch-r) var(--bench-notch-r));
+  clip-path: var(--bench-opened);
 }
 
 @keyframes bar-bench-grow {
-  from { clip-path: var(--bench-closed-clip); }
+  from { clip-path: var(--bench-closed); }
 }
 
 .bar-bench-surface::after {
   position: absolute;
-  inset: -1px 0 0;
+  inset: -1px var(--bench-flare, 0px) 0;
   border-radius: 0 0 var(--bench-notch-r) var(--bench-notch-r);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
   pointer-events: none;
   content: "";
-}
-
-.bar-capsules .bar-bench-shell::before,
-.bar-capsules .bar-bench-shell::after {
-  position: absolute;
-  top: 0;
-  width: var(--sleeve-flare, 10px);
-  height: var(--sleeve-flare, 10px);
-  transform: translateX(var(--bench-flare-x));
-  transition: transform var(--bench-base) var(--bench-morph);
-  animation: bar-bench-flare var(--bench-base) var(--bench-morph) backwards;
-  pointer-events: none;
-  content: "";
-}
-
-.bar-capsules .bar-bench-shell::before {
-  --bench-flare-x: var(--bench-inset-x);
-  right: 100%;
-  background: radial-gradient(circle at bottom left, transparent 69%, #000 72%);
-}
-
-.bar-capsules .bar-bench-shell::after {
-  --bench-flare-x: calc(-1 * var(--bench-inset-x));
-  left: 100%;
-  background: radial-gradient(circle at bottom right, transparent 69%, #000 72%);
-}
-
-.bar-capsules .bar-bench-shell[data-open]::before,
-.bar-capsules .bar-bench-shell[data-open]::after {
-  transform: translateX(0);
-}
-
-@keyframes bar-bench-flare {
-  from { transform: translateX(var(--bench-flare-x)); }
 }
 
 .bar-bench[data-open="true"][data-tone="switch"] {
@@ -496,8 +461,6 @@
 @media (prefers-reduced-motion: reduce) {
   .bar-bench-shell,
   .bar-bench-surface,
-  .bar-capsules .bar-bench-shell::before,
-  .bar-capsules .bar-bench-shell::after,
   .bar-bench-ears,
   .bar-bench-chin,
   .bar-bench-icon-slot,

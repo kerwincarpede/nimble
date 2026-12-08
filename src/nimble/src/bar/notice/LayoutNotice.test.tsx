@@ -56,6 +56,15 @@ describe("layout notice", () => {
     expect(bar.expansions()).toEqual([{ expanded: true }, { expanded: false }]);
   });
 
+  it("moves the flares with the body as one outline", async () => {
+    await openBar();
+    await change({ style: "all" });
+    const outlines = ["--notice-closed", "--notice-opened"].map((name) => notice()?.style.getPropertyValue(name) ?? "");
+    for (const outline of outlines) expect(outline).toMatch(/^path\("M.* Z"\)$/);
+    expect(outlines[0].replace(/[^MLCZ]/g, "")).toBe(outlines[1].replace(/[^MLCZ]/g, ""));
+    expect(notice()?.querySelectorAll(".bar-notice-flare")).toHaveLength(0);
+  });
+
   it("updates in place and waits again when the layout changes while it is open", async () => {
     const bar = await openBar();
     await change();

@@ -1,5 +1,6 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../api";
+import type { NotchOutline } from "../notchPath";
 
 export const DEFAULT_LAYOUT_NOTICE: LayoutNoticeSettings = { enabled: true, style: "drop", stayMs: 1200 };
 export const NOTICE_STAYS = [800, 1200, 1800] as const;
@@ -7,7 +8,8 @@ export const NOTICE_STAYS = [800, 1200, 1800] as const;
 const OPEN_MS = 187;
 const CLOSE_MS = 140;
 const CAMERA_CLEARANCE = 16;
-const FLARE = 9;
+const HANG_FLARE = 9;
+const CORNER = { drop: 13, all: 18 } as const;
 const BODY_HEIGHT = { drop: 36, all: 62 } as const;
 const ROW_HEIGHT = 32;
 
@@ -39,35 +41,49 @@ export interface NoticeSpace {
   centre: { width: number; bottom: number; numbers: number } | null;
   black: boolean;
   corner: number;
+  flare: number;
 }
 
 export type NoticeJoin = "hang" | "stem" | "slab" | "row";
 
-export interface NoticeShape {
+export interface NoticeShape extends NotchOutline {
   join: NoticeJoin;
   top: number;
-  width: number;
-  height: number;
   bodyTop: number;
-  from: { width: number; height: number };
+  from: NotchOutline;
 }
 
 export function noticeShape(style: LayoutNoticeStyle, need: number, space: NoticeSpace): NoticeShape {
-  const { cameraWidth, cameraHeight, centre, black, corner } = space;
+  const { cameraWidth, cameraHeight, centre, black, corner, flare } = space;
   const clear = cameraWidth ? cameraWidth + CAMERA_CLEARANCE : 0;
+  const fromFlare = centre && black ? flare : 0;
   const edge = centre?.bottom ?? cameraHeight;
   if (style === "bar") {
     const height = edge || ROW_HEIGHT;
-    return { join: "row", top: 0, width: Math.max(need, centre?.numbers ?? 0, clear), height, bodyTop: 0, from: { width: cameraWidth, height } };
+    const width = Math.max(need, centre?.numbers ?? 0, clear);
+    return {
+      join: "row", top: 0, width, height, corner, flare, bodyTop: 0,
+      from: { width: cameraWidth, height, corner, flare: fromFlare },
+    };
   }
   const body = BODY_HEIGHT[style];
-  if (centre && black && need + 2 * (FLARE + corner) <= centre.width) {
-    return { join: "hang", top: edge, width: need, height: body, bodyTop: 0, from: { width: need * 0.8, height: 0 } };
+  const round = CORNER[style];
+  if (centre && black && need + 2 * (HANG_FLARE + corner) <= centre.width) {
+    return {
+      join: "hang", top: edge, width: need, height: body, corner: round, flare: HANG_FLARE, bodyTop: 0,
+      from: { width: need * 0.8, height: 0, corner: 0, flare: 0 },
+    };
   }
-  const grown = { top: 0, height: edge + body, bodyTop: edge };
+  const grown = { top: 0, height: edge + body, corner: round, bodyTop: edge };
   if (centre && !black && need <= clear) {
-    return { ...grown, join: "stem", width: clear, from: { width: cameraWidth, height: edge } };
+    return { ...grown, join: "stem", width: clear, flare: 0, from: { width: cameraWidth, height: edge, corner: round, flare: 0 } };
   }
   const width = Math.max(need, centre?.width ?? clear);
-  return { ...grown, join: "slab", width, from: { width: centre?.width ?? (cameraWidth || need * 0.8), height: edge } };
+  return {
+    ...grown, join: "slab", width, flare,
+    from: {
+      width: centre?.width ?? (cameraWidth || need * 0.8), height: edge,
+      corner: centre && black ? corner : round, flare: fromFlare,
+    },
+  };
 }
