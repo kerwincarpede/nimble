@@ -1,4 +1,7 @@
-use std::{ffi::c_void, fs, io::BufReader, path::Path, process::Command, ptr, time::Duration};
+use std::{
+    cell::RefCell, collections::HashMap, ffi::c_void, fs, io::BufReader, path::Path,
+    process::Command, ptr, time::Duration,
+};
 
 use core_foundation::{
     array::CFArray,
@@ -18,14 +21,11 @@ use core_graphics::{
     window::{
         copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen,
         kCGWindowLayer, kCGWindowListExcludeDesktopElements, kCGWindowListOptionAll,
-        kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowOwnerPID,
+        kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID,
     },
 };
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::{
-    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
-    NSWorkspace,
-};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use objc2_foundation::NSString;
 
 use crate::session::{Frame, Image, wait_until};
@@ -68,7 +68,9 @@ const LEFT_COMMAND_FLAG: u64 = 0x08;
 const RIGHT_CONTROL_FLAG: u64 = 0x2000;
 const NON_COALESCED_FLAG: u64 = 0x100;
 
-pub struct System;
+pub struct System {
+    windows: RefCell<HashMap<String, (i32, i64)>>,
+}
 
 fn attribute(element: &CFType, name: &str) -> Option<CFType> {
     let key = CFString::new(name);
@@ -164,21 +166,25 @@ fn window_frame(info: &CFDictionary<CFString, CFType>) -> Option<Frame> {
         })
 }
 
-fn named_server_window(title: &str) -> Option<(i32, Frame)> {
-    let owner = unsafe { CFString::wrap_under_get_rule(kCGWindowOwnerPID) };
-    window_info(kCGWindowListOptionAll)
-        .into_iter()
-        .find_map(|info| {
-            if window_string(&info, unsafe { kCGWindowName }).as_deref() != Some(title) {
-                return None;
-            }
-            let pid = info.find(&owner)?.downcast::<CFNumber>()?.to_i32()?;
-            Some((pid, window_frame(&info)?))
-        })
+fn window_number(info: &CFDictionary<CFString, CFType>, key: CFStringRef) -> Option<i64> {
+    let key = unsafe { CFString::wrap_under_get_rule(key) };
+    info.find(&key)?.downcast::<CFNumber>()?.to_i64()
 }
 
-fn find_ax_window(title: &str) -> Option<(i32, CFType)> {
-    let server = named_server_window(title);
+fn window_identity(info: &CFDictionary<CFString, CFType>) -> Option<(i32, i64)> {
+    let pid = i32::try_from(window_number(info, unsafe { kCGWindowOwnerPID })?).ok()?;
+    Some((pid, window_number(info, unsafe { kCGWindowNumber })?))
+}
+
+fn frontmost_pid() -> Option<i32> {
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    })
+}
+
+fn find_ax_window(title: &str, server: Option<(i32, Frame)>) -> Option<(i32, CFType)> {
     let mut pids = regular_app_pids();
     if let Some((pid, _)) = server {
         pids.retain(|value| *value != pid);
@@ -356,12 +362,29 @@ impl System {
                 "macOS Screen Recording permission is not granted for the desktop tests.".into(),
             );
         }
-        Ok(Self)
+        Ok(Self {
+            windows: RefCell::new(HashMap::new()),
+        })
+    }
+
+    fn server_frame(&self, title: &str) -> Option<(i32, Frame)> {
+        let list = window_info(kCGWindowListOptionAll);
+        if let Some((id, frame)) = list.iter().find_map(|info| {
+            (window_string(info, unsafe { kCGWindowName }).as_deref() == Some(title))
+                .then(|| Some((window_identity(info)?, window_frame(info)?)))?
+        }) {
+            self.windows.borrow_mut().insert(title.to_owned(), id);
+            return Some((id.0, frame));
+        }
+        let id = self.windows.borrow().get(title).copied()?;
+        list.iter().find_map(|info| {
+            (window_identity(info) == Some(id)).then(|| Some((id.0, window_frame(info)?)))?
+        })
     }
 
     pub fn fullscreen(&self, title: &str) -> Result<bool, String> {
-        let (_, window) =
-            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
+        let (_, window) = find_ax_window(title, self.server_frame(title))
+            .ok_or_else(|| format!("macOS did not expose {title} through Accessibility."))?;
         attribute(&window, "AXFullScreen")
             .and_then(|value| value.downcast::<CFBoolean>())
             .map(bool::from)
@@ -379,14 +402,15 @@ impl System {
     }
 
     pub fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
-        Ok(named_server_window(title)
+        Ok(self
+            .server_frame(title)
             .map(|(_, frame)| frame)
-            .or_else(|| find_ax_window(title).and_then(|(_, window)| ax_frame(&window))))
+            .or_else(|| find_ax_window(title, None).and_then(|(_, window)| ax_frame(&window))))
     }
 
     pub fn set_frame(&self, title: &str, target: Frame) -> Result<(), String> {
-        let (_, window) =
-            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
+        let (_, window) = find_ax_window(title, self.server_frame(title))
+            .ok_or_else(|| format!("macOS did not expose {title} through Accessibility."))?;
         let point = CGPoint::new(f64::from(target.x), f64::from(target.y));
         let size = CGSize::new(f64::from(target.width), f64::from(target.height));
         unsafe {
@@ -490,27 +514,23 @@ impl System {
     }
 
     pub fn focused(&self) -> Result<String, String> {
-        let pid = autoreleasepool(|_| {
-            NSWorkspace::sharedWorkspace()
-                .frontmostApplication()
-                .map(|app| app.processIdentifier())
-        });
-        let Some(pid) = pid else {
+        let Some(pid) = frontmost_pid() else {
             return Ok(String::new());
         };
-        let app = unsafe {
-            let raw = AXUIElementCreateApplication(pid);
-            if raw.is_null() {
-                return Ok(String::new());
-            }
-            let element = CFType::wrap_under_create_rule(raw);
-            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.2);
-            element
-        };
-        let Some(window) = attribute(&app, "AXFocusedWindow") else {
-            return Ok(String::new());
-        };
-        Ok(ax_string(&window, "AXTitle").unwrap_or_default())
+        let visible = window_info(kCGWindowListOptionOnScreenOnly);
+        let windows = self.windows.borrow();
+        Ok(visible
+            .into_iter()
+            .find_map(|info| {
+                let id = window_identity(&info)?;
+                if id.0 != pid || window_number(&info, unsafe { kCGWindowLayer })? != 0 {
+                    return None;
+                }
+                windows
+                    .iter()
+                    .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+            })
+            .unwrap_or_default())
     }
 
     pub fn frontmost_bundle_id(&self) -> Option<String> {
@@ -560,29 +580,23 @@ impl System {
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {
-        let (pid, window) =
-            find_ax_window(title).ok_or_else(|| format!("No window is titled {title}."))?;
-        autoreleasepool(|_| {
-            if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
-                let _ = app.unhide();
-                #[allow(deprecated)]
-                let _ = app
-                    .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
-            }
-        });
-        unsafe {
-            AXUIElementSetAttributeValue(
-                window.as_CFTypeRef(),
-                CFString::new("AXMain").as_concrete_TypeRef(),
-                CFBoolean::true_value().as_CFTypeRef(),
-            );
-            AXUIElementPerformAction(
-                window.as_CFTypeRef(),
-                CFString::new("AXRaise").as_concrete_TypeRef(),
-            );
-        }
+        let (_, frame) = self
+            .server_frame(title)
+            .ok_or_else(|| format!("The WindowServer did not expose {title}."))?;
+        let (x, y) = (frame.x + frame.width / 2, frame.y + 15);
+        post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
+        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;
+        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())?;
         wait_until(&format!("{title} has focus"), || {
-            Ok(self.focused()? == title)
+            let focused = self.focused()?;
+            if focused == title {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "Frontmost fixture: {focused:?}, app: {:?}",
+                    self.frontmost_bundle_id()
+                ))
+            }
         })
     }
 

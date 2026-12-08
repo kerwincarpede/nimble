@@ -225,7 +225,10 @@ def fixture_frames_match(state: dict, visible: bool) -> bool:
         else:
             overlap_width = max(0, min(x + width, dx + wide) - max(x, dx))
             overlap_height = max(0, min(y + height, dy + high) - max(y, dy))
-            if overlap_width > 80 or overlap_height > 80:
+            if overlap_width and overlap_height and not (
+                overlap_width <= 64 and overlap_height <= high // 4
+                and overlap_width * overlap_height <= 64 * 64
+            ):
                 return False
     return True
 

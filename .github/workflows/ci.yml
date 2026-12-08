@@ -263,6 +263,7 @@ jobs:
             --client "${{ runner.temp }}/nimble-branch/nimble"
 
       - name: Run macOS regression suite
+        id: macos-suite
         if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
         run: npm run test:desktop
 
@@ -280,7 +281,7 @@ jobs:
 
       - name: Resolve base commit for macOS comparison
         id: base
-        if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
+        if: ${{ !cancelled() && steps.macos-suite.outcome != 'skipped' && steps.macos-suite.outcome != '' }}
         working-directory: .
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -299,14 +300,15 @@ jobs:
 
       - name: Cache macOS base build
         id: base-cache
-        if: ${{ steps.base.outputs.sha != '' }}
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/nimble-base
           key: nimble-macos-base-${{ steps.base.outputs.sha }}-${{ steps.base.outputs.rust }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py') }}
 
       - name: Build macOS base app on cache miss
-        if: ${{ steps.base.outputs.sha != '' && steps.base-cache.outputs.cache-hit != 'true' }}
+        id: base-build
+        if: ${{ !cancelled() && steps.base-cache.outcome == 'success' && steps.base-cache.outputs.cache-hit != 'true' }}
         working-directory: .
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -331,7 +333,7 @@ jobs:
           cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/debug/nimble" "${{ runner.temp }}/nimble-base/nimble-visual"
 
       - name: Time interleaved Workspace switches
-        if: ${{ steps.base.outputs.sha != '' }}
+        if: ${{ !cancelled() && (steps.base-build.outcome == 'success' || steps.base-cache.outputs.cache-hit == 'true') }}
         working-directory: .
         run: |
           python3 .github/scripts/macos_tcc.py \
@@ -344,7 +346,7 @@ jobs:
             --output "$PWD/.playwright-mcp/desktop-tests"
 
       - name: Capture bar, panel, zone preview and highlight on both builds
-        if: ${{ !cancelled() && inputs.release_id == '' && steps.base.outputs.sha != '' }}
+        if: ${{ !cancelled() && (steps.base-build.outcome == 'success' || steps.base-cache.outputs.cache-hit == 'true') }}
         run: |
           python3 ../../.github/scripts/macos_tcc.py --client "${{ runner.temp }}/nimble-base/nimble-visual"
           report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"

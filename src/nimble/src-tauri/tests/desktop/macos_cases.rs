@@ -201,7 +201,9 @@ fn is_parked(frame: Frame, bounds: Frame) -> bool {
     let bounds_bottom = bounds.y + bounds.height;
     let overlap_w = (right.min(bounds_right) - frame.x.max(bounds.x)).max(0);
     let overlap_h = (bottom.min(bounds_bottom) - frame.y.max(bounds.y)).max(0);
-    overlap_w <= 80 && overlap_h <= 80
+    overlap_w == 0
+        || overlap_h == 0
+        || (overlap_w <= 64 && overlap_h <= bounds.height / 4 && overlap_w * overlap_h <= 64 * 64)
 }
 
 fn focused_workspace(status: &Value) -> Option<String> {
@@ -804,10 +806,19 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
     });
     nimble.save_config(json!([bench]))?;
     nimble.cli(&["bench-switch", "Two Workspaces"])?;
-    wait_until("the Bench activation finishes", || {
+    wait_until("the initial Bench switch finishes", || {
         let run = nimble.request(&json!({ "kind": "activation" }))?;
         Ok(run["state"] == "finished")
     })?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    nimble.cli(&["bench-reapply"])?;
+    wait_until(
+        "reapplying the Bench finishes placing its open windows",
+        || {
+            let run = nimble.request(&json!({ "kind": "activation" }))?;
+            Ok(run["state"] == "finished")
+        },
+    )?;
 
     wait_until(
         "Bench lands on Workspace 2 with BenchB focused and BenchA parked",
@@ -815,10 +826,18 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
             let status = nimble.cli(&["status"])?;
             let frame_a = require_frame(&system, "BenchA 1")?;
             let frame_b = require_frame(&system, "BenchB 1")?;
-            Ok(focused_workspace(&status).as_deref() == Some("2")
+            let front = system.focused()?;
+            if focused_workspace(&status).as_deref() == Some("2")
                 && is_parked(frame_a, bounds)
                 && !is_parked(frame_b, bounds)
-                && system.focused()? == "BenchB 1")
+                && front == "BenchB 1"
+            {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "BenchA: {frame_a:?}, BenchB: {frame_b:?}, front: {front:?}, status: {status}"
+                ))
+            }
         },
     )?;
 
@@ -1039,10 +1058,6 @@ impl Drop for LaunchAgentGuard {
     fn drop(&mut self) {
         let _ = Command::new("/bin/launchctl")
             .args(["bootout", &self.domain])
-            .arg(&self.plist)
-            .status();
-        let _ = Command::new("/bin/launchctl")
-            .args(["unload"])
             .arg(&self.plist)
             .status();
     }
