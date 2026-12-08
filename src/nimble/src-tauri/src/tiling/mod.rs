@@ -1323,6 +1323,13 @@ impl FocusedWindowApp {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusOwner {
+    pub app: i32,
+    pub window: Option<WindowId>,
+}
+
 pub trait Desktop: Send {
     fn support(&self) -> Support {
         Support::ALL
@@ -1348,6 +1355,14 @@ pub trait Desktop: Send {
     }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         None
+    }
+    #[cfg(any(target_os = "macos", test))]
+    fn focus_owner(&self) -> Option<FocusOwner> {
+        None
+    }
+    #[cfg(any(target_os = "macos", test))]
+    fn app_shown(&self, _: i32) -> bool {
+        false
     }
     fn pointer(&self) -> Option<(i32, i32)> {
         None
@@ -1668,6 +1683,11 @@ impl Tiler {
             .iter()
             .filter_map(|&id| Some((id, isolation.parked_geometry(id)?)))
             .collect();
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn expect_revealed(&mut self, id: WindowId) {
+        self.parked_frames.remove(&id);
     }
 
     fn logical_windows(&self, mut windows: Vec<Observed>) -> Result<Vec<Observed>, String> {
