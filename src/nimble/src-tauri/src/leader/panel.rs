@@ -128,7 +128,7 @@ mod windows {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::swappable;
+pub(crate) use macos::{keep_app_inactive, swappable};
 
 #[cfg(target_os = "macos")]
 pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
@@ -141,11 +141,11 @@ pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
 #[cfg(target_os = "macos")]
 mod macos {
     use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{ClassType, MainThreadOnly, define_class};
+    use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
         NSPanel, NSResponder, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
     };
-    use objc2_foundation::NSRect;
+    use objc2_foundation::{NSObjectProtocol, NSRect};
 
     define_class!(
         #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
@@ -203,6 +203,13 @@ mod macos {
             | NSWindowCollectionBehavior::IgnoresCycle
     }
 
+    pub(crate) fn keep_app_inactive(window: &NSWindow) {
+        window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+        if window.respondsToSelector(sel!(_setPreventsActivation:)) {
+            let _: () = unsafe { msg_send![window, _setPreventsActivation: true] };
+        }
+    }
+
     pub(super) unsafe fn convert_click_through(window: *mut NSWindow) -> bool {
         let window = unsafe { &*window };
         let object: &AnyObject = window.as_ref();
@@ -211,7 +218,7 @@ mod macos {
         }
         let object: *const AnyObject = object;
         unsafe { objc2::ffi::object_setClass(object.cast_mut(), HighlightPanel::class()) };
-        window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+        keep_app_inactive(window);
         window.setCollectionBehavior(click_through_behavior(window.collectionBehavior()));
         window.setHidesOnDeactivate(false);
         window.setIgnoresMouseEvents(true);
@@ -243,7 +250,7 @@ mod macos {
         }
         let object: *const AnyObject = object;
         unsafe { objc2::ffi::object_setClass(object.cast_mut(), LeaderPanel::class()) };
-        window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+        keep_app_inactive(window);
         let mut behavior =
             window.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary;
         if !behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces) {

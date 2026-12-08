@@ -38,6 +38,10 @@ pub const CASES: &[(&str, Case)] = &[
         "bar panels fullscreen highlight readings and awake",
         bar_panels_fullscreen_highlight_and_awake,
     ),
+    (
+        "bar clicks keep the app in front",
+        bar_clicks_keep_the_app_in_front,
+    ),
     ("resume from login item", resume_from_login_item),
 ];
 
@@ -1095,7 +1099,7 @@ impl Drop for MenuBarPreferences {
     }
 }
 
-fn shows_current_workspace(image: &Image, bar: Frame) -> bool {
+fn current_workspace_button(image: &Image, bar: Frame) -> Option<(i32, i32)> {
     let sum = |x, y| {
         image
             .pixel(x, y)
@@ -1103,14 +1107,10 @@ fn shows_current_workspace(image: &Image, bar: Frame) -> bool {
     };
     let middle = (bar.x + bar.width / 3)..(bar.x + bar.width * 2 / 3);
     let top = bar.y + 10;
-    let Some(left) = middle.clone().find(|&x| sum(x, top) > 720) else {
-        return false;
-    };
-    let Some(right) = (left..middle.end).find(|&x| sum(x, top) <= 720) else {
-        return false;
-    };
+    let left = middle.clone().find(|&x| sum(x, top) > 720)?;
+    let right = (left..middle.end).find(|&x| sum(x, top) <= 720)?;
     let numbered = (left + 4..right - 4).any(|x| (top..top + 12).any(|y| sum(x, y) < 250));
-    (14..=40).contains(&(right - left)) && numbered
+    ((14..=40).contains(&(right - left)) && numbered).then_some(((left + right) / 2, top + 6))
 }
 
 fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
@@ -1149,7 +1149,7 @@ fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
             if !fixture_blue(first) || !fixture_blue(second) {
                 return Ok(false);
             }
-            if !shows_current_workspace(&image, panel) {
+            if current_workspace_button(&image, panel).is_none() {
                 return Ok(false);
             }
             bar = Some(panel);
@@ -1239,6 +1239,30 @@ fn bar_panels_fullscreen_highlight_and_awake() -> Result<(), String> {
         Ok(!system.fullscreen(&title(1))? && system.shown("Workspace bar")?)
     })?;
     Ok(())
+}
+
+fn bar_clicks_keep_the_app_in_front() -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
+    let (system, nimble) = start_managed(true, "")?;
+    menu.wait_hidden(&system)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bar = wait_for_painted_bar(&system)?;
+    system.focus(&title(1))?;
+    let button = current_workspace_button(&system.capture()?, bar)
+        .ok_or("The current Workspace button is not in the bar.")?;
+    system.click(button)?;
+    wait_stable("a click on the bar opens the Overview panel", || {
+        let front = system.frontmost_bundle_id();
+        if system
+            .visible_frame("Workspace bar", 1, bar.height + 40)
+            .is_some()
+            && front.as_deref() == Some(TEST_BUNDLE_A)
+        {
+            Ok(true)
+        } else {
+            Err(format!("Frontmost app: {front:?}"))
+        }
+    })
 }
 
 struct LaunchAgentGuard {
