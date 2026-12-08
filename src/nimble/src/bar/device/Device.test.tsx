@@ -42,6 +42,7 @@ it.each([
   { layout: "rail-left", slot: ".bar-rail-bottom", name: /^Battery:/, id: "battery", title: "Battery" },
   { layout: "rail-right", slot: ".bar-rail-bottom", name: /^Clock:/, id: "clock", title: "Clock" },
 ] as const)("opens the $title panel from its reading in the $layout layout", async ({ layout, slot, name, id, title }) => {
+  const user = userEvent.setup();
   const initial = state(layout);
   const calls = mockCommands({
     bar_state: () => initial,
@@ -54,7 +55,7 @@ it.each([
   expect(trigger.closest(slot)).toContainElement(screen.getByRole("button", { name: /^Battery:/ }));
   expect(trigger.closest(slot)).toContainElement(screen.getByRole("button", { name: /^Volume:/ }));
   expect(trigger.closest(slot)).toContainElement(screen.getByRole("button", { name: /^Clock:/ }));
-  fireEvent.click(trigger);
+  await user.click(trigger);
   expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id } });
   await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel: panelFor(id) }));
   const dialog = await screen.findByRole("dialog", { name: title });
@@ -77,11 +78,12 @@ it.each([
   for (const other of [/^Battery:/, /^Volume:/, /^Clock:/].filter((other) => !other.test(trigger.getAttribute("aria-label") ?? ""))) {
     expect(screen.getByRole("button", { name: other })).toHaveAttribute("aria-expanded", "false");
   }
-  fireEvent.keyDown(dialog, { key: "Escape" });
+  await user.keyboard("{Escape}");
   expect(calls).toContainEqual(expect.objectContaining({ cmd: "bar_panel_close" }));
 });
 
 it.each(["capsules", "full", "rail-left", "rail-right"] as const)("shows a stop-only cup before the battery in the %s layout", async (layout) => {
+  const user = userEvent.setup();
   const calls = mockCommands({
     bar_state: () => state(layout),
     device_reading: () => reading,
@@ -94,7 +96,7 @@ it.each(["capsules", "full", "rail-left", "rail-right"] as const)("shows a stop-
   await act(() => emit(deviceReadingEvent("bar-local"), { ...reading, revision: 2, displayAwake: { sinceMs: minuteMs, stopChord: null } }));
   const cup = screen.getByRole("button", { name: "Let the display sleep" });
   expect(battery.previousElementSibling).toBe(cup);
-  fireEvent.click(cup);
+  await user.click(cup);
   expect(calls).toContainEqual({ cmd: "set_display_awake", payload: { enabled: false } });
   expect(calls.some(({ cmd }) => cmd === "bar_panel_open")).toBe(false);
   expect(cup).toBeInTheDocument();
@@ -104,6 +106,7 @@ it.each(["capsules", "full", "rail-left", "rail-right"] as const)("shows a stop-
 });
 
 it("reaches the cup by keyboard without changing Workspace arrow navigation", async () => {
+  const user = userEvent.setup();
   const calls = mockCommands({
     bar_state: () => state("full"),
     bar_release: () => null,
@@ -115,14 +118,14 @@ it("reaches the cup by keyboard without changing Workspace arrow navigation", as
   const current = screen.getByRole("button", { name: "Workspace Code" });
   await act(() => emit(BAR_FOCUS_EVENT));
   expect(current).toHaveFocus();
-  fireEvent.keyDown(current, { key: "ArrowRight" });
+  await user.keyboard("{ArrowRight}");
   expect(current).toHaveFocus();
   for (const name of ["CPU unavailable", "Memory unavailable", "Let the display sleep", /^Battery:/]) {
-    fireEvent.keyDown(document.activeElement as Element, { key: "Tab" });
+    await user.tab();
     expect(screen.getByRole("button", { name })).toHaveFocus();
   }
   cup.focus();
-  fireEvent.keyDown(cup, { key: "Enter" });
+  await user.keyboard("{Enter}");
   expect(calls).toContainEqual({ cmd: "set_display_awake", payload: { enabled: false } });
   expect(calls.some(({ cmd }) => cmd === "bar_release")).toBe(true);
 });
@@ -162,6 +165,7 @@ it("ends the right group with the cup when every Device widget is off", async ()
 });
 
 it("shows elapsed time and the current stop key only while the display is kept awake", async () => {
+  const user = userEvent.setup();
   const displayAwake = { sinceMs: minuteMs - 500, stopChord: "shift+alt+KeyC" };
   const calls = mockCommands({
     bar_state: () => ({ ...state("full"), panel: panelFor("battery") }),
@@ -183,7 +187,7 @@ it("shows elapsed time and the current stop key only while the display is kept a
 
   const cup = screen.getByRole("button", { name: "Let the display sleep" });
   fireEvent.pointerDown(cup);
-  fireEvent.click(cup);
+  await user.click(cup);
   expect(calls.some(({ cmd }) => cmd === "bar_panel_close")).toBe(false);
   await act(() => emit(deviceReadingEvent("bar-local"), { ...reading, revision: 3, clock }));
   expect(dialog).toBeInTheDocument();
@@ -361,6 +365,7 @@ it("reverses a pending mute on the second click without waiting for a pushed eve
 });
 
 it("matches the panel to the bar when the output ignores a mute write", async () => {
+  const user = userEvent.setup();
   const calls = mockCommands({
     bar_state: () => ({ ...state("full"), panel }),
     device_reading: () => reading,
@@ -368,7 +373,7 @@ it("matches the panel to the bar when the output ignores a mute write", async ()
   });
   render(<BarWindow />);
   const button = await screen.findByRole("button", { name: "Mute" });
-  await act(async () => { fireEvent.click(button); });
+  await user.click(button);
   expect(calls).toContainEqual({ cmd: "set_muted", payload: { outputId: 12, muted: true } });
   expect(button).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("button", { name: "Volume: 45%" })).toBeInTheDocument();
@@ -399,6 +404,7 @@ it("still writes the final slider value when the panel closes mid-drag", async (
 });
 
 it("drops a queued slider change when the default output changes", async () => {
+  const user = userEvent.setup();
   const pending = pendingWrite();
   const headphones = { outputId: 25, name: "Headphones", volume: 32 };
   const calls = mockCommands({
@@ -418,7 +424,7 @@ it("drops a queued slider change when the default output changes", async () => {
   expect(calls.filter(({ cmd }) => cmd === "set_volume")).toEqual([
     { cmd: "set_volume", payload: { outputId: 12, percent: 68 } },
   ]);
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Mute" })); });
+  await user.click(screen.getByRole("button", { name: "Mute" }));
   expect(calls).toContainEqual({ cmd: "set_muted", payload: { outputId: 25, muted: true } });
 });
 
@@ -474,6 +480,7 @@ it("keeps the bar and panel battery summaries together across power sources", as
 });
 
 it("drops a hover the pointer left without a leave event once the panel closes", async () => {
+  const user = userEvent.setup();
   const initial = state("capsules");
   mockCommands({ bar_state: () => initial, device_reading: () => reading, bar_panel_open: () => null });
   render(<BarWindow />);
@@ -482,7 +489,7 @@ it("drops a hover the pointer left without a leave event once the panel closes",
   expect(bar).not.toHaveAttribute("data-hover");
   fireEvent.pointerMove(clock);
   expect(bar).toHaveAttribute("data-hover");
-  fireEvent.click(clock);
+  await user.click(clock);
   await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel }));
   expect(bar).not.toHaveAttribute("data-hover");
   fireEvent.pointerMove(clock);

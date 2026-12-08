@@ -82,6 +82,8 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
 }) {
   const name = useId();
   const [choice, setChoice] = useState<RuleChoice>(row.kind);
+  const currentRule = useRef<HTMLInputElement>(null);
+  useEffect(() => currentRule.current?.focus(), []);
   const others = row.ids.length > 1;
   const label = rowName(row);
   return (
@@ -95,7 +97,8 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
         <legend>Rule for {label}</legend>
         {(["layout", "float", "exclude"] as const).map((option) => (
           <label key={option} className={`ar-choice${choice === option ? " on" : ""}`}>
-            <input type="radio" name={name} value={option} checked={choice === option} autoFocus={choice === option}
+            <input type="radio" name={name} value={option} checked={choice === option}
+              ref={row.kind === option ? currentRule : undefined}
               onChange={() => setChoice(option)} />
             <Icon name={option === "layout" ? "tiles" : option} />
             <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : RULE_HINTS[option]}</small></span>

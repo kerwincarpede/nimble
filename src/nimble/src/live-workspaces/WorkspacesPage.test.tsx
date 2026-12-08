@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
@@ -23,14 +24,17 @@ const initial: WorkspaceSnapshot = {
   status: { ownership: "disabled", permission: true, displays: [builtin] },
 };
 
-function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<WorkspaceSnapshot> = {}) {
+function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<WorkspaceSnapshot> = {}, pendingEdit?: Promise<void>) {
   let fail = "";
   const edits = vi.fn<(edit: WorkspaceEdit) => void>(() => {
     if (fail) throw fail;
   });
   const config = mockWorkspaceConfig({ workspaces: { ...initial, workspaces, ...overrides }, onEdit: edits });
   const calls = mockCommands({
-    live_workspace_request: config.workspaces,
+    live_workspace_request: async (args) => {
+      if (args.request.kind === "edit") await pendingEdit;
+      return config.workspaces(args);
+    },
     workspace_request: ({ request }) => {
       if (request.kind === "apps") {
         return [{ name: "Spotify", app: { kind: "bundleId", id: "com.spotify.client" } }];
@@ -49,7 +53,7 @@ function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<Workspace
 
 const button = (name: string) => screen.getByRole("button", { name });
 const list = () => screen.getByRole("listbox", { name: "Workspaces" });
-const openWorkspace = async (name: string) => fireEvent.click(await screen.findByRole("option", { name: new RegExp(name) }));
+const openWorkspace = async (user: UserEvent, name: string) => user.click(await screen.findByRole("option", { name: new RegExp(name) }));
 
 describe("Workspaces", () => {
   beforeEach(() => localStorage.clear());
@@ -103,9 +107,10 @@ describe("Workspaces", () => {
   });
 
   it("explains why switching is unavailable while management is paused", async () => {
+    const user = userEvent.setup();
     backend([first], { status: { ...initial.status, ownership: "manager", enabled: true, paused: true } });
     render(<WorkspacesPage />);
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     const change = await screen.findByRole("button", { name: "Switch to" });
     expect(change).toBeDisabled();
     expect(change).toHaveAccessibleDescription("Resume window management to switch.");
@@ -114,12 +119,14 @@ describe("Workspaces", () => {
 
   it("lists fallback and live state with words and sets the display on this Mac", async () => {
     const user = userEvent.setup();
+    let finishEdit = () => {};
+    const pendingEdit = new Promise<void>((resolve) => { finishEdit = resolve; });
     const { edits } = backend([first, second], { status: {
       ...initial.status, ownership: "manager",
       workspaces: [
         { name: "Mail", displayId: builtin.id, active: true, focused: false, members: 2, parked: 0, fallback: true },
       ],
-    } });
+    } }, pendingEdit);
     render(<WorkspacesPage />);
     expect(await screen.findByRole("option", { name: /Code.*Waiting.*Built-in/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /Mail.*Active.*Built-in/ })).toBeVisible();
@@ -128,14 +135,15 @@ describe("Workspaces", () => {
     expect(within(showing).getByText("Showing · 2 windows")).toBeVisible();
     await user.click(showing);
     expect(screen.getByLabelText("Preferred display")).toHaveValue("DELL");
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     expect(screen.getByText("HISENSE is disconnected. This Workspace falls back to Built-in.")).toBeVisible();
     await user.click(screen.getByRole("option", { name: /Mail/ }));
     expect(screen.getByLabelText("Preferred display")).toHaveValue("DELL");
     expect(screen.queryByLabelText("On this Mac")).toBeNull();
     expect(screen.getByText("Changes save as you go.")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Preferred display"), { target: { value: "" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Preferred display" }), "");
     expect(screen.getByText("Saving…")).toBeVisible();
+    finishEdit();
     await waitFor(() => expect(screen.getByLabelText("Preferred display")).toHaveValue(""));
     expect(edits).toHaveBeenCalledWith({ kind: "display", name: "Mail", display: "" });
   });
@@ -147,7 +155,7 @@ describe("Workspaces", () => {
     expect(await screen.findAllByRole("heading", { name: "Your desktop", level: 2 })).toHaveLength(2);
     const pane = screen.getByRole("article");
     Object.defineProperty(pane, "scrollTop", { value: 640, writable: true });
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     expect(pane.scrollTop).toBe(0);
     expect(screen.getByText("Switches to Code")).toBeVisible();
     expect(screen.getByText("Shows on")).toBeVisible();
@@ -162,7 +170,7 @@ describe("Workspaces", () => {
     const user = userEvent.setup();
     const { edits } = backend([first, second], { tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code" } } } });
     render(<WorkspacesPage />);
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     const layout = screen.getByRole("radiogroup", { name: "Layout for Code" });
     expect(within(layout).getByRole("radio", { name: "Zones" })).toBeEnabled();
     expect(within(layout).getByRole("radio", { name: "Display default · Tiles" })).toBeChecked();
@@ -181,7 +189,7 @@ describe("Workspaces", () => {
     backend([first, second]);
     render(<WorkspacesPage />);
     expect(await screen.findAllByRole("heading", { name: "Your desktop", level: 2 })).toHaveLength(2);
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     expect(screen.getByRole("option", { name: /Code/, selected: true })).toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: /^Displays/ })).toBeNull();
@@ -213,7 +221,7 @@ describe("Workspaces", () => {
     const user = userEvent.setup();
     const { edits, calls } = backend([first, second]);
     render(<ToastProvider><WorkspacesPage /></ToastProvider>);
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     await user.click(await screen.findByRole("button", { name: "Rename Code" }));
     const name = screen.getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -248,7 +256,7 @@ describe("Workspaces", () => {
     const mail: NamedWorkspace = { ...second, layout: "accordion", enter: [{ command: "echo in" }], leave: [{ url: "https://example.com" }] };
     const { edits } = backend([first, mail]);
     render(<ToastProvider><WorkspacesPage /></ToastProvider>);
-    await openWorkspace("Mail");
+    await openWorkspace(user, "Mail");
     await user.click(await screen.findByLabelText("More actions for Mail"));
     await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
     await user.click(button("Remove Mail"));
@@ -266,9 +274,9 @@ describe("Workspaces", () => {
     const { edits, reject } = backend([first, second]);
     render(<ToastProvider><WorkspacesPage /></ToastProvider>);
     const remove = async (name: string) => {
-      await openWorkspace(name);
-      fireEvent.click(await screen.findByLabelText(`More actions for ${name}`));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
+      await openWorkspace(user, name);
+      await user.click(await screen.findByRole("button", { name: `More actions for ${name}` }));
+      await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
     };
     await remove("Code");
     expect(screen.getByRole("combobox", { name: "Move its windows and Bench targets to" })).toHaveValue("Mail");
@@ -296,7 +304,8 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     await screen.findByRole("listbox");
     const separator = screen.getByRole("separator", { name: "Resize Workspaces" });
-    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    separator.focus();
+    await user.keyboard("{ArrowRight}");
     expect(localStorage.getItem("nimble.workspaces.listWidth")).toBe("316");
     await user.click(button("Hide Workspaces"));
     expect(button("Show Workspaces")).toHaveFocus();
@@ -320,7 +329,7 @@ describe("Workspaces", () => {
       await user.click(rail.getByRole("button", { name: "Code" }));
       expect(button("Back to the map")).toHaveFocus();
       expect(screen.getByRole("button", { name: "Rename Code" })).toBeVisible();
-      fireEvent.keyDown(button("Back to the map"), { key: "Escape" });
+      await user.keyboard("{Escape}");
       await waitFor(() => expect(rail.getByRole("button", { name: "Code" })).toHaveFocus());
       await user.click(rail.getByRole("button", { name: /^Keys/ }));
       expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
@@ -331,10 +340,11 @@ describe("Workspaces", () => {
 
 
   it("shows a recovered configuration without letting edits overwrite it", async () => {
+    const user = userEvent.setup();
     backend([first], { upgraded: true, problem: "tiling.toml has a mistake" });
     render(<WorkspacesPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("tiling.toml has a mistake");
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     expect(button("New")).toBeDisabled();
     expect(button("Rename Code")).toBeDisabled();
     expect(screen.getByText("Saving unavailable.")).toBeVisible();
@@ -373,6 +383,7 @@ describe("Workspaces", () => {
   });
 
   it("adds, reorders, removes and reports results on enter and leave actions", async () => {
+    const user = userEvent.setup();
     const mail: NamedWorkspace = {
       ...second,
       enter: [
@@ -400,7 +411,7 @@ describe("Workspaces", () => {
       },
     });
     render(<WorkspacesPage />);
-    await openWorkspace("Mail");
+    await openWorkspace(user, "Mail");
     const enterSec = await screen.findByRole("region", { name: "When you switch to Mail" });
     const leaveSec = screen.getByRole("region", { name: "When you leave Mail" });
 
@@ -415,7 +426,8 @@ describe("Workspaces", () => {
     expect(within(enterSec).getAllByTitle("Drag, or press ⌥ ↑ or ⌥ ↓, to reorder.")).toHaveLength(3);
 
     const secondItem = within(enterSec).getByLabelText(/Run a command, action 2 of 3/);
-    fireEvent.keyDown(secondItem, { key: "ArrowUp", altKey: true });
+    secondItem.focus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "reorderAction", name: "Mail", trigger: "enter", from: 1, to: 0,
     }));
@@ -429,47 +441,47 @@ describe("Workspaces", () => {
       kind: "reorderAction", name: "Mail", trigger: "enter", from: 0, to: 2,
     }));
 
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Remove Open Spotify" }));
+    await user.click(within(enterSec).getByRole("button", { name: "Remove Open Spotify" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "removeAction", name: "Mail", trigger: "enter", index: 1,
     }));
 
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Add action" }));
-    fireEvent.click(within(enterSec).getByRole("menuitem", { name: "Open a URL" }));
+    await user.click(within(enterSec).getByRole("button", { name: "Add action" }));
+    await user.click(within(enterSec).getByRole("menuitem", { name: "Open a URL" }));
     const urlInput = within(enterSec).getByRole("textbox", { name: "URL" });
-    fireEvent.change(urlInput, { target: { value: "not-a-url" } });
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Add" }));
+    await replaceText(user, urlInput, "not-a-url");
+    await user.click(within(enterSec).getByRole("button", { name: "Add" }));
     expect(within(enterSec).getByRole("alert")).toHaveTextContent("Enter an http://, https:// or mailto: URL.");
-    fireEvent.change(urlInput, { target: { value: "file:///Users/me/notes.txt" } });
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Add" }));
+    await replaceText(user, urlInput, "file:///Users/me/notes.txt");
+    await user.click(within(enterSec).getByRole("button", { name: "Add" }));
     expect(within(enterSec).getByRole("alert")).toHaveTextContent("Enter an http://, https:// or mailto: URL.");
-    fireEvent.change(urlInput, { target: { value: "https://mail.example.com" } });
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Add" }));
+    await replaceText(user, urlInput, "https://mail.example.com");
+    await user.click(within(enterSec).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "enter", action: { url: "https://mail.example.com" },
     }));
 
-    fireEvent.click(within(leaveSec).getByRole("button", { name: "Add action" }));
-    fireEvent.click(within(leaveSec).getByRole("menuitem", { name: "Switch to a Bench" }));
-    fireEvent.change(within(leaveSec).getByRole("combobox", { name: "Bench" }), { target: { value: "Morning" } });
-    fireEvent.click(within(leaveSec).getByRole("button", { name: "Add" }));
+    await user.click(within(leaveSec).getByRole("button", { name: "Add action" }));
+    await user.click(within(leaveSec).getByRole("menuitem", { name: "Switch to a Bench" }));
+    await user.selectOptions(within(leaveSec).getByRole("combobox", { name: "Bench" }), "Morning");
+    await user.click(within(leaveSec).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "leave", action: { bench: "Morning" },
     }));
 
-    fireEvent.click(within(enterSec).getByRole("button", { name: "Add action" }));
-    fireEvent.click(within(enterSec).getByRole("menuitem", { name: "Open an app" }));
-    fireEvent.click(await within(enterSec).findByRole("button", { name: /Spotify/ }));
+    await user.click(within(enterSec).getByRole("button", { name: "Add action" }));
+    await user.click(within(enterSec).getByRole("menuitem", { name: "Open an app" }));
+    await user.click(await within(enterSec).findByRole("button", { name: /Spotify/ }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "enter", action: { app: "com.spotify.client", label: "Spotify" },
     }));
 
-    fireEvent.click(within(leaveSec).getByRole("button", { name: "Add action" }));
-    fireEvent.click(within(leaveSec).getByRole("menuitem", { name: "Run a command" }));
-    fireEvent.click(within(leaveSec).getByRole("button", { name: "Add" }));
+    await user.click(within(leaveSec).getByRole("button", { name: "Add action" }));
+    await user.click(within(leaveSec).getByRole("menuitem", { name: "Run a command" }));
+    await user.click(within(leaveSec).getByRole("button", { name: "Add" }));
     expect(within(leaveSec).getByRole("alert")).toHaveTextContent("Enter a command to run.");
-    fireEvent.change(within(leaveSec).getByRole("textbox", { name: "Command" }), { target: { value: "echo bye" } });
-    fireEvent.click(within(leaveSec).getByRole("button", { name: "Add" }));
+    await replaceText(user, within(leaveSec).getByRole("textbox", { name: "Command" }), "echo bye");
+    await user.click(within(leaveSec).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "leave", action: { command: "echo bye" },
     }));
@@ -479,7 +491,7 @@ describe("Workspaces", () => {
     const user = userEvent.setup();
     backend([first], { benches: [] });
     render(<WorkspacesPage />);
-    await openWorkspace("Code");
+    await openWorkspace(user, "Code");
     const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
     await user.click(enter.getByRole("button", { name: "Add action" }));
     expect(enter.getByRole("menuitem", { name: /Switch to a Bench.*Make a Bench first/ })).toBeDisabled();
@@ -487,6 +499,7 @@ describe("Workspaces", () => {
   });
 
   it.each(["windows", "linux"] as const)("edits Workspace actions on %s for a Mac", async (platform) => {
+    const user = userEvent.setup();
     const mail: NamedWorkspace = { ...second, enter: [{ command: "echo hi" }] };
     const { edits } = backend([mail]);
     render(
@@ -494,18 +507,16 @@ describe("Workspaces", () => {
         <WorkspacesPage />
       </HostContext.Provider>,
     );
-    await openWorkspace("Mail");
+    await openWorkspace(user, "Mail");
     const enter = within(await screen.findByRole("region", { name: "When you switch to Mail" }));
     expect(screen.getByText("Workspace actions run on macOS.")).toBeVisible();
-    fireEvent.click(enter.getByRole("button", { name: "Remove Run a command" }));
+    await user.click(enter.getByRole("button", { name: "Remove Run a command" }));
     await waitFor(() => expect(enter.queryByText("echo hi")).toBeNull());
 
-    fireEvent.click(enter.getByRole("button", { name: "Add action" }));
-    fireEvent.click(enter.getByRole("menuitem", { name: "Open an app" }));
-    fireEvent.change(enter.getByRole("textbox", { name: "The app’s name or bundle ID on your Mac" }), {
-      target: { value: "com.apple.Safari" },
-    });
-    fireEvent.click(enter.getByRole("button", { name: "Add" }));
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Open an app" }));
+    await replaceText(user, enter.getByRole("textbox", { name: "The app’s name or bundle ID on your Mac" }), "com.apple.Safari");
+    await user.click(enter.getByRole("button", { name: "Add" }));
     expect(await enter.findByText("Open com.apple.Safari")).toBeVisible();
     expect(edits).toHaveBeenLastCalledWith({
       kind: "addAction", name: "Mail", trigger: "enter", action: { app: "com.apple.Safari" },

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { expect, it, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
 import { mockCommands } from "../test/mockCommands";
@@ -94,7 +95,7 @@ it("opts in to providers one at a time and saves the check interval", async () =
 
   await user.click(screen.getByRole("button", { name: "Add GitHub Copilot" }));
   await waitFor(() => expect(calls).toContainEqual(saved(["copilot"], 5)));
-  fireEvent.change(interval, { target: { value: "1" } });
+  await user.selectOptions(interval, "1");
   await waitFor(() => expect(calls).toContainEqual(saved(["copilot"], 1)));
   await user.click(screen.getByRole("button", { name: "Remove GitHub Copilot" }));
   await waitFor(() => expect(calls).toContainEqual(saved([], 1)));
@@ -183,16 +184,16 @@ it("renames a user preset once, cancels with Escape and deletes back to Default"
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Night"));
 
   await user.click(screen.getByRole("button", { name: "Rename" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Late" } });
-  fireEvent.keyDown(screen.getByRole("textbox", { name: "Preset name" }), { key: "Escape" });
+  await replaceText(user, screen.getByRole("textbox", { name: "Preset name" }), "Late");
+  await user.keyboard("{Escape}");
   expect(screen.queryByRole("textbox", { name: "Preset name" })).not.toBeInTheDocument();
   expect(presetCalls()).toHaveLength(0);
 
   await user.click(screen.getByRole("button", { name: "Rename" }));
   const name = screen.getByRole("textbox", { name: "Preset name" });
-  fireEvent.change(name, { target: { value: " Dusk " } });
-  fireEvent.keyDown(name, { key: "Enter" });
-  fireEvent.blur(name);
+  await replaceText(user, name, " Dusk ");
+  await user.keyboard("{Enter}");
+  await user.tab();
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Dusk"));
   expect(presetCalls()).toEqual([{ cmd: "bar_settings", payload: { preset: { rename: { from: "Night", to: "Dusk" } } } }]);
 

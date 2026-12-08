@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
@@ -66,7 +67,7 @@ describe("AppPicker", () => {
     expect(await appButton("Figma")).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this Mac");
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search apps" }), { target: { value: "sla" } });
+    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "sla");
     expect(within(screen.getByRole("list", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
     await user.click(await appButton("Slack"));
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
@@ -83,10 +84,11 @@ describe("AppPicker", () => {
   });
 
   it("says when nothing matches the search", async () => {
+    const user = userEvent.setup();
     backend();
     render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
     await appButton("Figma");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search apps" }), { target: { value: "zzz" } });
+    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "zzz");
     expect(screen.getByText("No installed app matches “zzz”. Check the spelling, or enter its ID by hand.")).toBeInTheDocument();
   });
 
@@ -125,11 +127,11 @@ describe("AppPicker", () => {
     await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an app, or enter its ID.");
 
-    fireEvent.change(screen.getByLabelText("App ID or the path to its .exe"), { target: { value: "C:\\Tools\\tool.exe" } });
+    await replaceText(user, screen.getByLabelText("App ID or the path to its .exe"), "C:\\Tools\\tool.exe");
     await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Give the app a name.");
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "  Tool  " } });
+    await replaceText(user, screen.getByLabelText("Name"), "  Tool  ");
     await user.click(screen.getByRole("button", { name: "Add app" }));
     expect(onPick).toHaveBeenCalledWith("Tool", { kind: "exe", path: "C:\\Tools\\tool.exe" });
 
@@ -160,21 +162,22 @@ function Editable({ start, platform = "macos", typeChoice, onChange = () => {} }
 }
 
 describe("TargetFields", () => {
-  it("switches between target types", () => {
+  it("switches between target types", async () => {
+    const user = userEvent.setup();
     backend();
     const onChange = vi.fn();
     render(<Editable start={{ type: "unavailable" }} onChange={onChange} />);
     const type = screen.getByRole("combobox", { name: "macOS (this computer)" });
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Not set up", "App", "Folder", "Website", "Command"]);
 
-    fireEvent.change(type, { target: { value: "url" } });
+    await user.selectOptions(type, "url");
     expect(onChange).toHaveBeenLastCalledWith({ type: "url", url: "" });
     expect(screen.getByText("Enter a full address, such as https://example.com")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "https://example.com" } });
+    await replaceText(user, screen.getByLabelText("Address"), "https://example.com");
     expect(onChange).toHaveBeenLastCalledWith({ type: "url", url: "https://example.com" });
     expect(screen.queryByText("Enter a full address, such as https://example.com")).not.toBeInTheDocument();
 
-    fireEvent.change(type, { target: { value: "command" } });
+    await user.selectOptions(type, "command");
     expect(screen.getByLabelText("Program")).toBeInTheDocument();
     expect(screen.getByText("Enter a command to run.")).toBeInTheDocument();
   });
@@ -188,7 +191,7 @@ describe("TargetFields", () => {
     expect(screen.getByRole("combobox", { name: "macOS (this computer)" })).toHaveValue("url");
     expect(screen.getByLabelText("Address 2")).toHaveFocus();
     expect(screen.getByText("Enter a full address for every website, such as https://example.com")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Address 2"), { target: { value: "https://b.example" } });
+    await replaceText(user, screen.getByLabelText("Address 2"), "https://b.example");
     expect(screen.getByText("They open one after another, in this order, as tabs in your browser.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Move address 2 up" }));
@@ -223,7 +226,7 @@ describe("TargetFields", () => {
     expect(screen.queryByLabelText("Identify by")).not.toBeInTheDocument();
     const id = screen.getByLabelText("Bundle ID");
     expect(id).toHaveAttribute("aria-invalid", "true");
-    fireEvent.change(id, { target: { value: "com.apple.Terminal" } });
+    await replaceText(user, id, "com.apple.Terminal");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.apple.Terminal" } });
     expect(id).toHaveAttribute("aria-invalid", "false");
 
@@ -237,15 +240,16 @@ describe("TargetFields", () => {
     expect(screen.getByRole("button", { name: "Choose from your apps…" })).toBeInTheDocument();
   });
 
-  it("chooses how a Windows app is identified, keeping the text", () => {
+  it("chooses how a Windows app is identified, keeping the text", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Editable start={{ type: "app", app: { kind: "aumid", id: "Microsoft.WindowsTerminal" } }} platform="windows" onChange={onChange} />);
     const kind = screen.getByRole("combobox", { name: "Identify by" });
-    fireEvent.change(kind, { target: { value: "exe" } });
+    await user.selectOptions(kind, "exe");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "Microsoft.WindowsTerminal" } });
-    fireEvent.change(screen.getByLabelText("Path to the .exe"), { target: { value: "C:\\wt.exe" } });
+    await replaceText(user, screen.getByLabelText("Path to the .exe"), "C:\\wt.exe");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\wt.exe" } });
-    fireEvent.change(kind, { target: { value: "aumid" } });
+    await user.selectOptions(kind, "aumid");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "aumid", id: "C:\\wt.exe" } });
   });
 
@@ -260,7 +264,7 @@ describe("TargetFields", () => {
     await user.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ type: "folder", path: "/Users/me/Projects" }));
     expect(requests(calls, "pickFolder")).toEqual([{ kind: "pickFolder" }]);
-    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/tmp" } });
+    await replaceText(user, screen.getByLabelText("Folder"), "/tmp");
     expect(onChange).toHaveBeenLastCalledWith({ type: "folder", path: "/tmp" });
   });
 
@@ -287,10 +291,11 @@ describe("TargetFields", () => {
   });
 
   it("edits a command target", async () => {
+    const user = userEvent.setup();
     backend();
     const onChange = vi.fn();
     render(<Editable start={{ type: "command", command: newShellCommand("") }} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "npm start" } });
+    await replaceText(user, screen.getByLabelText("Command"), "npm start");
     expect(onChange).toHaveBeenLastCalledWith({ type: "command", command: newShellCommand("npm start") });
     expect(screen.queryByRole("switch", { name: "Trust this command" })).not.toBeInTheDocument();
   });
@@ -311,53 +316,55 @@ function EditableCommand({ start, onChange }: { start: CommandSpec; onChange: (c
 
 describe("CommandFields", () => {
   it("edits a shell script, its folder and the advanced limits", async () => {
+    const user = userEvent.setup();
     backend();
     const onChange = vi.fn();
     render(<EditableCommand start={{ ...newShellCommand("echo hi"), env: [{ name: "A", value: "1" }] }} onChange={onChange} />);
     expect(screen.getByLabelText("Command")).toHaveValue("echo hi");
     expect(screen.queryByText("This command runs a program with its arguments, without a shell.")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Run in folder (optional)"), { target: { value: "~/app" } });
+    await replaceText(user, screen.getByLabelText("Run in folder (optional)"), "~/app");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "~/app" }));
-    fireEvent.change(screen.getByLabelText("Run in folder (optional)"), { target: { value: "" } });
+    await replaceText(user, screen.getByLabelText("Run in folder (optional)"), "");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: null }));
 
     expect(screen.getByText("Advanced")).toBeInTheDocument();
     const timeout = screen.getByLabelText("Stop it after (seconds)");
     expect(timeout).toHaveValue(60);
-    fireEvent.change(timeout, { target: { value: "90" } });
+    await replaceText(user, timeout, "90");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 90000 }));
-    fireEvent.change(timeout, { target: { value: "0" } });
+    await replaceText(user, timeout, "0");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 1000 }));
 
     const output = screen.getByLabelText("Output kept (KB)");
     expect(output).toHaveValue(64);
-    fireEvent.change(output, { target: { value: "128" } });
+    await replaceText(user, output, "128");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 131072 }));
-    fireEvent.change(output, { target: { value: "-5" } });
+    await replaceText(user, output, "-5");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 0 }));
 
     const env = screen.getByLabelText("Environment, one NAME=value per line");
     expect(env).toHaveValue("A=1");
-    fireEvent.change(env, { target: { value: "A=1\n\nTOKEN=a=b\nFLAG" } });
+    await replaceText(user, env, "A=1\n\nTOKEN=a=b\nFLAG");
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ env: [{ name: "A", value: "1" }, { name: "TOKEN", value: "a=b" }, { name: "FLAG", value: "" }] }),
     );
   });
 
   it("edits a program and its arguments", async () => {
+    const user = userEvent.setup();
     backend();
     const onChange = vi.fn();
     const start: CommandSpec = { mode: "argv", program: "git", args: ["status"], cwd: null, env: [], timeoutMs: 60000, maxOutputBytes: 65536 };
     render(<EditableCommand start={start} onChange={onChange} />);
     expect(screen.getByText("This command runs a program with its arguments, without a shell.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Program"), { target: { value: "npm" } });
+    await replaceText(user, screen.getByLabelText("Program"), "npm");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ program: "npm" }));
     const args = screen.getByLabelText("Arguments, one per line");
     expect(args).toHaveValue("status");
-    fireEvent.change(args, { target: { value: "run\ndev" } });
+    await replaceText(user, args, "run\ndev");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["run", "dev"] }));
-    fireEvent.change(args, { target: { value: "" } });
+    await replaceText(user, args, "");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: [] }));
   });
 });

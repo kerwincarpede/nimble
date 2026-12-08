@@ -32,8 +32,8 @@ export function mockWorkspaceConfig({
   let workspaces = initialBenches.config.profiles.length
     ? { ...initialWorkspaces, benches: initialBenches.config.profiles.map(({ name }) => name) }
     : initialWorkspaces;
-  let benchRevision = 1;
-  let workspaceRevision = 1;
+  let benchRevision = 0;
+  let workspaceRevision = 0;
   return {
     benches: (fallback: BenchCommands): BenchCommands => (args) => {
       const { request } = args;
@@ -43,7 +43,8 @@ export function mockWorkspaceConfig({
         case "load":
           return benches;
         case "save":
-          benches = { ...benches, config: request.config, revision: `w${++benchRevision}` };
+          checkWrite(request, benches);
+          benches = { ...benches, config: request.config, revision: `${initialBenches.revision}:${++benchRevision}` };
           workspaces = { ...workspaces, benches: benches.config.profiles.map(({ name }) => name) };
           return benches;
         default:
@@ -57,8 +58,9 @@ export function mockWorkspaceConfig({
         case "status":
           return workspaces.status;
         case "edit":
+          checkWrite(request, workspaces);
           onEdit?.(request.edit);
-          workspaces = { ...applyWorkspaceEdit(workspaces, request.edit), revision: `r${++workspaceRevision}` };
+          workspaces = { ...applyWorkspaceEdit(workspaces, request.edit), revision: `${initialWorkspaces.revision}:${++workspaceRevision}` };
           return workspaces;
         case "manage":
           workspaces = { ...workspaces, status: { ...workspaces.status, ownership: "manager", enabled: true, paused: request.action === "pause" } };
@@ -71,6 +73,14 @@ export function mockWorkspaceConfig({
     }) satisfies WorkspaceCommands,
     replaceWorkspaces: (rows: NamedWorkspace[]) => { workspaces = { ...workspaces, workspaces: rows }; },
   };
+}
+
+function checkWrite(
+  { folder, basedOn }: { folder: string; basedOn: string },
+  snapshot: { folder: string; revision: string },
+) {
+  if (folder !== snapshot.folder) throw new Error("The configuration folder changed. Reload before saving.");
+  if (basedOn !== snapshot.revision) throw new Error("The configuration changed outside Nimble. Reload it before saving.");
 }
 
 function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSnapshot {

@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
@@ -47,7 +48,7 @@ function open(leader: Leader, props: { revision?: string; initialPath?: string[]
 const settle = () => act(async () => {});
 
 describe("Overlay", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -223,8 +224,9 @@ describe("Overlay", () => {
   });
 
   it("sends the revision it opened on", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = open(leaderWith("always"), { revision: "rev-7" });
-    fireEvent.click(screen.getByRole("button", { name: /Slack/ }));
+    await user.click(screen.getByRole("button", { name: /Slack/ }));
     await act(async () => vi.advanceTimersByTime(140));
     expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], revision: "rev-7" }]);
   });
@@ -368,7 +370,8 @@ describe("Overlay", () => {
       expect(screen.getByText("options")).toBeInTheDocument();
     });
 
-    it("puts Key grid keycaps where they sit on the keyboard and ripples them from the middle", () => {
+    it("puts Key grid keycaps where they sit on the keyboard and ripples them from the middle", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const { menu, press, requests } = open(leaderWith("always", { items: [slack, tools, fkey] }), { settings: styled("keyGrid") });
       expect(menu).toHaveClass("s-keyGrid", "m-lively");
       const options = screen.getByRole("list", { name: "Options" });
@@ -380,19 +383,20 @@ describe("Overlay", () => {
       expect(within(options).queryByRole("button", { name: "F5, Restore" })).not.toBeInTheDocument();
       expect(within(options).getByRole("button", { name: "m, Tools" })).toHaveTextContent("▸");
       expect(menu.querySelectorAll(".ov-ghost")).toHaveLength(36);
-      fireEvent.click(within(options).getByRole("button", { name: "m, Tools" }));
+      await user.click(within(options).getByRole("button", { name: "m, Tools" }));
       expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Tools");
       press("Escape");
       expect(requests()).toContainEqual({ kind: "dismiss" });
     });
 
-    it("keeps many keys with no place on the keyboard reachable in a scrolling area", () => {
+    it("keeps many keys with no place on the keyboard reachable in a scrolling area", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const fkeys: MenuItem[] = Array.from({ length: 24 }, (_, i) => ({ type: "workspace", key: `F${i + 1}`, label: `Desk ${i + 1}`, profileId: "desk", mode: "activate" }));
       const { menu, press } = open(leaderWith("always", { items: [slack, ...fkeys] }), { settings: styled("keyGrid") });
       const more = screen.getByRole("list", { name: "More options" });
       expect(within(more).getAllByRole("button")).toHaveLength(24);
       expect(more.parentElement).toHaveClass("ov-gmore");
-      fireEvent.click(within(more).getByRole("button", { name: "F24, Desk 24" }));
+      await user.click(within(more).getByRole("button", { name: "F24, Desk 24" }));
       expect(within(more).getByRole("button", { name: "F24, Desk 24" })).toHaveClass("fire");
       press("x");
       expect(within(menu.querySelector(".ov-head") as HTMLElement).getByRole("status")).toHaveTextContent("Opening Desk 24");
@@ -419,6 +423,7 @@ describe("Overlay", () => {
     });
 
     it("lines Dock keycaps up in order, cascading in", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const { menu, press, requests } = open(leaderWith("always"), { settings: styled("dock") });
       expect(menu).toHaveClass("s-dock");
       const keys = within(screen.getByRole("list", { name: "Options" })).getAllByRole("button");
@@ -428,7 +433,7 @@ describe("Overlay", () => {
       expect(menu.querySelector(".ov-desc")).toHaveTextContent("esc");
       press("x");
       expect(within(menu.querySelector(".ov-desc") as HTMLElement).getByRole("status")).toHaveTextContent("Nothing on x");
-      fireEvent.click(within(screen.getByRole("list", { name: "Options" })).getByRole("button", { name: "s, Slack" }));
+      await user.click(within(screen.getByRole("list", { name: "Options" })).getByRole("button", { name: "s, Slack" }));
       expect(within(screen.getByRole("list", { name: "Options" })).getByRole("button", { name: "s, Slack" })).toHaveClass("fire");
       await act(async () => vi.advanceTimersByTime(200));
       expect(requests()).toContainEqual({ kind: "run", leaderId: "main", keys: ["s"] });

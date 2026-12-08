@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../../test/replaceText";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
@@ -56,14 +57,14 @@ describe("zone editor", () => {
     const workspaceMenu = within(dialog).getByRole("listbox", { name: "Workspace" });
     const every = within(workspaceMenu).getByRole("option", { name: "Every Workspace" });
     expect(every).toHaveFocus();
-    fireEvent.keyDown(every, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     const docsOption = within(workspaceMenu).getByRole("option", { name: "Docs" });
     expect(docsOption).toHaveFocus();
     await user.click(docsOption);
     await user.click(within(dialog).getByRole("button", { name: "Display, every display" }));
     const displayMenu = within(dialog).getByRole("listbox", { name: "Display" });
     expect(within(displayMenu).getByRole("option", { name: /Away/ })).toHaveTextContent("Not connected");
-    fireEvent.keyDown(within(displayMenu).getByRole("option", { name: "Every display" }), { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Display, every display" }));
     await user.click(within(within(dialog).getByRole("listbox", { name: "Display" })).getByRole("option", { name: "Studio" }));
@@ -88,33 +89,36 @@ describe("zone editor", () => {
     await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
     expect(area.getByRole("heading", { name: "Zone 1" })).toBeVisible();
     const width = area.getByRole("spinbutton", { name: "Width" });
-    fireEvent.change(width, { target: { value: "900" } });
-    fireEvent.blur(width);
+    await replaceText(user, width, "900");
+    await user.tab();
     expect(area.getByRole("button", { name: /^Zone 1, 900 by/ })).toBeVisible();
-    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1, 900 by/ }), { key: "h" });
+    area.getByRole("button", { name: /^Zone 1, 900 by/ }).focus();
+    await user.keyboard("h");
     expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
     await user.click(area.getByRole("button", { name: "Undo" }));
     expect(area.queryByRole("button", { name: /^Zone 3,/ })).toBeNull();
-    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1,/ }), { key: "Z", ctrlKey: true, shiftKey: true });
+    await user.keyboard("{Control>}{Shift>}Z{/Shift}{/Control}");
     expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
-    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1,/ }), { key: "Escape" });
+    area.getByRole("button", { name: /^Zone 1,/ }).focus();
+    await user.keyboard("{Escape}");
     expect(close).toHaveBeenCalledOnce();
     expect(apply).not.toHaveBeenCalled();
   });
 
   it.each(["Only Built-in", "Change all 3"])("asks before changing a shared layout and honours %s", async (choice) => {
+    const user = userEvent.setup();
     const onApply = vi.fn().mockResolvedValue(undefined);
     const snapshot = { ...base, workspaces: [{ ...docs, zoneLayout: saved.id }], tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
     expect(savedLayoutUsages(saved.id, snapshot, snapshot.status.displays)).toEqual(["Default", "Docs"]);
     render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
     const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
-    fireEvent.click(dialog.getByRole("button", { name: "Top and bottom" }));
-    fireEvent.click(dialog.getByRole("switch", { name: "Use zones" }));
-    fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+    await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
+    await user.click(dialog.getByRole("switch", { name: "Use zones" }));
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
     expect(dialog.getByText("Desk is also used by Default and Docs.")).toBeVisible();
     expect(onApply).not.toHaveBeenCalled();
-    fireEvent.click(dialog.getByRole("button", { name: choice }));
+    await user.click(dialog.getByRole("button", { name: choice }));
     await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
     const [, batch, undo] = onApply.mock.calls[0];
     expect(batch.layouts[0].value.zones).toHaveLength(3);
@@ -149,7 +153,7 @@ describe("zone editor", () => {
     const snapshot = { ...base, tiling: { layout: "tiles" as const, zoneLayouts: [saved] } };
     const { unmount } = render(<ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onClose={vi.fn()} />);
     const dialog = within(screen.getByRole("dialog"));
-    fireEvent.change(dialog.getByRole("combobox", { name: "Your layouts" }), { target: { value: saved.id } });
+    await user.selectOptions(dialog.getByRole("combobox", { name: "Your layouts" }), saved.id);
     await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
     await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
     await user.click(dialog.getByRole("button", { name: "Display, every display" }));
@@ -236,12 +240,13 @@ describe("edit on a display", () => {
   });
 
   it("has no reference-window button on other platforms and Escape cancels", async () => {
+    const user = userEvent.setup();
     const finish = vi.fn(() => null);
     mockCommands({ zone_overlay_state: () => ({ ...state, windows: null }), zone_overlay_finish: finish });
     render(<ZoneOverlayWindow />);
-    const done = await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Done" });
     expect(screen.queryByRole("button", { name: "From my windows" })).toBeNull();
-    fireEvent.keyDown(done, { key: "Escape" });
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "cancelled" } }));
   });
 });

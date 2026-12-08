@@ -113,13 +113,18 @@ describe("MenuTree", () => {
   it("moves an item up or down with the arrow keys on its grip", async () => {
     const user = userEvent.setup();
     const { onMove, onSelect } = show();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Paint. Use the arrow keys." }), { key: "ArrowUp" });
+    screen.getByRole("button", { name: "Move Paint. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
     expect(onMove).toHaveBeenLastCalledWith(["b"], { menu: [], index: 0 });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Desk. Use the arrow keys." }), { key: "ArrowDown" });
+    screen.getByRole("button", { name: "Move Desk. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
     expect(onMove).toHaveBeenLastCalledWith(["m", "x"], { menu: ["m"], index: 2 });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Slack. Use the arrow keys." }), { key: "ArrowUp" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }), { key: "Enter" });
+    screen.getByRole("button", { name: "Move Slack. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
+    screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
+    screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }).focus();
+    await user.keyboard("{Enter}");
     expect(onMove).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole("button", { name: "Move Lost. Use the arrow keys." }));
     expect(onSelect).not.toHaveBeenCalled();

@@ -45,7 +45,8 @@ describe("PanelRow", () => {
     expect(row.style.getPropertyValue("--panel-width")).toBe("minmax(0, 1fr)");
   });
 
-  it("keeps Details at its minimum on narrow rows instead of halving below it", () => {
+  it("keeps Details at its minimum on narrow rows instead of halving below it", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     render(<PanelRow panel="inspector" first={<p>Tree</p>} second={<p>Inspector</p>} />);
     const row = screen.getByText("Tree").parentElement!;
@@ -54,10 +55,11 @@ describe("PanelRow", () => {
     expect(separator).toHaveAttribute("aria-valuenow", "280");
     expect(row.style.getPropertyValue("--panel-width")).toBe("280px");
 
-    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    separator.focus();
+    await user.keyboard("{ArrowRight}");
     expect(separator).toHaveAttribute("aria-valuenow", "280");
     expect(row.style.getPropertyValue("--panel-width")).toBe("280px");
-    fireEvent.keyDown(separator, { key: "Home" });
+    await user.keyboard("{Home}");
     expect(row.style.getPropertyValue("--panel-width")).toBe("280px");
   });
 
@@ -94,7 +96,8 @@ describe("PanelRow", () => {
     expect(screen.getByText("Tree").parentElement!.style.getPropertyValue("--panel-width")).toBe("minmax(0, 1fr)");
   });
 
-  it("marks intentional resizes separately, including an explicit 460px, and resets to centred without changing fold state", () => {
+  it("marks intentional resizes separately, including an explicit 460px, and resets to centred without changing fold state", async () => {
+    const user = userEvent.setup();
     const observer = fakeResizeObserver();
     render(<PanelRow panel="inspector" first={<p>Tree</p>} second={<p>Inspector</p>} />);
     observer.resize(1000);
@@ -114,7 +117,7 @@ describe("PanelRow", () => {
     expect(reloaded).toHaveAttribute("aria-valuenow", "460");
     expect(screen.getByText("Tree").parentElement!.style.getPropertyValue("--panel-width")).toBe("460px");
 
-    fireEvent.doubleClick(reloaded);
+    await user.dblClick(reloaded);
     expect(reloaded).toHaveAttribute("aria-valuenow", "595");
     expect(screen.getByText("Tree").parentElement!.style.getPropertyValue("--panel-width")).toBe("minmax(0, 1fr)");
     expect(localStorage.getItem("nimble.leaderCuts.inspectorWidth")).toBeNull();

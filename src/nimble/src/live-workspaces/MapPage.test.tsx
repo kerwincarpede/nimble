@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
@@ -64,12 +64,12 @@ function page() {
   return render(<ToastProvider><WorkspacesPage /></ToastProvider>);
 }
 
-async function openDisconnected() {
+async function openDisconnected(user: UserEvent) {
   const trigger = await screen.findByRole("button", { name: "More desktop map actions" });
   expect(trigger.closest("header")).toHaveTextContent("Your desktop");
   expect(screen.queryByRole("menuitem", { name: "Disconnected displays 1" })).toBeNull();
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
+  await user.click(trigger);
+  await user.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
   return trigger;
 }
 
@@ -80,6 +80,7 @@ describe("the Workspaces map", () => {
   });
 
   it("moves a Workspace by dragging its chip to another display, with Undo", async () => {
+    const user = userEvent.setup();
     const { edits } = backend();
     page();
     const chip = await screen.findByRole("button", { name: "Code, Workspace 1" });
@@ -90,7 +91,7 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Code", display: "DELL" }));
     expect(await screen.findByText(/Moved Code to DELL\./)).toBeVisible();
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Workspaces on DELL" })).getByRole("button", { name: "Code, Workspace 1" })).toBeVisible());
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Code", display: "" }));
     expect(screen.queryByText(/Moved Code to DELL\./)).toBeNull();
   });
@@ -111,7 +112,7 @@ describe("the Workspaces map", () => {
       screen.getByRole("button", { name: "Workspace keys" }),
       screen.getByRole("button", { name: "More desktop map actions" }),
     ]);
-    await openDisconnected();
+    await openDisconnected(user);
     const away = screen.getByRole("list", { name: "Disconnected displays" });
     await user.click(await within(away).findByRole("button", { name: /HISENSE/ }));
     expect(await screen.findByText("Its bar layout and readings")).toBeVisible();
@@ -130,7 +131,7 @@ describe("the Workspaces map", () => {
     try {
       backend();
       page();
-      const trigger = await openDisconnected();
+      const trigger = await openDisconnected(user);
       const list = screen.getByRole("list", { name: "Disconnected displays" });
       expect(screen.getByRole("button", { name: "Back to the map" })).toHaveFocus();
       await user.click(within(list).getByRole("button", { name: /HISENSE/ }));
@@ -163,7 +164,7 @@ describe("the Workspaces map", () => {
     const { edits, saves, bars } = backend();
     page();
     expect(screen.queryByRole("button", { name: /HISENSE/ })).toBeNull();
-    await openDisconnected();
+    await openDisconnected(user);
     const away = screen.getByRole("list", { name: "Disconnected displays" });
     await user.click(await within(away).findByRole("button", { name: /HISENSE/ }));
     expect(screen.getByText("Its bar layout and readings")).toBeVisible();

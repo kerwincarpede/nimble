@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
@@ -193,30 +194,25 @@ function lastItem(calls: CommandCall[]): Action | undefined {
   return items[items.length - 1];
 }
 
-function toasts() {
-  return document.querySelector(".toasts") as HTMLElement;
-}
-
 const settings = () => screen.getByRole("complementary", { name: "Bench settings" });
 const itemDetails = () => screen.getByRole("complementary", { name: "Item details" });
 const openingOrder = () => screen.getByRole("list", { name: "Things to open" });
 const orderItem = (name: string) => within(openingOrder()).getByRole("button", { name: new RegExp(`^\\d+\\. ${name},`) });
 
-function arrange() {
-  fireEvent.click(screen.getByRole("button", { name: "More for Client work" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Arrange windows…" }));
+async function arrange(user: UserEvent) {
+  await user.click(screen.getByRole("button", { name: "More for Client work" }));
+  await user.click(screen.getByRole("menuitem", { name: "Arrange windows…" }));
 }
 
-function editApp(name: string) {
+async function editApp(user: UserEvent, name: string) {
   const pencil = within(itemDetails()).getByRole("button", { name: `Edit ${name}` });
-  pencil.focus();
-  fireEvent.click(pencil);
+  await user.click(pencil);
   return screen.getByRole("dialog", { name: "Edit app" });
 }
 
-function recentRuns() {
-  fireEvent.click(screen.getByRole("button", { name: "More for Client work" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Recent runs" }));
+async function recentRuns(user: UserEvent) {
+  await user.click(screen.getByRole("button", { name: "More for Client work" }));
+  await user.click(screen.getByRole("menuitem", { name: "Recent runs" }));
   return screen.getByRole("dialog", { name: "Recent runs" });
 }
 
@@ -255,6 +251,7 @@ describe("WorkspacePage", () => {
   });
 
   it("resizes the side panes, never hides them and ignores an old folded state or narrow width", async () => {
+    const user = userEvent.setup();
     localStorage.setItem("nimble.benches.libraryFolded", "true");
     localStorage.setItem("nimble.benches.detailsFolded", "true");
     localStorage.setItem("nimble.benches.libraryWidth", "212");
@@ -267,7 +264,8 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("separator", { name: "Resize details" })).toHaveAttribute("aria-valuemin", "360");
     expect(settings()).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Hide|Show) (library|details)/ })).not.toBeInTheDocument();
-    fireEvent.keyDown(library, { key: "Home" });
+    library.focus();
+    await user.keyboard("{Home}");
     expect(library).toHaveAttribute("aria-valuenow", "260");
     localStorage.clear();
   });
@@ -308,10 +306,11 @@ describe("WorkspacePage", () => {
     await user.click(more);
     const menu = screen.getByRole("menu", { name: "More for Client work" });
     await waitFor(() => expect(within(menu).getByRole("menuitem", { name: "Rename" })).toHaveFocus());
-    fireEvent.keyDown(within(menu).getByRole("menuitem", { name: "Bench settings" }), { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(more).toHaveFocus();
     expect(within(sheet).getByRole("button", { name: "Shrink details" })).toBeInTheDocument();
-    fireEvent.keyDown(within(sheet).getByRole("heading", { name: "Figma" }), { key: "Escape" });
+    within(sheet).getByRole("heading", { name: "Figma" }).focus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
     expect(item.closest("[inert]")).toBeNull();
     await waitFor(() => expect(item).toHaveFocus());
@@ -325,11 +324,12 @@ describe("WorkspacePage", () => {
   });
 
   it.each([480, 1440])("aligns the More menu inside the centre at %i px", async (width) => {
+    const user = userEvent.setup();
     window.innerWidth = width;
     backend();
     renderPage();
     const more = await screen.findByRole("button", { name: "More for Client work" });
-    fireEvent.click(more);
+    await user.click(more);
     const menu = screen.getByRole("menu", { name: "More for Client work" });
     expect(menu).toHaveClass("menu-end");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Rename", ...(width === 480 ? ["Bench settings"] : []), "Arrange windows…", "Recent runs", "Duplicate", "Delete…"]);
@@ -341,28 +341,33 @@ describe("WorkspacePage", () => {
     const calls = backend({ profiles: [{ ...clientWork, items: [slack, figma, ...extra] }] });
     renderPage();
     const search = await screen.findByRole("searchbox", { name: "Find an item" });
-    fireEvent.change(search, { target: { value: "Built-in left half" } });
+    await replaceText(user, search, "Built-in left half");
     expect(within(openingOrder()).getAllByRole("listitem")).toHaveLength(1);
     expect(orderItem("Figma")).toHaveAccessibleName(/^2\. Figma, Built-in · Left half/);
     expect(screen.getByText("1 of 9 items")).toBeInTheDocument();
-    fireEvent.keyDown(orderItem("Figma"), { key: "ArrowUp", altKey: true });
+    orderItem("Figma").focus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
     expect(requests(calls, "save")).toHaveLength(0);
 
-    fireEvent.keyDown(search, { key: "Escape" });
+    search.focus();
+    await user.keyboard("{Escape}");
     expect(search).toHaveValue("");
     expect(within(openingOrder()).getAllByRole("listitem")).toHaveLength(9);
-    fireEvent.change(search, { target: { value: "unmatched" } });
+    await replaceText(user, search, "unmatched");
     expect(screen.getByText("No matching items.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
   });
 
   it("reorders through Alt and dragging and keeps the selected item", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Figma"));
-    fireEvent.keyDown(orderItem("Figma"), { key: "ArrowDown", altKey: true });
+    await user.click(orderItem("Figma"));
+    await waitFor(() => expect(within(itemDetails()).getByRole("heading", { name: "Figma" })).toHaveFocus());
+    orderItem("Figma").focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ id }) => id)).toEqual(["slack", "figma"]));
     expect(orderItem("Figma")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Figma moved to position 2 of 2.")).toBeInTheDocument();
@@ -409,7 +414,7 @@ describe("WorkspacePage", () => {
     renderPage();
     const setup = await screen.findByRole("combobox", { name: "Display setup" });
     await waitFor(() => expect(setup).toHaveTextContent("Built-in"));
-    choose(setup, /Studio Display.*Saved preview/);
+    await choose(user, setup, /Studio Display.*Saved preview/);
     expect(setup).toHaveTextContent("Studio Display");
     expect(screen.getByText("Disconnected displays are shown at an estimated size. Their saved positions are kept.")).toBeInTheDocument();
     expect(screen.getByText("Not connected")).toBeInTheDocument();
@@ -431,7 +436,7 @@ describe("WorkspacePage", () => {
     const calls = backend({ profiles: [{ ...clientWork, layouts: [smaller, measuredDesk] }] });
     renderPage();
     const setup = await screen.findByRole("combobox", { name: "Display setup" });
-    choose(setup, /Built-in.*Saved preview.*1280/);
+    await choose(user, setup, /Built-in.*Saved preview.*1280/);
     expect(orderItem("Figma")).toHaveAccessibleName(/Smaller setup/);
     await user.click(screen.getByRole("button", { name: "Adjust…" }));
     const dialog = screen.getByRole("dialog", { name: "Client work" });
@@ -494,7 +499,7 @@ describe("WorkspacePage", () => {
     await loaded();
     await user.click(orderItem("Figma"));
     expect(within(itemDetails()).queryByText("Other computers")).not.toBeInTheDocument();
-    await user.click(within(editApp("Figma")).getByRole("button", { name: "Change the app for Figma" }));
+    await user.click(within(await editApp(user, "Figma")).getByRole("button", { name: "Change the app for Figma" }));
     const dialog = screen.getByRole("dialog", { name: "Choose an app" });
     expect(itemDetails()).not.toContainElement(dialog);
     expect(within(dialog).getByRole("button", { name: "Enter an app ID by hand" })).toBeInTheDocument();
@@ -506,12 +511,13 @@ describe("WorkspacePage", () => {
   });
 
   it.each([480, 1200])("double-clicks an app row and edits it without launching at %dpx", async (width) => {
+    const user = userEvent.setup();
     window.innerWidth = width;
     const calls = backend();
     renderPage();
     await loaded();
     const row = orderItem("Figma");
-    fireEvent.click(row, { detail: 1 });
+    await user.click(row);
     expect(row).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     if (width === 480) {
@@ -520,13 +526,12 @@ describe("WorkspacePage", () => {
       expect(row.closest("[inert]")).toBeNull();
       expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
     }
-    fireEvent.click(row, { detail: 2 });
-    fireEvent.doubleClick(row, { detail: 2 });
+    await user.dblClick(row);
     const edit = within(screen.getByRole("dialog", { name: "Edit app" }));
     const name = edit.getByRole("textbox", { name: "Name" });
     expect(name).toHaveFocus();
-    fireEvent.change(name, { target: { value: "Design" } });
-    fireEvent.keyDown(name, { key: "Escape" });
+    await replaceText(user, name, "Design");
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(orderItem("Design")).toHaveFocus();
     await waitFor(() => expect(lastSaved(calls)[0].items[0].label).toBe("Design"), { timeout: 2000 });
@@ -551,20 +556,22 @@ describe("WorkspacePage", () => {
     { savedId: "dp", savedName: "HISENSE" },
     { savedId: "old", savedName: "DELL U2723QE" },
   ])("uses the live primary monitor for a position preset when the saved ID is $savedId", async ({ savedId, savedName }) => {
+    const user = userEvent.setup();
     const external = { ...builtIn, id: "dp", name: "DELL U2723QE", primary: true };
     const laptop = { ...builtIn, name: "Laptop", primary: false, workArea: { ...builtIn.workArea, x: 1512 } };
     const current = { ...desk, displays: [builtIn.id, savedId], displayNames: { [builtIn.id]: "Laptop", [savedId]: savedName } };
     const calls = backend({ profiles: [{ ...clientWork, layouts: [current] }], displays: [external, laptop] });
     renderPage();
     await loaded();
-    fireEvent.click(orderItem("Slack"));
-    fireEvent.click(within(itemDetails()).getByRole("button", { name: "Right half" }));
+    await user.click(orderItem("Slack"));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Right half" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements[1]).toMatchObject({
       itemId: "slack", displayId: savedId, preferredDisplays: [{ id: external.id, name: external.name }],
     }));
   });
 
   it.each([480, 1200])("shows and focuses the first saved window despite a Workspace filter at %dpx", async (width) => {
+    const user = userEvent.setup();
     window.innerWidth = width;
     const places = [{ ...desk.placements[0], title: "Design", desk: "Code" }, {
       ...desk.placements[0], id: "slack-primary", title: "Team", itemId: "slack", desk: "Mail",
@@ -577,10 +584,10 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     const windows = within(screen.getByRole("region", { name: "Windows" }));
-    choose(windows.getByRole("combobox", { name: "Window Workspace" }), "Code");
+    await choose(user, windows.getByRole("combobox", { name: "Window Workspace" }), "Code");
     expect(windows.queryByRole("button", { name: /^Slack · Team window/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show Notes on map" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show Slack on map" }));
+    await user.click(screen.getByRole("button", { name: "Show Slack on map" }));
     expect(windows.getByRole("combobox", { name: "Window Workspace" })).toHaveTextContent("All Workspaces");
     const highlighted = windows.getByRole("button", { name: /^Slack · Team window, Right half · Preview on Built-in/ });
     expect(highlighted).toHaveAttribute("aria-pressed", "true");
@@ -619,15 +626,16 @@ describe("WorkspacePage", () => {
   });
 
   it.each([true, false])("keeps the run with its renamed Bench and shows recovery when rerun is %s", async (rerun) => {
+    const user = userEvent.setup();
     const command = { ...notes, id: "server", label: "Server", targets: { ...notes.targets, macos: { type: "command" as const, command: newShellCommand("make start") } } };
     let active = running("running", { items: [{ id: command.id, label: command.label, result: { state: "running" } }] });
     const calls = backend({ profiles: [{ ...clientWork, items: [...clientWork.items, command], rerunOnSwitch: rerun ? [command.id] : [] }], activation: () => active });
     renderPage();
     const progress = await screen.findByRole("region", { name: "Launch progress" });
-    fireEvent.click(orderItem("Figma"));
-    fireEvent.click(screen.getByRole("button", { name: "Client work. Rename" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Studio" } });
-    fireEvent.click(within(inspector()).getByRole("button", { name: "Save" }));
+    await user.click(orderItem("Figma"));
+    await user.click(screen.getByRole("button", { name: "Client work. Rename" }));
+    await replaceText(user, screen.getByRole("textbox", { name: "Bench name" }), "Studio");
+    await user.click(within(inspector()).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(lastSaved(calls)[0].name).toBe("Studio"));
     expect(within(progress).getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(orderItem("Figma")).toHaveAttribute("aria-pressed", "true");
@@ -635,7 +643,7 @@ describe("WorkspacePage", () => {
     active = running("finished", { items: [{ id: command.id, label: command.label, result: { state: "failed", reason: "Wrong folder" } }] });
     const recover = await within(progress).findByRole("button", { name: "Show Server" });
     expect(within(progress).getByText(/^Fix/, { exact: false })).toHaveTextContent(`Fix Server, then ${rerun ? "Switch." : "Launch again."}`);
-    fireEvent.click(recover);
+    await user.click(recover);
     expect(within(itemDetails()).getByRole("heading", { name: "Server" })).toBeInTheDocument();
   });
 
@@ -664,14 +672,14 @@ describe("WorkspacePage", () => {
     await user.click(within(dialog).getByRole("button", { name: /From what's open now/ }));
     await user.click(await screen.findByRole("checkbox", { name: /Figma/ }));
     await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Design" } });
+    await replaceText(user, screen.getByLabelText("Name"), "Design");
     await user.click(screen.getByRole("button", { name: "Create Bench" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Writing", "Design"]));
     expect(lastSaved(calls)[1].items[0].label).toBe("Figma");
     expect(within(inspector()).getByRole("button", { name: "Design. Rename" })).toBeInTheDocument();
-    expect(within(toasts()).getByText("Created Design")).toBeInTheDocument();
+    expect(screen.getByText("Created Design")).toBeInTheDocument();
   });
 
   it("lists benches with their keys and health, and selects one", async () => {
@@ -726,27 +734,28 @@ describe("WorkspacePage", () => {
     await user.click(await screen.findByRole("button", { name: "Client work. Rename" }));
     const input = screen.getByRole("textbox", { name: "Bench name" });
 
-    fireEvent.change(input, { target: { value: " writing " } });
+    await replaceText(user, input, " writing ");
     expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is called writing. Choose another name.");
     expect(input).toHaveAttribute("aria-invalid", "true");
-    fireEvent.keyDown(input, { key: "Enter" });
+    await user.keyboard("{Enter}");
     expect(input).toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: "  " } });
+    await replaceText(user, input, "  ");
     expect(screen.getByRole("alert")).toHaveTextContent("Give the Bench a name.");
 
-    fireEvent.keyDown(input, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "Bench name" })).not.toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "Client work. Rename" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Client projects" } });
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Bench name" }), { key: "Enter" });
+    await replaceText(user, screen.getByRole("textbox", { name: "Bench name" }), "Client projects");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(lastSaved(calls)[0].name).toBe("Client projects"));
     expect(within(inspector()).getByRole("button", { name: "Client projects. Rename" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Client projects. Rename" }));
-    fireEvent.blur(screen.getByRole("textbox", { name: "Bench name" }));
+    await user.click(within(inspector()).getByRole("heading", { name: "What opens" }));
+    expect(screen.queryByRole("textbox", { name: "Bench name" })).not.toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(1);
   });
 
@@ -783,7 +792,7 @@ describe("WorkspacePage", () => {
     launched = true;
     now = running("finished");
     expect(await screen.findByText("Client work is ready · 2 of 2", undefined, { timeout: 2000 })).toBeInTheDocument();
-    const history = recentRuns();
+    const history = await recentRuns(user);
     expect(await within(history).findByText("Launched · 2 of 2 ready")).toBeInTheDocument();
     await user.click(within(history).getByRole("button", { name: "Close" }));
     expect(within(inspector()).getByRole("button", { name: "Launch" })).toBeEnabled();
@@ -927,13 +936,13 @@ describe("WorkspacePage", () => {
     const more = await screen.findByRole("button", { name: "More for Client work" });
     await user.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     await user.click(more);
     await user.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Client work", "Writing", "Client work 2"]));
-    expect(within(toasts()).getByText("Duplicated as Client work 2")).toBeInTheDocument();
+    expect(screen.getByText("Duplicated as Client work 2")).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Client work 2. Rename" })).toBeInTheDocument();
 
     await user.click(row("Client work"));
@@ -967,7 +976,7 @@ describe("WorkspacePage", () => {
 
     expect(screen.queryByRole("list", { name: "Bench list" })).not.toBeInTheDocument();
     expect(await screen.findByText(/not saved:.*Disk full/)).toBeInTheDocument();
-    expect(within(toasts()).queryByText("Deleted Client work")).not.toBeInTheDocument();
+    expect(screen.queryByText("Deleted Client work")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: active.id }]));
 
@@ -979,11 +988,12 @@ describe("WorkspacePage", () => {
   });
 
   it("marks excluded apps in the inspector and Arrange dialog as the backend says", async () => {
+    const user = userEvent.setup();
     backend({ excluded: ["com.figma.Desktop"] });
     renderPage();
     await loaded();
     expect((await within(inspector()).findAllByText("Excluded · not positioned"))[0]).toBeInTheDocument();
-    arrange();
+    await arrange(user);
     const dialog = screen.getByRole("dialog");
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/Figma is excluded/);
   });
@@ -1029,49 +1039,50 @@ describe("WorkspacePage", () => {
     const calls = backend();
     renderPage();
     const section = await screen.findByRole("region", { name: "What opens" });
-    const add = (kind: RegExp) => {
-      fireEvent.click(within(section).getByRole("button", { name: "Add" }));
-      fireEvent.click(within(section).getByRole("menuitem", { name: kind }));
+    const add = async (kind: RegExp) => {
+      await user.click(within(section).getByRole("button", { name: "Add" }));
+      await user.click(within(section).getByRole("menuitem", { name: kind }));
     };
 
-    add(/An app/);
-    await user.click(await screen.findByText("Linear"));
+    await add(/An app/);
+    await user.click(await screen.findByRole("button", { name: "Linear" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 app" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Figma", "Slack", "Linear"]));
-    expect(within(toasts()).getByText("Added 1 app to Client work")).toBeInTheDocument();
+    expect(screen.getByText("Added 1 app to Client work")).toBeInTheDocument();
 
-    add(/A folder/);
+    await add(/A folder/);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByLabelText("Folder")).toHaveValue("/Users/me/Projects"));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add folder" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toEqual({ type: "folder", path: "/Users/me/Projects" }));
 
-    add(/A website/);
-    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Address"), { target: { value: "https://linear.app/acme" } });
+    await add(/A website/);
+    await replaceText(user, within(screen.getByRole("dialog")).getByLabelText("Address"), "https://linear.app/acme");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add website" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toEqual({ type: "url", url: "https://linear.app/acme" }));
 
-    add(/A command/);
-    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Command"), { target: { value: "docker compose up" } });
+    await add(/A command/);
+    await replaceText(user, within(screen.getByRole("dialog")).getByLabelText("Command"), "docker compose up");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add command" }));
     await waitFor(() => expect(lastItem(calls)?.label).toBe("docker compose up"));
-    expect(within(section).getByText("6", { selector: ".count" })).toBeInTheDocument();
+    expect(within(section).getByRole("heading", { name: "What opens" })).toHaveTextContent("What opens 6");
 
-    add(/A website/);
+    await add(/A website/);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
   });
 
   it.each([["A website", "Address"], ["A command", "Command"]])("focuses the field when %s opens and returns focus to Add", async (kind, field) => {
+    const user = userEvent.setup();
     backend();
     renderPage();
     const section = await screen.findByRole("region", { name: "What opens" });
     const add = within(section).getByRole("button", { name: "Add" });
-    fireEvent.click(add);
-    fireEvent.click(within(section).getByRole("menuitem", { name: new RegExp(kind) }));
+    await user.click(add);
+    await user.click(within(section).getByRole("menuitem", { name: new RegExp(kind) }));
     const input = within(screen.getByRole("dialog")).getByLabelText(field);
     expect(input).toHaveFocus();
-    fireEvent.keyDown(input, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(add).toHaveFocus();
   });
@@ -1082,33 +1093,34 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     await user.click(orderItem("Figma"));
-    const edit = editApp("Figma");
+    const edit = await editApp(user, "Figma");
     await user.click(within(edit).getByRole("button", { name: "Change the app for Figma" }));
     const search = screen.getByRole("searchbox", { name: "Search apps" });
     expect(search).toHaveFocus();
-    const escape = () => {
+    const escape = async () => {
       (document.activeElement as HTMLElement).blur();
-      fireEvent.keyDown(document.body, { key: "Escape" });
+      await user.keyboard("{Escape}");
     };
-    escape();
+    await escape();
     expect(itemDetails()).toBeInTheDocument();
-    fireEvent.keyDown(search, { key: "Escape" });
+    search.focus();
+    await user.keyboard("{Escape}");
     const change = within(edit).getByRole("button", { name: "Change the app for Figma" });
     expect(change).toHaveFocus();
-    fireEvent.keyDown(change, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(within(itemDetails()).getByRole("button", { name: "Edit Figma" })).toHaveFocus();
 
     const more = screen.getByRole("button", { name: "More for Client work" });
     await user.click(more);
-    escape();
+    await escape();
     expect(itemDetails()).toBeInTheDocument();
     await user.click(more);
     await user.click(screen.getByRole("button", { name: "Client work. Rename" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "" } });
-    escape();
+    await replaceText(user, screen.getByRole("textbox", { name: "Bench name" }), "");
+    await escape();
     expect(itemDetails()).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    escape();
+    await escape();
     expect(screen.queryByRole("complementary", { name: "Item details" })).not.toBeInTheDocument();
     expect(settings()).toBeInTheDocument();
   });
@@ -1169,19 +1181,20 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     await user.click(orderItem("Figma"));
-    const edit = within(editApp("Figma"));
+    const edit = within(await editApp(user, "Figma"));
     await user.click(edit.getByRole("button", { name: "Choose the folder to open" }));
     const target = (patch: object) => ({ type: "app", app: FIGMA, ...patch });
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects" })), { timeout: 2000 });
     expect(orderItem("Figma")).toHaveAccessibleName(/folder Projects/);
     expect(edit.queryByText("Advanced")).not.toBeInTheDocument();
-    fireEvent.change(edit.getByLabelText("Arguments, one per line (optional)"), { target: { value: "--profile\nWork" } });
+    await replaceText(user, edit.getByLabelText("Arguments, one per line (optional)"), "--profile\nWork");
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work"] })), { timeout: 2000 });
     await user.click(edit.getByRole("button", { name: "Clear the folder to open" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ args: ["--profile", "Work"] })), { timeout: 2000 });
   });
 
   it("shows a layout per macOS destination across setups and honours explicit Leave as it is", async () => {
+    const user = userEvent.setup();
     const code = { ...desk, placements: [{ ...desk.placements[0], desk: "Code" }] };
     const review = { ...desk, displays: ["other"], placements: [{ ...desk.placements[0], desk: "Review", displayId: "other" }] };
     const windows = { ...desk, platform: "windows" as const, placements: [{ ...desk.placements[0], desk: "Windows only" }] };
@@ -1197,9 +1210,9 @@ describe("WorkspacePage", () => {
     expect(mailLayout).toHaveTextContent("Zones");
     expect(reviewLayout).toHaveTextContent("Zones");
     expect(within(layouts).getAllByRole("combobox")).toHaveLength(3);
-    choose(codeLayout, "Tiles");
-    choose(mailLayout, "Accordion");
-    choose(reviewLayout, "Leave as it is");
+    await choose(user, codeLayout, "Tiles");
+    await choose(user, mailLayout, "Accordion");
+    await choose(user, reviewLayout, "Leave as it is");
     await waitFor(() => expect(lastSaved(calls)[0]).toMatchObject({
       workspaceLayout: "zones", workspaceLayouts: { Code: "tiles", Mail: "accordion", Review: "unchanged" },
     }));
@@ -1213,7 +1226,7 @@ describe("WorkspacePage", () => {
     await loaded();
     await user.click(orderItem("Notes"));
     await user.click(within(within(itemDetails()).getByRole("group", { name: "Set up on this Mac" })).getByRole("button", { name: "Command" }));
-    fireEvent.change(within(itemDetails()).getByLabelText("Command"), { target: { value: "ls" } });
+    await replaceText(user, within(itemDetails()).getByLabelText("Command"), "ls");
     await user.click(within(itemDetails()).getByRole("button", { name: "Choose the folder to run in" }));
     await waitFor(() => expect(lastItem(calls)?.targets.macos).toMatchObject({ type: "command", command: { script: "ls", cwd: "/Users/me/Projects" } }), { timeout: 2000 });
     expect(within(itemDetails()).queryByRole("group", { name: "Set up on this Mac" })).not.toBeInTheDocument();
@@ -1237,22 +1250,23 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     const more = within(openingOrder()).getByRole("button", { name: "More for Figma" });
-    fireEvent.keyDown(more, { key: "ArrowDown" });
+    more.focus();
+    await user.keyboard("{ArrowDown}");
     const edit = screen.getByRole("menuitem", { name: "Edit" });
     expect(edit).toHaveFocus();
-    fireEvent.keyDown(edit, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     const remove = screen.getByRole("menuitem", { name: "Remove from Bench" });
     expect(remove).toHaveFocus();
     await user.click(remove);
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Slack"]));
     expect(lastSaved(calls)[0].layouts?.[0].placements).toEqual([]);
-    expect(within(toasts()).getByText("Removed Figma")).toBeInTheDocument();
-    await user.click(within(toasts()).getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("Removed Figma")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements).toEqual(desk.placements));
     expect(orderItem("Figma")).toBeInTheDocument();
 
     await user.click(orderItem("Slack"));
-    fireEvent.change(within(editApp("Slack")).getByLabelText("Name"), { target: { value: "Slack chat" } });
+    await replaceText(user, within(await editApp(user, "Slack")).getByLabelText("Name"), "Slack chat");
     expect(within(inspector()).getByText("Saving…")).toBeInTheDocument();
     await waitFor(() => expect(lastSaved(calls)[0].items[1].label).toBe("Slack chat"), { timeout: 2000 });
     expect(await within(inspector()).findByText("Saved")).toBeInTheDocument();
@@ -1264,7 +1278,7 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     await user.click(orderItem("Slack"));
-    fireEvent.change(within(editApp("Slack")).getByLabelText("Name"), { target: { value: "" } });
+    await replaceText(user, within(await editApp(user, "Slack")).getByLabelText("Name"), "");
     expect(await within(inspector()).findByText("not saved yet: Give each thing a name.", undefined, { timeout: 2000 })).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
   });
@@ -1290,8 +1304,8 @@ describe("WorkspacePage", () => {
     await loaded();
     expect(await within(inspector()).findByText(/status down/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Writing. Rename" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Bench name" }), { target: { value: "Prose" } });
-    fireEvent.blur(screen.getByRole("textbox", { name: "Bench name" }));
+    await replaceText(user, screen.getByRole("textbox", { name: "Bench name" }), "Prose");
+    await user.click(within(inspector()).getByRole("heading", { name: "What opens" }));
     expect(await within(inspector()).findByText(/^not saved: .*changed outside Nimble/)).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Prose. Rename" })).toBeInTheDocument();
     expect(requests(calls, "load").length).toBeGreaterThanOrEqual(2);
@@ -1311,7 +1325,7 @@ describe("WorkspacePage", () => {
 
     open = () => ({ ...openWindows(), available: false, reason: "Grant Accessibility first." });
     await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
-    expect(await within(toasts()).findByText("Grant Accessibility first.")).toBeInTheDocument();
+    expect(await screen.findByText("Grant Accessibility first.")).toBeInTheDocument();
 
     open = () => openWindows([]);
     await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
@@ -1323,7 +1337,7 @@ describe("WorkspacePage", () => {
       throw new Error("capture failed");
     };
     await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
-    expect(await within(toasts()).findByText(/capture failed/)).toBeInTheDocument();
+    expect(await screen.findByText(/capture failed/)).toBeInTheDocument();
 
     open = () => openWindows([
       { id: "w1", app: FIGMA, appName: "Figma", title: "", displayId: "d1", rect: { x: 0, y: 0, width: 60, height: 100 } },
@@ -1365,11 +1379,11 @@ describe("WorkspacePage", () => {
     const close = within(dialog).getByRole("button", { name: "Close" });
     const save = within(dialog).getByRole("button", { name: "Save chosen windows" });
     expect(close).toHaveFocus();
-    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    await user.tab({ shift: true });
     expect(save).toHaveFocus();
-    fireEvent.keyDown(save, { key: "Tab" });
+    await user.tab();
     expect(close).toHaveFocus();
-    fireEvent.keyDown(close, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
     expect(heading).toHaveFocus();
   });
@@ -1385,7 +1399,7 @@ describe("WorkspacePage", () => {
 
     expect(await within(inspector()).findByText(/not saved:.*Disk full/)).toBeInTheDocument();
     expect(orderItem("Figma")).toHaveAccessibleName(/Custom position/);
-    expect(within(toasts()).queryByText(/Saved .* chosen window/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Saved .* chosen window/)).not.toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(1);
   });
 
@@ -1398,12 +1412,12 @@ describe("WorkspacePage", () => {
     ]) });
     renderPage();
     expect(await screen.findByText("Workspace “Old” is no longer configured.")).toBeInTheDocument();
-    choose(screen.getByLabelText("Landing Workspace"), "Code");
+    await choose(user, screen.getByLabelText("Landing Workspace"), "Code");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBe("Code"));
     await user.click(orderItem("Figma"));
-    choose(screen.getByLabelText("Workspace"), "Mail");
+    await choose(user, screen.getByLabelText("Workspace"), "Mail");
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBe("Mail"));
-    choose(screen.getByLabelText("Workspace"), "None, use the position below");
+    await choose(user, screen.getByLabelText("Workspace"), "None, use the position below");
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBeNull());
     await user.click(screen.getByRole("button", { name: /^Update from what's open/ }));
     const row = await screen.findByRole("checkbox", { name: /Slack/ });
@@ -1417,7 +1431,8 @@ describe("WorkspacePage", () => {
     expect(lastSaved(calls)[0].layouts![0].placements[1]).toEqual(untouched);
     expect(lastSaved(calls)[0].landingDesk).toBe("Code");
     await user.click(within(itemDetails()).getByRole("button", { name: "Back to Client work settings" }));
-    choose(screen.getByLabelText("Landing Workspace"), "Stay where you are");
+    await waitFor(() => expect(orderItem("Figma")).toHaveFocus());
+    await choose(user, screen.getByLabelText("Landing Workspace"), "Stay where you are");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());
   });
 
@@ -1426,7 +1441,7 @@ describe("WorkspacePage", () => {
     backend();
     renderPage();
     await loaded();
-    arrange();
+    await arrange(user);
     const dialog = screen.getByRole("dialog", { name: "Client work" });
     expect(within(dialog).getByText("Changes save as you go.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
@@ -1469,6 +1484,7 @@ describe("WorkspacePage", () => {
   });
 
   it("reloads Recent runs when an activity event arrives after a run finishes", async () => {
+    const user = userEvent.setup();
     let reads = 0;
     backend({
       activity: () => {
@@ -1486,12 +1502,12 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     expect(reads).toBe(0);
-    const recent = recentRuns();
+    const recent = await recentRuns(user);
     expect(await within(recent).findByText(/Not run yet/)).toBeInTheDocument();
     await act(() => emit(ACTIVITY_EVENT, clientWork.id));
     expect(await within(recent).findByRole("list")).toHaveTextContent("2 of 2 settled");
     expect(reads).toBe(2);
-    fireEvent.keyDown(within(recent).getByRole("button", { name: "Close" }), { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "More for Client work" })).toHaveFocus();
     await act(() => emit(ACTIVITY_EVENT, clientWork.id));
     expect(reads).toBe(2);

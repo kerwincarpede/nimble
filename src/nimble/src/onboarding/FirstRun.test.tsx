@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import type { View } from "../app/Toolbar";
@@ -127,8 +128,8 @@ const requests = (calls: CommandCall[], kind: string) =>
 const savedConfigs = (calls: CommandCall[]) =>
   requests(calls, "saveConfig").map((request) => request as Extract<LeaderRequest, { kind: "saveConfig" }>);
 
-function next(name: RegExp | string = "Continue") {
-  fireEvent.click(within(sheet()).getByRole("button", { name }));
+async function next(user: UserEvent, name: RegExp | string = "Continue") {
+  await user.click(within(sheet()).getByRole("button", { name }));
 }
 
 describe("FirstRun", () => {
@@ -142,7 +143,7 @@ describe("FirstRun", () => {
     expect(screen.getByRole("heading", { name: "Welcome to Nimble" })).toBeInTheDocument();
     expect(within(sheet()).queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
 
-    next("Get started");
+    await next(user, "Get started");
     expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toBeInTheDocument();
     expect(screen.getByText("Allowed")).toBeInTheDocument();
@@ -153,10 +154,10 @@ describe("FirstRun", () => {
     expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument();
     expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "inputMonitoring" }]);
 
-    next("Back");
+    await next(user, "Back");
     expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
-    next("Get started");
-    next();
+    await next(user, "Get started");
+    await next(user);
 
     expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
     const tap = screen.getByRole("button", { name: /^Tap Right ⌘/ });
@@ -171,13 +172,13 @@ describe("FirstRun", () => {
     expect(tap).toHaveAttribute("aria-pressed", "false");
     expect(screen.getAllByRole("status").some((status) => status.textContent === "Hold Space · click the key to choose another")).toBe(true);
 
-    next();
+    await next(user);
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
     const [first] = savedConfigs(calls);
     expect(first.basedOn).toBe("r1");
     expect(first.config.leaders).toEqual([expect.objectContaining({ name: "Main", trigger: { key: "Space", mode: "hold", holdMs: 300 }, items: [] })]);
 
-    next("Not now");
+    await next(user, "Not now");
     expect(rail("Step 5 of 5: Done")).toBeInTheDocument();
     expect(screen.getByText("Hold Space anywhere to open your menu.")).toBeInTheDocument();
     expect(screen.getByText("Set up window management in Workspaces.")).toBeVisible();
@@ -197,9 +198,10 @@ describe("FirstRun", () => {
   });
 
   it("saves the configuration as it is when setup is skipped early, inventing no key", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     const onDone = await show();
-    next("Skip setup");
+    await next(user, "Skip setup");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(savedConfigs(calls)).toEqual([{ kind: "saveConfig", basedOn: "r1", config: { leaders: [] } }]);
   });
@@ -223,12 +225,12 @@ describe("FirstRun", () => {
       },
     });
     const onDone = await show();
-    next("Get started");
-    next();
+    await next(user, "Get started");
+    await next(user);
     await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
-    next();
+    await next(user);
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    next("Skip setup");
+    await next(user, "Skip setup");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     const held: LeaderConfig = { leaders: [{ ...existing, trigger: { key: "Space", mode: "hold", holdMs: 300 } }] };
     expect(savedConfigs(calls).map((request) => [request.basedOn, request.config])).toEqual([
@@ -256,18 +258,18 @@ describe("FirstRun", () => {
       },
     });
     await show();
-    next("Get started");
-    next();
+    await next(user, "Get started");
+    await next(user);
     expect(screen.getByRole("button", { name: "Main leader: ⌃K. Click, then press a key." })).toBeInTheDocument();
-    next();
+    await next(user);
     expect(await screen.findByRole("alert")).toHaveTextContent("Nimble couldn't save your leader.");
     expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
 
     fail = false;
-    next();
+    await next(user);
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
     expect(savedConfigs(calls).slice(-1)[0]?.config.leaders[0]).toEqual(existing);
-    next("Not now");
+    await next(user, "Not now");
     expect(screen.getByText("Press ⌃K anywhere to open your menu.")).toBeInTheDocument();
 
     fail = true;
@@ -285,8 +287,8 @@ describe("FirstRun", () => {
       },
     });
     const onDone = await show();
-    next("Get started");
-    next();
+    await next(user, "Get started");
+    await next(user);
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
 
     await user.click(cap());
@@ -332,14 +334,14 @@ describe("FirstRun", () => {
 
     await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    fireEvent.blur(cap());
+    await user.click(within(sheet()).getByRole("heading", { name: "Choose your main leader" }));
     expect(cap()).toHaveAccessibleName("Main leader: ⌃J. Click, then press a key.");
 
     recordFails = true;
     await user.click(cap());
     expect(await screen.findByRole("alert")).toHaveTextContent("Recording is busy");
 
-    next();
+    await next(user);
     await waitFor(() => expect(savedConfigs(calls)).toHaveLength(1));
     expect(savedConfigs(calls)[0].config.leaders[0].trigger).toEqual({ key: "Control+KeyJ", mode: "shortcut", holdMs: 300 });
   });
@@ -348,8 +350,8 @@ describe("FirstRun", () => {
     const user = userEvent.setup();
     backend();
     await show();
-    next("Get started");
-    next();
+    await next(user, "Get started");
+    await next(user);
     await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
     await user.click(cap());
@@ -362,7 +364,7 @@ describe("FirstRun", () => {
     const user = userEvent.setup();
     backend();
     await show({ platform: "windows", wayland: false });
-    next("Get started");
+    await next(user, "Get started");
     const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
     await user.click(cap());
     await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
@@ -371,10 +373,11 @@ describe("FirstRun", () => {
   });
 
   it("needs a key before it continues when nothing is suggested", async () => {
+    const user = userEvent.setup();
     backend({ status: { nativeInput: false, suggestions: [] } });
     await show({ platform: "windows", wayland: false });
     expect(rail("Step 1 of 4: Welcome")).toBeInTheDocument();
-    next("Get started");
+    await next(user, "Get started");
     expect(rail("Step 2 of 4: Main leader")).toBeInTheDocument();
     const cap = screen.getByRole("button", { name: "Main leader: No key yet. Click, then press a key." });
     expect(cap).toHaveTextContent("—");
@@ -382,17 +385,19 @@ describe("FirstRun", () => {
   });
 
   it("explains shortcut approval on Wayland", async () => {
+    const user = userEvent.setup();
     backend();
     await show({ platform: "linux", wayland: true });
-    next("Get started");
+    await next(user, "Get started");
     expect(rail("Step 2 of 5: Shortcuts")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
   });
 
   it("leaves out the permissions step on X11", async () => {
+    const user = userEvent.setup();
     backend();
     await show({ platform: "linux", wayland: false });
-    next("Get started");
+    await next(user, "Get started");
     expect(rail("Step 2 of 4: Main leader")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /permission|shortcut/i })).not.toBeInTheDocument();
   });
@@ -405,7 +410,7 @@ describe("FirstRun", () => {
       },
     });
     await show();
-    next("Get started");
+    await next(user, "Get started");
     await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
   });
@@ -415,9 +420,9 @@ describe("FirstRun", () => {
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
     const calls = backend();
     const onDone = await show();
-    next("Get started");
-    next();
-    next();
+    await next(user, "Get started");
+    await next(user);
+    await next(user);
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: /From what's open now/ }));
@@ -430,10 +435,10 @@ describe("FirstRun", () => {
     await user.click(screen.getByRole("button", { name: /Start blank/ }));
     const dialog = screen.getByRole("dialog", { name: "Untitled Bench" });
     expect(within(dialog).queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Writing" } });
+    await replaceText(user, within(dialog).getByLabelText("Name"), "Writing");
     await user.click(within(dialog).getByRole("button", { name: /Next/ }));
     await user.click(within(dialog).getByRole("button", { name: /Website/ }));
-    fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "https://docs.example.com" } });
+    await replaceText(user, within(dialog).getByLabelText("Address"), "https://docs.example.com");
     await user.click(within(dialog).getByRole("button", { name: "Add website" }));
     await user.click(within(dialog).getByRole("button", { name: "Create Bench" }));
 
@@ -446,26 +451,28 @@ describe("FirstRun", () => {
       basedOn: "w1",
       config: { profiles: [expect.objectContaining({ id: "1-2-3-4-5", name: "Writing", items: [expect.objectContaining({ label: "docs.example.com" })] })] },
     });
-    next("Go to Benches");
+    await next(user, "Go to Benches");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("workspaces"));
   });
 
   it("finishes without saving when the configuration could not load", async () => {
+    const user = userEvent.setup();
     const calls = backend({ loadFails: true });
     const onDone = await show();
-    next("Skip setup");
+    await next(user, "Skip setup");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(savedConfigs(calls)).toHaveLength(0);
   });
 
   it("remembers that setup was skipped even when the configuration can't be saved", async () => {
+    const user = userEvent.setup();
     const calls = backend({
       saveConfig: () => {
         throw new Error("The disk is full");
       },
     });
     const onDone = await show();
-    next("Skip setup");
+    await next(user, "Skip setup");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(savedConfigs(calls)).toHaveLength(1);
     expect(setupDismissed()).toBe(true);
@@ -477,22 +484,24 @@ describe("FirstRun", () => {
     const onDone = await show();
     await user.click(screen.getByTestId("scrim"));
     expect(onDone).not.toHaveBeenCalled();
-    fireEvent.keyDown(sheet(), { key: "Escape" });
+    within(sheet()).getByRole("button", { name: "Close" }).focus();
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(setupDismissed()).toBe(true);
   });
 
   it("keeps Skip setup on every step before Done and goes to Workspaces without creating a workspace", async () => {
+    const user = userEvent.setup();
     const calls = backend();
     const onDone = await show();
     for (const name of ["Get started", "Continue", "Continue"]) {
       expect(within(sheet()).getByRole("button", { name: "Skip setup" })).toBeVisible();
-      next(name);
+      await next(user, name);
       await waitFor(() => expect(within(sheet()).getByRole("button", { name: "Skip setup" })).toBeInTheDocument());
     }
     await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
     expect(screen.getByText(/This is optional\./)).toBeInTheDocument();
-    next("Skip setup");
+    await next(user, "Skip setup");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
     expect(requests(calls, "save")).toHaveLength(0);
   });
@@ -506,9 +515,9 @@ describe("FirstRun", () => {
     expect(screen.getByText("Step 1 of 5")).toBeInTheDocument();
     expect(within(rail("Step 1 of 5: Welcome")).queryAllByRole("button")).toHaveLength(0);
 
-    next("Get started");
+    await next(user, "Get started");
     expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toHaveFocus();
-    next();
+    await next(user);
     expect(screen.getByRole("heading", { name: "Choose your main leader" })).toHaveFocus();
     const steps = rail("Step 3 of 5: Main leader");
     expect(within(steps).getAllByRole("button").map((button) => button.textContent)).toEqual(["Welcome, completed", "Permissions, completed"]);
@@ -532,7 +541,7 @@ describe("FirstRun", () => {
       },
     });
     await show();
-    next("Get started");
+    await next(user, "Get started");
     expect(screen.getAllByText("Not allowed yet")).toHaveLength(2);
     expect(screen.getByText(/allow them later in Settings → Permissions/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
@@ -557,7 +566,7 @@ describe("FirstRun", () => {
     await waitFor(() => expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
 
-    next();
+    await next(user);
     expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
   });
 });

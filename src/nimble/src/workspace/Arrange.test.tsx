@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { OpenAppRulesContext } from "../app/openAppRules";
@@ -186,7 +187,7 @@ describe("Arrange", () => {
     await user.click(windowPreview);
     expect(screen.getByRole("button", { name: /^Figma Preview/ })).toHaveTextContent("Preview · Studio");
     const preferred = screen.getByRole("group", { name: "Preferred displays" });
-    choose(within(preferred).getByLabelText("Add preferred display"), "Studio");
+    await choose(user, within(preferred).getByLabelText("Add preferred display"), "Studio");
     expect(lastProfile(onChange).layouts?.[0].placements[0].preferredDisplays).toEqual([{ name: "HISENSE" }, { id: "d2", name: "Studio" }]);
     await user.click(within(preferred).getByRole("button", { name: "Remove Studio" }));
     await user.click(within(preferred).getByRole("button", { name: "Remove HISENSE" }));
@@ -208,17 +209,17 @@ describe("Arrange", () => {
     await user.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
     await user.click(screen.getByText("Exact position for Figma"));
 
-    fireEvent.change(screen.getByLabelText("Left %"), { target: { value: "70" } });
+    await replaceText(user, screen.getByLabelText("Left %"), "70");
     expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toEqual({ x: 70, y: 0, width: 30, height: 100 });
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });
 
-    fireEvent.change(screen.getByLabelText("Top %"), { target: { value: "20" } });
-    fireEvent.change(screen.getByLabelText("Height %"), { target: { value: "50" } });
-    fireEvent.change(screen.getByLabelText("Width %"), { target: { value: "25" } });
+    await replaceText(user, screen.getByLabelText("Top %"), "20");
+    await replaceText(user, screen.getByLabelText("Height %"), "50");
+    await replaceText(user, screen.getByLabelText("Width %"), "25");
     expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toEqual({ x: 70, y: 20, width: 25, height: 50 });
     expect(screen.getByLabelText("Width %")).toHaveValue(25);
 
-    fireEvent.change(screen.getByLabelText("Window title (optional)"), { target: { value: "Design system" } });
+    await replaceText(user, screen.getByLabelText("Window title (optional)"), "Design system");
     expect(lastProfile(onChange).layouts?.[0].placements[0].title).toBe("Design system");
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });
   });
@@ -262,6 +263,7 @@ describe("Arrange", () => {
   });
 
   it("asks for a Wayland command instead of a layout", async () => {
+    const user = userEvent.setup();
     const calls = mockCommands({ runtime_request: () => false });
     const onChange = vi.fn();
     render(<Harness initial={profile({ layouts: [laptopOnly] })} displays={null} host={{ platform: "linux", wayland: true }} onChange={onChange} />);
@@ -269,21 +271,22 @@ describe("Arrange", () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     await act(async () => {});
 
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "swaymsg 'workspace 2'" } });
+    await replaceText(user, screen.getByLabelText("Command"), "swaymsg 'workspace 2'");
     expect(onChange).toHaveBeenLastCalledWith({ ...profile({ layouts: [laptopOnly] }), waylandCommand: newShellCommand("swaymsg 'workspace 2'") }, { quiet: true });
 
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "  " } });
+    await replaceText(user, screen.getByLabelText("Command"), "  ");
     expect(lastProfile(onChange).waylandCommand).toBeNull();
     expect(calls).toEqual([]);
   });
 
   it("keeps a Wayland command in program and arguments form", async () => {
+    const user = userEvent.setup();
     mockCommands({ runtime_request: () => false });
     const onChange = vi.fn();
     const argv = { mode: "argv" as const, program: "hyprctl", args: [], cwd: null, env: [], timeoutMs: 60000, maxOutputBytes: 65536 };
     render(<Harness initial={profile({ waylandCommand: argv })} displays={null} host={{ platform: "linux", wayland: true }} onChange={onChange} />);
     await act(async () => {});
-    fireEvent.change(screen.getByLabelText("Program"), { target: { value: "" } });
+    await replaceText(user, screen.getByLabelText("Program"), "");
     expect(lastProfile(onChange).waylandCommand).toEqual({ ...argv, program: "" });
   });
 

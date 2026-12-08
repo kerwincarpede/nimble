@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ToastProvider } from "../app/toasts";
@@ -62,9 +63,9 @@ function start(save: Save, loads: LoadedConfig[] = [loaded("Main", "rev-1")]) {
 
 const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
 
-async function rename(name: string) {
+async function rename(user: UserEvent, name: string) {
   const input = await screen.findByDisplayValue("Main");
-  fireEvent.change(input, { target: { value: name } });
+  await replaceText(user, input, name);
 }
 
 describe("SaveBar with autosave off", () => {
@@ -77,7 +78,7 @@ describe("SaveBar with autosave off", () => {
     expect(bar()).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    await rename("Code");
+    await rename(user, "Code");
     expect(bar()).toBeInTheDocument();
     expect(screen.getByText("Unsaved changes to Leader Cuts")).toBeInTheDocument();
     expect(screen.getByText("Your Leader Cuts changes are not saved yet.")).toBeInTheDocument();
@@ -91,7 +92,7 @@ describe("SaveBar with autosave off", () => {
   it("says what blocks saving, and Discard goes back to what is saved", async () => {
     const user = userEvent.setup();
     start(() => ({ revision: "rev-2" }));
-    await rename("");
+    await rename(user, "");
     expect(screen.getByRole("alert")).toHaveTextContent("Name each leader.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
@@ -104,7 +105,7 @@ describe("SaveBar with autosave off", () => {
     const user = userEvent.setup();
     let finish: (value: { revision: string }) => void = () => {};
     start(() => new Promise((resolve) => (finish = resolve)));
-    await rename("Code");
+    await rename(user, "Code");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
@@ -117,7 +118,7 @@ describe("SaveBar with autosave off", () => {
     start(() => {
       throw new Error("The disk is full.");
     });
-    await rename("Code");
+    await rename(user, "Code");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full.");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
@@ -129,7 +130,7 @@ describe("SaveBar with autosave off", () => {
     const { requests } = start(() => {
       throw new Error("The configuration changed outside Nimble.");
     }, [loaded("Main", "rev-1"), loaded("Outside", "rev-5")]);
-    await rename("Code");
+    await rename(user, "Code");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The configuration changed outside Nimble. Reload to get the latest");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
@@ -149,12 +150,13 @@ describe("SaveBar with autosave on", () => {
   const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
   it("saves once, 600 ms after the last edit, staying quiet with no bar or idle Saved text", async () => {
+    const user = userEvent.setup();
     const { requests } = start(() => ({ revision: "rev-2" }));
     await screen.findByDisplayValue("Main");
     expect(saveState()).toBeNull();
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
-    await rename("Co");
-    fireEvent.change(screen.getByLabelText("Leader name"), { target: { value: "Code" } });
+    await rename(user, "Co");
+    await replaceText(user, screen.getByLabelText("Leader name"), "Code");
     expect(saveState()).toBeNull();
     expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
     expect(bar()).not.toBeInTheDocument();
@@ -170,42 +172,45 @@ describe("SaveBar with autosave on", () => {
   });
 
   it("waits while a problem blocks saving and says why", async () => {
+    const user = userEvent.setup();
     const { requests } = start(() => ({ revision: "rev-2" }));
-    await rename("");
+    await rename(user, "");
     expect(saveState()).toHaveTextContent("Not saved: Name each leader.");
     expect(within(saveState() as HTMLElement).getByText("Not saved: Name each leader.")).toHaveClass("save-why");
     expect(bar()).not.toBeInTheDocument();
     await pause(900);
     expect(saves(requests)).toHaveLength(0);
 
-    fireEvent.change(screen.getByLabelText("Leader name"), { target: { value: "Code" } });
+    await replaceText(user, screen.getByLabelText("Leader name"), "Code");
     await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 2000 });
     await waitFor(() => expect(saveState()).toBeNull());
   });
 
   it("stops after a failed save until the next edit", async () => {
+    const user = userEvent.setup();
     let fail = true;
     const { requests } = start(() => {
       if (fail) throw new Error("The disk is full.");
       return { revision: "rev-2" };
     });
-    await rename("Code");
+    await rename(user, "Code");
     await waitFor(() => expect(saveState()).toHaveTextContent("The disk is full."), { timeout: 2000 });
     expect(bar()).not.toBeInTheDocument();
     await pause(900);
     expect(saves(requests)).toHaveLength(1);
 
     fail = false;
-    fireEvent.change(screen.getByLabelText("Leader name"), { target: { value: "Coder" } });
+    await replaceText(user, screen.getByLabelText("Leader name"), "Coder");
     await waitFor(() => expect(saves(requests)).toHaveLength(2), { timeout: 2000 });
     await waitFor(() => expect(saveState()).toBeNull());
   });
 
   it("keeps the refusal short when the last good copy's notice already says where leaders.toml is broken", async () => {
+    const user = userEvent.setup();
     start(() => {
       throw new Error("leaders.toml has a mistake on line 20, column 10: invalid string. Fix it in your editor; Nimble saves nothing to it until then.");
     }, [{ ...loaded("Main", "rev-1"), recoveredFrom: "leaders.toml has a mistake on line 20, column 10: invalid string." }]);
-    await rename("Code");
+    await rename(user, "Code");
     await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: fix leaders.toml in your editor first."), { timeout: 2000 });
     expect(within(saveState() as HTMLElement).getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
   });
@@ -215,7 +220,7 @@ describe("SaveBar with autosave on", () => {
     const { requests } = start(() => {
       throw new Error("The configuration changed outside Nimble.");
     }, [loaded("Main", "rev-1"), loaded("Outside", "rev-5")]);
-    await rename("Code");
+    await rename(user, "Code");
     await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: The configuration changed outside Nimble."), { timeout: 2000 });
     await pause(900);
     expect(saves(requests)).toHaveLength(1);
@@ -227,11 +232,12 @@ describe("SaveBar with autosave on", () => {
   });
 
   it("keeps typing done while a save runs, then saves it too", async () => {
+    const user = userEvent.setup();
     let finish: (value: { revision: string }) => void = () => {};
     const { requests } = start(() => new Promise((resolve) => (finish = resolve)));
-    await rename("Code");
+    await rename(user, "Code");
     await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 2000 });
-    fireEvent.change(screen.getByLabelText("Leader name"), { target: { value: "Coder" } });
+    await replaceText(user, screen.getByLabelText("Leader name"), "Coder");
     await act(async () => finish({ revision: "rev-2" }));
     expect(screen.getByLabelText("Leader name")).toHaveValue("Coder");
 

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
@@ -86,26 +87,33 @@ describe("Items", () => {
     expect(screen.getByText("Not set up on macOS, so it's skipped here.")).toBeInTheDocument();
   });
 
-  it("moves an item with the arrow keys on its grip and announces where it went", () => {
+  it("moves an item with the arrow keys on its grip and announces where it went", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={[figma, notes, docs]} onChange={onChange} />);
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Figma. Use the arrow keys." }), { key: "ArrowDown" });
+    screen.getByRole("button", { name: "Move Figma. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
     expect(rowLabels()).toEqual(["Notes", "Figma", "Docs"]);
     expect(screen.getByRole("status")).toHaveTextContent("Figma moved to position 2 of 3.");
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Docs. Use the arrow keys." }), { key: "ArrowUp" });
+    screen.getByRole("button", { name: "Move Docs. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
     expect(rowLabels()).toEqual(["Notes", "Docs", "Figma"]);
     expect(screen.getByRole("status")).toHaveTextContent("Docs moved to position 2 of 3.");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("does not move past either end or on other keys", () => {
+  it("does not move past either end or on other keys", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={[figma, notes]} onChange={onChange} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Figma. Use the arrow keys." }), { key: "ArrowUp" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Notes. Use the arrow keys." }), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Move Notes. Use the arrow keys." }), { key: "Enter" });
+    screen.getByRole("button", { name: "Move Figma. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
+    screen.getByRole("button", { name: "Move Notes. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowDown}");
+    screen.getByRole("button", { name: "Move Notes. Use the arrow keys." }).focus();
+    await user.keyboard("{Enter}");
     expect(onChange).not.toHaveBeenCalled();
     expect(rowLabels()).toEqual(["Figma", "Notes"]);
   });
@@ -182,7 +190,7 @@ describe("Items", () => {
     expect(screen.queryByLabelText("Windows")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Linux")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Team docs" } });
+    await replaceText(user, screen.getByLabelText("Name"), "Team docs");
     expect(onChange).toHaveBeenLastCalledWith([notes, { ...docs, label: "Team docs" }], { quiet: true });
 
     await user.click(screen.getByRole("button", { name: "Done editing Team docs" }));

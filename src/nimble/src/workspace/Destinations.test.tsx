@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { choose } from "../test/choose";
@@ -10,7 +11,8 @@ const placement: Placement = { id: "p", itemId: "app", title: "Code", displayId:
 const layout: SavedLayout = { platform: "macos", displays: ["live", "gone"], displayNames: { gone: "Office" }, placements: [placement] };
 
 describe("workspace destinations", () => {
-  it("edits and clears a workspace or landing target, retaining unknown names", () => {
+  it("edits and clears a workspace or landing target, retaining unknown names", async () => {
+    const user = userEvent.setup();
     function Harness() {
       const [value, change] = useState<string | null>("old");
       return <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={["Code", "Mail"]} value={value} onChange={change} />;
@@ -19,22 +21,23 @@ describe("workspace destinations", () => {
     const picker = screen.getByLabelText("Landing Workspace");
     expect(picker).toHaveTextContent("old");
     expect(screen.getByText("Workspace “old” is no longer configured.")).toBeInTheDocument();
-    choose(picker, "Code");
+    await choose(user, picker, "Code");
     expect(picker).toHaveTextContent("Code");
     expect(screen.queryByText(/no longer configured/)).not.toBeInTheDocument();
-    choose(picker, "Stay where you are");
+    await choose(user, picker, "Stay where you are");
     expect(picker).toHaveTextContent("Stay where you are");
   });
 
-  it("keeps the legacy ID until preferences are edited and only patches the chosen destination", () => {
+  it("keeps the legacy ID until preferences are edited and only patches the chosen destination", async () => {
+    const user = userEvent.setup();
     const change = vi.fn();
     render(<PlacementDestination placement={placement} layout={layout} displays={{ platform: "macos", wayland: false, unavailable: null, displays: [{ id: "live", name: "Laptop", primary: true, workArea: { x: 0, y: 0, width: 1000, height: 800 } }] }} names={["Code"]} onChange={change} onRemove={() => {}} />);
     expect(within(screen.getByRole("group", { name: "Preferred displays" })).getByText("Office")).toBeInTheDocument();
-    choose(screen.getByLabelText("Workspace"), "Code");
+    await choose(user, screen.getByLabelText("Workspace"), "Code");
     expect(change).toHaveBeenLastCalledWith({ desk: "Code" });
-    choose(screen.getByLabelText("Workspace"), "No Workspace");
+    await choose(user, screen.getByLabelText("Workspace"), "No Workspace");
     expect(change).toHaveBeenLastCalledWith({ desk: null });
-    choose(screen.getByLabelText("Add preferred display"), "Laptop");
+    await choose(user, screen.getByLabelText("Add preferred display"), "Laptop");
     expect(change).toHaveBeenLastCalledWith({ preferredDisplays: [{ id: "gone" }, { name: "Laptop", id: "live" }] });
   });
 
@@ -50,11 +53,11 @@ describe("workspace destinations", () => {
     }
     render(<Harness />);
     const preferences = screen.getByRole("group", { name: "Preferred displays" });
-    choose(within(preferences).getByLabelText("Add preferred display"), "Enter a display name…");
+    await choose(user, within(preferences).getByLabelText("Add preferred display"), "Enter a display name…");
     const name = within(preferences).getByRole("textbox", { name: "Display name" });
     expect(name).toHaveFocus();
-    fireEvent.change(name, { target: { value: "  HISENSE  " } });
-    fireEvent.keyDown(name, { key: "Enter" });
+    await replaceText(user, name, "  HISENSE  ");
+    await user.keyboard("{Enter}");
     expect(change).toHaveBeenLastCalledWith([{ id: "gone" }, { name: "HISENSE" }]);
     await user.click(within(preferences).getByRole("button", { name: "Move HISENSE up" }));
     expect(change).toHaveBeenLastCalledWith([{ name: "HISENSE" }, { id: "gone" }]);

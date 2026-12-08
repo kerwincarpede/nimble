@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Menu from "./Menu";
 
@@ -18,43 +19,46 @@ function example() {
 }
 
 describe("Menu", () => {
-  it("opens from the keyboard and moves focus through available choices", () => {
+  it("opens from the keyboard and moves focus through available choices", async () => {
+    const user = userEvent.setup();
     const { trigger } = example();
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await user.tab();
+    await user.keyboard("{ArrowDown}");
     const rename = screen.getByRole("menuitem", { name: "Rename" });
     const remove = screen.getByRole("menuitem", { name: "Remove…" });
     expect(rename).toHaveFocus();
-    fireEvent.keyDown(rename, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     expect(remove).toHaveFocus();
-    fireEvent.keyDown(remove, { key: "ArrowDown" });
+    await user.keyboard("{ArrowDown}");
     expect(rename).toHaveFocus();
-    fireEvent.keyDown(rename, { key: "ArrowUp" });
+    await user.keyboard("{ArrowUp}");
     expect(remove).toHaveFocus();
-    fireEvent.keyDown(remove, { key: "Home" });
+    await user.keyboard("{Home}");
     expect(rename).toHaveFocus();
-    fireEvent.keyDown(rename, { key: "End" });
+    await user.keyboard("{End}");
     expect(remove).toHaveFocus();
-    fireEvent.keyDown(remove, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
 
-    fireEvent.keyDown(trigger, { key: "ArrowUp" });
+    await user.keyboard("{ArrowUp}");
     const last = screen.getByRole("menuitem", { name: "Remove…" });
     expect(last).toHaveFocus();
-    fireEvent.keyDown(last, { key: "Tab" });
+    await user.tab();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("closes after a choice or a pointer press outside", () => {
+  it("closes after a choice or a pointer press outside", async () => {
+    const user = userEvent.setup();
     const { trigger, select } = example();
-    fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
     expect(select).toHaveBeenCalledOnce();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
 
-    fireEvent.click(trigger);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Outside" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });

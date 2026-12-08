@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ManagementStatus, NamedWorkspace } from "../api";
@@ -243,25 +243,25 @@ describe("Workspace keys", () => {
     render(<DesktopMap status={status} rows={rows} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={onSelect} onCreate={onCreate}
       tiling={{ shortcuts: { direct: { "alt+2": "workspace-switch Design", "alt+shift+1": "workspace-send-and-follow Mail", "alt+0": "balance" } } }} />);
     const trigger = screen.getByRole("button", { name: "Workspace keys" });
-    const open = () => {
-      fireEvent.click(trigger);
+    const open = async () => {
+      await user.click(trigger);
       return within(screen.getByRole("dialog", { name: "Workspace keys" }));
     };
     expect(trigger.closest("header")).toHaveTextContent("Your desktop");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog", { name: "Workspace keys" })).toBeNull();
-    let keys = open();
+    let keys = await open();
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("dialog", { name: "Workspace keys" })).toHaveFocus();
     expect(keys.getByRole("button", { name: "⌥2: switch to Design" })).toHaveTextContent("Design");
     await user.click(keys.getByRole("button", { name: "⌥2: switch to Design" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "workspace", workspace: "Design", index: 1 });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await user.click(open().getByRole("button", { name: "⌥0 evens out window sizes" }));
+    await user.click((await open()).getByRole("button", { name: "⌥0 evens out window sizes" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
-    await user.click(open().getByRole("button", { name: "⌥1: free" }));
+    await user.click((await open()).getByRole("button", { name: "⌥1: free" }));
     expect(onCreate).toHaveBeenLastCalledWith({ digit: "1" });
-    keys = open();
+    keys = await open();
     await user.click(keys.getByRole("radio", { name: "Send and follow" }));
     expect(keys.getByRole("button", { name: "⌥⇧1: send the window to Mail" })).toHaveTextContent("Mail");
     expect(keys.getByText("Option Shift")).toBeInTheDocument();
@@ -269,15 +269,16 @@ describe("Workspace keys", () => {
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "setup", page: "keys" });
   });
 
-  it("dismisses with Escape or an outside click and returns focus after Escape", () => {
+  it("dismisses with Escape or an outside click and returns focus after Escape", async () => {
+    const user = userEvent.setup();
     render(<DesktopMap status={status} rows={rows} tiling={null} platform="macos" selection={{ kind: "desktop" }} barOn paused={false} onSelect={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: "Workspace keys" });
-    fireEvent.click(trigger);
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "Workspace keys" }), { key: "Escape" });
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(trigger);
-    fireEvent.pointerDown(screen.getByRole("heading", { name: "Your desktop" }));
+    await user.click(trigger);
+    await user.click(screen.getByRole("heading", { name: "Your desktop" }));
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -292,20 +293,21 @@ describe("Workspace keys", () => {
 });
 
 describe("the display layout pane", () => {
-  it.each(["layout", "display"] as const)("sets and clears an override from the %s pane", (kind) => {
+  it.each(["layout", "display"] as const)("sets and clears an override from the %s pane", async (kind) => {
+    const user = userEvent.setup();
     const saveTiling = vi.fn();
     const onSelect = vi.fn();
     const { rerender } = render(<MapPane status={status} rows={rows} tiling={{ layout: "tiles" }} macos={false} saveStatus={null} onCreate={vi.fn()}
       selection={{ kind, display: "2" }} onSelect={onSelect} saveTiling={saveTiling} />);
     expect(screen.getByRole("radio", { name: "Global default · Tiles" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Zones" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("radio", { name: /Accordion/ }));
+    await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     const update = saveTiling.mock.calls[0][0] as (settings: object) => object;
     expect(update({ layout: "tiles" })).toEqual({ layout: "tiles", displays: [{ name: "DELL", layout: "accordion" }] });
     rerender(<MapPane status={status} rows={rows} tiling={{ layout: "tiles", displays: [{ name: "DELL", layout: "accordion" }] }} macos={false} saveStatus={null}
       onCreate={vi.fn()} selection={{ kind, display: "2" }} onSelect={onSelect} saveTiling={saveTiling} />);
     expect(screen.getByRole("radio", { name: /Accordion/ })).toBeChecked();
-    fireEvent.click(screen.getByRole("radio", { name: "Global default · Tiles" }));
+    await user.click(screen.getByRole("radio", { name: "Global default · Tiles" }));
     const reset = saveTiling.mock.calls[1][0] as (settings: object) => object;
     expect(reset({ layout: "tiles", displays: [{ name: "DELL", layout: "accordion" }] })).toEqual({ layout: "tiles" });
   });

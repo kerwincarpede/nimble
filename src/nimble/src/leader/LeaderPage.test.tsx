@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,7 +125,7 @@ describe("Hyper shortcuts", () => {
     expectLeader("Hyper Key");
     await user.click(within(map()).getByRole("button", { name: "Hyper + Q, free" }));
     await user.click(screen.getByRole("menuitem", { name: "Open website" }));
-    fireEvent.change(within(inspector()).getByLabelText("Label"), { target: { value: "Search" } });
+    await replaceText(user, within(inspector()).getByLabelText("Label"), "Search");
     expect(latest()).toHaveLength(3);
     expect(latest()[2]).toMatchObject({ name: "Hyper Key", trigger: { mode: "hyper" }, items: [{ key: "q", action: { label: "Search" } }] });
     expect(within(map()).getByRole("button", { name: "Hyper + Q, Website, Search" })).toBeInTheDocument();
@@ -339,13 +340,16 @@ describe("LeaderPage", () => {
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
     expect(screen.getByRole("button", { name: "Add to Tools" })).toBeInTheDocument();
 
-    fireEvent.keyDown(within(inspector()).getByLabelText("Label"), { key: "Backspace" });
+    const label = within(inspector()).getByLabelText("Label");
+    label.focus();
+    await user.keyboard("{Home}{Backspace}");
+    label.blur();
     expect(here()).toHaveTextContent("Tools");
 
-    fireEvent.keyDown(document.body, { key: "Backspace" });
+    await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Main");
     expectLeader("Main");
-    fireEvent.keyDown(document.body, { key: "Backspace" });
+    await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Main");
 
     await user.click(within(tree()).getByRole("button", { name: "Terminal" }));
@@ -366,21 +370,23 @@ describe("LeaderPage", () => {
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
 
-  it("opens on a focused item, says when a menu is empty and goes up with ⌫", () => {
+  it("opens on a focused item, says when a menu is empty and goes up with ⌫", async () => {
+    const user = userEvent.setup();
     show({ focus: { leaderId: "main", keys: ["m", "e", "x"] } });
     expect(here()).toHaveTextContent("Empty");
     expect(within(inspector()).getByText("Pick a key")).toBeInTheDocument();
     expect(within(inspector()).getByText("This menu is empty.")).toBeInTheDocument();
-    fireEvent.keyDown(document.body, { key: "Backspace" });
+    await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Tools");
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Empty");
   });
 
-  it("opens on a leader's item from a focus", () => {
+  it("opens on a leader's item from a focus", async () => {
+    const user = userEvent.setup();
     show({ focus: { leaderId: "main", keys: ["m", "t"] } });
     expect(here()).toHaveTextContent("Tools");
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Terminal");
-    fireEvent.keyDown(document.body, { key: "Backspace" });
+    await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Main");
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
@@ -402,14 +408,17 @@ describe("LeaderPage", () => {
     await user.click(within(crumbs()).getByRole("button", { name: "Main" }));
 
     const grip = within(tree()).getByRole("button", { name: "Move Slack. Use the arrow keys." });
-    fireEvent.keyDown(grip, { key: "ArrowUp" });
+    grip.focus();
+    await user.keyboard("{ArrowUp}");
     expect(latest()).toEqual([]);
     await user.click(within(tree()).getByRole("button", { name: "Slack" }));
-    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    grip.focus();
+    await user.keyboard("{ArrowDown}");
     expect(latest()[0].items.map((item) => item.key)).toEqual(["m", "a", "d"]);
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Slack");
 
-    fireEvent.keyDown(within(tree()).getByRole("button", { name: "Move Launch Desk. Use the arrow keys." }), { key: "ArrowUp" });
+    within(tree()).getByRole("button", { name: "Move Launch Desk. Use the arrow keys." }).focus();
+    await user.keyboard("{ArrowUp}");
     expect(latest()[0].items.map((item) => item.key)).toEqual(["m", "d", "a"]);
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Slack");
 
@@ -420,27 +429,30 @@ describe("LeaderPage", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("adds items from the Add menu at the top and inside a menu", () => {
+  it("adds items from the Add menu at the top and inside a menu", async () => {
+    const user = userEvent.setup();
     const { latest } = show();
     const add = () => screen.getByRole("button", { name: /^Add( to .*)?$/ });
-    fireEvent.click(add());
+    await user.click(add());
     expect(add()).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(screen.getByRole("menuitem", { name: /^Action/ }), { key: "Escape" });
+    await user.tab();
+    expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menuitem", { name: /^Action/ })).not.toBeInTheDocument();
 
-    fireEvent.click(add());
+    await user.click(add());
     fireEvent.mouseDown(screen.getByRole("menuitem", { name: /^Menu/ }));
     expect(screen.getByRole("menuitem", { name: /^Menu/ })).toBeInTheDocument();
-    fireEvent.mouseDown(document.body);
+    await user.click(document.body);
     expect(screen.queryByRole("menuitem", { name: /^Menu/ })).not.toBeInTheDocument();
 
-    fireEvent.click(add());
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Menu/ }));
+    await user.click(add());
+    await user.click(screen.getByRole("menuitem", { name: /^Menu/ }));
     expect(latest()[0].items[3]).toEqual({ type: "submenu", key: "b", autoLabel: true, label: "New menu", items: [] });
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("New menu");
 
-    fireEvent.click(screen.getByRole("button", { name: "Add to New menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Bench/ }));
+    await user.click(screen.getByRole("button", { name: "Add to New menu" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Bench/ }));
     expect(latest()[0].items[3]).toMatchObject({ key: "b", items: [{ type: "workspace", key: "a", profileId: "", mode: "activate" }] });
     expect(here()).toHaveTextContent("New menu");
     expect(within(inspector()).getByLabelText("Bench")).toHaveValue("");
@@ -462,11 +474,11 @@ describe("LeaderPage", () => {
     const { latest } = show();
     await user.click(within(tree()).getByRole("button", { name: "Slack" }));
     await user.click(within(inspector()).getByRole("button", { name: /^Key a/ }));
-    fireEvent.keyDown(within(inspector()).getByRole("button", { name: /^Listening/ }), { key: "z" });
+    await user.keyboard("z");
     expect(latest()[0].items[0]).toMatchObject({ key: "z", action: { label: "Slack" } });
     expect(within(inspector()).getByRole("button", { name: /^Key z/ })).toBeInTheDocument();
 
-    fireEvent.change(within(inspector()).getByLabelText("Label"), { target: { value: "Chat" } });
+    await replaceText(user, within(inspector()).getByLabelText("Label"), "Chat");
     expect(latest()[0].items[0]).toMatchObject({ key: "z", action: { label: "Chat" } });
 
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
@@ -491,8 +503,8 @@ describe("LeaderPage", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Add leader" }));
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Work" } });
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "  Daily tools and docs  " } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Work");
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "  Daily tools and docs  ");
     await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
     expect(await screen.findByText("Added Work.")).toBeInTheDocument();
     expect(latest()[2]).toMatchObject({ name: "Work", description: "Daily tools and docs" });
@@ -502,7 +514,7 @@ describe("LeaderPage", () => {
     expect(workRow).toHaveTextContent("—");
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "Primary apps" } });
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "Primary apps");
     await user.click(screen.getByRole("button", { name: "Reload from disk" }));
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(latest()[0]).toMatchObject({ name: "Main", description: "Primary apps" });
@@ -513,13 +525,13 @@ describe("LeaderPage", () => {
     expect(within(mainRow).getByLabelText("Another leader uses the same key")).toBeInTheDocument();
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "Unsaved note" } });
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "Unsaved note");
     await user.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     expect(rowOf("Main")).toHaveTextContent("Primary apps");
     expect(rowOf("Main")).not.toHaveTextContent("Unsaved note");
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "   " } });
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "   ");
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(latest()[0].description).toBeUndefined();
     expect(rowOf("Main")).not.toHaveTextContent("Primary apps");
@@ -544,9 +556,9 @@ describe("LeaderPage", () => {
     expect(edits).not.toHaveBeenCalled();
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "Changed" } });
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "Changed");
     expect(within(dialog()).getByRole("button", { name: "Try it" })).toBeDisabled();
-    fireEvent.change(within(dialog()).getByLabelText("Description"), { target: { value: "Daily apps" } });
+    await replaceText(user, within(dialog()).getByLabelText("Description"), "Daily apps");
     expect(within(dialog()).getByRole("button", { name: "Try it" })).toBeEnabled();
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(edits).not.toHaveBeenCalled();
@@ -561,7 +573,7 @@ describe("LeaderPage", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Try it" }));
     await waitFor(() => expect(calls).toContainEqual({ cmd: "leader_request", payload: { request: { kind: "open", leaderId: "main" } } }));
 
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Apps" } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Apps");
     expect(latest()).toEqual([]);
     expect(within(dialog()).getByRole("button", { name: "Try it" })).toBeDisabled();
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
@@ -583,10 +595,10 @@ describe("LeaderPage", () => {
     const { latest } = show();
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Code" }));
     expect(within(dialog()).getByLabelText("Leader name")).toHaveValue("Code");
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: " " } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), " ");
     expect(within(dialog()).getByText("Name this leader.")).toBeInTheDocument();
     expect(within(dialog()).getByRole("button", { name: "Done" })).toBeDisabled();
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Editor" } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Editor");
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(latest().map((leader) => leader.name)).toEqual(["Main", "Editor"]);
     expectLeader("Main");
@@ -598,13 +610,13 @@ describe("LeaderPage", () => {
     const editCode = within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Code" });
     editCode.focus();
     await user.click(editCode);
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Changed" } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Changed");
     await user.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(editCode).toHaveFocus();
 
     await user.click(editCode);
-    fireEvent.keyDown(within(dialog()).getByLabelText("Leader name"), { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add leader" }));
     expect(within(dialog()).queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
@@ -652,7 +664,7 @@ describe("LeaderPage", () => {
     const added: MenuItem = { ...term, key: "z" };
     const { latest } = show({ outside: { leaders: [{ ...main, items: [...main.items, added] }, code] } });
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Apps" } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Apps");
     await user.click(screen.getByRole("button", { name: "Reload from disk" }));
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(latest()[0]).toMatchObject({ name: "Apps", trigger: main.trigger });
@@ -663,7 +675,7 @@ describe("LeaderPage", () => {
     const user = userEvent.setup();
     const { edits } = show({ outside: { leaders: [code] } });
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.change(within(dialog()).getByLabelText("Leader name"), { target: { value: "Apps" } });
+    await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Apps");
     await user.click(screen.getByRole("button", { name: "Reload from disk" }));
     await user.click(within(dialog()).getByRole("button", { name: "Done" }));
     expect(await screen.findByText("Main was removed outside Nimble, so your changes to it weren't kept.")).toBeInTheDocument();
@@ -687,7 +699,7 @@ describe("LeaderPage", () => {
     show({ focus: { leaderId: "main", keys: ["m", "t"] } });
     expect(here()).toHaveTextContent("Tools");
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
-    fireEvent.keyDown(within(dialog()).getByRole("button", { name: "Cancel" }), { key: "Backspace" });
+    await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Tools");
   });
 
@@ -718,11 +730,12 @@ it.each([
   expect(within(row).getByTitle(reason)).toHaveClass("off");
 });
 
-it.each(["windows", "linux"] as const)("shows Hyper configuration on %s when the native backend supports it", (platform) => {
+it.each(["windows", "linux"] as const)("shows Hyper configuration on %s when the native backend supports it", async (platform) => {
+  const user = userEvent.setup();
   show({ host: { platform, wayland: false }, leaderStatus: {
     ...status, hyper: { supported: true, enabled: false, active: false, error: null },
   } });
-  fireEvent.click(screen.getByRole("button", { name: "Configure Hyper key" }));
+  await user.click(screen.getByRole("button", { name: "Configure Hyper key" }));
   expect(within(screen.getByRole("dialog", { name: "Configure Hyper key" })).getByRole("option", {
     name: platform === "windows" ? "Right Win" : "Right Super",
   })).toBeInTheDocument();
@@ -803,13 +816,16 @@ it("resizes the panels independently, defaults inspector to centred and remember
   expect(right).toHaveAttribute("aria-valuenow", "507");
   expect(localStorage.getItem("nimble.leaderCuts.inspectorWidth")).toBeNull();
 
-  fireEvent.keyDown(left, { key: "ArrowRight" });
-  fireEvent.keyDown(right, { key: "ArrowLeft" });
+  left.focus();
+  await user.keyboard("{ArrowRight}");
+  right.focus();
+  await user.keyboard("{ArrowLeft}");
   expect(left).toHaveAttribute("aria-valuenow", "316");
   expect(right).toHaveAttribute("aria-valuenow", "523");
   expect(localStorage.getItem("nimble.leaderCuts.inspectorWidth")).toBe("523");
   expect(localStorage.getItem("nimble.leaderCuts.inspectorWidthCustom")).toBe("true");
-  fireEvent.keyDown(left, { key: "Home" });
+  left.focus();
+  await user.keyboard("{Home}");
   expect(left).toHaveAttribute("aria-valuenow", "190");
   await user.dblClick(left);
   await user.dblClick(right);
@@ -819,13 +835,15 @@ it("resizes the panels independently, defaults inspector to centred and remember
   expect(localStorage.getItem("nimble.leaderCuts.inspectorWidthCustom")).toBeNull();
 });
 
-it("gives the keyboard map more of the page with the splitter under it, and remembers it", () => {
+it("gives the keyboard map more of the page with the splitter under it, and remembers it", async () => {
+  const user = userEvent.setup();
   localStorage.clear();
   show();
   const split = screen.getByRole("separator", { name: "Resize keyboard map" });
   const page = split.parentElement;
   expect(page?.style.getPropertyValue("--band")).toBe("0.65");
-  fireEvent.keyDown(split, { key: "ArrowDown", shiftKey: true });
+  split.focus();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
   expect(split).toHaveAttribute("aria-valuenow", "73");
   expect(page?.style.getPropertyValue("--band")).toBe("0.73");
   expect(localStorage.getItem("nimble.leaderCuts.mapHeight")).toBe("0.73");
@@ -899,7 +917,7 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   const user = userEvent.setup();
   const { latest } = show({ host: { platform: "macos", wayland: false } });
   await user.click(within(map()).getByRole("button", { name: /^A, \w+, Slack/ }));
-  fireEvent.keyDown(window, { key: "c", metaKey: true });
+  await user.keyboard("{Meta>}c{/Meta}");
   expect(await screen.findByText("Copied Slack.")).toBeInTheDocument();
   await user.click(within(map()).getByRole("button", { name: "B, free" }));
   await user.click(within(screen.getByRole("menu", { name: "Add on b" })).getByRole("menuitem", { name: "Paste Slack" }));
@@ -912,7 +930,7 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   await user.click(within(screen.getByRole("menu", { name: "Key b" })).getByRole("menuitem", { name: /Cut/ }));
   expect(latest()[0].items.some((item) => item.key === "b")).toBe(false);
   await user.dblClick(within(map()).getByRole("button", { name: /^M, Menu, Tools/ }));
-  fireEvent.keyDown(window, { key: "v", metaKey: true });
+  await user.keyboard("{Meta>}v{/Meta}");
   const inTools = latest()[0].items.find((item) => item.key === "m");
   expect(inTools?.type === "submenu" && inTools.items.map((item) => item.key)).toEqual(["t", "e", "b"]);
 
@@ -935,7 +953,7 @@ it("says so when a paste has no free key left in the menu", async () => {
   const { latest } = show({ host: { platform: "macos", wayland: false }, config: { leaders: [full] } });
   fireEvent.contextMenu(within(map()).getByRole("button", { name: /^A, Launch, Desk a/ }));
   await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Copy/ }));
-  fireEvent.keyDown(window, { key: "v", metaKey: true });
+  await user.keyboard("{Meta>}v{/Meta}");
   expect(await screen.findByText("This menu has no free key. Change a key or add a menu.")).toBeInTheDocument();
   expect(latest()).toEqual([]);
 });
@@ -957,13 +975,16 @@ it("drags a key on the map to move it or swap it with another", () => {
   expect(screen.getByText("Swapped Slack and Launch Desk.")).toBeInTheDocument();
 });
 
-it("puts both splitters back with a double press", () => {
+it("puts both splitters back with a double press", async () => {
+  const user = userEvent.setup();
   localStorage.clear();
   show();
   const left = screen.getByRole("separator", { name: "Resize leaders" });
   const split = screen.getByRole("separator", { name: "Resize keyboard map" });
-  fireEvent.keyDown(left, { key: "End" });
-  fireEvent.keyDown(split, { key: "End" });
+  left.focus();
+  await user.keyboard("{End}");
+  split.focus();
+  await user.keyboard("{End}");
   expect(left).not.toHaveAttribute("aria-valuenow", "300");
   for (const handle of [left, split]) {
     fireEvent.pointerDown(handle, { button: 0, isPrimary: true, clientX: 5, clientY: 5, pointerId: 1 });
@@ -974,7 +995,8 @@ it("puts both splitters back with a double press", () => {
   expect(split).toHaveAttribute("aria-valuenow", "65");
 
   const right = screen.getByRole("separator", { name: "Resize inspector" });
-  fireEvent.keyDown(right, { key: "Home" });
+  right.focus();
+  await user.keyboard("{Home}");
   expect(localStorage.getItem("nimble.leaderCuts.inspectorWidth")).not.toBeNull();
   fireEvent.pointerDown(right, { button: 0, isPrimary: true, clientX: 5, clientY: 5, pointerId: 1 });
   fireEvent.lostPointerCapture(right, { pointerId: 1 });
@@ -994,11 +1016,11 @@ it("edits the Workspace key from the gear on its row", async () => {
   });
   await user.click(await screen.findByRole("button", { name: "Edit Workspace key" }));
   const dialog = within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
-  const choose = (value: string) => fireEvent.change(dialog.getByLabelText("Workspace key"), { target: { value } });
-  choose("Control");
+  const choose = (value: string) => user.selectOptions(dialog.getByLabelText("Workspace key"), value);
+  await choose("Control");
   expect(dialog.getByRole("alert")).toHaveTextContent("Launcher");
   expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
-  choose("disabled");
+  await choose("disabled");
   await user.click(dialog.getByRole("button", { name: "Done" }));
   expect(screen.getByRole("button", { name: /Workspace shortcuts/ })).toHaveTextContent("Off");
 });

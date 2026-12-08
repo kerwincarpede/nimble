@@ -1,6 +1,7 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 
-export function choose(dropdown: HTMLElement, option: string | RegExp) {
-  fireEvent.click(dropdown);
-  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: option }));
+export async function choose(user: UserEvent, dropdown: HTMLElement, option: string | RegExp) {
+  await user.click(dropdown);
+  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: option }));
 }

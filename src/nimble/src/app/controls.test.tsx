@@ -72,7 +72,8 @@ describe("Segmented", () => {
     render(<Segmented label="Count" options={[...options]} value="one" onChange={() => {}} />);
     expect(screen.getByRole("radiogroup", { name: "Count" })).toBeInTheDocument();
   });
-  it("makes each option a tab of its panel, moved between with the arrow keys", () => {
+  it("makes each option a tab of its panel, moved between with the arrow keys", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Segmented label="Parts" role="tablist" id="parts" options={[...options]} value="one" onChange={onChange} />);
     const list = screen.getByRole("tablist", { name: "Parts" });
@@ -82,12 +83,15 @@ describe("Segmented", () => {
     expect(one).toHaveAttribute("aria-controls", "parts-one");
     expect(one).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("tab", { name: "Two" })).toHaveAttribute("tabindex", "-1");
-    fireEvent.keyDown(list, { key: "ArrowRight" });
+    expect(list).toContainElement(one);
+    await user.tab();
+    expect(one).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
     expect(onChange).toHaveBeenLastCalledWith("two");
     expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus();
-    fireEvent.keyDown(list, { key: "ArrowLeft" });
+    await user.keyboard("{ArrowLeft}");
     expect(onChange).toHaveBeenLastCalledWith("two");
-    fireEvent.keyDown(list, { key: "Enter" });
+    await user.keyboard("x");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

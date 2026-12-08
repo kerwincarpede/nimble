@@ -60,7 +60,9 @@ describe("Dialog", () => {
     const open = screen.getByRole("button", { name: "Open" });
     open.focus();
     await user.click(open);
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
+    await user.tab();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open).toHaveFocus();
@@ -87,22 +89,25 @@ describe("Dialog", () => {
     const save = screen.getByRole("button", { name: "Save" });
 
     save.focus();
-    fireEvent.keyDown(save, { key: "Tab" });
+    await user.tab();
     expect(close).toHaveFocus();
 
-    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    await user.tab({ shift: true });
     expect(save).toHaveFocus();
 
-    name.focus();
-    expect(fireEvent.keyDown(name, { key: "Tab" })).toBe(true);
-    expect(fireEvent.keyDown(name, { key: "Tab", shiftKey: true })).toBe(true);
+    await user.tab({ shift: true });
+    expect(name).toHaveFocus();
+    await user.tab();
+    expect(save).toHaveFocus();
+    await user.tab({ shift: true });
     expect(name).toHaveFocus();
 
-    fireEvent.keyDown(name, { key: "a" });
+    await user.keyboard("a");
     expect(name).toHaveFocus();
   });
 
-  it("ignores Tab when nothing inside can take focus, and skips hidden controls", () => {
+  it("ignores Tab when nothing inside can take focus, and skips hidden controls", async () => {
+    const user = userEvent.setup();
     const { rerender } = render(
       <Dialog title="Empty" onClose={() => {}}>
         <p>Nothing here</p>
@@ -123,7 +128,7 @@ describe("Dialog", () => {
     );
     const visible = screen.getByRole("button", { name: "Visible" });
     visible.focus();
-    fireEvent.keyDown(visible, { key: "Tab" });
+    await user.tab();
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
   });
 });

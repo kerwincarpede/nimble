@@ -362,10 +362,10 @@ describe("App", () => {
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("creates a Bench in setup and finds it again in Benches", async () => {
+  it("creates a Bench in setup and reloads it when Nimble reopens", async () => {
     const user = userEvent.setup();
-    backend({ firstRun: true });
-    render(<App />);
+    const calls = backend({ firstRun: true });
+    const { unmount } = render(<App />);
     await ready("Ctrl ,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     await user.click(await screen.findByRole("button", { name: "Continue" }));
@@ -381,15 +381,16 @@ describe("App", () => {
     await user.click(await screen.findByRole("button", { name: "Go to Benches" }));
     expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
 
-    await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
-    expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeVisible();
-    await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+    unmount();
+    const reload = calls.length;
+    render(<App />);
     expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
+    expect(calls.slice(reload)).toContainEqual({ cmd: "workspace_request", payload: { request: { kind: "load" } } });
   });
 
   it("creates a Workspace and finds it again after returning from Benches", async () => {
     const user = userEvent.setup();
-    backend();
+    const calls = backend();
     render(<App />);
     await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
     expect(await screen.findByText("No Workspaces yet")).toBeVisible();
@@ -402,8 +403,10 @@ describe("App", () => {
 
     await user.click(within(sections()).getByRole("button", { name: "Benches" }));
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeVisible();
+    const reload = calls.length;
     await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
     await waitFor(() => expect(workspace()).toBeVisible());
+    expect(calls.slice(reload)).toContainEqual({ cmd: "live_workspace_request", payload: { request: { kind: "load" } } });
     await user.click(workspace());
     expect(await screen.findByRole("button", { name: "Rename Research" })).toBeVisible();
   });

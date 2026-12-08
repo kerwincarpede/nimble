@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Action, Platform } from "../runtime/types";
@@ -59,7 +60,8 @@ describe("AddMenu", () => {
     expect(screen.getByRole("menuitem", { name: /A folder/ })).toHaveTextContent("Opens it in Files");
   });
 
-  it("closes with Escape, a click outside or a second click", () => {
+  it("closes with Escape, a click outside or a second click", async () => {
+    const user = userEvent.setup();
     render(
       <>
         <AddMenu onChoose={() => {}} />
@@ -68,19 +70,19 @@ describe("AddMenu", () => {
     );
     const button = screen.getByRole("button", { name: "Add" });
 
-    fireEvent.click(button);
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await user.click(button);
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    fireEvent.keyDown(button, { key: "Escape" });
+    await user.keyboard("{Escape}");
 
-    fireEvent.click(button);
+    await user.click(button);
     fireEvent.mouseDown(screen.getByRole("menuitem", { name: /An app/ }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByText("Outside"));
+    await user.click(screen.getByText("Outside"));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
-    fireEvent.click(button);
-    fireEvent.click(button);
+    await user.click(button);
+    await user.click(button);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });
@@ -123,7 +125,7 @@ describe("Adder", () => {
       expect.objectContaining({ label: "nimble", targets: expect.objectContaining({ macos: { type: "folder", path: "/Users/me/Code/nimble" } }) }),
     );
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Nimble source " } });
+    await replaceText(user, screen.getByLabelText("Name"), " Nimble source ");
     await user.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Nimble source" }));
   });
@@ -135,10 +137,10 @@ describe("Adder", () => {
     expect(screen.getByText("It opens in File Explorer.")).toBeInTheDocument();
     const folder = screen.getByLabelText("Folder");
     expect(folder).toHaveAttribute("placeholder", "C:\\Users\\you\\Projects");
-    fireEvent.change(folder, { target: { value: "C:\\Users\\me\\Projects\\" } });
+    await replaceText(user, folder, "C:\\Users\\me\\Projects\\");
     await user.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Projects", targets: expect.objectContaining({ windows: { type: "folder", path: "C:\\Users\\me\\Projects\\" } }) }));
-    fireEvent.change(folder, { target: { value: "/" } });
+    await replaceText(user, folder, "/");
     await user.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "/" }));
   });
@@ -172,11 +174,11 @@ describe("Adder", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a full address, such as https://example.com");
     expect(onAdd).not.toHaveBeenCalled();
 
-    fireEvent.change(address, { target: { value: "linear.app" } });
+    await replaceText(user, address, "linear.app");
     expect(address).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a full address, such as https://example.com");
 
-    fireEvent.change(address, { target: { value: " https://linear.app/acme " } });
+    await replaceText(user, address, " https://linear.app/acme ");
     expect(address).toHaveAttribute("aria-invalid", "false");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add website" }));
@@ -184,7 +186,7 @@ describe("Adder", () => {
       expect.objectContaining({ label: "linear.app", targets: expect.objectContaining({ macos: { type: "url", url: "https://linear.app/acme" } }) }),
     );
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Linear" } });
+    await replaceText(user, screen.getByLabelText("Name"), "Linear");
     await user.click(screen.getByRole("button", { name: "Add website" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Linear" }));
 
@@ -196,7 +198,7 @@ describe("Adder", () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();
     render(<Adder kind="url" taken={[]} onAdd={onAdd} onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "mailto:me@example.com" } });
+    await replaceText(user, screen.getByLabelText("Address"), "mailto:me@example.com");
     await user.click(screen.getByRole("button", { name: "Add website" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "mailto:me@example.com" }));
   });
@@ -208,7 +210,7 @@ describe("Adder", () => {
       throw new TypeError("Invalid URL");
     });
     render(<Adder kind="url" taken={[]} onAdd={onAdd} onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "raycast://extensions/x" } });
+    await replaceText(user, screen.getByLabelText("Address"), "raycast://extensions/x");
     await user.click(screen.getByRole("button", { name: "Add website" }));
     parse.mockRestore();
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "raycast://extensions/x" }));
@@ -225,8 +227,8 @@ describe("Adder", () => {
     await user.click(screen.getByRole("button", { name: "Add command" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a command to run.");
 
-    fireEvent.change(screen.getByLabelText("Run in folder (optional)"), { target: { value: "~/app" } });
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "docker compose up --build --remove-orphans now\nnpm start" } });
+    await replaceText(user, screen.getByLabelText("Run in folder (optional)"), "~/app");
+    await replaceText(user, screen.getByLabelText("Command"), "docker compose up --build --remove-orphans now\nnpm start");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add command" }));
     const added = onAdd.mock.lastCall?.[0];
@@ -236,8 +238,8 @@ describe("Adder", () => {
       command: expect.objectContaining({ mode: "shell", script: "docker compose up --build --remove-orphans now\nnpm start", cwd: "~/app" }),
     });
 
-    fireEvent.change(screen.getByLabelText("Run in folder (optional)"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Start services" } });
+    await replaceText(user, screen.getByLabelText("Run in folder (optional)"), "");
+    await replaceText(user, screen.getByLabelText("Name"), "Start services");
     await user.click(screen.getByRole("button", { name: "Add command" }));
     expect(onAdd.mock.lastCall?.[0]).toEqual(expect.objectContaining({ label: "Start services", targets: expect.objectContaining({ linux: expect.objectContaining({ command: expect.objectContaining({ cwd: null }) }) }) }));
     await act(async () => {});
