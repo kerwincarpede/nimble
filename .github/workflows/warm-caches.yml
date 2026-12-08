@@ -7,8 +7,6 @@ name: Warm caches
 on:
   push:
     branches: [main]
-  # TEMPORARY: measures warm caches on this pull request.
-  pull_request:
 
 concurrency:
   group: warm-caches-${{ github.ref }}
