@@ -190,18 +190,35 @@ struct State {
 }
 
 #[cfg(unix)]
+fn arrangement(displays: &Value) -> Value {
+    let mut displays = displays.clone();
+    for display in displays.as_array_mut().into_iter().flatten() {
+        if let Some(details) = display.as_object_mut() {
+            details.remove("workArea");
+            details.remove("systemBottomInset");
+        }
+    }
+    displays
+}
+
+#[cfg(unix)]
 impl State {
     fn screens(&self) -> &[Screen] {
         &self.screens
     }
 
     fn set_observation(&mut self, next: Observation) -> bool {
-        let new_topology = next.displays != self.observation.displays;
-        if new_topology {
+        let changed = next.displays != self.observation.displays;
+        if changed {
             self.screens = crate::tiling::screens(&next.displays);
+            if arrangement(&next.displays) == arrangement(&self.observation.displays) {
+                self.isolation.retry_hiding();
+            } else {
+                self.isolation.reset_gate();
+            }
         }
         self.observation = next;
-        new_topology
+        changed
     }
 
     #[cfg(all(test, target_os = "macos"))]
@@ -1076,7 +1093,7 @@ impl Manager {
         self.update(|state| {
             let before_desk = state.desks.focus().0.to_owned();
             let mut changed = next != state.observation;
-            let new_topology = state.set_observation(next);
+            let displays_changed = state.set_observation(next);
             state.observed_topology = observed_topology;
             if (run_isolation || state.ownership() != "manager")
                 && let Some(tiling) = tiling_update
@@ -1105,8 +1122,7 @@ impl Manager {
                     state.desk_error = Some(error);
                 }
             }
-            if new_topology {
-                state.isolation.reset_gate();
+            if displays_changed {
                 state.desks.reconcile_selection(&screens);
             }
             let after_desk = state.desks.focus().0.to_owned();
@@ -5371,6 +5387,81 @@ mod tests {
             .find(|w| w.id == id)
             .unwrap()
             .frame
+    }
+
+    #[test]
+    fn hidden_windows_stay_hidden_when_only_the_usable_area_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            windows: vec![
+                observed_win(1, "com.mitchellh.ghostty", "Ghostty", 10, 40, 300, 300),
+                observed_win(2, "com.jetbrains.rider", "Rider", 180, 110, 420, 300),
+                observed_win(3, "com.example.Notes", "Notes", 30, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(3),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs.clone(), dir.path().join("recovery"));
+        let mut config = rider_config(true);
+        let settings = || Ok(rider_config(true));
+        manager.tile(&mut config, settings);
+        let floating = frame_in(&desktop, 2);
+        manager
+            .desk_command("desk-send-and-follow", Some("2"), false)
+            .unwrap();
+        manager.tile(&mut config, settings);
+        let hidden = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
+        assert!(hidden.iter().all(|frame| frame.x >= 999), "{hidden:?}");
+        assert_eq!(frame_in(&desktop, 3).height, 760);
+
+        desktop.lock().unwrap().written.clear();
+        for height in [700, 720] {
+            let mut displays = isolated_displays();
+            displays[0]["workArea"]["height"] = json!(height);
+            displays[0]["systemBottomInset"] = json!(780 - height);
+            obs.lock().unwrap().displays = displays;
+            manager.refresh();
+            manager.tile(&mut config, settings);
+            manager.tile(&mut config, settings);
+            assert_eq!(frame_in(&desktop, 3).height, height);
+        }
+        let moved: Vec<_> = desktop
+            .lock()
+            .unwrap()
+            .written
+            .iter()
+            .map(|m| m.id)
+            .collect();
+        assert!(moved.iter().all(|id| *id == 3), "{moved:?}");
+        assert_eq!([frame_in(&desktop, 1), frame_in(&desktop, 2)], hidden);
+
+        manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
+        manager.tile(&mut config, settings);
+        assert_eq!(frame_in(&desktop, 1).height, 720);
+        assert_eq!(frame_in(&desktop, 2), floating);
+        assert!(frame_in(&desktop, 3).x >= 999);
+
+        let mut displays = obs.lock().unwrap().displays.clone();
+        displays[1]["workArea"]["y"] = json!(120);
+        obs.lock().unwrap().displays = displays;
+        desktop.lock().unwrap().topology[1].1.y = 100;
+        manager.refresh();
+        assert!(frame_in(&desktop, 3).x < 999);
     }
 
     #[test]
