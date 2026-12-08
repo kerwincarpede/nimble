@@ -1,0 +1,41 @@
+---
+title: App rules and events
+description: Choose which apps tile or float and run actions when a Workspace changes.
+---
+
+Give a calculator room to float, keep a dictation overlay close, or open your notes when you switch to a Workspace.
+
+## App rules
+
+Open **Workspaces → Behaviour → App rules** and choose **Add rule**. Pick an app or enter an identifier manually. Edit a rule to add more IDs, for example when an app has a helper process with its own ID.
+
+| Rule | What happens |
+| --- | --- |
+| **Use Workspace layout** | The default on macOS. The app's windows follow the Workspace layout. |
+| **Float on its Workspace** | On macOS, windows stay where you put them, above the tiles, and hide and return with their Workspace. |
+| **Exclude from management** | Skip automatic placement. A Bench can still open the app, while its saved positions are skipped. |
+
+Bench placement exclusions apply on Windows and X11 too. Nimble matches rules for the current platform. Identifiers include bundle IDs or app names on macOS, executable names or app IDs on Windows, and desktop IDs or window classes on Linux.
+
+If a window is hidden when you exclude it, Nimble tries to bring it back first. If the rule shows **Not released yet**, use **Try again** or **Bring all windows back**.
+
+On macOS, set an **Overlay app** in **App rules** if you want its window to follow focus between Workspaces and displays without taking keyboard focus.
+
+## Events on macOS
+
+Under **Workspaces → Behaviour → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
+
+Event commands run one at a time with `sh -c` and stop after 60 seconds. They run while Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. The variable buttons insert names you can use in the command:
+
+| Variable | Value |
+| --- | --- |
+| `NIMBLE_FOCUSED_WORKSPACE` | The current Workspace |
+| `NIMBLE_PREVIOUS_WORKSPACE` | The previous Workspace |
+| `NIMBLE_FOCUSED_APP` | The focused app's name |
+| `NIMBLE_FOCUSED_BUNDLE_ID` | The focused app's bundle ID |
+
+## Actions for one Workspace
+
+Select a Workspace and choose **Add action** under **When you switch to** or **When you leave**. On macOS each list can run commands, switch to a Bench, open apps or open URLs. Drag to reorder the actions. Check the result beside an action after switching.
+
+See what your commands and URLs can contact in [Privacy](/nimble/privacy/).

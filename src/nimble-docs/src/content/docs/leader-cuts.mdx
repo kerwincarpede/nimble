@@ -5,7 +5,7 @@ description: Open apps, folders, websites, commands and Benches with a leader ke
 
 import Shot from '../../components/Shot.astro';
 
-<p class="lead">Tap one key to open your menu, then press another to go. The app you're in keeps focus while you choose.</p>
+<p class="lead">Open your menu with a leader key, then press a key to go. Give your favourite apps the keys you can reach before your coffee.</p>
 
 <Shot name="leader-cuts" alt="The Leader Cuts page, with a keyboard map above the Main menu" />
 
@@ -14,23 +14,29 @@ import Shot from '../../components/Shot.astro';
 1. Open **Leader Cuts** and choose a dashed key on the keyboard map.
 2. Choose what it opens: an app, folder, website, command, Bench or another menu.
 
-Drag a key to move it. Right-click it to copy, paste or delete it.
+Give the cut a label and choose what it **Does**. For a Bench, choose whether to launch, switch or rearrange, or add an action that returns to the previous Bench or reapplies the current one. A menu can hold more cuts, so you can group them by project or by task.
+
+Drag a key to move it. Right-click it to copy, cut, paste or delete it. Changes normally save as you make them. If you turn off **Save changes automatically**, save your edits to activate them.
 
 ## Choose how a leader opens
 
-Open a leader with a tap, a hold, a shortcut or your [Hyper key](/nimble/hyper-key/). A hold can be 100 to 1,000 milliseconds.
+Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**. A hold can be 100 to 1,000 milliseconds. The [Hyper key](/nimble/hyper-key/) has its own shortcuts.
 
 | Computer | Keys you can tap or hold |
 | --- | --- |
 | Mac | `Tab`, `Space`, `F1` to `F19`, and the right `⌘`, `⌥` and `⌃` keys |
-| Windows, Linux (X11) | `Tab`, `Space`, `F1` to `F24`, the right modifier keys, `Menu`, `Insert`, `Pause` and `Scroll Lock` |
+| Windows, Linux (X11) | `Tab`, `Space`, `F1` to `F24`, right `Win` or `Super`, right `Alt`, right `Ctrl`, `Menu`, `Insert`, `Pause` and `Scroll Lock` |
 | Linux (Wayland) | Use a shortcut. Your desktop asks you to approve it. |
 
-Choose **Add leader** for another key with its own menu.
+Choose **Add leader** for another key with its own menu. If a trigger shows a warning, select it to see whether it clashes with another key or needs permission. Use **Key hints in this menu** to show choices **Always**, **After a pause**, or **Never**. With delayed hints, you can press a familiar cut before the menu appears.
+
+### Wayland shortcuts
+
+Choose **Shortcut** and approve the registration in your desktop's prompt. Check **Settings → Permissions** for the portal status. If your desktop has no working shortcuts portal, bind a desktop shortcut that runs `nimble --leader` to open the first leader's menu.
 
 ## Open or hide an app
 
-A cut brings an app's window forward. If the app has no open window, the cut opens it.
+On macOS, Windows and X11, an app cut can bring an open window forward. If the app has no open window, the cut opens it. On Wayland, app cuts launch apps through the desktop.
 
 - **macOS:** while Nimble manages windows, the cut switches to the window's Workspace first.
 - **Windows and X11:** the cut brings forward the window you used last, switching virtual desktop if needed. Cuts with a folder open the app too, as do cuts with arguments on Windows.

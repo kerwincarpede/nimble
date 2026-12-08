@@ -12,7 +12,7 @@ import Shot from '../../components/Shot.astro';
 
 ## Turn it on
 
-Select the bar on the **Workspaces** map and turn on **Show Workspace bar**. To hide the macOS menu bar behind it, follow the steps under **Hide the macOS menu bar**.
+Select the bar on the **Workspaces** map and turn on **Workspace bar**. To make room for it, choose **Edit look…** and find **Hide the macOS menu bar**. In macOS System Settings, set **Automatically hide and show the menu bar** to **Always**.
 
 ## What it shows
 
@@ -20,18 +20,30 @@ Click a reading to open it.
 
 | Reading | What's inside |
 | --- | --- |
+| **Workspaces** | Switch Workspaces, or open the overview when more are available |
+| **Front app** | The name of the focused app |
 | **CPU** | Every core, and the apps keeping them busy |
 | **Memory** | What's using it, and how much is left |
 | **Battery** | Time left, the last 12 hours and battery health |
-| **Volume** | The volume, and where sound plays |
+| **Volume** | Change the volume, mute or choose an output device, where supported |
 | **Clock** | The date, week numbers and a calendar |
 | **AI usage** | What you have left on Claude, Codex, Copilot and Antigravity |
 
-Click the current Workspace to choose its [layout](/nimble/layouts/).
+Click the current Workspace to choose its [layout](/nimble/layouts/). Use the **Move to the Workspace bar** shortcut to reach the bar with your keyboard, then use the arrow keys. The suggested **Keep the display awake** shortcut is `⌥ C`. The battery panel shows when the display is being kept awake.
+
+## Choose what belongs on each display
+
+Select a bar on the map. Under **Bar layout**, try **Capsules**, **Centre wing**, **Full bar**, **Left rail** or **Right rail**. Open **Readings on** that display to show, hide or reorder widgets. Put the clock where you'll actually see it.
+
+Under **Look**, use **Duplicate it** to copy a built-in look. Open **Edit look…** to adjust the preset, including its glass or black theme, text and spacing. You can rename or delete your own presets.
+
+During a Bench run, the notch can show its progress. It shows the current item and the result. If something needs attention, **Details** opens the Bench.
 
 ## AI usage
 
-It's off until you turn it on and add a provider. Nimble uses the sign-in you already have on this Mac, and checks only while the reading is visible. See [Privacy](/nimble/privacy/) for what it contacts.
+In **Edit look…**, enable **AI usage** in the readings on a display. Under **AI usage**, choose **Add** for the providers you use. Nimble uses your existing sign-in from Claude Code, Codex CLI, GitHub CLI for Copilot, or Antigravity CLI.
+
+Choose **By provider** to see one reading per provider, or **Lowest balance** for one ring across them. Set a **Check interval** from 1 to 30 minutes. Open the panel to see individual limits, reset times where available and warnings when your current pace may exhaust a limit early. Use **Refresh** to check on demand. See [Privacy](/nimble/privacy/) for when Nimble checks and what it contacts.
 
 ## Layout changes
 

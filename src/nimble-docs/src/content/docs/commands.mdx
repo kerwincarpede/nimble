@@ -1,0 +1,45 @@
+---
+title: Command line
+description: Control Nimble from a terminal or another shortcut tool.
+---
+
+Nimble accepts commands while the app runs in the background. Use them from a terminal, a script or another shortcut tool.
+
+## Set up the command
+
+- **macOS:** run `/Applications/Nimble.app/Contents/MacOS/nimble install-cli` if Nimble is in Applications.
+- **Linux:** use `nimble` if your package put it on your `PATH`. With an AppImage elsewhere, run it with `install-cli`. On macOS and Linux, the installer command creates a link at `~/.local/bin/nimble`. Include `~/.local/bin` in your `PATH`.
+- **Windows:** run the installed `nimble.exe` with `install-cli` to add its folder to your user `PATH`. Open a new terminal and use `nimble`, which runs the bundled `nimble.com` console command. From a graphical hotkey tool, call `nimble.exe` to avoid a console flash.
+
+Use `nimble uninstall-cli` to undo the registration. If you installed a package that already provides the command, remove it through the package manager.
+
+## Inspect and run Benches
+
+| Command | What it does |
+| --- | --- |
+| `nimble status` or `nimble snapshot` | Print the current manager state as JSON. |
+| `nimble subscribe` | Print one JSON object per line, starting with the current state and continuing as it changes. Stop with `Ctrl+C`. |
+| `nimble bench-switch "Writing"` | Switch to the Bench named Writing. |
+| `nimble bench-back` | Switch to the previous Bench. |
+| `nimble bench-reapply` | Rearrange the current Bench. |
+
+On Linux with Wayland, `nimble --leader` can open your first leader menu from a desktop shortcut. See [Leader Cuts](/nimble/leader-cuts/#wayland-shortcuts).
+
+## Manage windows on macOS
+
+| Command | What it does |
+| --- | --- |
+| `nimble enable`, `nimble disable` | Turn window management on or off. |
+| `nimble pause`, `nimble resume` | Pause or resume management. |
+| `nimble restore` | Restore the original window positions and turn management off. |
+| `nimble bring-all-back` | Turn management off and bring hidden windows back for recovery. |
+| `nimble workspace-switch "Writing"` | Switch to a named Workspace. |
+| `nimble workspace-next`, `nimble workspace-previous` | Step through Workspaces. Add `--no-wrap` to stop at the ends. |
+| `nimble workspace-back` | Return to the previous Workspace. |
+| `nimble workspace-send "Writing"` | Send the focused window there. |
+| `nimble workspace-send-and-follow "Writing"` | Send the window and follow it. |
+| `nimble workspace-move-all-then-switch "Writing"` | Move the current Workspace's windows there and switch. |
+
+Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout` and `choose-layout`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your Mac.
+
+The command talks to the running app locally, through a Unix socket on macOS and Linux or a user-only named pipe on Windows. For recent command results, open [Settings → About](/nimble/settings/#files-updates-and-logs).

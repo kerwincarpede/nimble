@@ -7,7 +7,7 @@ description: What Nimble contacts, and when.
 
 ## Updates
 
-Nimble checks GitHub for updates when it starts and every six hours. **Stable** reads `latest.json` from the latest release. **Edge** lists releases from `api.github.com` first.
+Nimble checks GitHub for updates when it starts and every six hours. **Stable** reads `latest.json` from the latest release. **Edge** lists releases from `api.github.com` first, then reads the newest release's `latest.json`.
 
 ## AI usage
 
@@ -20,8 +20,8 @@ Nimble checks only the providers you add. It does so at the interval you choose 
 | Codex | `chatgpt.com`, and `auth.openai.com` to refresh your sign-in | Codex on your computer |
 | Antigravity | `cloudcode-pa.googleapis.com`, and `oauth2.googleapis.com` to refresh your sign-in | The Antigravity CLI on your computer |
 
-Claude is checked at most every 10 minutes. If a provider asks Nimble to slow down, it waits 10 to 30 minutes. The last readings are saved on your computer.
+Claude is checked at most every 10 minutes. If a provider replies with HTTP 429, Nimble waits 10 to 30 minutes before checking again. The last readings are saved on your computer.
 
 ## Things you set up
 
-Websites, commands and hooks you add can reach the network when they run. That includes a Workspace's **Events**, which run on a Mac when you switch Workspaces.
+Websites, commands and hooks you add can reach the network when they run. That includes a Workspace's enter and leave actions and the commands you set under **Events** on a Mac.
