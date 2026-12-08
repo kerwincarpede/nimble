@@ -1349,7 +1349,7 @@ impl Manager {
             }
         }
         let mut desks = state.desks.clone();
-        if let Err(error) = tiler.sample() {
+        if let Err(error) = tiler.sample_every_app() {
             if topology.is_some() {
                 state.isolation.decline(error.clone());
                 state.isolation_reason = Some(error.clone());
