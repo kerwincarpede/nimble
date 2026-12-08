@@ -22,6 +22,7 @@ use objc2_foundation::{NSNumber, NSString};
 use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
+use crate::tiling::WindowHandle;
 
 use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess};
 
@@ -320,7 +321,8 @@ impl WindowAccess for Desktop {
         &self,
         (element, _, _): &Self::Handle,
     ) -> (super::CapturedAssignment, Option<Rect>) {
-        let (assignment, logical) = crate::manager::capture_bench_window(element);
+        let (assignment, logical) =
+            crate::manager::capture_bench_window(&WindowHandle::new(element.clone()));
         let assignment = match assignment {
             Ok((desk, order)) => super::CapturedAssignment::Managed { desk, order },
             Err(reason) => super::CapturedAssignment::Skipped { reason },
@@ -366,7 +368,8 @@ impl WindowAccess for Desktop {
     }
 
     fn send_to_desk(&self, (element, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
-        crate::manager::send_bench_window(*pid, element.clone(), desk).map_err(explain)
+        crate::manager::send_bench_window(*pid, &WindowHandle::new(element.clone()), desk)
+            .map_err(explain)
     }
 
     fn select_desk(&self, desk: &str) -> Result<(), String> {
@@ -394,9 +397,12 @@ impl WindowAccess for Desktop {
             width: rect.width,
             height: rect.height,
         };
-        crate::manager::place_bench_frame(window.1, window.0.clone(), frame, || {
-            self.place(window, app, rect)
-        })
+        crate::manager::place_bench_frame(
+            window.1,
+            &WindowHandle::new(window.0.clone()),
+            frame,
+            || self.place(window, app, rect),
+        )
         .map_err(explain)
     }
 

@@ -3,9 +3,7 @@ use super::tree::{Container, Mode, Node};
 use super::{DeskView, Engine, Observed, Screen, Tiler, TilingConfig, Tracked, WindowId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(any(target_os = "macos", test))]
 use std::io::Read;
-#[cfg(any(target_os = "macos", test))]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -48,7 +46,6 @@ pub(crate) struct Restart {
 }
 
 impl Restart {
-    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn open(path: PathBuf) -> Self {
         let pending = read(&path);
         Self {
@@ -67,7 +64,6 @@ impl Restart {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 fn read(path: &Path) -> Option<Snapshot> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
@@ -117,8 +113,8 @@ impl Tiler {
                 continue;
             };
             let float_override = engine.float_overrides.get(&id).and_then(|value| {
-                let (bundle, name) = engine.apps.get(&id)?;
-                Some((config.floats(bundle.as_deref(), name), *value))
+                let app = engine.apps.get(&id)?;
+                Some((config.floats_app(app.app()), *value))
             });
             windows.insert(
                 id,
@@ -243,7 +239,7 @@ impl Snapshot {
                 engine.desks.members.insert(window.id, desk.clone());
             }
             if let Some((rule, value)) = saved.float_override
-                && rule == config.floats(window.bundle_id.as_deref(), &window.app_name)
+                && rule == config.floats_app(window.app())
             {
                 engine.float_overrides.insert(window.id, value);
                 if value && saved.zone_float {
@@ -357,6 +353,18 @@ mod tests {
         tree::{Child, Orientation},
     };
 
+    #[test]
+    fn a_stable_layout_file_loads_and_saves_with_the_same_fields() {
+        let stable = include_str!("../../tests/fixtures/stable-v0.44.1/tiling-layout.json");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("tiling-layout.json");
+        std::fs::write(&path, stable).unwrap();
+        let snapshot = read(&path).unwrap();
+        assert_eq!(snapshot.windows.len(), 2);
+        assert_eq!(snapshot.current, "Code");
+        assert_eq!(serde_json::to_string(&snapshot).unwrap(), stable.trim_end());
+    }
+
     struct Session(Vec<(WindowId, u32, u64)>);
 
     impl Desktop for Session {
@@ -365,6 +373,7 @@ mod tests {
                 .0
                 .iter()
                 .map(|(id, _, _)| Observed {
+                    app_ids: Vec::new(),
                     id: *id,
                     bundle_id: Some("app".into()),
                     app_name: "Editor".into(),

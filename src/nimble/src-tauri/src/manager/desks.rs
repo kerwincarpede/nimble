@@ -50,7 +50,6 @@ pub(super) struct Switch {
 
 enum SwitchFocus {
     Current(Option<WindowId>),
-    #[cfg(any(target_os = "macos", test))]
     Prefer(WindowId),
 }
 
@@ -183,7 +182,7 @@ impl Desks {
     ) {
         self.excluded = windows
             .iter()
-            .filter(|w| config.excludes_macos(w.bundle_id.as_deref(), &w.app_name))
+            .filter(|w| config.excludes(w.app()))
             .map(|w| w.id)
             .collect();
     }
@@ -550,7 +549,6 @@ impl Desks {
             })
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub fn switch_to_window(
         &mut self,
         desk: &str,
@@ -598,7 +596,6 @@ impl Desks {
     ) -> Result<Option<Switch>, String> {
         let (focused, preferred) = match focus {
             SwitchFocus::Current(focused) => (focused, None),
-            #[cfg(any(target_os = "macos", test))]
             SwitchFocus::Prefer(id) => (None, Some(id)),
         };
         if no_wrap && !crate::tiling::actions::desk_steps(command) {
@@ -816,6 +813,7 @@ mod tests {
 
     fn window(id: WindowId, name: &str, x: i32) -> Observed {
         Observed {
+            app_ids: Vec::new(),
             id,
             app_name: name.into(),
             bundle_id: None,

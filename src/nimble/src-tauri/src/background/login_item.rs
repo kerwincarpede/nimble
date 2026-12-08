@@ -1,6 +1,6 @@
 use std::{path::Path, process::Command};
 
-pub(super) const ARG: &str = "--nimble-login-item";
+use super::LOGIN_ARG as ARG;
 
 pub(super) fn is_job_process(label: &str) -> bool {
     Command::new("/bin/launchctl")

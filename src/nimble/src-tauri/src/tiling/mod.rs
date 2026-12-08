@@ -1,10 +1,9 @@
 pub mod actions;
 pub mod animation;
+mod backend;
 pub mod dropzone;
-#[cfg(unix)]
 pub(crate) mod isolation;
 pub(crate) mod placement;
-#[cfg(unix)]
 pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
@@ -21,7 +20,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
-pub use rules::{AppRule, PendingExclusionRelease, TilingConfig};
+use crate::runtime::action::AppId;
+
+pub use backend::{Hiding, Support, WindowHandle};
+pub use rules::{AppRef, AppRule, PendingExclusionRelease, TilingConfig};
 use tree::{Container, InnerGaps, Orientation};
 pub use tree::{Rect, WindowId};
 
@@ -44,8 +46,36 @@ pub struct Screen {
 pub struct Observed {
     pub id: WindowId,
     pub bundle_id: Option<String>,
+    pub app_ids: Vec<AppId>,
     pub app_name: String,
     pub frame: Rect,
+}
+
+impl Observed {
+    pub fn app(&self) -> AppRef<'_> {
+        AppRef {
+            bundle_id: self.bundle_id.as_deref(),
+            app_ids: &self.app_ids,
+            name: &self.app_name,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct TrackedApp {
+    bundle_id: Option<String>,
+    app_ids: Vec<AppId>,
+    name: String,
+}
+
+impl TrackedApp {
+    fn app(&self) -> AppRef<'_> {
+        AppRef {
+            bundle_id: self.bundle_id.as_deref(),
+            app_ids: &self.app_ids,
+            name: &self.name,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,8 +161,8 @@ fn resized(frame: Rect, target: Rect) -> bool {
 
 const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 
-#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct LayoutChange {
     pub display: String,
     pub previous: tree::Mode,
@@ -147,7 +177,6 @@ pub struct Engine {
     tree_layouts: BTreeMap<String, tree::Mode>,
     workspace_modes: BTreeMap<String, tree::Mode>,
     zone_placement_changed: bool,
-    #[cfg(any(target_os = "macos", test))]
     layout_change: Option<LayoutChange>,
     active_zones: BTreeMap<String, zones::ZoneLayout>,
     zone_assignments: BTreeMap<String, zones::Assignments>,
@@ -157,7 +186,7 @@ pub struct Engine {
     originals: BTreeMap<WindowId, Rect>,
     floating_frames: BTreeMap<WindowId, Rect>,
     placed: BTreeSet<WindowId>,
-    apps: BTreeMap<WindowId, (Option<String>, String)>,
+    apps: BTreeMap<WindowId, TrackedApp>,
     float_overrides: BTreeMap<WindowId, bool>,
     zone_floats: BTreeSet<WindowId>,
     overlay: String,
@@ -215,7 +244,7 @@ fn join(
 
 impl Engine {
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
-        config.excludes_macos(window.bundle_id.as_deref(), &window.app_name)
+        config.excludes(window.app())
     }
 
     fn is_overlay(&self, window: &Observed, config: &TilingConfig) -> bool {
@@ -232,9 +261,7 @@ impl Engine {
                     .float_overrides
                     .get(&window.id)
                     .copied()
-                    .unwrap_or_else(|| {
-                        config.floats(window.bundle_id.as_deref(), &window.app_name)
-                    }))
+                    .unwrap_or_else(|| config.floats_app(window.app())))
     }
 
     fn is_new(&self, window: &Observed, config: &TilingConfig) -> bool {
@@ -250,7 +277,11 @@ impl Engine {
         self.originals.entry(window.id).or_insert(window.frame);
         self.apps.insert(
             window.id,
-            (window.bundle_id.clone(), window.app_name.clone()),
+            TrackedApp {
+                bundle_id: window.bundle_id.clone(),
+                app_ids: window.app_ids.clone(),
+                name: window.app_name.clone(),
+            },
         );
     }
 
@@ -302,7 +333,6 @@ impl Engine {
             })
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn current_mode(&self, screens: &[Screen], config: &TilingConfig, key: &str) -> tree::Mode {
         self.trees
             .get(key)
@@ -311,7 +341,6 @@ impl Engine {
             .unwrap_or_else(|| self.layout_for(screens, config, key))
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn record_layout_change(
         &mut self,
         screens: &[Screen],
@@ -449,10 +478,8 @@ impl Engine {
                 && (prev.float != config.float || prev.exclude != config.exclude)
             {
                 for window in observed {
-                    if prev.floats(window.bundle_id.as_deref(), &window.app_name)
-                        != config.floats(window.bundle_id.as_deref(), &window.app_name)
-                        || prev.excludes_macos(window.bundle_id.as_deref(), &window.app_name)
-                            != config.excludes_macos(window.bundle_id.as_deref(), &window.app_name)
+                    if prev.floats_app(window.app()) != config.floats_app(window.app())
+                        || prev.excludes(window.app()) != config.excludes(window.app())
                     {
                         self.float_overrides.remove(&window.id);
                         self.zone_floats.remove(&window.id);
@@ -1002,7 +1029,6 @@ impl Engine {
         moves
     }
 
-    #[cfg(any(unix, test))]
     fn tiles(&self) -> Vec<(WindowId, Rect)> {
         self.trees
             .iter()
@@ -1025,7 +1051,6 @@ impl Engine {
         (drop.at.elapsed() < DROP_LIFE).then_some(drop)
     }
 
-    #[cfg(any(test, target_os = "macos"))]
     fn track_drag(&mut self, id: WindowId, frame: Rect) -> bool {
         if self
             .drag_target(id)
@@ -1036,7 +1061,6 @@ impl Engine {
         self.held_move == Some(id)
     }
 
-    #[cfg(any(unix, test))]
     fn drag_at(
         &self,
         id: WindowId,
@@ -1132,7 +1156,6 @@ impl Engine {
         self.drag_at(dragged, frame, (x, y), |_| None)?.hit
     }
 
-    #[cfg(any(unix, test))]
     fn drag_target(&self, id: WindowId) -> Option<Rect> {
         let tracked = self.windows.get(&id)?;
         if self.parked.contains(&id) || self.gliding.contains(&id) {
@@ -1143,7 +1166,6 @@ impl Engine {
             .or_else(|| self.zone_floats.contains(&id).then_some(tracked.last))
     }
 
-    #[cfg(any(unix, test))]
     fn is_drag(&self, id: WindowId, frame: Rect) -> bool {
         self.drag_target(id).is_some_and(|target| {
             (self.zone_floats.contains(&id) && self.held_move == Some(id))
@@ -1180,7 +1202,6 @@ impl Engine {
         moves
     }
 
-    #[cfg(unix)]
     fn moved_between_desks(&mut self, id: WindowId) {
         if let Some(tracked) = self.windows.get_mut(&id) {
             tracked.target = None;
@@ -1268,32 +1289,47 @@ fn unplaced(
         .collect()
 }
 
-#[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct FocusedWindowApp {
     pub window: Option<WindowId>,
     pub name: Option<String>,
     pub bundle_id: Option<String>,
+    pub app_ids: Vec<AppId>,
+}
+
+impl FocusedWindowApp {
+    pub fn app(&self) -> AppRef<'_> {
+        AppRef {
+            bundle_id: self.bundle_id.as_deref(),
+            app_ids: &self.app_ids,
+            name: self.name.as_deref().unwrap_or(""),
+        }
+    }
 }
 
 pub trait Desktop: Send {
-    #[cfg(target_os = "macos")]
-    fn identify(
-        &mut self,
-        _pid: i32,
-        _element: core_foundation::base::CFType,
-    ) -> Result<WindowId, String> {
+    fn support(&self) -> Support {
+        Support::ALL
+    }
+    fn hiding(&self) -> Hiding {
+        Hiding::Park
+    }
+    fn minimised(&self, _: WindowId) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn set_minimised(&mut self, _: WindowId, _: bool) -> Result<(), String> {
+        Err("Minimising windows is unavailable.".into())
+    }
+    fn identify(&mut self, _pid: i32, _window: &WindowHandle) -> Result<WindowId, String> {
         Err("Window identity is unavailable.".into())
     }
-    #[cfg(target_os = "macos")]
-    fn capture_elements(&self) -> Vec<(WindowId, core_foundation::base::CFType)> {
+    fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         Vec::new()
     }
     fn windows(&mut self) -> Result<Vec<Observed>, String>;
     fn focused(&self) -> Result<WindowId, String> {
         Err("No eligible focused window.".into())
     }
-    #[cfg(unix)]
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         None
     }
@@ -1306,14 +1342,12 @@ pub trait Desktop: Send {
     fn window_number(&self, _: WindowId) -> Option<u32> {
         None
     }
-    #[cfg(unix)]
     fn frontmost(&self, _: &[WindowId]) -> Option<WindowId> {
         None
     }
     fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
         Err("Window frame is unavailable.".into())
     }
-    #[cfg(unix)]
     fn drag_frame(&self, id: WindowId) -> Option<Rect> {
         self.live_frame(id).ok()
     }
@@ -1326,33 +1360,26 @@ pub trait Desktop: Send {
     fn close(&self, _: WindowId) -> Result<(), String> {
         Err("Close is unavailable.".into())
     }
-    #[cfg(unix)]
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
         None
     }
 
-    #[cfg(unix)]
     fn set_overlay(&mut self, _: &str) {}
     fn stale(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
-    #[cfg(unix)]
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
         self.windows()
     }
-    #[cfg(unix)]
     fn isolation_topology(&self) -> Result<isolation::Topology, String> {
         Err("Hiding Workspaces is unavailable on this system.".into())
     }
-    #[cfg(unix)]
     fn recovery_topology(&self) -> Result<isolation::Topology, String> {
         self.isolation_topology()
     }
-    #[cfg(unix)]
     fn fresh_isolation_snapshot(&self) -> bool {
         true
     }
-    #[cfg(unix)]
     fn isolation_identity(
         &self,
         _: WindowId,
@@ -1361,7 +1388,6 @@ pub trait Desktop: Send {
             "Window identity is unavailable on this system.".into(),
         ))
     }
-    #[cfg(unix)]
     fn resolve_isolation(
         &mut self,
         _: &isolation::Identity,
@@ -1370,7 +1396,6 @@ pub trait Desktop: Send {
             "Workspace recovery is unavailable on this system.".into(),
         ))
     }
-    #[cfg(any(target_os = "macos", all(unix, test)))]
     fn isolation_window_visible(&self, _: &isolation::Identity, _: &isolation::Topology) -> bool {
         false
     }
@@ -1399,6 +1424,9 @@ struct Unsupported;
 
 #[cfg(not(target_os = "macos"))]
 impl Desktop for Unsupported {
+    fn support(&self) -> Support {
+        Support::NONE
+    }
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
         Err("Tiling is unsupported in this session.".into())
     }
@@ -1416,6 +1444,14 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     }
 }
 
+pub fn system_support() -> Support {
+    #[cfg(target_os = "macos")]
+    let support = Support::ALL;
+    #[cfg(not(target_os = "macos"))]
+    let support = Unsupported.support();
+    support.on(cfg!(target_os = "macos"))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Tick { active: bool },
@@ -1423,7 +1459,6 @@ pub enum Command {
 }
 
 pub struct Tiler {
-    #[cfg(unix)]
     pub(crate) restart: restart::Restart,
     engine: Engine,
     desktop: Box<dyn Desktop>,
@@ -1436,7 +1471,6 @@ pub struct Tiler {
 impl Tiler {
     pub fn new(desktop: Box<dyn Desktop>) -> Self {
         Self {
-            #[cfg(unix)]
             restart: restart::Restart::default(),
             engine: Engine::default(),
             desktop,
@@ -1447,7 +1481,6 @@ impl Tiler {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) fn workspace_mode(
         &self,
         screens: &[Screen],
@@ -1457,7 +1490,7 @@ impl Tiler {
         self.engine.current_mode(screens, config, key)
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn workspace_zone_name(
         &self,
         screens: &[Screen],
@@ -1467,22 +1500,20 @@ impl Tiler {
         self.engine.zone_layout_for(screens, config, key).name
     }
 
-    #[cfg(unix)]
     pub(crate) fn take_zone_placement_changed(&mut self) -> bool {
         std::mem::take(&mut self.engine.zone_placement_changed)
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn take_layout_change(&mut self) -> Option<LayoutChange> {
         self.engine.layout_change.take()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn has_workspace_mode(&self, key: &str) -> bool {
         self.engine.workspace_modes.contains_key(key)
     }
 
-    #[cfg(any(target_os = "macos", all(unix, test)))]
     pub(crate) fn cycle_workspace_mode(
         &mut self,
         screens: &[Screen],
@@ -1504,15 +1535,16 @@ impl Tiler {
         self.change_workspace_mode(screens, config, &key, Some(next))
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
         self.engine.floating_frames.contains_key(&id)
-            || self.observed.iter().any(|window| {
-                window.id == id && config.floats(window.bundle_id.as_deref(), &window.app_name)
-            })
+            || self
+                .observed
+                .iter()
+                .any(|window| window.id == id && config.floats_app(window.app()))
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn set_workspace_mode(&mut self, key: &str, mode: tree::Mode) -> Result<(), String> {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
@@ -1524,7 +1556,7 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(any(target_os = "macos", all(unix, test)))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn change_workspace_mode(
         &mut self,
         screens: &[Screen],
@@ -1596,28 +1628,22 @@ impl Tiler {
         frames
             .into_iter()
             .filter_map(|(id, frame)| {
-                let app = &engine.apps.get(&id)?.1;
+                let app = &engine.apps.get(&id)?.name;
                 let frame = if fullscreen == Some(&id) { area } else { frame };
                 crate::bar::overview::Tile::new(id, app.clone(), frame, screen.work_area)
             })
             .collect()
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn identify(
-        &mut self,
-        pid: i32,
-        element: core_foundation::base::CFType,
-    ) -> Result<WindowId, String> {
-        self.desktop.identify(pid, element)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
+        self.desktop.identify(pid, window)
     }
 
-    #[cfg(unix)]
     pub(crate) fn desktop(&mut self) -> &mut dyn Desktop {
         &mut *self.desktop
     }
 
-    #[cfg(unix)]
     pub(crate) fn set_parked(&mut self, isolation: &isolation::Isolation) {
         self.engine.parked = isolation.parked_ids();
         self.parked_frames = self
@@ -1633,19 +1659,20 @@ impl Tiler {
             return Ok(windows);
         }
         let stale = self.desktop.stale();
-        #[cfg(unix)]
+        let parks = self.desktop.hiding() == Hiding::Park;
         let topology = self.desktop.isolation_topology().ok();
-        #[cfg(unix)]
         let hidden = |frame| {
             topology
                 .as_ref()
                 .is_some_and(|topology| isolation::hidden(frame, topology))
         };
-        #[cfg(not(unix))]
-        let hidden = |_: Rect| false;
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if !stale.contains(&window.id) && window.frame != *parked && !hidden(window.frame) {
+                if parks
+                    && !stale.contains(&window.id)
+                    && window.frame != *parked
+                    && !hidden(window.frame)
+                {
                     return Err("Could not confirm the parked windows' current frames.".into());
                 }
                 window.frame = *logical;
@@ -1654,12 +1681,10 @@ impl Tiler {
         Ok(windows)
     }
 
-    #[cfg(unix)]
     pub(crate) fn ready_for_isolation(&self) -> bool {
         self.active && self.engine.config.is_some()
     }
 
-    #[cfg(unix)]
     pub(crate) fn isolation_candidates(&self, config: &TilingConfig) -> Vec<Observed> {
         self.observed
             .iter()
@@ -1670,7 +1695,6 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg(unix)]
     pub(crate) fn managed_observed(&self, config: &TilingConfig) -> Vec<Observed> {
         self.observed
             .iter()
@@ -1679,12 +1703,11 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg(unix)]
     pub(crate) fn release_window(&mut self, screens: &[Screen], id: WindowId) {
         self.engine.release_window(screens, id);
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn capture_order(&self) -> Vec<(WindowId, String, usize)> {
         let stale = self.desktop.stale();
         self.engine
@@ -1705,25 +1728,24 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_elements(&self) -> Vec<(WindowId, core_foundation::base::CFType)> {
-        self.desktop.capture_elements()
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
+        self.desktop.window_handles()
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_windows(&self) -> Vec<(core_foundation::base::CFType, String, usize)> {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn capture_windows(&self) -> Vec<(WindowHandle, String, usize)> {
         let order = self.capture_order();
         self.desktop
-            .capture_elements()
+            .window_handles()
             .into_iter()
-            .filter_map(|(id, element)| {
+            .filter_map(|(id, window)| {
                 let (_, desk, index) = order.iter().find(|(candidate, _, _)| *candidate == id)?;
-                Some((element, desk.clone(), *index))
+                Some((window, desk.clone(), *index))
             })
             .collect()
     }
 
-    #[cfg(unix)]
     pub(crate) fn rename_desk(&mut self, old: &str, new: &str) {
         if old == new {
             return;
@@ -1762,14 +1784,13 @@ impl Tiler {
         }
     }
 
-    #[cfg(unix)]
     pub(crate) fn window_apps(&self) -> Vec<(WindowId, String)> {
         let engine = &self.engine;
         let name = |id: WindowId| {
             engine
                 .apps
                 .get(&id)
-                .map(|(_, app)| app.clone())
+                .map(|app| app.name.clone())
                 .or_else(|| {
                     self.observed
                         .iter()
@@ -1799,7 +1820,6 @@ impl Tiler {
         apps
     }
 
-    #[cfg(unix)]
     pub(crate) fn zone_windows(&self, key: &str) -> Option<Vec<(WindowId, &str)>> {
         let tree = self.engine.trees.get(key)?;
         if tree.mode != tree::Mode::Zones {
@@ -1817,7 +1837,6 @@ impl Tiler {
         )
     }
 
-    #[cfg(unix)]
     pub(crate) fn set_desks(&mut self, mut desks: DeskView) {
         for (id, desk) in &self.engine.reassigned {
             desks.members.insert(*id, desk.clone());
@@ -1825,22 +1844,18 @@ impl Tiler {
         self.engine.desks = desks;
     }
 
-    #[cfg(unix)]
     pub(crate) fn take_reassigned(&mut self) -> BTreeMap<WindowId, String> {
         std::mem::take(&mut self.engine.reassigned)
     }
 
-    #[cfg(unix)]
     pub(crate) fn just_tiled(&self, id: WindowId) -> bool {
         self.tiled_now.contains(&id)
     }
 
-    #[cfg(unix)]
     pub(crate) fn tiled(&self) -> usize {
         self.engine.tiled()
     }
 
-    #[cfg(unix)]
     pub(crate) fn retile(
         &mut self,
         screens: &[Screen],
@@ -1865,23 +1880,19 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(unix)]
     pub(crate) fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
         self.desktop.known_ids()
     }
 
-    #[cfg(unix)]
     pub(crate) fn set_overlay(&mut self, overlay: &str) {
         self.engine.overlay = overlay.to_owned();
         self.desktop.set_overlay(overlay);
     }
 
-    #[cfg(unix)]
     pub(crate) fn has_placements(&self) -> bool {
         !self.engine.placed.is_empty()
     }
 
-    #[cfg(unix)]
     pub(crate) fn collect_stranded(
         &mut self,
         screens: &[Screen],
@@ -1891,7 +1902,7 @@ impl Tiler {
             return Err("No display is available for recovery.".into());
         }
         for w in self.desktop.windows()? {
-            if config.excludes_macos(w.bundle_id.as_deref(), &w.app_name) {
+            if config.excludes(w.app()) {
                 continue;
             }
             let (x, y) = w.frame.centre();
@@ -1903,21 +1914,18 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(unix)]
     pub(crate) fn sample_every_app(&mut self) -> Result<(), String> {
         let windows = self.desktop.complete_windows()?;
         self.observed = self.logical_windows(windows)?;
         Ok(())
     }
 
-    #[cfg(unix)]
     pub(crate) fn sample(&mut self) -> Result<Option<WindowId>, String> {
         let windows = self.desktop.windows()?;
         self.observed = self.logical_windows(windows)?;
         Ok(self.focused())
     }
 
-    #[cfg(unix)]
     pub(crate) fn focused(&self) -> Option<WindowId> {
         self.desktop
             .focused()
@@ -1925,16 +1933,14 @@ impl Tiler {
             .filter(|id| !self.engine.parked.contains(id))
     }
 
-    #[cfg(unix)]
     pub(crate) fn focused_excluded(&self, config: &TilingConfig) -> Option<&Observed> {
         let id = self.focused()?;
         self.observed
             .iter()
             .find(|window| window.id == id)
-            .filter(|window| config.excludes_macos(window.bundle_id.as_deref(), &window.app_name))
+            .filter(|window| config.excludes(window.app()))
     }
 
-    #[cfg(unix)]
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
         use dropzone::OverlayOrder;
@@ -1956,9 +1962,9 @@ impl Tiler {
         Some((hit.rect, hit.zone, order))
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn track_drag(&mut self, moved: Option<core_foundation::base::CFType>) -> bool {
-        if !self.active {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
+        if !self.active || !self.desktop.support().drag {
             return false;
         }
         if self.engine.held_move.is_some() {
@@ -1966,9 +1972,9 @@ impl Tiler {
         }
         let moved = moved.and_then(|moved| {
             self.desktop
-                .capture_elements()
+                .window_handles()
                 .into_iter()
-                .find_map(|(id, element)| (element == moved).then_some(id))
+                .find_map(|(id, window)| (window == *moved).then_some(id))
         });
         let focused = self.desktop.focused().ok().filter(|id| Some(*id) != moved);
         let mut track = |id| {
@@ -1981,7 +1987,6 @@ impl Tiler {
         moved.is_some_and(&mut track) || focused.is_some_and(track)
     }
 
-    #[cfg(unix)]
     fn drag_at(&self, point: (i32, i32)) -> Option<Drop> {
         let id = self
             .engine
@@ -1993,23 +1998,22 @@ impl Tiler {
             })
     }
 
-    #[cfg(all(unix, test))]
+    #[cfg(test)]
     pub(crate) fn record_drop(&mut self, point: Option<(i32, i32)>) {
         self.engine.dropped = point.and_then(|point| self.drag_at(point));
         self.engine.held_move = None;
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn finish_drag(
         &mut self,
         screens: &[Screen],
-        modifiers: u64,
+        modifiers: zones::Modifiers,
         previewed_zones: bool,
     ) {
         let point = self.desktop.pointer();
         let held = self.zone_key_held(modifiers);
-        self.engine.dropped = self
-            .active
+        self.engine.dropped = (self.active && self.desktop.support().drag)
             .then(|| {
                 let point = point?;
                 let mut drop = self.drag_at(point)?;
@@ -2032,19 +2036,16 @@ impl Tiler {
         self.engine.held_move = None;
     }
 
-    #[cfg(unix)]
     pub(crate) fn focus(&self, id: WindowId) -> Result<(), String> {
         self.desktop.focus(id)
     }
 
-    #[cfg(unix)]
     pub(crate) fn raise(&self, ids: &[WindowId]) {
         for id in ids {
             let _ = self.desktop.raise(*id);
         }
     }
 
-    #[cfg(unix)]
     pub(crate) fn record_transfers(&mut self, moves: &[Move]) {
         for m in moves {
             if let Some(w) = self.observed.iter().find(|w| w.id == m.id) {
@@ -2058,7 +2059,6 @@ impl Tiler {
         }
     }
 
-    #[cfg(unix)]
     pub(crate) fn place(&mut self, moves: &[Move], screens: &[Screen]) -> Result<(), String> {
         if moves.is_empty() {
             return Ok(());
@@ -2073,7 +2073,7 @@ impl Tiler {
         }
     }
 
-    #[cfg(all(unix, any(target_os = "macos", test)))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn acknowledge_placement(&mut self, id: WindowId) {
         if let Some(window) = self.observed.iter().find(|w| w.id == id) {
             if self
@@ -2114,7 +2114,6 @@ impl Tiler {
         }
     }
 
-    #[cfg(unix)]
     pub(crate) fn undo(&mut self, moves: &[Move]) -> Result<(), String> {
         let old = moves
             .iter()
@@ -2142,10 +2141,8 @@ impl Tiler {
         let id = match self.desktop.focused() {
             Ok(id) => id,
             Err(error) => {
-                #[cfg(unix)]
                 if let Some(app) = self.desktop.focused_window_app()
-                    && config
-                        .excludes_macos(app.bundle_id.as_deref(), app.name.as_deref().unwrap_or(""))
+                    && config.excludes(app.app())
                 {
                     let name = app
                         .name
@@ -2169,6 +2166,25 @@ impl Tiler {
         Ok(focused_window)
     }
 
+    fn apply_moves(&mut self, moves: &[Move], animation: &animation::AnimationConfig) {
+        if self.desktop.support().animation {
+            self.desktop.apply_animated(moves, animation);
+        } else {
+            self.desktop.apply(moves);
+        }
+    }
+
+    pub(crate) fn restored_by_user(&self) -> Option<WindowId> {
+        if self.desktop.hiding() != Hiding::Minimise {
+            return None;
+        }
+        self.engine
+            .parked
+            .iter()
+            .copied()
+            .find(|&id| self.desktop.minimised(id) == Ok(false))
+    }
+
     fn apply_action_layout(
         &mut self,
         screens: &[Screen],
@@ -2178,7 +2194,7 @@ impl Tiler {
         self.engine.gliding = self.desktop.gliding();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, observed, config);
-        self.desktop.apply_animated(&moves, &config.animation);
+        self.apply_moves(&moves, &config.animation);
         moves
     }
 
@@ -2188,7 +2204,6 @@ impl Tiler {
         observed: Vec<Observed>,
         config: &TilingConfig,
     ) -> Result<(), String> {
-        #[cfg(unix)]
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
         }
@@ -2206,7 +2221,6 @@ impl Tiler {
             let (_, area, gap) = self.engine.areas.get(key)?;
             Some((key.clone(), id, *area, *gap))
         });
-        #[cfg(any(target_os = "macos", test))]
         let previous: BTreeMap<String, tree::Mode> = self
             .engine
             .trees
@@ -2252,7 +2266,6 @@ impl Tiler {
         if let Some(mode) = self.engine.workspace_modes.get_mut(&key) {
             *mode = self.engine.trees[&key].mode;
         }
-        #[cfg(any(target_os = "macos", test))]
         self.engine
             .record_layout_change(screens, config, &key, previous[&key]);
         self.engine.areas.remove(&key);
@@ -2327,10 +2340,7 @@ impl Tiler {
         if action == Float {
             self.engine.zone_floats.remove(&id);
             let want_float = tree.is_some();
-            let rule_floats = config.floats(
-                focused_window.bundle_id.as_deref(),
-                &focused_window.app_name,
-            );
+            let rule_floats = config.floats_app(focused_window.app());
             if want_float == rule_floats {
                 self.engine.float_overrides.remove(&id);
             } else {
@@ -2506,12 +2516,15 @@ impl Tiler {
                     let live = self.desktop.windows()?;
                     let mut excluded: BTreeSet<WindowId> = live
                         .iter()
-                        .filter(|w| config.excludes_macos(w.bundle_id.as_deref(), &w.app_name))
+                        .filter(|w| config.excludes(w.app()))
                         .map(|w| w.id)
                         .collect();
-                    excluded.extend(self.engine.apps.iter().filter_map(|(&id, (bundle, name))| {
-                        config.excludes_macos(bundle.as_deref(), name).then_some(id)
-                    }));
+                    excluded.extend(
+                        self.engine
+                            .apps
+                            .iter()
+                            .filter_map(|(&id, app)| config.excludes(app.app()).then_some(id)),
+                    );
                     for id in excluded {
                         self.engine.placed.remove(&id);
                         self.engine.originals.remove(&id);
@@ -2578,7 +2591,6 @@ impl Tiler {
                     .windows()
                     .inspect_err(|_| self.active = false)?;
                 let windows = self.logical_windows(windows)?;
-                #[cfg(unix)]
                 if !self.restore_restart(screens, &windows, config) {
                     return Ok(self.engine.tiled());
                 }
@@ -2587,7 +2599,7 @@ impl Tiler {
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.finished = self.desktop.finished_glides();
                 let moves = self.engine.step(screens, &windows, config);
-                self.desktop.apply_animated(&moves, &config.animation);
+                self.apply_moves(&moves, &config.animation);
                 self.tiled_now = moves.iter().map(|m| m.id).collect();
                 self.observed = windows;
                 Ok(self.engine.tiled())
@@ -2628,6 +2640,7 @@ mod tests {
 
     fn window(id: WindowId, app: &str, frame: Rect) -> Observed {
         Observed {
+            app_ids: Vec::new(),
             id,
             bundle_id: Some(format!("com.example.{app}")),
             app_name: app.into(),
@@ -3332,7 +3345,6 @@ mod tests {
         assert!(tiler.engine.placed.is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_explicit_send_fails_when_the_window_stays_on_its_source_display() {
         let screens = [
@@ -3471,7 +3483,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn cycling_an_empty_workspace_wraps_from_zones_without_changing_its_default() {
         use tree::Mode;
@@ -3684,7 +3695,6 @@ mod tests {
         assert_eq!(engine.zone_assignments["A"][&1], "halves-2");
     }
 
-    #[cfg(unix)]
     #[test]
     fn directional_moves_use_empty_zones_and_swap_with_only_the_front_window() {
         use actions::{Action, Direction};
@@ -3898,7 +3908,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn window_apps_follow_the_tiling_order_then_the_other_known_windows() {
         let mut tiler = Tiler::new(Box::new(Fake {
@@ -3909,8 +3918,22 @@ mod tests {
         design.insert(5);
         design.insert(2);
         tiler.engine.trees.insert("Design".into(), design);
-        tiler.engine.apps.insert(2, (None, "Safari".into()));
-        tiler.engine.apps.insert(5, (None, "Mail".into()));
+        tiler.engine.apps.insert(
+            2,
+            TrackedApp {
+                bundle_id: None,
+                app_ids: Vec::new(),
+                name: "Safari".into(),
+            },
+        );
+        tiler.engine.apps.insert(
+            5,
+            TrackedApp {
+                bundle_id: None,
+                app_ids: Vec::new(),
+                name: "Mail".into(),
+            },
+        );
         tiler.observed = vec![window(1, "Notes", rect(0, 0, 10, 10))];
         assert_eq!(
             tiler.window_apps(),
@@ -4423,6 +4446,7 @@ mod tests {
         windows.insert(
             1,
             Observed {
+                app_ids: Vec::new(),
                 frame: rect(300, 0, 100, 100),
                 ..hidden
             },
@@ -4468,7 +4492,6 @@ mod tests {
         (screens, windows, engine)
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_display_tree_window_brought_to_its_desk_s_display_joins_its_desk() {
         let (screens, mut windows, mut engine) = third_display();
@@ -4794,7 +4817,6 @@ mod tests {
             focused: focused.clone(),
             closed: closed.clone(),
         }));
-        #[cfg(unix)]
         tiler.set_overlay("OpenWhispr");
         tiler.engine.desks = desks(
             &[(1, "1"), (2, "1"), (10, "1"), (11, "1")],
@@ -4888,7 +4910,6 @@ mod tests {
             .unwrap();
         assert_eq!(*closed.lock().unwrap(), vec![2]);
 
-        #[cfg(unix)]
         {
             *focused.lock().unwrap() = 99;
             assert!(tiler.action(Action::Float, &screens, &config).is_err());
@@ -5029,7 +5050,6 @@ mod tests {
         assert!(!engine.floating_frames.contains_key(&2));
     }
 
-    #[cfg(unix)]
     #[test]
     fn excluded_windows_win_over_float_overlay_and_toggles_and_never_move_raise_or_close() {
         use actions::{Action, Direction};
@@ -5098,24 +5118,28 @@ mod tests {
         let state = Arc::new(Mutex::new(Recorded {
             windows: vec![
                 Observed {
+                    app_ids: Vec::new(),
                     id: 1,
                     app_name: "Ghostty".into(),
                     bundle_id: Some("com.mitchellh.ghostty".into()),
                     frame: rect(10, 10, 400, 400),
                 },
                 Observed {
+                    app_ids: Vec::new(),
                     id: 2,
                     app_name: "Safari".into(),
                     bundle_id: Some("com.apple.Safari".into()),
                     frame: rect(40, 40, 400, 400),
                 },
                 Observed {
+                    app_ids: Vec::new(),
                     id: 3,
                     app_name: "Grab-it".into(),
                     bundle_id: Some("com.grabit.app".into()),
                     frame: excl_frame,
                 },
                 Observed {
+                    app_ids: Vec::new(),
                     id: 4,
                     app_name: "OpenWhispr".into(),
                     bundle_id: Some("com.openwhispr.app".into()),
@@ -5814,7 +5838,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_accordion_drag_uses_the_visible_tile_even_if_focus_changes() {
         struct Dragging(Rect);

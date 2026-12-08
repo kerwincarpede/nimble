@@ -329,3 +329,5 @@ macOS remembers permissions and keychain access by an app's signature. An ad-hoc
 **Never regenerate either one.** A new updater key strands every installed copy, which then has to be updated by hand; a new certificate makes macOS treat Nimble as a new app. The owner keeps the backups in `~/.nimble-signing/`: `updater.key`, `updater.key.pub` and `updater.password` for the updater key, and `nimble-signing.p12`, `nimble-signing.password` and `cert.pem` for the certificate.
 
 The desktop executable dispatches window manager CLI commands before Tauri starts. To exercise a local build, run the binary with `install-cli`, then use the installed command with the settings window closed. Use `uninstall-cli` before removing the build.
+
+On Windows, `install-cli` adds the folder holding `nimble.exe` to your user `PATH` and `uninstall-cli` removes it, leaving the other entries alone. Open a new terminal to see the change. Commands reach the running app over a named pipe that only the signed-in user can open, and other computers cannot connect to it. On macOS and Linux they use a Unix socket.

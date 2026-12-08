@@ -108,7 +108,6 @@ impl WorkspaceAction {
     }
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Named {
@@ -129,7 +128,6 @@ pub(crate) struct Named {
     pub(crate) leave: Vec<WorkspaceAction>,
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) const PLATE_COLORS: usize = 6;
 
 pub(crate) fn desk_color(named: &[Named], position: usize) -> Option<String> {
@@ -144,7 +142,6 @@ pub(crate) fn is_hex_color(color: &str) -> bool {
     color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub(crate) struct Config {
@@ -173,7 +170,6 @@ impl Config {
 }
 
 impl Config {
-    #[cfg(any(unix, test))]
     pub fn with_displays(mut self, displays: Option<&Value>) -> Self {
         // A Workspace's display is saved on this computer only; a `display` left in tiling.toml is ignored.
         let displays = displays.and_then(Value::as_object);

@@ -131,6 +131,13 @@ pub struct AppRule {
 
 pub type FloatRule = AppRule;
 
+#[derive(Clone, Copy, Debug)]
+pub struct AppRef<'a> {
+    pub bundle_id: Option<&'a str>,
+    pub app_ids: &'a [AppId],
+    pub name: &'a str,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AppPlacementRule {
@@ -268,6 +275,18 @@ impl AppRule {
             .is_some_and(|rule| wm_class.is_some_and(|candidate| candidate.trim() == rule))
     }
 
+    pub fn matches(&self, app: AppRef<'_>) -> bool {
+        if app.app_ids.is_empty() {
+            return self.matches_macos(app.bundle_id, app.name);
+        }
+        app.app_ids.iter().any(|id| match id {
+            AppId::BundleId { id } => self.matches_macos(Some(id), app.name),
+            AppId::Exe { path } => self.matches_windows(Some(path), None),
+            AppId::Aumid { id } => self.matches_windows(None, Some(id)),
+            AppId::DesktopId { id } => self.matches_linux(Some(id), Some(id)),
+        })
+    }
+
     pub fn matches_app(
         &self,
         platform: Platform,
@@ -389,6 +408,7 @@ pub struct TilingConfig {
     pub zone_layout: Option<String>,
     pub zone_layouts: Vec<ZoneLayout>,
     pub zone_drag_modifier: super::zones::DragModifier,
+    pub desktop_zone_drag_modifier: super::zones::DesktopDragModifier,
     pub accordion_padding: i32,
     pub animation: AnimationConfig,
     pub displays: Vec<DisplayRule>,
@@ -410,6 +430,7 @@ impl Default for TilingConfig {
             zone_layout: None,
             zone_layouts: Vec::new(),
             zone_drag_modifier: super::zones::DragModifier::default(),
+            desktop_zone_drag_modifier: super::zones::DesktopDragModifier::default(),
             accordion_padding: 30,
             animation: AnimationConfig::default(),
             displays: Vec::new(),
@@ -469,6 +490,14 @@ impl TilingConfig {
 
     pub fn rule_problems(&self) -> Vec<String> {
         self.problems.clone()
+    }
+
+    pub fn excludes(&self, app: AppRef<'_>) -> bool {
+        self.exclude.iter().any(|rule| rule.matches(app))
+    }
+
+    pub fn floats_app(&self, app: AppRef<'_>) -> bool {
+        !self.excludes(app) && self.float.iter().any(|rule| rule.matches(app))
     }
 
     pub fn excludes_macos(&self, bundle_id: Option<&str>, app_name: &str) -> bool {
@@ -889,6 +918,38 @@ mod tests {
         assert_eq!(area.height, 400);
         assert_eq!(area.y, 25 + 340);
         assert!(area.y + area.height <= 25 + 800);
+    }
+
+    #[test]
+    fn rules_match_the_windows_and_linux_apps_a_window_carries() {
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "exclude": [{"exe": "notepad.exe"}, {"desktopId": "org.gnome.Calculator"}],
+            "float": [{"aumid": "Vendor.App!Main"}, {"wmClass": "Gimp"}, {"appName": "Notes"}]
+        }))
+        .unwrap();
+        let app = |ids: &[AppId], excluded, floating| {
+            let app = AppRef {
+                bundle_id: None,
+                app_ids: ids,
+                name: "Notes",
+            };
+            assert_eq!(config.excludes(app), excluded, "{ids:?}");
+            assert_eq!(config.floats_app(app), floating, "{ids:?}");
+        };
+        let exe = AppId::Exe {
+            path: "C:\\Windows\\notepad.exe".into(),
+        };
+        let aumid = AppId::Aumid {
+            id: "Vendor.App!Main".into(),
+        };
+        let desktop = |id: &str| AppId::DesktopId { id: id.into() };
+        app(std::slice::from_ref(&exe), true, false);
+        app(std::slice::from_ref(&aumid), false, true);
+        app(&[exe, aumid], true, false);
+        app(&[desktop("org.gnome.Calculator.desktop")], true, false);
+        app(&[desktop("Gimp")], false, true);
+        app(&[desktop("other")], false, false);
+        app(&[], false, true);
     }
 
     #[test]
