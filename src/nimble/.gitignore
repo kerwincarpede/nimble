@@ -24,3 +24,6 @@ coverage
 
 # Written by tsc for the composite tsconfig.node.json
 *.tsbuildinfo
+
+# Local performance snapshots
+/.agent-check/

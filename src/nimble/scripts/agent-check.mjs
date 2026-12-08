@@ -138,9 +138,18 @@ function changed() {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
-    const args = process.argv.slice(2);
-    if (args.length !== 1 || args[0] !== 'changed') throw new Error('Usage: node scripts/agent-check.mjs changed');
-    process.exitCode = changed();
+    const [command, flag, ...names] = process.argv.slice(2);
+    if (command === 'changed' && flag === undefined) {
+      process.exitCode = changed();
+    } else if (command === 'perf' && flag === '--save' && names.length === 1) {
+      const { savePerformance } = await import('./agent-check-perf.mjs');
+      savePerformance(names[0]);
+    } else if (command === 'perf' && flag === '--compare' && names.length === 2) {
+      const { comparePerformance } = await import('./agent-check-perf.mjs');
+      comparePerformance(names[0], names[1]);
+    } else {
+      throw new Error('Usage: node scripts/agent-check.mjs changed | perf --save <name> | perf --compare <before> <after>');
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
