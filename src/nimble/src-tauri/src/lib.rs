@@ -87,6 +87,7 @@ pub fn run() {
             bar::bar_state,
             bar::bar_wing_update,
             bar::bar_bench_expand,
+            bar::bar_notice_expand,
             bar::bar_pointer_position,
             bar::glass::bar_glass_update,
             bar::tooltip::bar_tooltip,

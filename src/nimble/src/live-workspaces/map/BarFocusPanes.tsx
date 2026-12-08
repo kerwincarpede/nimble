@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import Dialog from "../../app/Dialog";
 import { Segmented, Switch } from "../../app/controls";
 import { useToast } from "../../app/toast";
-import { barSettings, type BarDisplayStatus } from "../../bar/api";
+import { barSettings, type BarDisplayStatus, type LayoutNoticeSettings, type LayoutNoticeStyle } from "../../bar/api";
 import BarSettingsSection, { DisplayChoices } from "../../bar/BarSettingsSection";
+import { DEFAULT_LAYOUT_NOTICE, NOTICE_STAYS } from "../../bar/notice/layoutNotice";
 import { copyName, storedPreset, type PresetMarker, type PresetTheme, type PresetValues, type PresetWorkspacesPlace } from "../../bar/preset";
 import { BAR_LAYOUTS, arrangeWidgets, moveWidget, setWidgetEnabled } from "../../bar/widgets";
 import FocusSettings from "../../focus/FocusSettings";
@@ -84,6 +85,8 @@ export function BarControls({ barOn, onChanged, place, displayId = null, toggle 
           <button type="button" className="btn" onClick={() => setDialog("all")}>Edit look…</button>
         </div>
       </section>}
+      {barOn && status && <LayoutNoticeControls value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} busy={busy}
+        onChange={(layoutNotice) => void save({ layoutNotice })} />}
       {barOn && display && <section className="ws-card" aria-labelledby="ws-bar-here">
         <h3 id="ws-bar-here">On {display.name}</h3>
         <BarLayoutField display={display} busy={busy} onChange={(layout) => void save({ display: { id: display.id, layout } })} />
@@ -95,6 +98,39 @@ export function BarControls({ barOn, onChanged, place, displayId = null, toggle 
       </Dialog>}
       {dialog === "readings" && display && <ReadingsDialog displayId={display.id} onClose={() => { setDialog(null); onChanged(); }} />}
     </>
+  );
+}
+
+const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
+  { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout's name." },
+  { value: "bar", label: "In the bar", text: "The new layout briefly takes the place of the Workspace numbers." },
+  { value: "all", label: "All three", text: "Tiles, Accordion and Zones drop from the notch with the new one marked." },
+];
+
+function LayoutNoticeControls({ value, busy, onChange }: {
+  value: LayoutNoticeSettings;
+  busy: boolean;
+  onChange: (next: LayoutNoticeSettings) => void;
+}) {
+  const stays = NOTICE_STAYS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }));
+  return (
+    <section className="ws-card" aria-labelledby="ws-bar-notice">
+      <h3 id="ws-bar-notice">Layout changes</h3>
+      <Toggle label="Show layout changes" checked={value.enabled} disabled={busy} onChange={(enabled) => onChange({ ...value, enabled })} />
+      <p className="ws-muted">See the new layout at the notch when you switch a Workspace between Tiles, Accordion and Zones.</p>
+      {value.enabled && <>
+        <div className="ws-field"><span>Style</span>
+          <Segmented<LayoutNoticeStyle> label="Style" size="sm" value={value.style}
+            options={NOTICE_STYLES}
+            onChange={(style) => onChange({ ...value, style })} />
+        </div>
+        <p className="ws-muted">{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</p>
+        <div className="ws-field"><span>Stays for</span>
+          <Segmented label="Stays for" size="sm" value={String(value.stayMs)} options={stays}
+            onChange={(stayMs) => onChange({ ...value, stayMs: Number(stayMs) })} />
+        </div>
+      </>}
+    </section>
   );
 }
 

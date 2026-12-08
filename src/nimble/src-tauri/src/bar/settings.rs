@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::layout::Layout;
+use super::notice::LayoutNoticeSettings;
 use super::preset::{self, Preset};
 use crate::runtime::known_displays::display_label;
 
@@ -15,6 +16,7 @@ pub struct BarSettings {
     pub displays: BTreeMap<String, DisplaySettings>,
     pub preset: String,
     pub presets: BTreeMap<String, Preset>,
+    pub layout_notice: LayoutNoticeSettings,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -71,6 +73,7 @@ pub struct Status {
     kept: Vec<String>,
     preset: String,
     presets: Vec<preset::Entry>,
+    layout_notice: LayoutNoticeSettings,
 }
 
 #[derive(Default, Deserialize)]
@@ -239,6 +242,7 @@ pub(crate) async fn bar_settings(
     display: Option<serde_json::Value>,
     preset: Option<serde_json::Value>,
     forget: Option<String>,
+    layout_notice: Option<LayoutNoticeSettings>,
 ) -> Result<Status, String> {
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
@@ -258,7 +262,12 @@ pub(crate) async fn bar_settings(
                 SystemLauncher.spawn_detached("open", &[pane.into()])?;
             }
             let connected = super::connected_displays(&app);
-            if enabled.is_some() || display.is_some() || preset.is_some() || forget.is_some() {
+            if enabled.is_some()
+                || display.is_some()
+                || preset.is_some()
+                || forget.is_some()
+                || layout_notice.is_some()
+            {
                 let runtime = app.state::<crate::runtime::RuntimeState>();
                 let mut settings = load(&app);
                 if let Some(enabled) = enabled {
@@ -276,6 +285,9 @@ pub(crate) async fn bar_settings(
                     let change: preset::Change =
                         serde_json::from_value(preset).map_err(|e| e.to_string())?;
                     settings.change_preset(change)?;
+                }
+                if let Some(layout_notice) = layout_notice {
+                    settings.layout_notice = layout_notice;
                 }
                 let revision = runtime.set_setting(
                     "bar",
@@ -310,6 +322,7 @@ pub(crate) async fn bar_settings(
                 kept,
                 preset: preset::active_name(&saved.preset, &saved.presets).into(),
                 presets: preset::entries(&saved.presets),
+                layout_notice: saved.layout_notice,
             })
         })
         .await
@@ -317,7 +330,14 @@ pub(crate) async fn bar_settings(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (enabled, open_menu_bar_settings, display, preset, forget);
+        let _ = (
+            enabled,
+            open_menu_bar_settings,
+            display,
+            preset,
+            forget,
+            layout_notice,
+        );
         Ok(Status {
             enabled: false,
             menu_bar_auto_hide: false,
@@ -325,6 +345,7 @@ pub(crate) async fn bar_settings(
             kept: Vec::new(),
             preset: preset::DEFAULT_NAME.into(),
             presets: preset::entries(&BTreeMap::new()),
+            layout_notice: LayoutNoticeSettings::default(),
         })
     }
 }
@@ -489,6 +510,27 @@ mod tests {
         assert!(
             settings::check_settings(&json!({"bar": {"presets": {"x": {"capH": "tall"}}}}))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_bar_saved_before_layout_notices_shows_them_and_keeps_a_later_choice() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(folder.path());
+        let load = || -> BarSettings {
+            serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap()
+        };
+        settings::save(&store, "bar", json!({"enabled": true})).unwrap();
+        let mut bar = load();
+        assert!(bar.layout_notice.enabled);
+        bar.layout_notice = serde_json::from_value(json!({
+            "enabled": false, "style": "all", "stayMs": 1800,
+        }))
+        .unwrap();
+        settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
+        assert_eq!(load(), bar);
+        assert!(
+            settings::check_settings(&json!({"bar": {"layoutNotice": {"style": "loud"}}})).is_err()
         );
     }
 

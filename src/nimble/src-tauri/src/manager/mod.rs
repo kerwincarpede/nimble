@@ -695,6 +695,9 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_desks(state.desks.view(&screens));
         tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
+        if let Some(change) = tiler.take_layout_change() {
+            crate::bar::announce_layout(change);
+        }
         state.tiled = tiler.tiled();
         if let Err(error) =
             tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
@@ -1998,6 +2001,10 @@ impl Manager {
                         "Could not save the Workspace layout after dropping a window: {error}"
                     );
                 }
+                #[cfg(target_os = "macos")]
+                if let Some(change) = tiler.take_layout_change() {
+                    crate::bar::announce_layout(change);
+                }
                 let focused = tiler.focused();
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
@@ -2109,6 +2116,10 @@ impl Manager {
                 )
             {
                 eprintln!("Could not save the Workspace layout after a shortcut: {error}");
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(change) = tiler.take_layout_change() {
+                crate::bar::announce_layout(change);
             }
             state.revision += 1;
             self.notify_changed();

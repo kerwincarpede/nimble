@@ -32,6 +32,7 @@ use tauri::{
 use super::bench::BenchProgress;
 use super::edge;
 use super::layout::{self, Frame, Geometry, Layout, Reservation};
+use super::notice::LayoutNotice;
 use super::overview::Overview;
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::settings::BarSettings;
@@ -42,6 +43,7 @@ const STATE_CHANGED: &str = "bar://state-changed";
 const WING_FOLD: &str = "bar://wing-fold";
 const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
+const LAYOUT_CHANGED: &str = "bar://layout-changed";
 static WING_PRESENTATION: AtomicU64 = AtomicU64::new(0);
 static VISIBLE: AtomicBool = AtomicBool::new(false);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
@@ -184,6 +186,18 @@ impl Registry {
         self.panels
             .values()
             .any(|panel| panel.shown && shows_bench_progress(&panel.display))
+    }
+
+    fn layout_notice_targets(&self, display: &str) -> Vec<String> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| {
+                panel.interactive()
+                    && panel.display.id == display
+                    && !Layout::from_name(panel.display.layout).is_some_and(Layout::is_rail)
+            })
+            .map(|(label, _)| label.clone())
+            .collect()
     }
 
     fn set_bench(&mut self, next: BenchProgress) -> Vec<(String, Snapshot)> {
@@ -518,12 +532,29 @@ struct Panel {
     shown: bool,
     shadow_room: f64,
     bench_expanded: bool,
+    notice_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Expansion {
+    Bench,
+    Notice,
+}
+
+fn room_below_row(panel: &Panel, current: NSRect) -> Option<f64> {
+    let closed = panel.closed_frame?;
+    if current == closed {
+        return Some(panel.shadow_room);
+    }
+    let only_notice = panel.notice_expanded && !panel.bench_expanded;
+    (only_notice && resting_frame(panel, Layout::Full) == Some(current))
+        .then_some(closed.origin.y + panel.shadow_room - current.origin.y)
 }
 
 fn resting_frame(panel: &Panel, layout: Layout) -> Option<NSRect> {
     let closed = panel.closed_frame?;
-    if panel.bench_expanded {
+    if panel.bench_expanded || panel.notice_expanded {
         Some(to_rect(layout::bench_frame(
             to_frame(closed),
             layout,
@@ -1234,6 +1265,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             continue;
         }
         panel.bench_expanded = false;
+        panel.notice_expanded = false;
         parked.insert(label, panel, now);
     }
     DESKTOP.with_borrow_mut(|desktop| {
@@ -1272,7 +1304,15 @@ fn to_frame(rect: NSRect) -> Frame {
 }
 
 fn refresh_pointer_watch() {
-    watch_pointer(POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some));
+    let notice = DESKTOP.with(|desktop| {
+        desktop.try_borrow().is_ok_and(|desktop| {
+            desktop
+                .panels
+                .values()
+                .any(|panel| panel.notice_expanded && panel.shown)
+        })
+    });
+    watch_pointer(POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice);
 }
 
 fn watch_pointer(watch: bool) {
@@ -1305,7 +1345,7 @@ fn watch_pointer(watch: bool) {
 
 fn pointer_moved() {
     let location = NSEvent::mouseLocation();
-    pass_clicks_through_shadow_room((location.x, location.y));
+    pass_clicks_below_row((location.x, location.y));
     watch_hover_panel((location.x, location.y));
     if !MENU_BAR_HIDES.get() {
         return;
@@ -1460,21 +1500,24 @@ fn watch_hover_panel(pointer: (f64, f64)) {
     }
 }
 
-fn pass_clicks_through_shadow_room(pointer: (f64, f64)) {
+fn pass_clicks_below_row(pointer: (f64, f64)) {
     DESKTOP.with(|desktop| {
         let Ok(desktop) = desktop.try_borrow() else {
             return;
         };
         for panel in desktop.panels.values() {
-            if panel.shadow_room <= 0.0 || !panel.shown || panel.fold.pending() {
+            if (panel.shadow_room <= 0.0 && !panel.notice_expanded)
+                || !panel.shown
+                || panel.fold.pending()
+            {
                 continue;
             }
-            let (Some(window), Some(closed)) = (native(&panel.window), panel.closed_frame) else {
+            let Some(window) = native(&panel.window) else {
                 continue;
             };
-            let resting = window.frame() == closed;
-            let pass =
-                resting && layout::in_shadow_room(to_frame(closed), panel.shadow_room, pointer);
+            let frame = window.frame();
+            let pass = room_below_row(panel, frame)
+                .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer));
             if window.ignoresMouseEvents() != pass {
                 window.setIgnoresMouseEvents(pass);
             }
@@ -1556,6 +1599,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             shown: false,
             shadow_room: 0.0,
             bench_expanded: false,
+            notice_expanded: false,
             original_class,
         });
     }
@@ -1710,7 +1754,7 @@ fn update_panel(panel: &mut Panel, frame: NSRect) {
     if frame_stale(panel.frame, window.frame(), frame) {
         window.setFrame_display(frame, true);
         panel.frame = Some(frame);
-        if panel.shadow_room > 0.0 && window.ignoresMouseEvents() {
+        if window.ignoresMouseEvents() {
             window.setIgnoresMouseEvents(false);
         }
     }
@@ -2218,7 +2262,12 @@ fn shrink_detail(app: &AppHandle, label: &str) {
     }
 }
 
-pub(super) fn bench_expand(app: &AppHandle, label: &str, expanded: bool) -> Result<(), String> {
+pub(super) fn expand(
+    app: &AppHandle,
+    label: &str,
+    expansion: Expansion,
+    expanded: bool,
+) -> Result<(), String> {
     let handle = app.clone();
     let label = label.to_owned();
     on_main(app, move |_| {
@@ -2237,18 +2286,33 @@ pub(super) fn bench_expand(app: &AppHandle, label: &str, expanded: bool) -> Resu
             let Some(panel) = desktop.panels.get_mut(&label) else {
                 return;
             };
-            if panel.bench_expanded == expanded {
+            let current = match expansion {
+                Expansion::Bench => &mut panel.bench_expanded,
+                Expansion::Notice => &mut panel.notice_expanded,
+            };
+            if *current == expanded {
                 return;
             }
-            panel.bench_expanded = expanded;
+            *current = expanded;
             if !detail_open
                 && panel.shown
                 && !panel.fold.pending()
                 && let Some(frame) = resting_frame(panel, layout)
             {
                 update_panel(panel, frame);
+                if expansion == Expansion::Notice
+                    && !expanded
+                    && let Some(window) = native(&panel.window)
+                {
+                    window.setIgnoresMouseEvents(false);
+                }
             }
         });
+        if expansion == Expansion::Notice {
+            refresh_pointer_watch();
+            let location = NSEvent::mouseLocation();
+            pass_clicks_below_row((location.x, location.y));
+        }
     })
 }
 
@@ -2332,6 +2396,7 @@ pub(super) fn close(app: &AppHandle, label: &str) {
     remove_panel_state(app, label);
     if let Some(mut panel) = panel {
         panel.bench_expanded = false;
+        panel.notice_expanded = false;
         hide(app, &mut panel, true);
         let now = Instant::now();
         DESKTOP.with_borrow_mut(|desktop| desktop.parked.insert(label.to_owned(), panel, now));
@@ -2479,6 +2544,29 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
     });
 }
 
+pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let labels = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .layout_notice_targets(&change.display);
+        let notice = DESKTOP
+            .with_borrow(|desktop| LayoutNotice::new(change, &desktop.settings.layout_notice));
+        let Some(notice) = notice else {
+            return;
+        };
+        for label in labels {
+            let _ = handle.emit_to(label, LAYOUT_CHANGED, notice.clone());
+        }
+    });
+}
+
 pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, overview: Overview) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -2602,6 +2690,26 @@ mod tests {
         assert!(registry.showing_bench_progress());
         registry.panels.get_mut(&label).unwrap().display.layout = Layout::RailLeft.name();
         assert!(!registry.showing_bench_progress());
+    }
+
+    #[test]
+    fn a_layout_notice_goes_to_the_shown_bar_or_notch_tab_on_its_own_display() {
+        let (bar, other) = (panel("a", true, 32), panel("b", true, 32));
+        let mut registry = Registry {
+            panels: BTreeMap::from([bar, other]),
+            ..Registry::default()
+        };
+        assert_eq!(registry.layout_notice_targets("a"), [label("a")]);
+        assert!(registry.layout_notice_targets("missing").is_empty());
+
+        let rail = registry.panels.get_mut(&label("a")).unwrap();
+        rail.display.layout = Layout::RailLeft.name();
+        let mut tab = rail.clone();
+        tab.display.layout = Layout::NotchTab.name();
+        registry.panels.insert("bar-a-tab".into(), tab);
+        assert_eq!(registry.layout_notice_targets("a"), ["bar-a-tab"]);
+        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
+        assert!(registry.layout_notice_targets("a").is_empty());
     }
 
     #[test]

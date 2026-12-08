@@ -131,6 +131,15 @@ fn resized(frame: Rect, target: Rect) -> bool {
 
 const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LayoutChange {
+    pub display: String,
+    pub previous: tree::Mode,
+    pub layout: tree::Mode,
+    pub zone_layout_name: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Engine {
     trees: BTreeMap<String, Container>,
@@ -138,6 +147,8 @@ pub struct Engine {
     tree_layouts: BTreeMap<String, tree::Mode>,
     workspace_modes: BTreeMap<String, tree::Mode>,
     zone_placement_changed: bool,
+    #[cfg(any(target_os = "macos", test))]
+    layout_change: Option<LayoutChange>,
     active_zones: BTreeMap<String, zones::ZoneLayout>,
     zone_assignments: BTreeMap<String, zones::Assignments>,
     windows: BTreeMap<WindowId, Tracked>,
@@ -298,6 +309,26 @@ impl Engine {
             .map(|tree| tree.mode)
             .or_else(|| self.workspace_modes.get(key).copied())
             .unwrap_or_else(|| self.layout_for(screens, config, key))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn record_layout_change(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+        previous: tree::Mode,
+    ) {
+        let layout = self.current_mode(screens, config, key);
+        if layout != previous {
+            self.layout_change = Some(LayoutChange {
+                display: self.desks.display(key).to_owned(),
+                previous,
+                layout,
+                zone_layout_name: (layout == tree::Mode::Zones)
+                    .then(|| self.zone_layout_for(screens, config, key).name),
+            });
+        }
     }
 
     fn set_mode(&mut self, key: &str, mode: tree::Mode) {
@@ -1467,6 +1498,11 @@ impl Tiler {
         std::mem::take(&mut self.engine.zone_placement_changed)
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn take_layout_change(&mut self) -> Option<LayoutChange> {
+        self.engine.layout_change.take()
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn has_workspace_mode(&self, key: &str) -> bool {
         self.engine.workspace_modes.contains_key(key)
@@ -1531,10 +1567,13 @@ impl Tiler {
         let windows = self.desktop.windows()?;
         let windows = self.logical_windows(windows)?;
         let next = mode.unwrap_or_else(|| self.engine.layout_for(screens, config, key));
+        let previous = self.engine.current_mode(screens, config, key);
         self.engine.set_mode(key, next);
         if mode.is_none() {
             self.engine.workspace_modes.remove(key);
         }
+        self.engine
+            .record_layout_change(screens, config, key, previous);
         self.engine.focus = self.focused();
         self.finish_action(screens, windows, config);
         Ok(())
@@ -2176,6 +2215,13 @@ impl Tiler {
             let (_, area, gap) = self.engine.areas.get(key)?;
             Some((key.clone(), id, *area, *gap))
         });
+        #[cfg(any(target_os = "macos", test))]
+        let previous: BTreeMap<String, tree::Mode> = self
+            .engine
+            .trees
+            .iter()
+            .map(|(key, tree)| (key.clone(), tree.mode))
+            .collect();
         let key = if let Some((key, id, area, gap)) = focused_group {
             let tree = self
                 .engine
@@ -2215,6 +2261,9 @@ impl Tiler {
         if let Some(mode) = self.engine.workspace_modes.get_mut(&key) {
             *mode = self.engine.trees[&key].mode;
         }
+        #[cfg(any(target_os = "macos", test))]
+        self.engine
+            .record_layout_change(screens, config, &key, previous[&key]);
         self.engine.areas.remove(&key);
         self.finish_action(screens, observed, config);
         Ok(())
@@ -3454,10 +3503,21 @@ mod tests {
         tiler
             .run(Command::Tick { active: true }, &screens, &config)
             .unwrap();
+        let mut previous = Mode::Zones;
         for expected in [Mode::Tiles, Mode::Accordion, Mode::Zones, Mode::Tiles] {
             tiler
                 .cycle_workspace_mode(&screens, &config, "Code")
                 .unwrap();
+            assert_eq!(
+                tiler.take_layout_change(),
+                Some(LayoutChange {
+                    display: "A".into(),
+                    previous,
+                    layout: expected,
+                    zone_layout_name: (expected == Mode::Zones).then(|| "Halves".into()),
+                })
+            );
+            previous = expected;
             assert_eq!(
                 tiler.engine.current_mode(&screens, &config, "Code"),
                 expected
@@ -3471,6 +3531,10 @@ mod tests {
                 Mode::Zones
             );
         }
+        tiler
+            .change_workspace_mode(&screens, &config, "Code", Some(previous))
+            .unwrap();
+        assert_eq!(tiler.take_layout_change(), None);
     }
 
     #[test]
@@ -3530,6 +3594,15 @@ mod tests {
         );
         assert_eq!(engine.zone_assignments["Mail"][&1], "halves-2");
         assert_eq!(engine.current_mode(&screens, &config, "Mail"), Mode::Zones);
+        assert_eq!(
+            engine.layout_change.take(),
+            Some(LayoutChange {
+                display: "B".into(),
+                previous: Mode::Accordion,
+                layout: Mode::Zones,
+                zone_layout_name: Some("Halves".into()),
+            })
+        );
         settle(&mut windows, &placements);
         assert!(engine.step(&screens, &windows, &config).is_empty());
 
@@ -4633,6 +4706,7 @@ mod tests {
         tiler.action(Action::Layout, &screens, &config).unwrap();
         assert_eq!(tiler.engine.trees["1"].mode, tree::Mode::Tiles);
         assert!(tiler.engine.trees["1"].has_accordion());
+        assert_eq!(tiler.take_layout_change(), None);
 
         *focused.lock().unwrap() = 0;
         let external = screen("B", "External", rect(1000, 0, 1000, 500), false);
@@ -4643,6 +4717,10 @@ mod tests {
         );
         tiler.action(Action::Layout, &screens, &config).unwrap();
         assert_eq!(tiler.engine.trees["1"].mode, tree::Mode::Accordion);
+        assert_eq!(
+            tiler.take_layout_change().map(|change| change.layout),
+            Some(tree::Mode::Accordion)
+        );
         assert_eq!(tiler.engine.trees["2"].mode, tree::Mode::Tiles);
         assert_eq!(*focused.lock().unwrap(), 0);
         tiler.action(Action::Layout, &screens, &config).unwrap();
