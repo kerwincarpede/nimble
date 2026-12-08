@@ -173,6 +173,11 @@ impl MenuPage {
         self.ready = true;
         self.waiting.take()
     }
+
+    fn config_changed(&mut self, revision: &str) {
+        self.waiting
+            .take_if(|(live, _)| menu_changed(revision, &live.revision));
+    }
 }
 
 #[cfg(all(
@@ -298,6 +303,27 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>) {
 }
 
 impl LeaderState {
+    fn drop_waiting_menu(&self) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        lock(&self.page).waiting.take();
+    }
+
+    // Returns whether the cut has a menu to close.
+    fn start_cut(&self) -> bool {
+        self.drop_waiting_menu();
+        self.native.menu_is_open()
+    }
+
+    fn start_recording(&self) -> u64 {
+        self.drop_waiting_menu();
+        let mut bindings = lock(&self.bindings);
+        bindings.registered.clear();
+        bindings.lease = bindings.lease.wrapping_add(1);
+        let lease = bindings.lease;
+        bindings.recording = Some(lease);
+        lease
+    }
+
     fn with_committed_bindings<T>(&self, select: impl FnOnce(&Bindings) -> Option<T>) -> Option<T> {
         let _update = self.update.try_lock().ok()?;
         let bindings = lock(&self.bindings);
@@ -339,7 +365,7 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
         return;
     };
     if let Ok(item) = live.find_item(leader_id, keys, None) {
-        let close_menu = state.native.menu_is_open();
+        let close_menu = state.start_cut();
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = run_item(&app, item, close_menu).await {
@@ -494,7 +520,9 @@ fn present_menu_with_hold<R: Runtime>(
     held: bool,
 ) {
     if let Some(item) = live.shortcut_item(path) {
-        if let Some(run) = app.state::<LeaderState>().shortcut_runner.get() {
+        let state = app.state::<LeaderState>();
+        state.start_cut();
+        if let Some(run) = state.shortcut_runner.get() {
             run(item);
         }
         return;
@@ -576,6 +604,7 @@ pub fn wait_for(ready: impl Fn() -> bool, limit: Duration, every: Duration) -> b
 pub fn dismiss<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LeaderState>();
     state.native.menu(false);
+    state.drop_waiting_menu();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     lock(&state.menu_front).take();
     crate::highlight::report_leader(app, false);
@@ -687,6 +716,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
             Err(error) => {
                 let _ = install_shortcuts(&app, &[]);
                 let mut bindings = lock(&state.bindings);
+                state.drop_waiting_menu();
                 bindings.live = None;
                 bindings.targets.clear();
                 bindings.error = Some(error);
@@ -770,6 +800,8 @@ fn install_config<R: Runtime>(
         .map(|(key, trigger)| (key.id(), trigger.path.clone()))
         .collect();
     state.native.set_chords(live.chords(triggers));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    lock(&state.page).config_changed(&live.revision);
     {
         let mut bindings = lock(&state.bindings);
         bindings.live = Some(live);
@@ -907,14 +939,7 @@ fn record<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
     let _update = lock(&state.update);
     let old = lock(&state.bindings).registered.clone();
     shortcut::replace(app, &old, &[])?;
-    let lease = {
-        let mut bindings = lock(&state.bindings);
-        bindings.registered.clear();
-        bindings.lease = bindings.lease.wrapping_add(1);
-        let lease = bindings.lease;
-        bindings.recording = Some(lease);
-        lease
-    };
+    let lease = state.start_recording();
     state.native.pause(true);
     sync_secure_input(app, None);
     let app = app.clone();
@@ -1885,6 +1910,38 @@ mod tests {
         assert_eq!(path, ["code"]);
         assert!(page.opens(&live, &path));
         assert!(page.loaded().is_none());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn a_cancelled_menu_does_not_open_when_the_page_loads() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        let live = two_leaders();
+        let waits_after = |cancel: &dyn Fn()| {
+            lock(&state.page).opens(&live, &["main".into()]);
+            cancel();
+            lock(&state.page).waiting.take().is_some()
+        };
+        let install = |revision: &str| {
+            let live = Snapshot {
+                revision: revision.into(),
+                ..live.clone()
+            };
+            install_config(app, live, &[], None, true);
+        };
+
+        assert!(waits_after(&|| install(&live.revision)));
+        assert!(!waits_after(&|| install("leaders=changed")));
+        assert!(!waits_after(&|| dismiss(app)));
+        assert!(!waits_after(&|| assert!(!state.start_cut())));
+        assert!(!waits_after(&|| {
+            state.start_recording();
+        }));
     }
 
     #[test]

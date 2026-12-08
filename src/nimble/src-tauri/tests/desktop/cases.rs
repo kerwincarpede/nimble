@@ -441,9 +441,17 @@ fn leader_app_desktop() -> Result<(), String> {
         wait_until(
             "the cut switches desktops and focuses the configured window",
             || {
-                Ok(system.is_on_current_desktop(&target)?
-                    && !system.is_on_current_desktop(&other)?
-                    && system.focused()? == target)
+                let on_target = system.is_on_current_desktop(&target)?;
+                let on_original = system.is_on_current_desktop(&other)?;
+                if on_target && !on_original && system.focused()? == target {
+                    return Ok(true);
+                }
+                Err(format!(
+                    "On the target's desktop: {on_target}. On the original desktop: {on_original}. {} Menu visible: {}. {}",
+                    system.window_state(&target)?,
+                    system.shown(LEADER_MENU)?,
+                    system.keyboard_focus()?
+                ))
             },
         )
     })();

@@ -4,7 +4,7 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
                 BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
                 CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
@@ -119,6 +119,23 @@ impl System {
         let mut title = [0u16; 512];
         let length = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
+    }
+
+    pub fn window_state(&self, title: &str) -> Result<String, String> {
+        let mut cloaked = 0u32;
+        unsafe {
+            DwmGetWindowAttribute(
+                self.require(title)?,
+                DWMWA_CLOAKED,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            )
+        }
+        .map_err(text)?;
+        Ok(format!(
+            "{title} cloaked: {cloaked}, minimised: {}.",
+            self.minimised(title)?
+        ))
     }
 
     pub fn keyboard_focus(&self) -> Result<String, String> {

@@ -149,6 +149,10 @@ impl System {
             .unwrap_or_default())
     }
 
+    pub fn window_state(&self, title: &str) -> Result<String, String> {
+        Ok(format!("{title} minimised: {}.", self.minimised(title)?))
+    }
+
     pub fn keyboard_focus(&self) -> Result<String, String> {
         let input = self
             .conn

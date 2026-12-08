@@ -1,4 +1,9 @@
-use std::{collections::HashSet, mem::size_of, thread, time::Duration};
+use std::{
+    collections::HashSet,
+    mem::size_of,
+    thread,
+    time::{Duration, Instant},
+};
 
 use tauri::AppHandle;
 use windows::{
@@ -31,6 +36,7 @@ use windows::{
             DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             SetThreadDpiAwarenessContext,
         },
+        UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput},
         UI::Shell::{
             IVirtualDesktopManager,
             PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
@@ -63,6 +69,23 @@ use super::{
     leader::{LeaderWindow, MinimiseRequest},
     real_display_name,
 };
+
+const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
+// A window on another virtual desktop is in front before Windows finishes
+// switching to it.
+const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
+
+// Windows lets the app behind the last input change the window in front. The
+// keyboard hook swallows a held cut's keys, so Nimble never receives them. An
+// empty mouse event gives Nimble that right without moving the pointer.
+fn claim_last_input() {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..INPUT::default()
+    };
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+    std::thread::sleep(Duration::from_millis(10));
+}
 
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
@@ -237,27 +260,41 @@ impl Desktop {
         if focused() {
             return Ok(());
         }
-        let switched = unsafe { SetForegroundWindow(target).as_bool() };
-        if switched
-            && crate::leader::wait_for(
+        let started = Instant::now();
+        let mut switch_tried = false;
+        let mut was_in_front = false;
+        loop {
+            let in_front = front_leader_window() == selected.id;
+            was_in_front |= in_front;
+            let requesting = started.elapsed() < FOCUS_REQUESTS;
+            if !requesting && !was_in_front {
+                break;
+            }
+            if requesting && !in_front {
+                leader_hwnd(selected)?;
+                claim_last_input();
+                let _ = unsafe { SetForegroundWindow(target) };
+                if !switch_tried && started.elapsed() >= FOCUS_REQUESTS / 3 {
+                    switch_tried = true;
+                    unsafe { SwitchToThisWindow(target, true) };
+                }
+            }
+            // Another window can take focus back while the closed menu settles.
+            if crate::leader::wait_for(
                 focused,
-                Duration::from_millis(125),
+                Duration::from_millis(100),
                 Duration::from_millis(10),
-            )
-        {
-            return Ok(());
+            ) {
+                std::thread::sleep(Duration::from_millis(45));
+                if focused() {
+                    return Ok(());
+                }
+            }
+            if started.elapsed() >= DESKTOP_SWITCH {
+                break;
+            }
         }
-        leader_hwnd(selected)?;
-        unsafe { SwitchToThisWindow(target, true) };
-        if crate::leader::wait_for(
-            focused,
-            Duration::from_millis(750),
-            Duration::from_millis(15),
-        ) {
-            Ok(())
-        } else {
-            Err("Windows did not focus the application window.".into())
-        }
+        Err("Windows did not focus the application window.".into())
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
