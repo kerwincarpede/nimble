@@ -252,10 +252,14 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
     if cfg!(target_os = "windows") {
         keys["b"] = cut_with_arguments;
     }
-    // The menu shows the first leader until its page has loaded. JSON sorts
-    // these IDs, so "main" has to come before the held leader's ID.
+    // "held" comes first, so a lost F9 activation shows the wrong menu.
     let leaders = json!({
         "leaders": {
+            "held": {
+                "name": "Held", "helpMode": "never",
+                "trigger": { "key": HOLD_LEADER_KEY, "mode": "hold", "holdMs": 600 },
+                "keys": keys,
+            },
             "main": {
                 "name": "Main", "helpMode": "always",
                 "trigger": { "key": LEADER_KEY, "mode": "tap" },
@@ -263,11 +267,6 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
                     "a": app_cut,
                     "s": { "type": "workspace", "label": "Test Bench", "profileId": BENCH, "mode": "restore" },
                 },
-            },
-            "quick": {
-                "name": "Held", "helpMode": "never",
-                "trigger": { "key": HOLD_LEADER_KEY, "mode": "hold", "holdMs": 600 },
-                "keys": keys,
             },
         },
     });

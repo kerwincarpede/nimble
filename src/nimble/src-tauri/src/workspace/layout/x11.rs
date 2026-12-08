@@ -307,18 +307,14 @@ impl Desktop {
         if pid == std::process::id() {
             return false;
         }
-        if pid != 0
-            && let Some(entry) = desktop_entry_of_pid(pid)
-        {
-            return entry == id;
-        }
+        let entry = (pid != 0).then(|| desktop_entry_of_pid(pid)).flatten();
         let gtk = self.text(
             window,
             self.atoms._GTK_APPLICATION_ID,
             self.atoms.UTF8_STRING,
         );
         let wm_class = self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-        matches_leader_identity(id, class, &gtk, &wm_class)
+        matches_leader_identity(id, class, entry.as_deref(), &gtk, &wm_class)
     }
 
     fn active_window(&self) -> Option<u32> {
@@ -336,6 +332,11 @@ impl Desktop {
     pub(super) fn leader_minimised(&self, selected: LeaderWindow) -> bool {
         self.values(selected.id as u32, self.atoms._NET_WM_STATE, AtomEnum::ATOM)
             .is_ok_and(|values| values.contains(&self.atoms._NET_WM_STATE_HIDDEN))
+    }
+
+    // set_leader_minimised reports an error instead of leaving a request queued.
+    pub(super) fn leader_minimising(&self, _: LeaderWindow) -> bool {
+        false
     }
 
     pub(super) fn set_leader_minimised(
@@ -391,6 +392,13 @@ impl Desktop {
         )
     }
 
+    fn transient_for(&self, window: u32) -> Option<u32> {
+        self.values(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW)
+            .ok()?
+            .first()
+            .copied()
+    }
+
     pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
         let window = selected.id as u32;
         if self.pid(window).unwrap_or_default() != selected.pid {
@@ -407,16 +415,27 @@ impl Desktop {
                 [index, CURRENT_TIME, 0, 0, 0],
             )?;
         }
-        self.activate_window(window)?;
-        if crate::leader::wait_for(
-            || self.active_window() == Some(window) && !self.leader_minimised(selected),
-            Duration::from_millis(650),
-            Duration::from_millis(15),
-        ) {
-            Ok(())
-        } else {
-            Err("The X11 window manager did not focus the application window.".into())
+        let focused = || {
+            self.active_window().is_some_and(|active| {
+                belongs_to(active, window, |dialog| self.transient_for(dialog))
+            }) && !self.leader_minimised(selected)
+        };
+        // A window manager still settling focus from the closed menu or another
+        // restored window can drop or undo a request, so check that it holds.
+        for _ in 0..4 {
+            self.activate_window(window)?;
+            if crate::leader::wait_for(
+                focused,
+                Duration::from_millis(160),
+                Duration::from_millis(15),
+            ) {
+                std::thread::sleep(Duration::from_millis(45));
+                if focused() {
+                    return Ok(());
+                }
+            }
         }
+        Err("The X11 window manager did not focus the application window.".into())
     }
 
     fn owned_by(&self, window: u32, id: &str, class: Option<&str>) -> bool {
@@ -598,22 +617,34 @@ fn desktop_id(app: &AppId) -> Result<&str, String> {
 fn matches_leader_identity(
     id: &str,
     startup_class: Option<&str>,
+    entry: Option<&str>,
     gtk_id: &[u8],
     wm_class: &[u8],
 ) -> bool {
-    let id = id.as_bytes();
     let mut parts = wm_class.split(|byte| *byte == 0);
     let instance = parts.next().unwrap_or_default();
     let window_class = parts.next().unwrap_or_default();
-    startup_class.is_some_and(|class| window_class == class.as_bytes())
-        || match gtk_id
-            .split(|byte| *byte == 0)
-            .next()
-            .filter(|id| !id.is_empty())
-        {
-            Some(gtk_id) => gtk_id == id,
-            None => window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id),
-        }
+    if startup_class.is_some_and(|class| window_class == class.as_bytes()) {
+        return true;
+    }
+    if let Some(entry) = entry {
+        return entry == id;
+    }
+    let id = id.as_bytes();
+    match gtk_id
+        .split(|byte| *byte == 0)
+        .next()
+        .filter(|id| !id.is_empty())
+    {
+        Some(gtk_id) => gtk_id == id,
+        None => window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id),
+    }
+}
+
+fn belongs_to(window: u32, selected: u32, owner: impl Fn(u32) -> Option<u32>) -> bool {
+    std::iter::successors(Some(window), |window| owner(*window))
+        .take(8)
+        .any(|window| window == selected)
 }
 
 fn startup_class(id: &str) -> Option<String> {
@@ -775,33 +806,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matches_a_terminal_launched_gtk_app_by_its_entries_explicit_startup_class() {
+    fn matches_an_explicit_startup_class_before_other_window_identities() {
         let window_class = b"editor\0AppEditor\0";
         let gtk_id = b"org.example.Editor\0";
-        assert!(matches_leader_identity(
-            "editor",
-            Some("AppEditor"),
-            gtk_id,
-            window_class
-        ));
-        assert!(!matches_leader_identity(
-            "editor",
-            None,
-            gtk_id,
-            window_class
-        ));
-        assert!(!matches_leader_identity(
-            "editor",
-            Some("AnotherEditor"),
-            gtk_id,
-            window_class
-        ));
-        assert!(matches_leader_identity(
-            "org.example.Editor",
-            None,
-            gtk_id,
-            window_class
-        ));
+        let matches =
+            |id, class, entry| matches_leader_identity(id, class, entry, gtk_id, window_class);
+        assert!(matches("editor", Some("AppEditor"), None));
+        assert!(!matches("editor", None, None));
+        assert!(!matches("editor", Some("AnotherEditor"), None));
+        assert!(matches("org.example.Editor", None, None));
+
+        assert!(matches("web-app", Some("AppEditor"), Some("browser")));
+        assert!(matches("browser", None, Some("browser")));
+        assert!(!matches("web-app", Some("AnotherApp"), Some("browser")));
+        assert!(!matches("org.example.Editor", None, Some("browser")));
+    }
+
+    #[test]
+    fn counts_a_dialog_as_focus_on_the_window_that_owns_it() {
+        let owner = |window| match window {
+            3 => Some(2),
+            2 => Some(1),
+            8 => Some(9),
+            9 => Some(8),
+            _ => None,
+        };
+        assert!(belongs_to(1, 1, owner));
+        assert!(belongs_to(3, 1, owner));
+        assert!(!belongs_to(1, 3, owner));
+        assert!(!belongs_to(8, 1, owner));
     }
 
     #[test]

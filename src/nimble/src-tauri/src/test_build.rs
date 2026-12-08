@@ -65,6 +65,8 @@ mod probe {
                         .map_err(|error| error.to_string())?;
                 tauri::async_runtime::block_on(crate::leader::leader_request(app.clone(), request))
             }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "leaderPageReady" => Ok(json!(crate::leader::page_ready(app))),
             #[cfg(target_os = "macos")]
             "barState" => Ok(crate::bar::probe_state(app)),
             #[cfg(target_os = "macos")]

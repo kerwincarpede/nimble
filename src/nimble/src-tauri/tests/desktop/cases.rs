@@ -217,7 +217,11 @@ fn open_leader_menu(system: &System, from: &str) -> Result<(), String> {
     for _ in 0..4 {
         system.tap(LEADER_KEY)?;
         opened = wait_within(Duration::from_secs(2), "the leader menu opens", || {
-            system.shown(LEADER_MENU)
+            if system.shown(LEADER_MENU)? {
+                Ok(true)
+            } else {
+                Err(format!("The menu is hidden. {}", system.keyboard_focus()?))
+            }
         });
         if opened.is_ok() {
             break;
@@ -272,8 +276,8 @@ fn tap_leader() -> Result<(), String> {
     closed
 }
 
-// Nimble drops keys pressed before its shortcuts and the menu's page have
-// loaded, so this opens the menu and closes it with a key the page handles.
+// Held cuts do nothing until Nimble has loaded its shortcuts, so this opens the
+// menu and closes it with a key the page handles.
 fn wait_for_leader(nimble: &mut Nimble, system: &System, from: &str) -> Result<(), String> {
     wait_until("the native Leader Cut keys are available", || {
         let status = nimble.leader(json!({ "kind": "status" }))?;
@@ -282,12 +286,19 @@ fn wait_for_leader(nimble: &mut Nimble, system: &System, from: &str) -> Result<(
         }
         Ok(true)
     })?;
+    wait_until("the leader menu's page loads", || {
+        Ok(nimble.request(&json!({ "probe": "leaderPageReady" }))? == true)
+    })?;
     open_leader_menu(system, from)?;
     let mut closed = Ok(());
     for _ in 0..4 {
         system.tap("Escape")?;
         closed = wait_within(Duration::from_secs(2), "Escape closes the menu", || {
-            system.shown(LEADER_MENU).map(|shown| !shown)
+            if system.shown(LEADER_MENU)? {
+                Err(format!("The menu is visible. {}", system.keyboard_focus()?))
+            } else {
+                Ok(true)
+            }
         });
         if closed.is_ok() {
             return system.focus(from);
@@ -358,7 +369,15 @@ fn leader_app_windows() -> Result<(), String> {
     open_leader_menu(&system, &recent)?;
     system.tap("A")?;
     wait_until("the cut minimises the app's open windows", || {
-        Ok(system.minimised(&first)? && system.minimised(&recent)?)
+        let states = [system.minimised(&first)?, system.minimised(&recent)?];
+        if states == [true, true] {
+            return Ok(true);
+        }
+        Err(format!(
+            "Minimised: {states:?}. Menu visible: {}. {}",
+            system.shown(LEADER_MENU)?,
+            system.keyboard_focus()?
+        ))
     })?;
     system.chord(HOLD_LEADER_KEY, "A")?;
     wait_until("the cut restores both windows it minimised", || {

@@ -37,7 +37,7 @@ function start(load: () => LoadedConfig, platform: () => Platform = () => "macos
   });
   render(<OverlayWindow />);
   const allRequests = () => calls.filter(({ cmd }) => cmd === "leader_request").map(({ payload }) => (payload as { request: { kind: string } }).request);
-  const leaderRequests = () => allRequests().filter((request) => request.kind !== "menuSettings" && request.kind !== "reveal");
+  const leaderRequests = () => allRequests().filter((request) => !["menuSettings", "ready"].includes(request.kind) && request.kind !== "reveal");
   return { leaderRequests, allRequests };
 }
 
@@ -82,6 +82,18 @@ describe("OverlayWindow", () => {
 
     await user.click(screen.getByRole("button", { name: /Desk/ }));
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9" }));
+  });
+
+  it("receives the activation Nimble sends as soon as the page says it is ready", async () => {
+    start(() => loaded([leader("main", "Main")]), undefined, {
+      leader_request: async ({ request }) => {
+        if (request.kind === "ready") await emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-1", path: [] });
+        return request.kind === "load" ? loaded([leader("main", "Main")]) : null;
+      },
+    });
+    expect(await screen.findByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
+    await act(async () => {});
+    expect(screen.getByRole("dialog", { name: "Code leader menu" })).toBeInTheDocument();
   });
 
   it("opens an activation at the root when it names no path", async () => {

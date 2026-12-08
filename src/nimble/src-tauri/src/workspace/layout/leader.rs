@@ -69,6 +69,7 @@ pub(super) struct MinimiseRequest {
 struct HiddenApp {
     front: LeaderWindow,
     windows: Vec<HiddenWindow>,
+    refused: Vec<LeaderWindow>,
 }
 
 struct HiddenWindow {
@@ -88,6 +89,7 @@ impl HiddenApp {
         let mut hidden = Self {
             front,
             windows: Vec::new(),
+            refused: Vec::new(),
         };
         let mut failure = None;
         for window in windows {
@@ -97,6 +99,7 @@ impl HiddenApp {
                     minimise_observed: request.observed,
                 }),
                 Err(error) => {
+                    hidden.refused.push(window);
                     failure.get_or_insert(error);
                 }
             }
@@ -104,15 +107,25 @@ impl HiddenApp {
         (hidden, failure.map_or(Ok(()), Err))
     }
 
-    fn keep_restorable(
+    // False once any other window of the app is open again: the user has brought
+    // the app back, so the windows still minimised are theirs to manage.
+    fn still_hidden(
         &mut self,
         open: &[LeaderWindow],
         mut is_minimised: impl FnMut(LeaderWindow) -> bool,
-    ) {
-        self.windows.retain(|hidden| {
-            open.contains(&hidden.window)
-                && (!hidden.minimise_observed || is_minimised(hidden.window))
-        });
+        mut is_minimising: impl FnMut(LeaderWindow) -> bool,
+    ) -> bool {
+        self.windows.retain(|hidden| open.contains(&hidden.window));
+        !self.windows.is_empty()
+            && open.iter().all(|window| {
+                let queued = self
+                    .windows
+                    .iter()
+                    .any(|hidden| hidden.window == *window && !hidden.minimise_observed);
+                self.refused.contains(window)
+                    || is_minimised(*window)
+                    || (queued && is_minimising(*window))
+            })
     }
 
     fn restore(
@@ -194,25 +207,28 @@ impl LeaderAppWindows {
                 |window| desktop.focus_leader_window(window),
             )
         };
-        if let Some(mut hidden) = hidden {
-            hidden.keep_restorable(&windows, |window| desktop.leader_minimised(window));
+        if let Some(mut hidden) = hidden
+            && hidden.still_hidden(
+                &windows,
+                |window| desktop.leader_minimised(window),
+                |window| desktop.leader_minimising(window),
+            )
+        {
+            let to_focus = if windows.contains(&hidden.front) {
+                hidden.front
+            } else {
+                selected
+            };
+            let restored = hidden.restore(|window| desktop.set_leader_minimised(window, false));
             if !hidden.windows.is_empty() {
-                let to_focus = if windows.contains(&hidden.front) {
-                    hidden.front
-                } else {
-                    selected
-                };
-                let restored = hidden.restore(|window| desktop.set_leader_minimised(window, false));
-                if !hidden.windows.is_empty() {
-                    self.hidden.insert(key, hidden);
-                }
-                let focused = focus(to_focus)?;
-                return if focused {
-                    restored.map(|()| true)
-                } else {
-                    Ok(false)
-                };
+                self.hidden.insert(key, hidden);
             }
+            let focused = focus(to_focus)?;
+            return if focused {
+                restored.map(|()| true)
+            } else {
+                Ok(false)
+            };
         }
         if hide
             && let Some(front) = own_front
@@ -273,7 +289,8 @@ mod tests {
             },
         );
         assert!(result.is_err());
-        hidden.keep_restorable(&open, |window| window == minimised);
+        let iconic = |window| window == minimised || window == already_minimised;
+        assert!(hidden.still_hidden(&open, iconic, |window| window == delayed));
         let mut restored = Vec::new();
         hidden
             .restore(|window| {
@@ -285,6 +302,30 @@ mod tests {
             .unwrap();
         assert_eq!(restored, [minimised, delayed]);
         assert!(hidden.windows.is_empty());
+    }
+
+    #[test]
+    fn forgets_hidden_windows_once_the_user_brings_the_app_back() {
+        let window = |id| LeaderWindow { id, pid: 1 };
+        let (first, second, new) = (window(1), window(2), window(3));
+        let hide = |observed| {
+            HiddenApp::hide(
+                second,
+                vec![first, second],
+                |_| false,
+                |_| Ok(MinimiseRequest { observed }),
+            )
+            .0
+        };
+        let both = [first, second];
+        for observed in [true, false] {
+            assert!(hide(observed).still_hidden(&both, |_| true, |_| false));
+            assert!(!hide(observed).still_hidden(&both, |window| window == first, |_| false));
+            let open = [first, second, new];
+            assert!(!hide(observed).still_hidden(&open, |window| window != new, |_| false));
+            assert!(!hide(observed).still_hidden(&[], |_| true, |_| true));
+        }
+        assert!(!hide(true).still_hidden(&both, |window| window == first, |_| true));
     }
 
     #[test]

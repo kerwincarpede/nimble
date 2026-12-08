@@ -25,9 +25,10 @@ use windows::{
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, FindWindowW, GetForegroundWindow, GetSystemMetrics,
-                GetWindowTextW, IsIconic, IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
-                SetForegroundWindow, WM_CLOSE,
+                AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW,
+                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
+                IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetForegroundWindow,
+                WM_CLOSE,
             },
         },
     },
@@ -118,6 +119,21 @@ impl System {
         let mut title = [0u16; 512];
         let length = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
+    }
+
+    pub fn keyboard_focus(&self) -> Result<String, String> {
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..GUITHREADINFO::default()
+        };
+        unsafe { GetGUIThreadInfo(0, &raw mut info) }.map_err(text)?;
+        let mut class = [0u16; 256];
+        let length = unsafe { GetClassNameW(info.hwndFocus, &mut class) };
+        Ok(format!(
+            "{:?} is in front and keys go to class {:?}.",
+            self.focused()?,
+            String::from_utf16_lossy(&class[..length.max(0) as usize])
+        ))
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {

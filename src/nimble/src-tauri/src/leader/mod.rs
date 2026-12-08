@@ -147,6 +147,40 @@ pub struct LeaderState {
     app_windows: Mutex<crate::workspace::LeaderAppWindows>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     menu_front: Mutex<Option<u64>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    page: Mutex<MenuPage>,
+}
+
+// A menu shown before its page has loaded misses its activation and its keys,
+// and Escape may stop the page loading. So the first menu waits for the page.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[derive(Default)]
+struct MenuPage {
+    ready: bool,
+    waiting: Option<(Snapshot, Vec<String>)>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl MenuPage {
+    fn opens(&mut self, live: &Snapshot, path: &[String]) -> bool {
+        if !self.ready {
+            self.waiting = Some((live.clone(), path.to_vec()));
+        }
+        self.ready
+    }
+
+    fn loaded(&mut self) -> Option<(Snapshot, Vec<String>)> {
+        self.ready = true;
+        self.waiting.take()
+    }
+}
+
+#[cfg(all(
+    feature = "desktop-tests",
+    any(target_os = "linux", target_os = "windows")
+))]
+pub(crate) fn page_ready(app: &AppHandle) -> bool {
+    lock(&app.state::<LeaderState>().page).ready
 }
 
 pub const REPORT_GRACE: Duration = Duration::from_millis(1000);
@@ -469,6 +503,10 @@ fn present_menu_with_hold<R: Runtime>(
         && let Some(activation) = live.opening(path)
     {
         let state = app.state::<LeaderState>();
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if !lock(&state.page).opens(&live, path) {
+            return;
+        }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if !state.native.menu_is_open() {
             *lock(&state.menu_front) = crate::workspace::leader_front_window();
@@ -894,6 +932,14 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
     let app = app.clone();
     let message = message.to_owned();
     std::thread::spawn(move || {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if !wait_for(
+            || lock(&app.state::<LeaderState>().page).ready,
+            Duration::from_secs(10),
+            Duration::from_millis(50),
+        ) {
+            return;
+        }
         wait_for(
             || !overlay.is_visible().unwrap_or(false),
             Duration::from_millis(500),
@@ -965,6 +1011,7 @@ pub enum LeaderRequest {
         revision: Option<String>,
     },
     Dismiss,
+    Ready,
     Reveal,
     Activate,
     Open {
@@ -1146,6 +1193,16 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         }
         LeaderRequest::Dismiss => {
             dismiss(&app);
+            Ok(Value::Null)
+        }
+        LeaderRequest::Ready => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            {
+                let waiting = lock(&app.state::<LeaderState>().page).loaded();
+                if let Some((live, path)) = waiting {
+                    present_menu(&app, live, &path);
+                }
+            }
             Ok(Value::Null)
         }
         LeaderRequest::Reveal => {
@@ -1815,6 +1872,19 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(read_config(Some(&json!({ "items": 3 }))).is_err());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn the_last_menu_asked_for_waits_until_the_page_loads() {
+        let live = two_leaders();
+        let mut page = MenuPage::default();
+        assert!(!page.opens(&live, &["main".into()]));
+        assert!(!page.opens(&live, &["code".into()]));
+        let (_, path) = page.loaded().expect("a waiting menu");
+        assert_eq!(path, ["code"]);
+        assert!(page.opens(&live, &path));
+        assert!(page.loaded().is_none());
     }
 
     #[test]

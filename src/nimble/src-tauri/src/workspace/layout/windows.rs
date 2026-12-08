@@ -10,7 +10,7 @@ use windows::{
             DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
             QueryDisplayConfig,
         },
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -41,9 +41,10 @@ use windows::{
             GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
             GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
             GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
-            SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-            SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindowAsync, SwitchToThisWindow,
-            WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS,
+            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos,
+            ShowWindowAsync, SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, HSTRING, PCWSTR, w},
@@ -160,6 +161,29 @@ impl Desktop {
     pub(super) fn leader_minimised(&self, selected: LeaderWindow) -> bool {
         let window = HWND(selected.id as usize as *mut _);
         window_pid(window) == selected.pid && unsafe { IsIconic(window).as_bool() }
+    }
+
+    // A busy app minimises only once it reads its messages. If it answers one and
+    // still is not minimised, the user has brought the window back.
+    pub(super) fn leader_minimising(&self, selected: LeaderWindow) -> bool {
+        let window = HWND(selected.id as usize as *mut _);
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                window,
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                100,
+                None,
+            )
+        };
+        answered.0 == 0
+            || crate::leader::wait_for(
+                || self.leader_minimised(selected),
+                Duration::from_millis(60),
+                Duration::from_millis(10),
+            )
     }
 
     pub(super) fn set_leader_minimised(

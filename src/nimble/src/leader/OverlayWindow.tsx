@@ -66,6 +66,7 @@ export default function OverlayWindow() {
         refresh();
       }
     });
+    void stop.then(() => request({ kind: "ready" })).catch(() => {});
     refresh();
     window.addEventListener("focus", refresh);
     return () => {

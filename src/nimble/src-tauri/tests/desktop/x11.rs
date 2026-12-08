@@ -149,14 +149,33 @@ impl System {
             .unwrap_or_default())
     }
 
+    pub fn keyboard_focus(&self) -> Result<String, String> {
+        let input = self
+            .conn
+            .get_input_focus()
+            .map_err(text)?
+            .reply()
+            .map_err(text)?
+            .focus;
+        let active = self.values(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW);
+        Ok(format!(
+            "{:?} has focus. Active window {active:x?}, keys go to {input:x}.",
+            self.focused()?
+        ))
+    }
+
+    // Openbox can drop a focus request that arrives while it settles another.
     pub fn focus(&self, title: &str) -> Result<(), String> {
-        self.message(
-            self.require(title)?,
-            self.atoms._NET_ACTIVE_WINDOW,
-            [2, CURRENT_TIME, 0, 0, 0],
-        )?;
         wait_until(&format!("{title} has focus"), || {
-            Ok(self.focused()? == title)
+            if self.focused()? == title {
+                return Ok(true);
+            }
+            self.message(
+                self.require(title)?,
+                self.atoms._NET_ACTIVE_WINDOW,
+                [2, CURRENT_TIME, 0, 0, 0],
+            )?;
+            Err(self.keyboard_focus()?)
         })
     }
 
