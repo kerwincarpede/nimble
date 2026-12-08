@@ -92,7 +92,7 @@ fn shows_workspaces(widgets: &[settings::WidgetSetting]) -> bool {
         .is_none_or(|widget| widget.enabled)
 }
 
-#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Workspace {
@@ -103,7 +103,7 @@ pub(crate) struct Workspace {
     pub windows: usize,
 }
 
-#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg(any(target_os = "macos", test))]
 impl Workspace {
     fn belongs_to(&self, id: &str, primary: bool) -> bool {
         self.display_id
@@ -112,7 +112,7 @@ impl Workspace {
     }
 }
 
-#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DisplayWorkspace {
@@ -121,7 +121,7 @@ pub(crate) struct DisplayWorkspace {
     pub position: usize,
 }
 
-#[cfg(any(target_os = "macos", all(unix, test)))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn rows_for_display(
     rows: &[Workspace],
     id: &str,
@@ -464,7 +464,7 @@ mod widget_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::{Workspace, rows_for_display};
 

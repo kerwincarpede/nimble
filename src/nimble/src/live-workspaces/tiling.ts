@@ -33,6 +33,7 @@ export type Easing = "ease-out" | "ease-in-out" | "linear";
 export interface TilingSettings extends ZoneSettings {
   zoneLayouts?: ZoneLayout[];
   zoneDragModifier?: "off" | "shift" | "control" | "command";
+  desktopZoneDragModifier?: "off" | "shift" | "control" | "alt";
   inner?: InnerGap;
   outer?: OuterGap;
   accordionPadding?: number;

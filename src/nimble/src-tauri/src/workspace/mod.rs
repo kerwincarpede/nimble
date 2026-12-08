@@ -1111,7 +1111,6 @@ pub async fn run_bench(
     Ok(json!(progress))
 }
 
-#[cfg(unix)]
 pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(), String> {
     let store = app.state::<RuntimeState>().store();
     let snapshot = profiles::load(&store)?;
@@ -1149,7 +1148,6 @@ pub(crate) fn check_apps(apps: &[AppId]) -> Vec<bool> {
     apps::check(apps)
 }
 
-#[cfg(unix)]
 pub(crate) fn switch_from_workspace_action(
     app: &AppHandle,
     name: &str,
@@ -1305,13 +1303,7 @@ pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tili
     })
 }
 
-#[cfg(not(unix))]
-pub(crate) fn inspect_displays(app: &AppHandle) -> Value {
-    json!(layout::inspect(app))
-}
-
-#[cfg(unix)]
-pub(crate) fn manager_observation(app: &AppHandle) -> crate::manager::Observation {
+pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::manager::Observation {
     let info = layout::inspect(app);
     #[cfg(target_os = "macos")]
     let (focused, conflict) = layout::manager_apps();
@@ -1338,7 +1330,7 @@ pub(crate) fn manager_observation(app: &AppHandle) -> crate::manager::Observatio
         })
         .collect();
     crate::manager::Observation {
-        supported: cfg!(target_os = "macos"),
+        supported,
         permission: info.unavailable.is_none(),
         focused,
         conflict,

@@ -5,13 +5,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    env, fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
-        net::{UnixListener, UnixStream},
-    },
-    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -20,57 +14,25 @@ use std::{
     time::Duration,
 };
 
-fn directory() -> io::Result<PathBuf> {
-    let home = env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .ok_or_else(|| io::Error::other("HOME must be an absolute directory"))?;
-    Ok(home.join(".nimble-ipc"))
-}
+#[cfg(unix)]
+#[path = "endpoint/unix.rs"]
+mod transport;
+#[cfg(windows)]
+#[path = "endpoint/windows.rs"]
+mod transport;
 
-fn private(dir: &Path) -> io::Result<()> {
-    let metadata = fs::symlink_metadata(dir)?;
-    if !metadata.is_dir()
-        || metadata.mode() & 0o077 != 0
-        || metadata.uid() != unsafe { libc::geteuid() }
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Nimble's IPC directory must be private and owned by this login",
-        ));
-    }
-    Ok(())
-}
-
-fn listen(dir: &Path) -> io::Result<(UnixListener, fs::File)> {
-    match fs::DirBuilder::new().mode(0o700).create(dir) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-        _ => {}
-    }
-    private(dir)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("host.lock"))?;
-    lock.try_lock().map_err(io::Error::other)?;
-    let socket = dir.join("v1.sock");
-    match fs::symlink_metadata(&socket) {
-        Ok(meta) if meta.file_type().is_socket() => fs::remove_file(&socket)?,
-        Ok(_) => return Err(io::Error::other("Unrelated file at Nimble socket path")),
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    Ok((UnixListener::bind(socket)?, lock))
-}
+use transport::Stream;
 
 pub(super) fn host(manager: Arc<Manager>, before_serving: impl FnOnce()) -> io::Result<()> {
-    let (listener, lock) = listen(&directory()?)?;
+    let mut listener = transport::Listener::open()?;
     before_serving();
     thread::spawn(move || {
-        let _lock = lock;
         let clients = Arc::new(AtomicUsize::new(0));
-        for stream in listener.incoming().flatten() {
+        loop {
+            let Ok(stream) = listener.accept() else {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            };
             if clients.load(Ordering::Relaxed) >= 64 {
                 continue;
             }
@@ -102,7 +64,7 @@ fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
     output.flush()
 }
 
-fn serve(mut stream: UnixStream, manager: &Manager) -> io::Result<()> {
+fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
@@ -252,13 +214,8 @@ fn stopped(error: io::Error) -> String {
     }
 }
 
-fn connect(dir: &Path) -> Result<UnixStream, String> {
-    private(dir).map_err(stopped)?;
-    UnixStream::connect(dir.join("v1.sock")).map_err(stopped)
-}
-
 pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Result<(), String> {
-    let mut stream = connect(&directory().map_err(stopped)?)?;
+    let mut stream = transport::connect().map_err(stopped)?;
     let io_error = |e: io::Error| e.to_string();
     stream
         .set_read_timeout(Some(Duration::from_secs(45)))
@@ -297,6 +254,7 @@ pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Resu
 mod tests {
     use super::*;
     use crate::manager::Observation;
+    use std::fs;
     fn manager() -> Arc<Manager> {
         Arc::new(Manager::new(|| Observation {
             supported: true,
@@ -306,7 +264,7 @@ mod tests {
             displays: json!([]),
         }))
     }
-    fn request(manager: Arc<Manager>, version: u64, command: &str) -> BufReader<UnixStream> {
+    fn request(manager: Arc<Manager>, version: u64, command: &str) -> BufReader<Stream> {
         target_request(manager, version, command, None)
     }
     fn target_request(
@@ -314,7 +272,7 @@ mod tests {
         version: u64,
         command: &str,
         target: Option<&str>,
-    ) -> BufReader<UnixStream> {
+    ) -> BufReader<Stream> {
         desk_request(manager, version, command, target, false)
     }
     fn desk_request(
@@ -323,8 +281,8 @@ mod tests {
         command: &str,
         target: Option<&str>,
         no_wrap: bool,
-    ) -> BufReader<UnixStream> {
-        let (mut client, server) = UnixStream::pair().unwrap();
+    ) -> BufReader<Stream> {
+        let (mut client, server) = transport::pair();
         client
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
@@ -338,7 +296,7 @@ mod tests {
         write_json(&mut client, &req).unwrap();
         BufReader::new(client)
     }
-    fn response(client: &mut BufReader<UnixStream>) -> Value {
+    fn response(client: &mut BufReader<Stream>) -> Value {
         let mut line = String::new();
         client.read_line(&mut line).unwrap();
         serde_json::from_str(&line).unwrap()
@@ -621,6 +579,7 @@ mod tests {
             fn windows(&mut self) -> Result<Vec<Observed>, String> {
                 Ok(vec![
                     Observed {
+                        app_ids: Vec::new(),
                         id: 1,
                         bundle_id: Some("app.editor".into()),
                         app_name: "Editor".into(),
@@ -632,6 +591,7 @@ mod tests {
                         },
                     },
                     Observed {
+                        app_ids: Vec::new(),
                         id: 2,
                         bundle_id: Some("app.mail".into()),
                         app_name: "Mail".into(),
@@ -660,6 +620,7 @@ mod tests {
                     _ => return None,
                 };
                 Some(FocusedWindowApp {
+                    app_ids: Vec::new(),
                     window,
                     name: Some(name.into()),
                     bundle_id,
@@ -799,17 +760,6 @@ mod tests {
     }
 
     #[test]
-    fn connecting_to_an_unavailable_host_reports_how_to_restart_it() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("ipc");
-        let expected = "Nimble host is stopped. Start the desktop app.";
-        assert_eq!(connect(&dir).unwrap_err(), expected);
-        let (listener, lock) = listen(&dir).unwrap();
-        drop((listener, lock));
-        assert_eq!(connect(&dir).unwrap_err(), expected);
-    }
-
-    #[test]
     fn ten_cli_switches_focus_distinct_same_app_windows_with_zero_recipe_starts() {
         use crate::tiling::{Desktop, Move, Observed, Rect, Tiler, WindowId};
         struct SameApp(Arc<AtomicUsize>);
@@ -817,6 +767,7 @@ mod tests {
             fn windows(&mut self) -> Result<Vec<Observed>, String> {
                 Ok((1..=3)
                     .map(|id| Observed {
+                        app_ids: Vec::new(),
                         id,
                         app_name: "Editor".into(),
                         bundle_id: Some("app.editor".into()),
@@ -864,17 +815,6 @@ mod tests {
             assert_eq!(snap["desks"][5]["displayId"], "b");
         }
         assert_eq!(manager.state.lock().unwrap().recipe_starts, 0);
-    }
-
-    #[test]
-    fn stale_socket_is_replaced_after_its_owner_exits() {
-        let base = tempfile::tempdir().unwrap();
-        let dir = base.path().join("private");
-        let live = listen(&dir).unwrap();
-        assert!(listen(&dir).is_err());
-        assert!(UnixStream::connect(dir.join("v1.sock")).is_ok());
-        drop(live);
-        assert!(listen(&dir).is_ok());
     }
 
     #[test]

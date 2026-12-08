@@ -11,6 +11,8 @@ use core_foundation::{
     string::{CFString, CFStringRef},
 };
 
+use super::{WindowHandle, zones::Modifiers};
+
 type Callback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -82,7 +84,9 @@ unsafe extern "C" fn on_notification(
 ) {
     if tag == DESTROYED
         && (element.is_null()
-            || !crate::manager::knows_window(&unsafe { CFType::wrap_under_get_rule(element) }))
+            || !crate::manager::knows_window(&WindowHandle::new(unsafe {
+                CFType::wrap_under_get_rule(element)
+            })))
     {
         return;
     }
@@ -234,6 +238,19 @@ pub(crate) fn start(wanted: impl Fn() -> bool + Send + 'static) {
     });
 }
 
+fn named_modifiers(flags: u64) -> Modifiers {
+    Modifiers {
+        shift: flags & (1 << 17) != 0,
+        control: flags & (1 << 18) != 0,
+        alt: flags & (1 << 19) != 0,
+        command: flags & (1 << 20) != 0,
+    }
+}
+
+fn held_modifiers() -> Modifiers {
+    named_modifiers(unsafe { CGEventSourceFlagsState(MODIFIER_STATE) })
+}
+
 fn run(wanted: &dyn Fn() -> bool) {
     let mut watches: Vec<Watch> = Vec::new();
     let mut refreshed: Option<Instant> = None;
@@ -279,9 +296,9 @@ fn run(wanted: &dyn Fn() -> bool) {
         settling.hear(heard, Instant::now());
         dragging |= down && heard.geometry;
         if down {
-            dragging |= crate::manager::track_drag(moved);
+            dragging |= crate::manager::track_drag(moved.map(WindowHandle::new).as_ref());
             if dragging {
-                let modifiers = unsafe { CGEventSourceFlagsState(MODIFIER_STATE) };
+                let modifiers = held_modifiers();
                 drag_modifiers = Some(modifiers);
                 if let Some(held) = crate::manager::zone_key_held(modifiers) {
                     previewed_zones |= held;
@@ -289,9 +306,7 @@ fn run(wanted: &dyn Fn() -> bool) {
                 }
             }
         } else if std::mem::take(&mut dragging) {
-            let modifiers = drag_modifiers
-                .take()
-                .unwrap_or_else(|| unsafe { CGEventSourceFlagsState(MODIFIER_STATE) });
+            let modifiers = drag_modifiers.take().unwrap_or_else(held_modifiers);
             crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
             crate::dropzone::follow(None);
             settling.drop_recorded(Instant::now());
@@ -305,6 +320,27 @@ fn run(wanted: &dyn Fn() -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modifier_flags_become_named_modifiers() {
+        assert_eq!(named_modifiers(1 << 16), Modifiers::default());
+        assert_eq!(
+            named_modifiers((1 << 20) | (1 << 17) | 0x100),
+            Modifiers {
+                shift: true,
+                command: true,
+                ..Modifiers::default()
+            }
+        );
+        assert_eq!(
+            named_modifiers((1 << 18) | (1 << 19)),
+            Modifiers {
+                control: true,
+                alt: true,
+                ..Modifiers::default()
+            }
+        );
+    }
 
     #[test]
     fn lifecycle_wakes_immediately_even_with_geometry_pending() {

@@ -657,7 +657,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn run_now_and_an_edit_run_a_just_saved_command_once() {
         let (mut hooks, rx) = recorded();
@@ -690,6 +689,7 @@ mod tests {
         assert_eq!(script(&next(&rx)), "baz");
     }
 
+    #[cfg(unix)]
     #[test]
     fn run_now_uses_the_last_focus_and_keeps_each_hook_s_result() {
         assert!(run_now("deskMoved", Some("true"), false).is_err());
