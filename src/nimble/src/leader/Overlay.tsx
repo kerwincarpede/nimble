@@ -39,8 +39,6 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setFiring(null);
   }, []);
 
-  // Each activation mounts a new menu. Waiting for a passive effect would drop
-  // a key pressed before it runs.
   useLayoutEffect(focus, [focus]);
 
   useEffect(() => {

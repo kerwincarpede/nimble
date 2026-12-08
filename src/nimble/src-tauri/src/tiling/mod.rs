@@ -333,7 +333,23 @@ impl Engine {
 
     fn set_mode(&mut self, key: &str, mode: tree::Mode) {
         self.workspace_modes.insert(key.into(), mode);
+        self.update_tree_mode(key, mode);
+    }
+
+    fn update_tree_mode(&mut self, key: &str, mode: tree::Mode) {
         if let Some(tree) = self.trees.get_mut(key) {
+            if tree.mode == tree::Mode::Zones
+                && mode != tree::Mode::Zones
+                && let (Some(layout), Some(assignments)) =
+                    (self.active_zones.get(key), self.zone_assignments.get(key))
+            {
+                let positions: BTreeMap<_, _> = layout
+                    .zones
+                    .iter()
+                    .map(|zone| (zone.id.as_str(), (zone.x, zone.y)))
+                    .collect();
+                tree.reorder_windows(|id| positions.get(assignments.get(&id)?.as_str()).copied());
+            }
             tree.mode = mode;
         }
         self.areas.remove(key);
@@ -382,11 +398,11 @@ impl Engine {
         let mut changed = Vec::new();
         for (key, mode) in wanted {
             let before = self.tree_layouts.insert(key.clone(), mode);
-            if let Some(tree) = self.trees.get_mut(&key)
-                && before.unwrap_or(tree.mode) != mode
-            {
-                tree.mode = self.workspace_modes.get(&key).copied().unwrap_or(mode);
-                self.areas.remove(&key);
+            if before.unwrap_or(self.trees[&key].mode) != mode {
+                self.update_tree_mode(
+                    &key,
+                    self.workspace_modes.get(&key).copied().unwrap_or(mode),
+                );
                 changed.push(key);
             }
         }
@@ -3863,6 +3879,65 @@ mod tests {
         engine.desks.displays.insert("Docs".into(), "B".into());
         engine.desks.selected = BTreeMap::from([("B".into(), "Docs".into())]);
         assert_eq!(engine.step(&[laptop, desk], &observed, &config), first);
+    }
+
+    #[test]
+    fn cycling_layouts_keeps_the_order_of_windows_moved_between_zones() {
+        use tree::Mode;
+
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Display", rect(0, 0, 1200, 800), true)],
+            vec![
+                window(1, "Editor", rect(20, 20, 100, 100)),
+                window(2, "Mail", rect(30, 30, 100, 100)),
+            ],
+            TilingConfig {
+                layout: Mode::Zones,
+                zone_layout: Some("thirds".into()),
+                accordion_padding: 30,
+                ..no_gaps()
+            },
+        );
+        scenario.engine.desks = desks(
+            &[(1, "Code"), (2, "Code")],
+            &[("Code", "A")],
+            &[("A", "Code")],
+        );
+        scenario.step();
+        assert!(scenario.step().0.is_empty());
+
+        let point = (1000, 300);
+        let target = scenario
+            .engine
+            .targets(1, &scenario.screens, &scenario.config, point)
+            .unwrap();
+        scenario.windows[0].frame.x = point.0 - 200;
+        let mut drop = scenario
+            .engine
+            .drag_at(1, scenario.windows[0].frame, point, |_| None)
+            .unwrap();
+        drop.gesture = placement::Gesture::Place(target.placement.unwrap());
+        scenario.engine.dropped = Some(drop);
+        let zoned = scenario.step().1;
+        assert_eq!(zoned[&1], rect(800, 0, 400, 800));
+        assert_eq!(zoned[&2], rect(400, 0, 400, 800));
+        assert!(scenario.step().0.is_empty());
+
+        scenario.engine.set_mode("Code", Mode::Tiles);
+        let (_, tiled) = scenario.step();
+        assert_eq!(tiled[&2], rect(0, 0, 600, 800));
+        assert_eq!(tiled[&1], rect(600, 0, 600, 800));
+        assert!(scenario.step().0.is_empty());
+
+        scenario.engine.set_mode("Code", Mode::Accordion);
+        let (_, accordion) = scenario.step();
+        assert_eq!(accordion[&2], rect(0, 0, 1170, 800));
+        assert_eq!(accordion[&1], rect(30, 0, 1170, 800));
+        assert!(scenario.step().0.is_empty());
+
+        scenario.engine.set_mode("Code", Mode::Zones);
+        assert_eq!(scenario.step().1, zoned);
+        assert!(scenario.step().0.is_empty());
     }
 
     #[test]

@@ -102,6 +102,32 @@ impl Container {
         out
     }
 
+    pub(super) fn reorder_windows<K: Ord>(&mut self, rank: impl Fn(WindowId) -> Option<K>) {
+        let mut ordered: Vec<_> = self
+            .windows()
+            .into_iter()
+            .filter_map(|id| Some((rank(id)?, id)))
+            .collect();
+        ordered.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let mut ordered = ordered.into_iter().map(|(_, id)| id);
+        self.visit_windows_mut(&mut |id| {
+            if rank(*id).is_some()
+                && let Some(next) = ordered.next()
+            {
+                *id = next;
+            }
+        });
+    }
+
+    fn visit_windows_mut(&mut self, visit: &mut impl FnMut(&mut WindowId)) {
+        for child in &mut self.children {
+            match &mut child.node {
+                Node::Window(id) => visit(id),
+                Node::Container(inner) => inner.visit_windows_mut(visit),
+            }
+        }
+    }
+
     pub fn insert(&mut self, id: WindowId) {
         let weight = if self.children.is_empty() {
             1.0
@@ -628,6 +654,37 @@ mod tests {
             node: Node::Window(id),
             weight,
         }
+    }
+
+    #[test]
+    fn reordering_windows_keeps_split_geometry_and_the_order_within_a_rank() {
+        let mut tree = Container {
+            children: vec![
+                window(1, 2.0),
+                Child {
+                    node: Node::Container(Container {
+                        children: vec![window(2, 1.0), window(3, 2.0), window(4, 1.0)],
+                        ..Container::default()
+                    }),
+                    weight: 1.0,
+                },
+                window(5, 1.0),
+            ],
+            ..Container::default()
+        };
+        let frames = |tree: &Container| tree.frames(area(1200, 800), InnerGaps::all(0), 0, None);
+        let before = frames(&tree);
+        tree.reorder_windows(|id| match id {
+            2 | 4 => Some(0),
+            5 => Some(1),
+            1 => Some(2),
+            _ => None,
+        });
+        let expected: Vec<_> = [2, 4, 3, 5, 1]
+            .into_iter()
+            .zip(before.into_iter().map(|(_, frame)| frame))
+            .collect();
+        assert_eq!(frames(&tree), expected);
     }
 
     #[test]
