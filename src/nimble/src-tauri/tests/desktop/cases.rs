@@ -272,18 +272,37 @@ fn tap_leader() -> Result<(), String> {
     closed
 }
 
-fn wait_for_leader(nimble: &mut Nimble) -> Result<(), String> {
+// Nimble drops keys pressed before its shortcuts and the menu's page have
+// loaded, so this opens the menu and closes it with a key the page handles.
+fn wait_for_leader(nimble: &mut Nimble, system: &System, from: &str) -> Result<(), String> {
     wait_until("the native Leader Cut keys are available", || {
         let status = nimble.leader(json!({ "kind": "status" }))?;
         if status["nativeInput"] != true || !status["error"].is_null() {
             return Err(format!("Leader Cuts reported {status}."));
         }
         Ok(true)
-    })
+    })?;
+    open_leader_menu(system, from)?;
+    let mut closed = Ok(());
+    for _ in 0..4 {
+        system.tap("Escape")?;
+        closed = wait_within(Duration::from_secs(2), "Escape closes the menu", || {
+            system.shown(LEADER_MENU).map(|shown| !shown)
+        });
+        if closed.is_ok() {
+            return system.focus(from);
+        }
+    }
+    closed
 }
 
+// Nimble polls until the window has focus and reports an error if it never sees
+// it, so the focus must last before a test moves it elsewhere.
 fn expect_focus(system: &System, title: &str) -> Result<(), String> {
-    wait_until(&format!("{title} has focus"), || {
+    wait_until(&format!("{title} keeps focus"), || {
+        if system.focused()? == title {
+            std::thread::sleep(Duration::from_millis(150));
+        }
         let active = system.focused()?;
         if active == title {
             Ok(true)
@@ -313,7 +332,7 @@ fn leader_app_windows() -> Result<(), String> {
     let first = title(1);
     let recent = title(2);
     let minimised = title(3);
-    wait_for_leader(&mut nimble)?;
+    wait_for_leader(&mut nimble, &system, &other)?;
 
     system.focus(&first)?;
     system.focus(&recent)?;
@@ -354,7 +373,7 @@ fn leader_app_windows() -> Result<(), String> {
     settings["toggleApps"] = json!(false);
     nimble.leader(json!({ "kind": "setMenuSettings", "settings": settings }))?;
     open_leader_menu(&system, &recent)?;
-    system.tap("A")?;
+    nimble.leader(json!({ "kind": "run", "leaderId": "main", "keys": ["a"] }))?;
     expect_focus(&system, &recent)?;
     wait_until("the menu closes without minimising the app", || {
         Ok(!system.shown(LEADER_MENU)?
@@ -372,8 +391,9 @@ fn leader_app_launch() -> Result<(), String> {
     let _launches = CutLaunches(&system);
     let mut nimble = Nimble::start()?;
     let _other = nimble.open_other_app(&system)?;
-    wait_for_leader(&mut nimble)?;
-    open_leader_menu(&system, &format!("{OTHER_APP} 1"))?;
+    let other = format!("{OTHER_APP} 1");
+    wait_for_leader(&mut nimble, &system, &other)?;
+    open_leader_menu(&system, &other)?;
     system.tap("A")?;
     let title = format!("{LAUNCHED_APP} 1");
     wait_until("the configured app opens", || system.shown(&title))?;
@@ -386,10 +406,12 @@ fn leader_app_desktop() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let _other = nimble.open_other_app(&system)?;
     let other = format!("{OTHER_APP} 1");
-    wait_for_leader(&mut nimble)?;
+    wait_for_leader(&mut nimble, &system, &other)?;
+    // Removing the second desktop needs this window, so it closes afterwards.
+    let mut _windows = None;
     let mut desktop = system.virtual_desktop(&other)?;
     let result = (|| {
-        let _windows = nimble.open_windows(&system, 1)?;
+        _windows = Some(nimble.open_windows(&system, 1)?);
         let target = title(1);
         desktop.return_to_original(&target)?;
         system.focus(&other)?;
@@ -415,8 +437,7 @@ fn leader_app_arguments() -> Result<(), String> {
     let _launches = CutLaunches(&system);
     let mut nimble = Nimble::start()?;
     let _existing = nimble.open_windows(&system, 1)?;
-    wait_for_leader(&mut nimble)?;
-    system.focus(&title(1))?;
+    wait_for_leader(&mut nimble, &system, &title(1))?;
     system.chord(HOLD_LEADER_KEY, "B")?;
     let second = format!("{LAUNCHED_APP} 2");
     wait_until("the app opens with the cut's window-count argument", || {

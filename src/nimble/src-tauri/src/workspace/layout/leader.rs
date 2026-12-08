@@ -62,9 +62,104 @@ pub(crate) struct LeaderAppWindows {
     hidden: HashMap<String, HiddenApp>,
 }
 
+pub(super) struct MinimiseRequest {
+    pub observed: bool,
+}
+
 struct HiddenApp {
     front: LeaderWindow,
-    windows: Vec<LeaderWindow>,
+    windows: Vec<HiddenWindow>,
+}
+
+struct HiddenWindow {
+    window: LeaderWindow,
+    minimise_observed: bool,
+}
+
+impl HiddenApp {
+    fn hide(
+        front: LeaderWindow,
+        mut windows: Vec<LeaderWindow>,
+        mut is_minimised: impl FnMut(LeaderWindow) -> bool,
+        mut request: impl FnMut(LeaderWindow) -> Result<MinimiseRequest, String>,
+    ) -> (Self, Result<(), String>) {
+        windows.retain(|window| *window != front && !is_minimised(*window));
+        windows.push(front);
+        let mut hidden = Self {
+            front,
+            windows: Vec::new(),
+        };
+        let mut failure = None;
+        for window in windows {
+            match request(window) {
+                Ok(request) => hidden.windows.push(HiddenWindow {
+                    window,
+                    minimise_observed: request.observed,
+                }),
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        (hidden, failure.map_or(Ok(()), Err))
+    }
+
+    fn keep_restorable(
+        &mut self,
+        open: &[LeaderWindow],
+        mut is_minimised: impl FnMut(LeaderWindow) -> bool,
+    ) {
+        self.windows.retain(|hidden| {
+            open.contains(&hidden.window)
+                && (!hidden.minimise_observed || is_minimised(hidden.window))
+        });
+    }
+
+    fn restore(
+        &mut self,
+        mut request: impl FnMut(LeaderWindow) -> Result<MinimiseRequest, String>,
+    ) -> Result<(), String> {
+        let mut failure = None;
+        self.windows.retain(|hidden| {
+            request(hidden.window).is_err_and(|error| {
+                failure.get_or_insert(error);
+                true
+            })
+        });
+        failure.map_or(Ok(()), Err)
+    }
+}
+
+fn last_used(windows: &[LeaderWindow]) -> Option<LeaderWindow> {
+    RECENT
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .choose(windows)
+}
+
+fn focus_or_retry(
+    mut selected: LeaderWindow,
+    mut find: impl FnMut() -> Result<Vec<LeaderWindow>, String>,
+    mut focus: impl FnMut(LeaderWindow) -> Result<(), String>,
+) -> Result<bool, String> {
+    let mut retries = 2;
+    loop {
+        let Err(error) = focus(selected) else {
+            return Ok(true);
+        };
+        let windows = find()?;
+        if windows.contains(&selected) {
+            return Err(error);
+        }
+        let Some(remaining) = last_used(&windows) else {
+            return Ok(false);
+        };
+        if retries == 0 {
+            return Err(error);
+        }
+        selected = remaining;
+        retries -= 1;
+    }
 }
 
 impl LeaderAppWindows {
@@ -88,68 +183,53 @@ impl LeaderAppWindows {
             .iter()
             .copied()
             .find(|window| Some(window.id) == front);
-        let selected = own_front.or_else(|| {
-            RECENT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .choose(&windows)
-        });
+        let selected = own_front.or_else(|| last_used(&windows));
         let Some(selected) = selected else {
             return Ok(false);
         };
+        let focus = |window| {
+            focus_or_retry(
+                window,
+                || desktop.leader_windows(app),
+                |window| desktop.focus_leader_window(window),
+            )
+        };
         if let Some(mut hidden) = hidden {
-            hidden
-                .windows
-                .retain(|window| windows.contains(window) && desktop.leader_minimised(*window));
+            hidden.keep_restorable(&windows, |window| desktop.leader_minimised(window));
             if !hidden.windows.is_empty() {
                 let to_focus = if windows.contains(&hidden.front) {
                     hidden.front
                 } else {
                     selected
                 };
-                let mut failed = None;
-                hidden.windows.retain(|window| {
-                    desktop
-                        .set_leader_minimised(*window, false)
-                        .is_err_and(|error| {
-                            failed.get_or_insert(error);
-                            true
-                        })
-                });
+                let restored = hidden.restore(|window| desktop.set_leader_minimised(window, false));
                 if !hidden.windows.is_empty() {
                     self.hidden.insert(key, hidden);
                 }
-                desktop.focus_leader_window(to_focus)?;
-                return failed.map_or(Ok(true), Err);
+                let focused = focus(to_focus)?;
+                return if focused {
+                    restored.map(|()| true)
+                } else {
+                    Ok(false)
+                };
             }
         }
         if hide
             && let Some(front) = own_front
             && !desktop.leader_minimised(front)
         {
-            let mut to_minimise = windows;
-            to_minimise.retain(|window| *window != front && !desktop.leader_minimised(*window));
-            to_minimise.push(front);
-            let mut hidden = HiddenApp {
+            let (hidden, result) = HiddenApp::hide(
                 front,
-                windows: Vec::new(),
-            };
-            let mut failed = None;
-            for window in to_minimise {
-                match desktop.set_leader_minimised(window, true) {
-                    Ok(()) => hidden.windows.push(window),
-                    Err(error) => {
-                        failed.get_or_insert(error);
-                    }
-                }
-            }
+                windows,
+                |window| desktop.leader_minimised(window),
+                |window| desktop.set_leader_minimised(window, true),
+            );
             if !hidden.windows.is_empty() {
                 self.hidden.insert(key, hidden);
             }
-            return failed.map_or(Ok(true), Err);
+            return result.map(|()| true);
         }
-        desktop.focus_leader_window(selected)?;
-        Ok(true)
+        focus(selected)
     }
 }
 
@@ -169,5 +249,78 @@ mod tests {
         assert_eq!(recent.choose(&found[..2]), Some(window(2)));
         assert_eq!(recent.choose(&found[..1]), Some(window(1)));
         assert_eq!(recent.choose(&[]), None);
+    }
+
+    #[test]
+    fn restores_windows_with_queued_minimisation_after_a_partial_hide() {
+        let window = |id| LeaderWindow { id, pid: 1 };
+        let (minimised, delayed, denied, already_minimised) =
+            (window(1), window(2), window(3), window(4));
+        let open = vec![minimised, delayed, denied, already_minimised];
+        let (mut hidden, result) = HiddenApp::hide(
+            delayed,
+            open.clone(),
+            |window| window == already_minimised,
+            |window| {
+                assert_ne!(window, already_minimised);
+                if window == denied {
+                    Err("The app refused minimisation.".into())
+                } else {
+                    Ok(MinimiseRequest {
+                        observed: window == minimised,
+                    })
+                }
+            },
+        );
+        assert!(result.is_err());
+        hidden.keep_restorable(&open, |window| window == minimised);
+        let mut restored = Vec::new();
+        hidden
+            .restore(|window| {
+                restored.push(window);
+                Ok(MinimiseRequest {
+                    observed: window == minimised,
+                })
+            })
+            .unwrap();
+        assert_eq!(restored, [minimised, delayed]);
+        assert!(hidden.windows.is_empty());
+    }
+
+    #[test]
+    fn retries_a_vanished_window_or_opens_the_app_if_no_window_remains() {
+        let selected = LeaderWindow { id: 1, pid: 1 };
+        let remaining = LeaderWindow { id: 2, pid: 1 };
+        let mut attempted = Vec::new();
+        let found = focus_or_retry(
+            selected,
+            || Ok(vec![remaining]),
+            |window| {
+                attempted.push(window);
+                if window == selected {
+                    Err("The window closed.".into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(found, Ok(true));
+        assert_eq!(attempted, [selected, remaining]);
+        assert_eq!(
+            focus_or_retry(
+                selected,
+                || Ok(Vec::new()),
+                |_| Err("The window closed.".into())
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            focus_or_retry(
+                selected,
+                || Ok(vec![selected]),
+                |_| Err("The window refused focus.".into())
+            ),
+            Err("The window refused focus.".into())
+        );
     }
 }

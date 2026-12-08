@@ -20,7 +20,9 @@ use crate::runtime::action::AppId;
 use crate::workspace::apps::linux::{desktop_entry_of_pid, entry_ids, launched_entry};
 
 use super::{
-    Display, Rect, RunningApp, Window, WindowAccess, leader::LeaderWindow, real_display_name,
+    Display, Rect, RunningApp, Window, WindowAccess,
+    leader::{LeaderWindow, MinimiseRequest},
+    real_display_name,
 };
 
 x11rb::atom_manager! {
@@ -315,20 +317,8 @@ impl Desktop {
             self.atoms._GTK_APPLICATION_ID,
             self.atoms.UTF8_STRING,
         );
-        if let Some(gtk_id) = gtk
-            .split(|byte| *byte == 0)
-            .next()
-            .filter(|id| !id.is_empty())
-        {
-            return gtk_id == id.as_bytes();
-        }
         let wm_class = self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-        let mut parts = wm_class.split(|byte| *byte == 0);
-        let instance = parts.next().unwrap_or_default();
-        let window_class = parts.next().unwrap_or_default();
-        class.is_some_and(|class| window_class == class.as_bytes())
-            || window_class.eq_ignore_ascii_case(id.as_bytes())
-            || instance.eq_ignore_ascii_case(id.as_bytes())
+        matches_leader_identity(id, class, &gtk, &wm_class)
     }
 
     fn active_window(&self) -> Option<u32> {
@@ -352,7 +342,7 @@ impl Desktop {
         &self,
         selected: LeaderWindow,
         minimise: bool,
-    ) -> Result<(), String> {
+    ) -> Result<MinimiseRequest, String> {
         let window = selected.id as u32;
         if self.pid(window).unwrap_or_default() != selected.pid {
             return Err("The application window closed or changed.".into());
@@ -374,7 +364,7 @@ impl Desktop {
             Duration::from_millis(450),
             Duration::from_millis(15),
         ) {
-            Ok(())
+            Ok(MinimiseRequest { observed: true })
         } else {
             Err("The X11 window manager did not change the application's minimised state.".into())
         }
@@ -605,6 +595,27 @@ fn desktop_id(app: &AppId) -> Result<&str, String> {
     Ok(id.strip_suffix(".desktop").unwrap_or(id))
 }
 
+fn matches_leader_identity(
+    id: &str,
+    startup_class: Option<&str>,
+    gtk_id: &[u8],
+    wm_class: &[u8],
+) -> bool {
+    let id = id.as_bytes();
+    let mut parts = wm_class.split(|byte| *byte == 0);
+    let instance = parts.next().unwrap_or_default();
+    let window_class = parts.next().unwrap_or_default();
+    startup_class.is_some_and(|class| window_class == class.as_bytes())
+        || match gtk_id
+            .split(|byte| *byte == 0)
+            .next()
+            .filter(|id| !id.is_empty())
+        {
+            Some(gtk_id) => gtk_id == id,
+            None => window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id),
+        }
+}
+
 fn startup_class(id: &str) -> Option<String> {
     let entry = KeyFile::new();
     entry
@@ -762,6 +773,36 @@ impl WindowAccess for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_a_terminal_launched_gtk_app_by_its_entries_explicit_startup_class() {
+        let window_class = b"editor\0AppEditor\0";
+        let gtk_id = b"org.example.Editor\0";
+        assert!(matches_leader_identity(
+            "editor",
+            Some("AppEditor"),
+            gtk_id,
+            window_class
+        ));
+        assert!(!matches_leader_identity(
+            "editor",
+            None,
+            gtk_id,
+            window_class
+        ));
+        assert!(!matches_leader_identity(
+            "editor",
+            Some("AnotherEditor"),
+            gtk_id,
+            window_class
+        ));
+        assert!(matches_leader_identity(
+            "org.example.Editor",
+            None,
+            gtk_id,
+            window_class
+        ));
+    }
 
     #[test]
     fn reads_a_real_product_name_from_an_edid_descriptor() {

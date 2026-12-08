@@ -20,8 +20,8 @@ use windows::{
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
                 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
-                VIRTUAL_KEY, VK_A, VK_B, VK_D, VK_F4, VK_F9, VK_F10, VK_LCONTROL, VK_LEFT, VK_LWIN,
-                VK_RIGHT, VK_S,
+                VIRTUAL_KEY, VK_A, VK_B, VK_D, VK_ESCAPE, VK_F4, VK_F9, VK_F10, VK_LCONTROL,
+                VK_LEFT, VK_LWIN, VK_RIGHT, VK_S,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -169,16 +169,18 @@ impl System {
         if !desktops.contains(original)? {
             return Err(format!("{original_window} is off the original desktop."));
         }
-        desktop_shortcut(VK_D)?;
-        wait_until("Windows switches to its new virtual desktop", || {
-            Ok(!desktops.contains(original)?)
-        })?;
-        Ok(VirtualDesktop {
+        let desktop = VirtualDesktop {
             system: self,
             desktops,
             original,
             other: None,
-        })
+            created: true,
+        };
+        desktop_shortcut(VK_D)?;
+        wait_until("Windows switches to its new virtual desktop", || {
+            Ok(!desktop.desktops.contains(original)?)
+        })?;
+        Ok(desktop)
     }
 
     pub fn is_on_current_desktop(&self, title: &str) -> Result<bool, String> {
@@ -251,6 +253,7 @@ impl System {
 
 fn key_code(key: &str) -> Result<VIRTUAL_KEY, String> {
     Ok(match key {
+        "Escape" => VK_ESCAPE,
         "F9" => VK_F9,
         "F10" => VK_F10,
         "A" => VK_A,
@@ -347,14 +350,16 @@ pub struct VirtualDesktop<'a> {
     desktops: DesktopManager,
     original: HWND,
     other: Option<HWND>,
+    created: bool,
 }
 
 impl VirtualDesktop<'_> {
     pub fn return_to_original(&mut self, other_window: &str) -> Result<(), String> {
         let other = self.system.require(other_window)?;
-        if !self.desktops.contains(other)? || self.desktops.contains(self.original)? {
-            return Err(format!("{other_window} is off the second desktop."));
-        }
+        // Windows assigns a new window to its desktop just after showing it.
+        wait_until(&format!("{other_window} is on the second desktop"), || {
+            Ok(self.desktops.contains(other)? && !self.desktops.contains(self.original)?)
+        })?;
         self.other = Some(other);
         self.desktops.go_to(self.original, VK_LEFT)
     }
@@ -364,24 +369,36 @@ impl VirtualDesktop<'_> {
     }
 
     fn remove(&mut self) -> Result<(), String> {
-        let Some(other) = self.other else {
-            return Ok(());
-        };
-        let manager = &self.desktops.manager;
-        let original_id = unsafe { manager.GetWindowDesktopId(self.original) }.map_err(text)?;
-        let other_id = unsafe { manager.GetWindowDesktopId(other) }.map_err(text)?;
-        if original_id == other_id {
-            return Err("The virtual desktop for the test window changed before cleanup.".into());
+        if !self.created {
+            return self.desktops.go_to(self.original, VK_LEFT);
         }
-        self.desktops.go_to(other, VK_RIGHT)?;
+        let manager = &self.desktops.manager;
+        let mut closing = None;
+        if let Some(other) = self.other {
+            let original_id = unsafe { manager.GetWindowDesktopId(self.original) }.map_err(text)?;
+            let other_id = unsafe { manager.GetWindowDesktopId(other) }.map_err(text)?;
+            if original_id == other_id {
+                return Err("The test window moved to the original desktop.".into());
+            }
+            self.desktops.go_to(other, VK_RIGHT)?;
+            closing = Some((other, other_id));
+        }
+        // Without a test window, the test never left the desktop it created.
         if self.desktops.contains(self.original)? {
             return Err("Windows is already on the original desktop.".into());
         }
         desktop_shortcut(VK_F4)?;
-        wait_until("Windows closes the test desktop", || {
-            Ok(unsafe { manager.GetWindowDesktopId(other) }.map_err(text)? != other_id)
-        })?;
-        self.other = None;
+        self.created = false;
+        if let Some((other, other_id)) = closing {
+            wait_until("Windows closes the test desktop", || {
+                Ok(unsafe { manager.GetWindowDesktopId(other) }.map_err(text)? != other_id)
+            })?;
+        }
+        let _ = wait_within(
+            Duration::from_secs(1),
+            "Windows returns to the original desktop",
+            || self.desktops.contains(self.original),
+        );
         self.desktops.go_to(self.original, VK_LEFT)
     }
 }

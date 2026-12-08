@@ -166,6 +166,7 @@ impl System {
 
     fn key_code(&self, key: &str) -> Result<u8, String> {
         let symbol = match key {
+            "Escape" => 0xff1b,
             "F9" => 0xffc6,
             "F10" => 0xffc7,
             "A" => u32::from(b'a'),

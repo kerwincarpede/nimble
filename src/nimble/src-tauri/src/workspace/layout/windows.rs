@@ -41,8 +41,8 @@ use windows::{
             GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
             GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
             GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
-            SW_MINIMIZE, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
-            SetForegroundWindow, SetWindowPos, ShowWindowAsync, SwitchToThisWindow,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+            SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindowAsync, SwitchToThisWindow,
             WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         },
     },
@@ -58,7 +58,9 @@ use crate::{
 };
 
 use super::{
-    Display, Rect, RunningApp, Window, WindowAccess, leader::LeaderWindow, real_display_name,
+    Display, Rect, RunningApp, Window, WindowAccess,
+    leader::{LeaderWindow, MinimiseRequest},
+    real_display_name,
 };
 
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
@@ -164,22 +166,30 @@ impl Desktop {
         &self,
         selected: LeaderWindow,
         minimise: bool,
-    ) -> Result<(), String> {
+    ) -> Result<MinimiseRequest, String> {
         let window = leader_hwnd(selected)?;
-        let command = if minimise { SW_MINIMIZE } else { SW_RESTORE };
-        let _ = unsafe { ShowWindowAsync(window, command) };
-        if crate::leader::wait_for(
+        let command = if minimise {
+            SW_MINIMIZE
+        } else if unsafe { !IsIconic(window).as_bool() && IsZoomed(window).as_bool() } {
+            // A late minimise may still be queued. SW_RESTORE would shrink this window.
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_RESTORE
+        };
+        if !unsafe { ShowWindowAsync(window, command).as_bool() } {
+            return Err(
+                "Windows refused the request to change the application's minimised state.".into(),
+            );
+        }
+        let observed = crate::leader::wait_for(
             || {
                 window_pid(window) == selected.pid
                     && unsafe { IsIconic(window).as_bool() } == minimise
             },
             Duration::from_millis(450),
             Duration::from_millis(15),
-        ) {
-            Ok(())
-        } else {
-            Err("Windows did not change the application's minimised state.".into())
-        }
+        );
+        Ok(MinimiseRequest { observed })
     }
 
     pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
@@ -627,7 +637,7 @@ fn leader_app_matches(window: HWND, pid: u32, app: &AppId, buffer: &mut [u16]) -
         return frame_id.eq_ignore_ascii_case(id);
     }
     let mut children: Vec<HWND> = Vec::new();
-    unsafe {
+    let _ = unsafe {
         EnumChildWindows(
             Some(window),
             Some(collect_top),

@@ -252,6 +252,8 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
     if cfg!(target_os = "windows") {
         keys["b"] = cut_with_arguments;
     }
+    // The menu shows the first leader until its page has loaded. JSON sorts
+    // these IDs, so "main" has to come before the held leader's ID.
     let leaders = json!({
         "leaders": {
             "main": {
@@ -262,7 +264,7 @@ fn write_configuration(home: &Path) -> std::io::Result<()> {
                     "s": { "type": "workspace", "label": "Test Bench", "profileId": BENCH, "mode": "restore" },
                 },
             },
-            "held": {
+            "quick": {
                 "name": "Held", "helpMode": "never",
                 "trigger": { "key": HOLD_LEADER_KEY, "mode": "hold", "holdMs": 600 },
                 "keys": keys,
