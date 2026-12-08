@@ -1754,7 +1754,7 @@ fn update_panel(panel: &mut Panel, frame: NSRect) {
     if frame_stale(panel.frame, window.frame(), frame) {
         window.setFrame_display(frame, true);
         panel.frame = Some(frame);
-        if panel.shadow_room > 0.0 && window.ignoresMouseEvents() {
+        if window.ignoresMouseEvents() {
             window.setIgnoresMouseEvents(false);
         }
     }

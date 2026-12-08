@@ -7,7 +7,7 @@ export const NOTICE_STAYS = [800, 1200, 1800] as const;
 const OPEN_MS = 187;
 const CLOSE_MS = 140;
 const CAMERA_CLEARANCE = 16;
-const SHOULDER = 21;
+const FLARE = 9;
 const BODY_HEIGHT = { drop: 36, all: 62 } as const;
 const ROW_HEIGHT = 32;
 
@@ -38,6 +38,7 @@ export interface NoticeSpace {
   cameraHeight: number;
   centre: { width: number; bottom: number; numbers: number } | null;
   black: boolean;
+  corner: number;
 }
 
 export type NoticeJoin = "hang" | "stem" | "slab" | "row";
@@ -52,7 +53,7 @@ export interface NoticeShape {
 }
 
 export function noticeShape(style: LayoutNoticeStyle, need: number, space: NoticeSpace): NoticeShape {
-  const { cameraWidth, cameraHeight, centre, black } = space;
+  const { cameraWidth, cameraHeight, centre, black, corner } = space;
   const clear = cameraWidth ? cameraWidth + CAMERA_CLEARANCE : 0;
   const edge = centre?.bottom ?? cameraHeight;
   if (style === "bar") {
@@ -60,7 +61,7 @@ export function noticeShape(style: LayoutNoticeStyle, need: number, space: Notic
     return { join: "row", top: 0, width: Math.max(need, centre?.numbers ?? 0, clear), height, bodyTop: 0, from: { width: cameraWidth, height } };
   }
   const body = BODY_HEIGHT[style];
-  if (centre && black && need + 2 * SHOULDER <= centre.width) {
+  if (centre && black && need + 2 * (FLARE + corner) <= centre.width) {
     return { join: "hang", top: edge, width: need, height: body, bodyTop: 0, from: { width: need * 0.8, height: 0 } };
   }
   const grown = { top: 0, height: edge + body, bodyTop: edge };

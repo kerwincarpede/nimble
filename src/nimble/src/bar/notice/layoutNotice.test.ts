@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 
-const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true };
-const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true };
+const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true, corner: 12 };
+const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true, corner: 12 };
 
 describe("layout notice shape", () => {
   it("hangs under a black extension that is wide enough to hold it", () => {
@@ -15,6 +15,12 @@ describe("layout notice shape", () => {
       join: "slab", top: 0, width: 248, height: 94, bodyTop: 32, from: { width: 180, height: 32 },
     });
     expect(noticeShape("drop", 152, flat)).toMatchObject({ join: "slab", top: 0, width: 180 });
+  });
+
+  it("joins the extension when its rounded corners leave too little room to hang", () => {
+    const snug = { ...notched, centre: { width: 290, bottom: 32, numbers: 290 } };
+    expect(noticeShape("all", 248, snug).join).toBe("hang");
+    expect(noticeShape("all", 248, { ...snug, corner: 22 })).toMatchObject({ join: "slab", width: 290 });
   });
 
   it("comes straight out of the camera between numbers on glass", () => {

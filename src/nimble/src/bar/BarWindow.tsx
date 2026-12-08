@@ -518,6 +518,7 @@ function Bar() {
         speed={preset.speed}
         camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
         blackCentre={!capsuleLayout || preset.sleeve === "black"}
+        corner={preset.sleeveR}
         fullBar={display.layout === "full"}
       />
     );

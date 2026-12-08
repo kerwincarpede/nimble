@@ -11,6 +11,7 @@ interface Props {
   speed: number;
   camera: { width: number; height: number };
   blackCentre: boolean;
+  corner: number;
   fullBar: boolean;
 }
 
@@ -39,12 +40,12 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
   }
 }
 
-function measure(card: HTMLElement, { camera, blackCentre, fullBar }: Props): NoticeSpace & { middle: number | null } {
+function measure(card: HTMLElement, { camera, blackCentre, corner, fullBar }: Props): NoticeSpace & { middle: number | null } {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
   const wing = bar?.querySelector(".centre-wing");
   const centre = wing ?? bar?.querySelector(":scope > .bar-centre");
-  const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre };
+  const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner };
   if (!box || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
   const around = centre?.getBoundingClientRect();
   const middle = around ? around.left + around.width / 2 : box.left + box.width / 2;
