@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const app = fileURLToPath(new URL('../', import.meta.url));
+const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(app, '.agent-check');
 const require = createRequire(import.meta.url);
 
@@ -36,7 +36,7 @@ function measurements(rows, source) {
   return entries;
 }
 
-function criterionMeasurements(directory) {
+export function criterionMeasurements(directory) {
   const files = readdirSync(directory, { withFileTypes: true, recursive: true });
   const rows = files
     .filter((entry) => entry.isFile() && entry.name === 'estimates.json' && basename(entry.parentPath) === 'new')
@@ -51,7 +51,7 @@ function criterionMeasurements(directory) {
   return rows;
 }
 
-function vitestMeasurements(path) {
+export function vitestMeasurements(path) {
   const rows = readJson(path).testResults
     .flatMap((file) => file.assertionResults)
     .flatMap((assertion) => assertion.benchmarks)
@@ -106,7 +106,7 @@ function compareBenchmark(benchmark, before, after) {
   if (!before || !after) {
     return { benchmark, beforeMs, afterMs, changePercent: null, verdict: before ? 'missing after' : 'missing before' };
   }
-  const noise = Math.max(beforeMs * 0.05, before.noiseMs + after.noiseMs);
+  const noise = before.noiseMs + after.noiseMs;
   const beyondNoise = afterMs > beforeMs + noise || afterMs < beforeMs - noise;
   return {
     benchmark,

@@ -133,7 +133,7 @@ node scripts/agent-check.mjs perf --compare pre post
 
 Criterion measures an initial tiling step with 10, 50 and 200 windows and repeated loads of a temporary config folder with tiling rules, Workspaces and Bench recipes. Vitest measures rendering the desktop map and Workspace bar with 200 windows in jsdom. The first save builds the optimised Rust benchmark.
 
-Each save stores median latency in milliseconds in `.agent-check/snapshot-<name>.json`. The comparison writes `.agent-check/compare-<before>.<after>.json` and prints the before and after medians, percentage change and noise verdict for each benchmark. A positive change means slower. A change is beyond noise when it exceeds both 5% of the before median and the sum of the runs' measured variation. Criterion uses the median's confidence interval and Vitest uses median absolute deviation. The verdict is advisory and the comparison succeeds regardless of its results.
+Each save stores median latency in milliseconds in `.agent-check/snapshot-<name>.json`. The comparison writes `.agent-check/compare-<before>.<after>.json` and prints the before and after medians, percentage change and noise verdict for each benchmark. A positive change means slower. A change is beyond noise when it exceeds the sum of the runs' measured variation. Criterion uses the median's confidence interval and Vitest uses median absolute deviation. The verdict is advisory and the comparison succeeds regardless of its results.
 
 Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.toml --bench performance` or just the frontend benchmarks with `npm exec vitest -- bench --run`. Benchmark runs are separate from the normal test and coverage commands.
 
