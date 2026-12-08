@@ -16,18 +16,18 @@ describe("NimbleLogo", () => {
     expect(screen.getByRole("img", { name: "Nimble" }).querySelector("svg")).toHaveAttribute("width", "64");
   });
 
-  it("lands the mark and the tittle together", () => {
+  it("shuffles the mark and the tittle together", () => {
     const { container, rerender } = render(<NimbleLogo cue={0} />);
-    expect(container.querySelector(".logo-word")).not.toHaveClass("land");
-    expect(container.querySelector("svg")).not.toHaveClass("land");
+    expect(container.querySelector(".logo-word")).not.toHaveClass("shuffle");
+    expect(container.querySelector("svg")).not.toHaveClass("shuffle");
 
     rerender(<NimbleLogo cue={1} />);
-    expect(container.querySelector(".logo-word")).toHaveClass("land");
-    expect(container.querySelector("svg")).toHaveClass("land");
+    expect(container.querySelector(".logo-word")).toHaveClass("shuffle");
+    expect(container.querySelector("svg")).toHaveClass("shuffle");
   });
 
-  it("lands when it appears, if asked", () => {
+  it("shuffles when it appears, if asked", () => {
     const { container } = render(<NimbleLogo enter />);
-    expect(container.querySelector(".logo-word")).toHaveClass("land");
+    expect(container.querySelector(".logo-word")).toHaveClass("shuffle");
   });
 });

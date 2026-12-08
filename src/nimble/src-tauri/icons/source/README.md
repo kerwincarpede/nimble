@@ -1,6 +1,6 @@
 # App icon source
 
-Every file in `../` is generated from the SVGs here: Nimble's mark (three windows, the last one tilted above its slot) on a rounded accent tile. `app-icon.svg` is the full icon; `app-icon-small.svg` leaves out the slot and window buttons, which blur at small sizes. See [design.md](../../../../../docs/standards/design.md#the-mark) for the mark itself.
+Every file in `../` is generated from the SVGs here: Nimble's mark (three windows, the last one tilted above its slot) on a rounded black tile. `app-icon.svg` is the full icon; `app-icon-small.svg` leaves out the slot and window buttons, which blur at small sizes. See [design.md](../../../../../docs/standards/design.md#the-mark) for the mark itself, and [docs/design/app-icon](../../../../../docs/design/app-icon/README.md) for the other colours.
 
 From `src/nimble/`, generate both sets:
 

@@ -15,10 +15,10 @@ It is drawn on a 120 grid in `src/app/NimbleMark.tsx`:
 | Part | Geometry | Colour in the app | Colour on the app icon |
 | --- | --- | --- | --- |
 | Main window | `x 14, y 16, 42 × 88`, radius 11 | `--ink` | white |
-| Window buttons | two dots at `(24, 26)` and `(32, 26)`, r 2.6 | `--bg` at 50% | accent at 55% |
-| Second window | `x 64, y 64, 42 × 40`, radius 11 | `--ink` at 34% | white at 50% |
-| Slot | `x 65.5, y 17.5, 39 × 37`, radius 10, dashed `5.5 4.5` | `--ink` at 35% | white at 45% |
-| Stray tile | `x 64, y 16, 42 × 40`, radius 11, moved `6, -7` and turned `-13°` about its centre | `--accent` | amber `#f6b032` |
+| Window buttons | two dots at `(24, 26)` and `(32, 26)`, r 2.6 | `--bg` at 50% | `#0a0b0c` at 55% |
+| Second window | `x 64, y 64, 42 × 40`, radius 11 | `--ink` at 34% | `#7c7f84` |
+| Slot | `x 65.5, y 17.5, 39 × 37`, radius 10, dashed `5.5 4.5` | `--ink` at 35% | `#6a6d72` |
+| Stray tile | `x 64, y 16, 42 × 40`, radius 11, moved `6, -7` and turned `-13°` about its centre | `--accent` | `#8297ff` |
 
 - **Sizes.** At 40 px and above the mark shows the slot and window buttons. Below that it drops them and keeps the three shapes; it reads down to 12 px.
 - **Theme.** In the app the mark takes the theme's tokens, so it follows light and dark on its own. Never give it fixed colours.
@@ -33,7 +33,7 @@ The logo is the mark beside the wordmark **nimble**: lowercase Instrument Sans a
 
 ### App icon
 
-The app icon is the mark on a rounded accent tile, white windows and an amber stray tile: `src-tauri/icons/source/app-icon.svg`. Sizes of 44 px and under come from `app-icon-small.svg`, which leaves out the slot and window buttons. The docs site uses the same tile for its logo and favicon. On macOS the menu bar shows the small mark alone, without the tile, in outline to match the system's menu bar icons (the stray tile stays filled), as a black template image that the menu bar tints to match its other icons: `tray-icon.svg`. Windows and Linux show the app icon in the tray. See the [icon README](../../src/nimble/src-tauri/icons/source/README.md) to regenerate.
+The app icon is **Ink and blue**: white and grey windows and a blue stray tile (`#8297ff`, the dark theme's accent) on a rounded black tile (`#2b2d30` to `#0a0b0c`), with a hairline rim so the tile keeps its edge on a dark background: `src-tauri/icons/source/app-icon.svg`. The other colours that were drawn are in [docs/design/app-icon](../design/app-icon/README.md). Sizes of 44 px and under come from `app-icon-small.svg`, which leaves out the slot and window buttons. The docs site uses the same tile for its logo and favicon. On macOS the menu bar shows the small mark alone, without the tile, in outline to match the system's menu bar icons (the stray tile stays filled), as a black template image that the menu bar tints to match its other icons: `tray-icon.svg`. Windows and Linux show the app icon in the tray. See the [icon README](../../src/nimble/src-tauri/icons/source/README.md) to regenerate.
 
 ## Colour
 
@@ -68,7 +68,7 @@ The Hyper mark blends accent into signal through OKLCH, the one place the two me
 Motion answers something you did, then stops. At rest, nothing moves.
 
 - **Tokens.** `--ease` for most moves; `--snap`, which overshoots, for things settling into place; durations `--d1` (120 ms) for presses and hovers, `--d2` (180 ms) for colour, `--d3` (260 ms) for views and panels arriving.
-- **Small and quick.** Prefer transform and opacity. Keep a move under 300 ms unless it is a deliberate moment, such as the mark landing.
+- **Small and quick.** Prefer transform and opacity. Keep a move under 300 ms unless it is a deliberate moment, such as the mark shuffling.
 - **Reduced motion.** Under `prefers-reduced-motion`, `App.css` turns animations and transitions off everywhere; feature stylesheets set `transition: none` on what they animate.
 
 ### How the Workspace bar moves
@@ -87,11 +87,11 @@ The bar's motion comes from the active bar preset, not the app tokens, so users 
 
 | When | What it does |
 | --- | --- |
-| Nimble's window first opens, and on the first-run welcome | **Lands**: the windows appear, the stray tile flies into its slot, holds a beat, then pops back to its tilt (1.25 s). |
-| A workspace launch or rearrange finishes, wherever it started | The toolbar mark lands again: the windows are where they belong. |
+| Nimble's window first opens, and on the first-run welcome | **Shuffles**: the stray tile straightens, the three windows step through two other layouts, then come home and the tile pops back to its tilt (2.2 s). |
+| A workspace launch or rearrange finishes, wherever it started | The toolbar mark shuffles again: the windows are where they belong. |
 | You hover it | The stray tile leans toward its slot and thinks better of it. The wordmark's tittle leans with it. |
 
-The logo's tittle lands with the mark. Landing is passed in as a prop (`enter`, `cue`); the mark never animates on a timer.
+The logo's tittle straightens and tilts back with the mark. The shuffle is passed in as a prop (`enter`, `cue`); the mark never animates on a timer.
 
 ### Poses, while Nimble waits
 
