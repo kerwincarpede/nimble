@@ -338,4 +338,33 @@ mod tests {
         assert_eq!(state.usage(false).display, AiUsageDisplay::Lowest);
         assert!(!state.configure(&settings, 1000).any());
     }
+
+    #[test]
+    fn saved_multi_provider_readings_restore_ring_and_panel_without_network() {
+        use ProviderId::{Antigravity, Codex, Copilot};
+
+        let settings = AiUsageSettings {
+            providers: vec![Claude, Codex, Copilot, Antigravity],
+            display: AiUsageDisplay::Lowest,
+            interval_minutes: 15,
+        };
+        let mut first = State::default();
+        first.configure(&settings, 1000);
+        first.checked(Claude, Ok(reading(60.0)), 1000);
+        first.checked(Codex, Ok(reading(35.0)), 1001);
+        first.checked(Copilot, Ok(reading(80.0)), 1002);
+        first.checked(Antigravity, Ok(reading(50.0)), 1003);
+        let saved = serde_json::to_string(&first.saved()).unwrap();
+
+        let mut restored = State::default();
+        restored.restore(serde_json::from_str(&saved).unwrap());
+        restored.configure(&settings, 1060);
+        let ring = restored.usage(false);
+        assert_eq!(ring.summary.percent, Some(35));
+        assert!(ring.providers.is_none());
+        let panel = restored.usage(true);
+        let providers = panel.providers.unwrap();
+        let ids: Vec<&str> = providers.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(ids, ["antigravity", "claude", "codex", "copilot"]);
+    }
 }

@@ -122,21 +122,18 @@ impl Output {
 
     pub(super) fn read(self) -> Audio {
         let address = self.volume_address();
-        let volume = address
+        let raw_volume = address
             .as_ref()
-            .and_then(|address| get::<f32>(self.0, address))
-            .filter(|value| value.is_finite())
-            .map(|value| (value.clamp(0.0, 1.0) * 100.0).round() as u8);
+            .and_then(|address| get::<f32>(self.0, address));
         let muted = get::<u32>(self.0, &MUTE).map(|value| value != 0);
-        Audio {
-            output_id: self.0,
-            name: name(self.0),
-            volume,
-            volume_settable: volume.is_some()
-                && address.is_some_and(|address| settable(self.0, &address)),
+        audio_from_properties(
+            self.0,
+            name(self.0),
+            raw_volume,
+            address.is_some_and(|address| settable(self.0, &address)),
             muted,
-            mute_settable: muted.is_some() && settable(self.0, &MUTE),
-        }
+            settable(self.0, &MUTE),
+        )
     }
 
     pub(super) fn set_volume(self, volume: f32) -> Result<(), DeviceError> {
@@ -288,6 +285,30 @@ impl Listener {
     }
 }
 
+fn volume_percent(raw: f32) -> Option<u8> {
+    raw.is_finite()
+        .then(|| (raw.clamp(0.0, 1.0) * 100.0).round() as u8)
+}
+
+fn audio_from_properties(
+    output_id: u32,
+    name: Option<String>,
+    raw_volume: Option<f32>,
+    volume_writable: bool,
+    muted: Option<bool>,
+    mute_writable: bool,
+) -> Audio {
+    let volume = raw_volume.and_then(volume_percent);
+    Audio {
+        output_id,
+        name,
+        volume,
+        volume_settable: volume.is_some() && volume_writable,
+        muted,
+        mute_settable: muted.is_some() && mute_writable,
+    }
+}
+
 impl Drop for Listener {
     fn drop(&mut self) {
         unsafe {
@@ -298,5 +319,37 @@ impl Drop for Listener {
                 RcBlock::as_ptr(&self.callback),
             )
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_simulated_sound_properties_and_clamps_volume() {
+        let speakers = audio_from_properties(
+            7,
+            Some("MacBook Pro Speakers".into()),
+            Some(0.624),
+            true,
+            Some(false),
+            true,
+        );
+        assert_eq!(speakers.output_id, 7);
+        assert_eq!(speakers.volume, Some(62));
+        assert!(speakers.volume_settable);
+        assert_eq!(speakers.muted, Some(false));
+        assert!(speakers.mute_settable);
+
+        let hdmi = audio_from_properties(9, Some("External HDMI".into()), None, true, None, true);
+        assert_eq!(hdmi.volume, None);
+        assert!(!hdmi.volume_settable);
+        assert_eq!(hdmi.muted, None);
+        assert!(!hdmi.mute_settable);
+
+        assert_eq!(volume_percent(-0.2), Some(0));
+        assert_eq!(volume_percent(1.4), Some(100));
+        assert_eq!(volume_percent(f32::NAN), None);
     }
 }

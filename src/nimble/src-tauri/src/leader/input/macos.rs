@@ -19,7 +19,13 @@ const RIGHT_COMMAND_FLAG: u64 = 0x10;
 const LEFT_OPTION_FLAG: u64 = 0x20;
 const RIGHT_CONTROL_FLAG: u64 = 0x2000;
 const NON_COALESCED_FLAG: u64 = 0x100;
+const COMBINED_SESSION_STATE: i32 = 0;
 const HID_SYSTEM_STATE: i32 = 1;
+const KEY_STATE: i32 = if cfg!(feature = "simulated-keys") {
+    COMBINED_SESSION_STATE
+} else {
+    HID_SYSTEM_STATE
+};
 const HYPER_KEY: u16 = KeyCode::F20;
 
 fn hyper_flags(include_shift: bool) -> CGEventFlags {
@@ -199,7 +205,13 @@ fn typed(event: &CGEvent) -> Option<char> {
 }
 
 fn key_is_down(key: u32) -> bool {
-    unsafe { CGEventSourceKeyState(HID_SYSTEM_STATE, key as u16) }
+    unsafe { CGEventSourceKeyState(KEY_STATE, key as u16) }
+}
+
+fn accepts(key: u16, user_data: i64, source_pid: i64) -> bool {
+    key != KeyCode::FUNCTION
+        && user_data != REPLAY_TAG
+        && (cfg!(feature = "simulated-keys") || source_pid <= 0)
 }
 
 pub(super) fn start(driver: Driver) {
@@ -328,10 +340,11 @@ fn run(driver: &Driver) {
                 CGEventType::FlagsChanged => modifier_down(key, flags),
                 _ => false,
             };
-            if key == KeyCode::FUNCTION
-                || event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA) == REPLAY_TAG
-                || event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID) > 0
-            {
+            if !accepts(
+                key,
+                event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA),
+                event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID),
+            ) {
                 return CallbackResult::Keep;
             }
             let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
@@ -460,6 +473,26 @@ fn run(driver: &Driver) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_test_build_accepts_simulated_keys() {
+        assert!(accepts(KeyCode::F9, 0, 0));
+        assert!(!accepts(KeyCode::FUNCTION, 0, 0));
+        assert!(!accepts(KeyCode::F9, REPLAY_TAG, 0));
+        assert!(!accepts(KeyCode::F9, REPLAY_TAG, 42));
+        assert_eq!(
+            accepts(KeyCode::F9, 0, 42),
+            cfg!(feature = "simulated-keys")
+        );
+        assert_eq!(
+            KEY_STATE,
+            if cfg!(feature = "simulated-keys") {
+                COMBINED_SESSION_STATE
+            } else {
+                HID_SYSTEM_STATE
+            }
+        );
+    }
 
     #[test]
     fn native_chord_text_leaves_keypad_keys_to_the_menu_window() {

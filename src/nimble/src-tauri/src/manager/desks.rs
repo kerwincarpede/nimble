@@ -1096,6 +1096,45 @@ mod tests {
     }
 
     #[test]
+    fn send_and_follow_moves_window_to_second_display_and_shifts_focus() {
+        let windows = [
+            window(1, "Editor", 10),
+            window(2, "Browser", 20),
+            window(3, "Notes", 1100),
+        ];
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(2), &screens);
+        desks.observe(&windows, Some(1), &screens);
+
+        let sent = desks
+            .switch(
+                "desk-send-and-follow",
+                Some("6"),
+                false,
+                &windows,
+                Some(1),
+                &screens,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(desks.members[&1], "6");
+        assert_eq!(desks.current(), "6");
+        assert_eq!(sent.focus, Some(1));
+        assert_eq!(sent.moves.len(), 1);
+        let moved = sent.moves[0];
+        assert_eq!(moved.id, 1);
+        assert!(screens[1].work_area.contains(moved.frame.x, moved.frame.y));
+        let view = desks.view(&screens);
+        assert_eq!(view.selected["ext"], "1");
+        assert_eq!(view.selected["int"], "6");
+        assert_eq!(view.displays["6"], "int");
+    }
+
+    #[test]
     fn describe_lists_member_apps_in_tiling_order_and_the_view_carries_layouts() {
         let screens = screens();
         let mut config = Config::legacy();

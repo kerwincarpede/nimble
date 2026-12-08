@@ -86,8 +86,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  if (!['linux', 'win32'].includes(process.platform)) {
-    throw new Error('The desktop tests run on Linux X11 and Windows.');
+  if (!['linux', 'win32', 'darwin'].includes(process.platform)) {
+    throw new Error('The desktop tests run on Linux X11, Windows and macOS.');
+  }
+  if (process.platform === 'darwin' &&
+      !(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted') &&
+      process.env.NIMBLE_MACOS_DESKTOP_VM !== '1') {
+    throw new Error('Run the macOS desktop suite on GitHub-hosted runners or in an isolated macOS VM only.');
   }
   rmSync(report, { recursive: true, force: true });
   await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);

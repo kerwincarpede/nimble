@@ -139,26 +139,27 @@ Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.t
 
 ### Desktop tests
 
-The desktop tests open real windows and check that a test build of Nimble captures, places, focuses and highlights them, skips minimised ones, and opens a tap leader from simulated keys. They are apart from `cargo test`, which needs no display; pull request CI runs them in their own Ubuntu 24.04 and Windows jobs, and release runs skip them. Run them locally on Linux or Windows with one command, from `src/nimble/`:
+The desktop tests open real windows and check that a test build of Nimble manages them with simulated input. They are apart from `cargo test`, which needs no display. Pull request CI runs them on Ubuntu 24.04, Windows and macOS; release runs skip them. From `src/nimble/`, run them on Linux, Windows or an isolated macOS desktop:
 
 ```sh
 npm run test:desktop
 npm run test:desktop -- highlight   # only the cases whose name contains "highlight"
 ```
 
-The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. It exits with an error when a case fails. Each case has 30 seconds. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first.
+The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. It exits with an error when a case fails. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first.
 
 - **Linux:** install `xvfb`, `openbox` and `dbus` first (`sudo apt-get install -y xvfb openbox dbus`). The tests run on their own virtual display and D-Bus session, never on yours.
 - **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
+- **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring, compares 90 interleaved switches with real windows, and captures the bar, Overview panel, zone preview and highlight on both builds. The screenshots use test builds; the timings use normal builds. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 
-The cases are in `src-tauri/tests/desktop/cases.rs`. `x11.rs` and `windows.rs` beside it read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows. Type `minimise 1`, `restore 1` or `quit`.
+The Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `fullscreen <n> on|off` or `quit`.
 
 Two Cargo features make the test build:
 
 | Feature | What it does |
 | --- | --- |
-| `simulated-keys` | On Windows, accepts keys pressed by another program, which Nimble otherwise ignores. Everywhere, uses the identifier `com.kerwincarpede.nimble.test`, so app data and the webview profile stay apart from an installed Nimble. A release build with this feature fails |
-| `desktop-tests` | Adds `simulated-keys`, the built frontend and the test connection. With `NIMBLE_DESKTOP_PROBE` set, Nimble hides its main window, answers the page's Bench requests as JSON lines on standard input, and quits when the input closes |
+| `simulated-keys` | On Windows and macOS, accepts keys and modifier states posted by another program, which Nimble otherwise ignores. Everywhere, uses the identifier `com.kerwincarpede.nimble.test`, so app data and the webview profile stay apart from an installed Nimble. A release build with this feature fails |
+| `desktop-tests` | Adds `simulated-keys`, the built frontend and the test connection. With `NIMBLE_DESKTOP_PROBE` set, Nimble hides its main window, answers Bench and macOS regression probe requests as JSON lines on standard input, and quits when the input closes |
 
 To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and webview profile then stay in there, so deleting the folder removes everything.
 
@@ -183,7 +184,7 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 | Rust tests | Windows | `cargo test`, so code behind `#[cfg(windows)]` is tested as well as built |
 | Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests; release runs call `installers.yml` instead |
 | Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
-| macOS (Rust tests and build) | macOS (Apple silicon) | `cargo test`, so code behind `#[cfg(target_os = "macos")]` is tested as well as built, then links the app without bundling on pull requests. One job, so each run takes one of the five macOS runners GitHub allows an account at a time |
+| macOS (Rust tests and build) | macOS (Apple silicon) | Runs Rust tests. On pull requests and manual runs, links the app without bundling, checks that release builds reject `simulated-keys`, runs the desktop suite, times 90 interleaved Workspace switches against the cached base build, and uploads the report and screenshots. Each run uses one macOS runner. |
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
 

@@ -1,12 +1,15 @@
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn main() {
-    eprintln!("The desktop tests run on Linux X11 and Windows.");
+    eprintln!("The desktop tests run on Linux X11, Windows and macOS.");
     std::process::exit(1);
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod cases;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(target_os = "macos")]
+#[path = "macos_cases.rs"]
+mod cases;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod session;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
@@ -14,13 +17,16 @@ mod system;
 #[cfg(target_os = "linux")]
 #[path = "x11.rs"]
 mod system;
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod system;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() {
     std::process::exit(runner::run());
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod runner {
     use std::{
         fs,
@@ -33,6 +39,9 @@ mod runner {
 
     use crate::{cases::CASES, session, system::System};
 
+    #[cfg(target_os = "macos")]
+    const CASE_LIMIT: Duration = Duration::from_secs(75);
+    #[cfg(not(target_os = "macos"))]
     const CASE_LIMIT: Duration = Duration::from_secs(30);
     const NOT_RUN: &str = "Not run, because an earlier case ran out of time.";
 
@@ -44,7 +53,41 @@ mod runner {
     }
 
     pub fn run() -> i32 {
-        let filter = std::env::args().nth(1).unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        if !(std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted"))
+            && std::env::var("NIMBLE_MACOS_DESKTOP_VM").as_deref() != Ok("1")
+        {
+            eprintln!("Run these tests on a GitHub-hosted runner or in an isolated macOS VM.");
+            return 1;
+        }
+
+        let mut args = std::env::args().skip(1);
+        let filter = args.next().unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        if filter == "--observe-windows" {
+            return end_desktop_command(crate::cases::observe_windows());
+        } else if filter == "--capture-comparison" {
+            let (Some(binary), Some(output), None) = (args.next(), args.next(), args.next()) else {
+                return end_desktop_command(Err(
+                    "Supply the app binary and screenshot folder.".into()
+                ));
+            };
+            let (result, _) = limited(move || {
+                crate::cases::capture_comparison(Path::new(&binary), Path::new(&output))
+            });
+            let (closed, leftovers) = session::close_everything();
+            for leftover in &leftovers {
+                eprintln!("{leftover}");
+            }
+            return end_desktop_command(result.and(closed).and_then(|()| {
+                if leftovers.is_empty() {
+                    Ok(())
+                } else {
+                    Err("Could not clean up the screenshot session.".into())
+                }
+            }));
+        }
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(3)
@@ -100,14 +143,27 @@ mod runner {
         i32::from(!passed)
     }
 
-    fn limited(case: fn() -> Result<(), String>) -> (Result<(), String>, bool) {
+    #[cfg(target_os = "macos")]
+    fn end_desktop_command(result: Result<(), String>) -> i32 {
+        match result {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        }
+    }
+
+    fn limited(
+        case: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> (Result<(), String>, bool) {
         let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(AssertUnwindSafe(case))
                 .unwrap_or_else(|_| Err("The case panicked. See the output above.".into()));
             let _ = done.send(result);
         });
-        match finished.recv_timeout(CASE_LIMIT) {
+        match wait_for_case(finished) {
             Ok(result) => (result, false),
             Err(_) => (
                 Err(format!(
@@ -116,6 +172,38 @@ mod runner {
                 )),
                 true,
             ),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+        finished.recv_timeout(CASE_LIMIT)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+        use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
+        use objc2::rc::autoreleasepool;
+        use objc2_app_kit::NSWorkspace;
+
+        autoreleasepool(|_| drop(NSWorkspace::sharedWorkspace()));
+        let deadline = Instant::now() + CASE_LIMIT;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(mpsc::RecvTimeoutError::Timeout);
+            }
+            autoreleasepool(|_| {
+                CFRunLoop::run_in_mode(
+                    unsafe { kCFRunLoopDefaultMode },
+                    remaining.min(Duration::from_millis(20)),
+                    false,
+                );
+            });
+            match finished.recv_timeout(Duration::from_millis(5)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                result => return result,
+            }
         }
     }
 

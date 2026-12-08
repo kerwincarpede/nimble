@@ -228,6 +228,11 @@ pub(super) fn send_current(app: &AppHandle, label: &str) {
     send_reading(app, label, &reading);
 }
 
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_reading(app: &AppHandle) -> Reading {
+    current(app)
+}
+
 fn send_reading(app: &AppHandle, label: &str, reading: &Reading) {
     let event = format!("bar://system-reading/{label}");
     let _ = app.emit_to(label, &event, reading);
