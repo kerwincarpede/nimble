@@ -1,7 +1,5 @@
 .bar-notice {
   --notice-ease: cubic-bezier(0.4, 0, 0.1, 1);
-  --notice-flare: 10px;
-  --notice-r: 13px;
   --notice-settle: cubic-bezier(0.34, 1.25, 0.64, 1);
   position: absolute;
   top: var(--notice-top, 0px);
@@ -13,56 +11,22 @@
 }
 
 .bar-centre-wing .bar-notice { left: 50%; }
-.bar-notice[data-style="all"] { --notice-r: 18px; }
-.bar-notice[data-join="hang"] { --notice-flare: 9px; }
-.bar-notice[data-join="row"] { --notice-r: var(--sleeve-r, 12px); }
 .bar-notice:is([data-join="row"], [data-join="stem"]) { z-index: 7; }
 
 .bar-notice-skin {
   position: absolute;
-  inset-block: 0;
-  left: calc(var(--notice-w) / -2);
-  width: var(--notice-w);
+  inset-block: calc(-1 * var(--notice-rise, 0px)) 0;
+  left: calc(var(--notice-canvas) / -2);
+  width: var(--notice-canvas);
   background: #000;
-  clip-path: inset(-1px calc((var(--notice-w) - var(--notice-from-w)) / 2) calc(var(--notice-h) - var(--notice-from-h)) round 0 0 var(--notice-r) var(--notice-r));
+  clip-path: var(--notice-closed);
   transition: clip-path var(--notice-close) var(--notice-ease);
 }
 
-.bar-notice[data-join="hang"] .bar-notice-skin { top: -1px; }
-
 .bar-notice[data-open] .bar-notice-skin {
-  clip-path: inset(-1px 0 0 round 0 0 var(--notice-r) var(--notice-r));
+  clip-path: var(--notice-opened);
   transition-duration: var(--notice-open);
 }
-
-.bar-notice-flare {
-  position: absolute;
-  top: 0;
-  width: var(--notice-flare);
-  height: var(--notice-flare);
-  transition: transform var(--notice-close) var(--notice-ease);
-}
-
-.bar-notice[data-join="hang"] .bar-notice-flare { top: -0.5px; }
-.bar-notice[data-join="stem"] .bar-notice-flare { display: none; }
-
-.bar-notice-flare[data-side="left"] {
-  right: 0;
-  transform: translateX(calc(var(--notice-from-w) / -2 + 0.5px)) scale(0);
-  transform-origin: 100% 0;
-  background: radial-gradient(circle at bottom left, transparent 69%, #000 72%);
-}
-
-.bar-notice-flare[data-side="right"] {
-  left: 0;
-  transform: translateX(calc(var(--notice-from-w) / 2 - 0.5px)) scale(0);
-  transform-origin: 0 0;
-  background: radial-gradient(circle at bottom right, transparent 69%, #000 72%);
-}
-
-.bar-notice[data-open] .bar-notice-flare { transition-duration: var(--notice-open); }
-.bar-notice[data-open] .bar-notice-flare[data-side="left"] { transform: translateX(calc(var(--notice-w) / -2 + 0.5px)); }
-.bar-notice[data-open] .bar-notice-flare[data-side="right"] { transform: translateX(calc(var(--notice-w) / 2 - 0.5px)); }
 
 .workspace-bar:has(> .bar-notice[data-join="slab"][data-open]) > .bar-centre {
   --bar-ink: var(--ink);

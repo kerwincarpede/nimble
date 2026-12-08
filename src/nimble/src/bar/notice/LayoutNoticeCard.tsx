@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import type { LayoutNotice } from "../api";
+import { notchPath } from "../notchPath";
 import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
@@ -12,9 +13,11 @@ interface Props {
   camera: { width: number; height: number };
   blackCentre: boolean;
   corner: number;
+  flare: number;
   fullBar: boolean;
 }
 
+const HANG_OVERLAP = 1;
 const LAYOUTS: WorkspaceLayout[] = ["tiles", "accordion", "zones"];
 
 function Mini({ layout }: { layout?: WorkspaceLayout }) {
@@ -40,21 +43,23 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
   }
 }
 
-function measure(card: HTMLElement, { camera, blackCentre, corner, fullBar }: Props): NoticeSpace & { middle: number | null } {
+function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar }: Props): NoticeSpace & { middle: number | null } {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
   const wing = bar?.querySelector(".centre-wing");
   const centre = wing ?? bar?.querySelector(":scope > .bar-centre");
-  const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner };
-  if (!box || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
+  const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner, flare };
   const around = centre?.getBoundingClientRect();
+  const wingFlares = wing ? 2 * flare : 0;
+  const emptyWing = wing && around && around.width <= wingFlares;
+  if (!box || emptyWing || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
   const middle = around ? around.left + around.width / 2 : box.left + box.width / 2;
   const rows = wing ? [...wing.querySelectorAll(".bar-workspace-row")].map((row) => row.getBoundingClientRect()) : around ? [around] : [];
   const reach = Math.max(0, ...rows.flatMap(({ left, right }) => [middle - left, right - middle]));
   return {
     ...space,
     centre: {
-      width: fullBar ? box.width : around?.width ?? 0,
+      width: fullBar ? box.width : (around?.width ?? 0) - wingFlares,
       bottom: fullBar ? box.height : (around?.bottom ?? box.top) - box.top,
       numbers: 2 * reach,
     },
@@ -75,9 +80,14 @@ export function LayoutNoticeCard(props: Props) {
     const need = element.querySelector<HTMLElement>(".bar-notice-body")?.offsetWidth ?? 0;
     const shape = noticeShape(style, need, space);
     element.dataset.join = shape.join;
+    const rise = shape.join === "hang" ? HANG_OVERLAP : 0;
+    const canvas = shape.width + 2 * shape.flare;
+    const from = { ...shape.from, width: Math.min(shape.from.width, shape.width) };
+    element.style.setProperty("--notice-closed", notchPath(canvas, from, rise));
+    element.style.setProperty("--notice-opened", notchPath(canvas, shape, rise));
     const lengths = {
-      "--notice-top": shape.top, "--notice-w": shape.width, "--notice-h": shape.height, "--notice-body-top": shape.bodyTop,
-      "--notice-from-w": Math.min(shape.from.width, shape.width), "--notice-from-h": shape.from.height,
+      "--notice-top": shape.top, "--notice-h": shape.height, "--notice-body-top": shape.bodyTop,
+      "--notice-canvas": canvas, "--notice-rise": rise,
     };
     for (const [name, value] of Object.entries(lengths)) element.style.setProperty(name, `${value}px`);
     if (middle !== null) element.style.setProperty("--notice-x", `${middle}px`);
@@ -102,8 +112,6 @@ export function LayoutNoticeCard(props: Props) {
       data-camera={camera.width > 0 || undefined}
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />
-      <i className="bar-notice-flare" data-side="left" />
-      <i className="bar-notice-flare" data-side="right" />
       <div className="bar-notice-body" aria-hidden="true">
         {style === "all" ? <>
           <span className="bar-notice-marker" style={{ transform: `translateX(${LAYOUTS.indexOf(layout) * 100}%)` }} />

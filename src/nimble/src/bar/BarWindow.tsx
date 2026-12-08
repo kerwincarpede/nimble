@@ -41,6 +41,7 @@ function preloadPanel(id: BarPanelId) {
   else void import("./device/DevicePanel");
 }
 
+const WING_RADIUS = 11;
 const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup, .bar-bench-details";
 const FOCUS_STOPS = `nav .bar-slot, ${WIDGET_STOPS}`;
 
@@ -518,7 +519,8 @@ function Bar() {
         speed={preset.speed}
         camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
         blackCentre={!capsuleLayout || preset.sleeve === "black"}
-        corner={preset.sleeveR}
+        corner={centreWing ? WING_RADIUS : preset.sleeveR}
+        flare={centreWing ? WING_RADIUS : preset.flare}
         fullBar={display.layout === "full"}
       />
     );

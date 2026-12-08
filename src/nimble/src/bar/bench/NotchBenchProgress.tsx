@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { Glyph } from "../../workspace/Plate";
+import { notchPath } from "../notchPath";
 import type { BenchItemKind, BenchProgress } from "../api";
 import {
   benchCopy,
@@ -99,12 +100,33 @@ export function NotchBenchProgress({
 }: Props) {
   const shell = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const sleeve = shell.current?.closest(".bar-centre")?.getBoundingClientRect();
-    if (!shell.current || !sleeve) return;
-    shell.current.style.setProperty("--bench-top", `${-sleeve.top}px`);
-    shell.current.style.setProperty("--bench-from-w", `${sleeve.width}px`);
-    shell.current.style.setProperty("--bench-from-h", `${sleeve.bottom}px`);
-  }, [open]);
+    const element = shell.current;
+    if (!element) return;
+    const sleeve = element.closest(".bar-centre")?.getBoundingClientRect();
+    if (sleeve) {
+      element.style.setProperty("--bench-top", `${-sleeve.top}px`);
+      element.style.setProperty("--bench-from-w", `${sleeve.width}px`);
+    }
+    const tokens = getComputedStyle(element);
+    const length = (name: string, fallback: number) => {
+      const value = Number.parseFloat(tokens.getPropertyValue(name));
+      return Number.isNaN(value) ? fallback : value;
+    };
+    const flare = element.closest(".bar-capsules") ? length("--sleeve-flare", 10) : 0;
+    const width = element.offsetWidth;
+    const height = element.offsetHeight;
+    const canvas = width + 2 * flare;
+    element.style.setProperty("--bench-flare", `${flare}px`);
+    element.style.setProperty("--bench-closed", notchPath(canvas, {
+      width: Math.min(width, sleeve?.width ?? length("--bar-camera-width", 0)),
+      height: Math.min(height, sleeve?.bottom ?? length("--notch-height", 0)),
+      corner: length("--sleeve-r", 12),
+      flare,
+    }));
+    element.style.setProperty("--bench-opened", notchPath(canvas, {
+      width, height, corner: length("--bench-notch-r", 22), flare,
+    }));
+  });
 
   const copy = benchCopy(bench);
   const tone = benchTone(bench);
