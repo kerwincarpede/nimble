@@ -36,8 +36,10 @@ function Window() {
   return (
     <ToastProvider>
       <LeadersContext.Provider value={store}>
-        <Rename />
-        <SaveStatus />
+        <aside aria-label="Leaders">
+          <Rename />
+          <SaveStatus />
+        </aside>
         <SaveBar />
       </LeadersContext.Provider>
     </ToastProvider>
@@ -146,7 +148,8 @@ describe("SaveBar with autosave on", () => {
   beforeEach(() => resetSettings());
 
   const saves = (requests: () => LeaderRequest[]) => requests().filter(({ kind }) => kind === "saveConfig");
-  const saveState = () => document.querySelector<HTMLElement>(".save-state[role=status]");
+  const leaders = () => within(screen.getByRole("complementary", { name: "Leaders" }));
+  const saveState = () => leaders().queryByRole("status");
   const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
   it("saves once, 600 ms after the last edit, staying quiet with no bar or idle Saved text", async () => {
@@ -176,7 +179,7 @@ describe("SaveBar with autosave on", () => {
     const { requests } = start(() => ({ revision: "rev-2" }));
     await rename(user, "");
     expect(saveState()).toHaveTextContent("Not saved: Name each leader.");
-    expect(within(saveState() as HTMLElement).getByText("Not saved: Name each leader.")).toHaveClass("save-why");
+    expect(within(leaders().getByRole("status")).getByText("Not saved: Name each leader.")).toHaveClass("save-why");
     expect(bar()).not.toBeInTheDocument();
     await pause(900);
     expect(saves(requests)).toHaveLength(0);
@@ -212,7 +215,7 @@ describe("SaveBar with autosave on", () => {
     }, [{ ...loaded("Main", "rev-1"), recoveredFrom: "leaders.toml has a mistake on line 20, column 10: invalid string." }]);
     await rename(user, "Code");
     await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: fix leaders.toml in your editor first."), { timeout: 2000 });
-    expect(within(saveState() as HTMLElement).getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
+    expect(within(leaders().getByRole("status")).getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
   });
 
   it("offers Reload by the status after the file changed outside Nimble", async () => {
@@ -226,7 +229,7 @@ describe("SaveBar with autosave on", () => {
     expect(saves(requests)).toHaveLength(1);
     expect(bar()).not.toBeInTheDocument();
 
-    await user.click(within(saveState() as HTMLElement).getByRole("button", { name: "Reload" }));
+    await user.click(within(leaders().getByRole("status")).getByRole("button", { name: "Reload" }));
     expect(await screen.findByDisplayValue("Outside")).toBeInTheDocument();
     await waitFor(() => expect(saveState()).toBeNull());
   });

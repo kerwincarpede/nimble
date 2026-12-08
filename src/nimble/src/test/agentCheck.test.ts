@@ -11,10 +11,13 @@ const { rustModuleFilters } = await vi.importActual<{
   rustModuleFilters: (modules: string[], listing: string) => string[];
 }>("../../scripts/agent-check.mjs");
 
-it("runs related tests for changes from each Git state when the tracked changes cancel", () => {
+it("runs related tests for paths unique to each Git state and for edits that cancel out", () => {
   const root = mkdtempSync(join(tmpdir(), "nimble-agent-check-"));
-  const staged = "src/nimble/src/Bench & Workspace.test.tsx";
-  const committed = "src/nimble/src/Workspace.ts";
+  const stagedThenRestored = "src/nimble/src/Bench & Workspace.test.tsx";
+  const committedThenRestored = "src/nimble/src/Workspace.ts";
+  const committedOnly = "src/nimble/src/Committed.ts";
+  const stagedOnly = "src/nimble/src/Staged.ts";
+  const unstagedOnly = "src/nimble/src/Unstaged.ts";
   const untracked = "src/nimble/src/Added.ts";
   const gitConfig = [
     "-c", "user.name=Nimble tests", "-c", "user.email=nimble@example.test",
@@ -23,22 +26,28 @@ it("runs related tests for changes from each Git state when the tracked changes 
   const git = (...args: string[]) => execFileSync("git", [...gitConfig, ...args], { cwd: root, encoding: "utf8" });
   try {
     git("init", "--initial-branch=main");
-    for (const file of [staged, committed]) {
+    for (const file of [stagedThenRestored, committedThenRestored, committedOnly, stagedOnly, unstagedOnly]) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), "original\n");
     }
     git("add", ".");
     git("commit", "-m", "Initial files");
     git("switch", "--quiet", "-c", "change");
-    writeFileSync(join(root, committed), "branch change\n");
-    git("add", "--", committed);
+    for (const file of [committedThenRestored, committedOnly]) {
+      writeFileSync(join(root, file), "branch change\n");
+    }
+    git("add", "--", committedThenRestored, committedOnly);
     git("commit", "-m", "Change Workspace");
-    writeFileSync(join(root, committed), "original\n");
-    writeFileSync(join(root, staged), "staged change\n");
-    git("add", "--", staged);
-    writeFileSync(join(root, staged), "original\n");
+    writeFileSync(join(root, committedThenRestored), "original\n");
 
-    expect(git("diff", "--name-only", "main", "--")).toBe("");
+    for (const file of [stagedThenRestored, stagedOnly]) {
+      writeFileSync(join(root, file), "staged change\n");
+    }
+    git("add", "--", stagedThenRestored, stagedOnly);
+    writeFileSync(join(root, stagedThenRestored), "original\n");
+
+    expect(git("diff", "--name-only", "main", "--", committedThenRestored, stagedThenRestored)).toBe("");
+    writeFileSync(join(root, unstagedOnly), "unstaged change\n");
     writeFileSync(join(root, untracked), "untracked change\n");
 
     const app = join(root, "src", "nimble");
@@ -52,7 +61,13 @@ it("runs related tests for changes from each Git state when the tracked changes 
 
     const output = execFileSync(process.execPath, [script, "changed"], { cwd: app, encoding: "utf8" });
     expect(output).toContain(JSON.stringify([
-      "related", "--run", "src/Added.ts", "src/Bench & Workspace.test.tsx", "src/Workspace.ts",
+      "related", "--run",
+      "src/Added.ts",
+      "src/Bench & Workspace.test.tsx",
+      "src/Committed.ts",
+      "src/Staged.ts",
+      "src/Unstaged.ts",
+      "src/Workspace.ts",
     ]));
     expect(output).toContain("PASS Frontend");
   } finally {

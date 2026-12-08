@@ -533,7 +533,7 @@ describe("KeyboardMap's keyboard picker", () => {
     const onDelete = vi.fn();
     const { onSelect, onFree, onOpen, rerender } = show({ onCopy, onCut, onPaste, onDelete });
     const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
-    fireEvent.contextMenu(slackKey, { clientX: 40, clientY: 50 });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey, coords: { clientX: 40, clientY: 50 } });
     expect(onSelect).toHaveBeenCalledWith("a");
     let menu = screen.getByRole("menu", { name: "Key a" });
     expect(within(menu).getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
@@ -543,39 +543,40 @@ describe("KeyboardMap's keyboard picker", () => {
     expect(onCopy).toHaveBeenCalledWith("a");
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
 
-    fireEvent.contextMenu(slackKey);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
     await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Cut/ }));
     expect(onCut).toHaveBeenCalledWith("a");
-    fireEvent.contextMenu(slackKey);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
     await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledWith("a");
 
     const props = { leader: main, leaders: [main, other], path: [], selectedKey: null, adding: null, direction: 0, onPath: vi.fn(), onSelect, onOpen, onFree, onAdd: vi.fn(), onCopy, onCut, onPaste, onDelete };
     rerender(<KeyboardMap {...props} clipboard={notes} />);
-    fireEvent.contextMenu(slackKey);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
     await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Paste Notes" }));
     expect(onPaste).toHaveBeenCalledWith("a");
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "M, Menu, Tools" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "M, Menu, Tools" }) });
     menu = screen.getByRole("menu", { name: "Key m" });
     await user.click(within(menu).getByRole("menuitem", { name: /Open menu/ }));
     expect(onOpen).toHaveBeenCalledWith("m");
 
-    fireEvent.contextMenu(slackKey);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
     expect(slackKey).toHaveFocus();
-    fireEvent.contextMenu(slackKey);
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
     await user.click(document.body);
     expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "B, free" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "B, free" }) });
     expect(onFree).toHaveBeenLastCalledWith("b");
   });
 
-  it("leaves the system menu alone without clipboard actions", () => {
+  it("leaves the system menu alone without clipboard actions", async () => {
+    const user = userEvent.setup();
     const { onSelect } = show();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "A, App, Slack" }));
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "A, App, Slack" }) });
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });

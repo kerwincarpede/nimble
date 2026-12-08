@@ -926,7 +926,7 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   expect(pastedSlack?.type === "action" && pastedSlack.action.id).not.toBe(slack.type === "action" && slack.action.id);
   expect(within(inspector()).getByLabelText("Label")).toHaveValue("Slack");
 
-  fireEvent.contextMenu(within(map()).getByRole("button", { name: /^B, \w+, Slack/ }));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^B, \w+, Slack/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key b" })).getByRole("menuitem", { name: /Cut/ }));
   expect(latest()[0].items.some((item) => item.key === "b")).toBe(false);
   await user.dblClick(within(map()).getByRole("button", { name: /^M, Menu, Tools/ }));
@@ -934,12 +934,12 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   const inTools = latest()[0].items.find((item) => item.key === "m");
   expect(inTools?.type === "submenu" && inTools.items.map((item) => item.key)).toEqual(["t", "e", "b"]);
 
-  fireEvent.contextMenu(within(map()).getByRole("button", { name: /^T, \w+, Terminal/ }));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^T, \w+, Terminal/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key t" })).getByRole("menuitem", { name: "Paste Slack" }));
   expect(screen.getByText("Replaced Terminal with Slack.")).toBeInTheDocument();
   let tools = latest()[0].items.find((item) => item.key === "m");
   expect(tools?.type === "submenu" && tools.items.map((item) => `${item.key} ${item.type === "action" ? item.action.label : item.label}`)).toEqual(["t Slack", "e Empty", "b Slack"]);
-  fireEvent.contextMenu(within(map()).getByRole("button", { name: /^E, Menu, Empty/ }));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^E, Menu, Empty/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key e" })).getByRole("menuitem", { name: "Delete" }));
   expect(await screen.findByText(/^Deleted Empty\./)).toBeInTheDocument();
   tools = latest()[0].items.find((item) => item.key === "m");
@@ -951,7 +951,7 @@ it("says so when a paste has no free key left in the menu", async () => {
   const keys = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
   const full: Leader = { ...main, items: keys.map((key) => ({ type: "workspace", key, label: `Desk ${key}`, profileId: "desk", mode: "activate" })) };
   const { latest } = show({ host: { platform: "macos", wayland: false }, config: { leaders: [full] } });
-  fireEvent.contextMenu(within(map()).getByRole("button", { name: /^A, Launch, Desk a/ }));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^A, Launch, Desk a/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Copy/ }));
   await user.keyboard("{Meta>}v{/Meta}");
   expect(await screen.findByText("This menu has no free key. Change a key or add a menu.")).toBeInTheDocument();
