@@ -3,7 +3,11 @@ title: Config files
 description: The files Nimble keeps in your config folder, and the settings you may want to edit by hand.
 ---
 
-<p class="lead">Nimble keeps its settings in plain TOML files in <code>~/.config/nimble</code>.</p>
+<p class="lead">Nimble keeps its configuration in plain TOML files. Your dotfiles have room for one more.</p>
+
+## Find or move your configuration
+
+Open **Settings → Configuration** to see the active folder. The default is `~/.config/nimble` (under your user home folder on Windows too). Use **Change…** to select another folder, including one you sync yourself. You can also link the default folder to your dotfiles.
 
 | File | What's in it |
 | --- | --- |
@@ -12,7 +16,13 @@ description: The files Nimble keeps in your config folder, and the settings you 
 | `tiling.toml` | Workspaces, layouts, keys and the focus highlight |
 | `settings.toml` | Settings for this computer |
 
-An older `workspaces.toml` with Benches in it still works, and so do `desk-*` commands.
+If you have an older `workspaces.toml` with Benches in it, it still works. Use **Rename to benches.toml** when offered. Keep just one Bench file in the folder. Older `desk-*` commands also work. See the [command line reference](/nimble/commands/).
+
+## Edit or back up your setup
+
+Open a file from **Files** in your editor, or use **Open in VS Code** when available. Nimble reloads changed files and keeps comments and file links when saving. Save or discard unsaved app edits before editing or replacing the files.
+
+**Export…** saves the configuration as a ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory. Either import replaces the active configuration, including its commands. Importing itself runs nothing. Review commands in someone else's setup before using it.
 
 ## Preferred displays
 
@@ -52,6 +62,7 @@ Use these in `tiling.toml` key bindings:
 
 - `choose-layout` opens the layout picker.
 - `toggle-layout` switches the focused group between Tiles and Accordion.
+- `cycle-layout` cycles the current Workspace through Tiles, Accordion and Zones.
 
 ## Layout changes in the bar
 

@@ -5,7 +5,7 @@ description: Save the apps, folders, websites and commands a project needs, and 
 
 import Shot from '../../components/Shot.astro';
 
-<p class="lead">A Bench remembers what a project needs and where each window goes. Open it, and your desk is set.</p>
+<p class="lead">A Bench remembers what a project needs and where each window goes. Save the desk shuffle for when you're actually moving furniture.</p>
 
 <Shot name="benches" alt="The Benches page, with an arrangement across two displays" />
 
@@ -15,27 +15,29 @@ import Shot from '../../components/Shot.astro';
 2. Choose **From what's open now** to keep your current apps and window positions, or **Start blank**.
 3. Name it, check the list and choose **Create Bench**.
 
-On Wayland, start blank and add each app yourself.
+On Wayland, start blank and add each app yourself. To arrange the windows through your desktop, set a [compositor command](/nimble/place-windows/#arrange-windows-on-wayland).
 
 ## Run it
 
 | Button | What it does |
 | --- | --- |
 | **Launch** | Opens everything in order, then puts each window in its saved place. |
-| **Switch** | Opens only what isn't running. Open windows stay where they are. |
+| **Switch** | Opens apps that aren't running. Existing windows stay where they are. Other items run only if **Run again on Switch** is on. |
 | **Rearrange** | Moves open windows back to their saved places. Opens nothing. |
 
-Give a Bench a key in [Leader Cuts](/nimble/leader-cuts/) to run it from anywhere. For a command that should run every time you switch, turn on **Run again on Switch**.
+Give a Bench a key in [Leader Cuts](/nimble/leader-cuts/) to run it from anywhere. You can also [switch Benches from a terminal](/nimble/commands/#inspect-and-run-benches).
+
+Use **Stop** to cancel the rest of a run. Items already opened can stay open. **Recent runs** in the Bench's header menu shows the last five runs. On macOS, the Workspace bar can also show a running Bench at the notch.
 
 ## Change what opens
 
-Everything the Bench opens is under **What opens**.
+Everything the Bench opens is under **What opens**. Add apps, folders, websites and commands there. A command can run in a folder you pick. Expand **Advanced** to set its timeout, how much output to keep and any environment variables.
 
 - Double-click a row to change its name, app, folder or arguments.
 - Drag a row's handle to change the order.
 - Choose **Remove from Bench** in the row menu to remove an app and its saved windows. **Undo** brings them back.
 
-In a narrow window, open **App details** from the row menu to change placement or leave an app out. **Recent runs** in the Bench's header menu shows the last five runs.
+Select a row to edit its details and toggle whether to include it in runs. In a narrow window, use **App details** from the row menu. Select the Bench title to rename it, or open **Bench settings** to duplicate or delete it.
 
 ## Finish in a Workspace
 

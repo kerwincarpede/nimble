@@ -10,9 +10,9 @@ import Shot from '../../components/Shot.astro';
 ## Your first five minutes
 
 1. [Install Nimble](/nimble/install/) and open it. A short setup helps you choose a leader key and make your first Bench. Every step is optional.
-2. Tap your leader key anywhere. Your menu opens over the app you're in.
+2. Use the leader trigger you chose. With a Tap leader, one tap opens the menu. On Wayland, use your approved desktop shortcut.
 3. Press a key from the menu to open an app, folder or website, or to run a command or a Bench.
-4. Open **Benches**, choose **New**, then **From what's open now** to save the windows you have open.
+4. Open **Benches** and choose **From what's open now** to save the windows you have open. If you already have a Bench, start with **New**. On Wayland, choose **Start blank**.
 5. On a Mac, open **Workspaces** to group your windows and let Nimble arrange them.
 
 <Shot name="leader-cuts" alt="Leader Cuts in Nimble: a keyboard map with a key for each app, folder, website, command and Bench" />
@@ -22,7 +22,11 @@ import Shot from '../../components/Shot.astro';
 - **[Leader Cuts](/nimble/leader-cuts/)** put anything you open behind one key, then one more.
 - **[Benches](/nimble/benches/)** open a project's apps and put their windows back where you saved them.
 - **[Workspaces](/nimble/workspaces/)** group live windows, tile them and switch between groups.
+- **[Zones](/nimble/zones/)** give windows fixed areas you can draw, resize and reuse across displays. Try the editor in the guide.
+- **[Workspace bar](/nimble/workspace-bar/)** switches Workspaces, changes layouts and shows your Mac’s readings. Try it in the guide.
 - **[Focus highlight](/nimble/focus-highlight/)** marks the window you're typing in.
+
+Set up how Nimble starts, looks and gets desktop access in [Settings and permissions](/nimble/settings/). For backups and dotfiles, see [Config files](/nimble/config-files/).
 
 ## Where each part works
 
@@ -30,6 +34,8 @@ import Shot from '../../components/Shot.astro';
 | --- | --- | --- | --- | --- |
 | Leader Cuts | Yes | Yes | Yes | With a shortcut |
 | Hyper key | Yes | Yes | Yes | No |
-| Benches | Yes | Yes | Yes | Opens things, but doesn't place windows |
+| Benches | Yes | Yes | Yes | Launching and optional compositor commands |
 | Focus highlight | Yes | Yes | Yes | No |
-| Workspaces, tiling and the bar | Yes | No | No | No |
+| Live Workspaces, tiling, bar and events | Yes | No | No | No |
+| Zones editor and preview | Yes | Yes | Yes | Yes |
+| Edit zones directly on a display | Yes | Yes | Yes | No |

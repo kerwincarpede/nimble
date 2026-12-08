@@ -1,0 +1,219 @@
+---
+import cpu from '../shots/panel-cpu.webp';
+import memory from '../shots/panel-memory.webp';
+import battery from '../shots/panel-battery.webp';
+import sound from '../shots/panel-sound.webp';
+import clock from '../shots/panel-clock.webp';
+import ai from '../shots/panel-ai.webp';
+
+const spaces = [
+  { name: 'Code', apps: ['Editor', 'Terminal', 'Browser'], layout: 'Tiles' },
+  { name: 'Writing', apps: ['Notes', 'Dictionary', 'Preview'], layout: 'Accordion' },
+  { name: 'Review', apps: ['Diff', 'Browser', 'Chat'], layout: 'Zones' },
+];
+const layouts = ['Tiles', 'Accordion', 'Zones'];
+const readings = [
+  { id: 'cpu', name: 'CPU', value: '28%', image: cpu, alt: 'CPU history graph, per-core load and top apps by CPU' },
+  { id: 'memory', name: 'Memory', value: '12.4 GB', image: memory, alt: 'Memory pressure, memory breakdown and top apps by memory' },
+  { id: 'battery', name: 'Battery', value: '76%', image: battery, alt: 'Battery charge, time remaining, 12-hour history and health readings' },
+  { id: 'sound', name: 'Volume', value: '42%', image: sound, alt: 'Sound panel with volume slider, mute and output picker' },
+  { id: 'clock', name: 'Clock', value: '9:41', image: clock, alt: 'Calendar with the current date and ISO week numbers' },
+  { id: 'ai', name: 'AI usage', value: '64%', image: ai, alt: 'AI usage panel with remaining balances and reset times by provider' },
+];
+---
+
+<workspace-bar-demo class="not-content" hidden>
+  <div class="bar">
+    <div class="top">
+      <span class="front-app" data-front>{spaces[0].apps[0]}</span>
+      <div class="slots" role="group" aria-label="Sample Workspaces">
+        {spaces.map(({ name }, index) => (
+          <button type="button" data-workspace={index} aria-label={`Workspace ${name}`}
+            aria-current={index === 0 ? 'true' : undefined}
+            aria-expanded={index === 0 ? 'false' : undefined}
+            aria-controls={index === 0 ? 'sample-overview' : undefined}>{index + 1}</button>
+        ))}
+      </div>
+    </div>
+    <div class="readings" role="group" aria-label="Sample readings">
+      {readings.map(({ id, name, value }) => (
+        <button type="button" data-panel={id} aria-expanded="false" aria-controls={`sample-${id}`}><span>{name}</span><b>{value}</b></button>
+      ))}
+    </div>
+  </div>
+  <section class="overview" id="sample-overview" aria-label="Workspace overview" hidden>
+    <div class="layout-options" role="group" aria-label="Layout for the current Workspace">
+      {layouts.map(layout => <button type="button" data-layout={layout} aria-pressed="false">{layout}</button>)}
+      <button type="button" data-layout="default" hidden>Use default layout</button>
+    </div>
+    <div class="overview-cards" role="group" aria-label="Workspaces on the sample display">
+      {spaces.map(({ name, apps }, index) => (
+        <button type="button" data-overview-workspace={index}>
+          <span class="mini" aria-hidden="true">{apps.map(app => <i title={app}></i>)}</span>
+          <b>{name}</b><span>{apps.length} windows</span>
+        </button>
+      ))}
+    </div>
+  </section>
+  {readings.map(({ id, image, alt }) => (
+    <figure class="reading-panel" id={`sample-${id}`} hidden>
+      <img src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" />
+    </figure>
+  ))}
+  <div class="desktop">
+    <p role="status" data-status>{spaces[0].name} · {spaces[0].layout}</p>
+    {spaces.map(({ name, apps, layout }, index) => (
+      <div class="windows" data-scene={index} data-default-layout={layout} data-mode={layout} aria-label={`${name} windows`} hidden={index !== 0}>
+        {apps.map(app => <span>{app}</span>)}
+      </div>
+    ))}
+  </div>
+</workspace-bar-demo>
+
+<script>
+  class WorkspaceBarDemo extends HTMLElement {
+    connectedCallback() {
+      const slots = [...this.querySelectorAll<HTMLButtonElement>('[data-workspace]')];
+      const cards = [...this.querySelectorAll<HTMLButtonElement>('[data-overview-workspace]')];
+      const panels = [...this.querySelectorAll<HTMLButtonElement>('[data-panel]')];
+      const layouts = [...this.querySelectorAll<HTMLButtonElement>('[data-layout]')];
+      const scenes = [...this.querySelectorAll<HTMLElement>('[data-scene]')];
+      const front = this.querySelector<HTMLElement>('[data-front]')!;
+      const status = this.querySelector<HTMLElement>('[data-status]')!;
+      let current = 0;
+      let trigger: HTMLButtonElement | null = null;
+
+      const toggle = (button: HTMLButtonElement | null) => {
+        if (trigger) {
+          this.querySelector<HTMLElement>(`#${trigger.getAttribute('aria-controls')}`)!.hidden = true;
+          trigger.setAttribute('aria-expanded', 'false');
+        }
+        trigger = trigger === button ? null : button;
+        if (trigger) {
+          this.querySelector<HTMLElement>(`#${trigger.getAttribute('aria-controls')}`)!.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+        }
+      };
+
+      const render = () => {
+        const scene = scenes[current];
+        const mode = scene.dataset.mode;
+        status.textContent = `${cards[current].querySelector('b')!.textContent} · ${mode}`;
+        front.textContent = scene.firstElementChild!.textContent;
+        slots.forEach((slot, index) => {
+          if (index === current) {
+            slot.setAttribute('aria-current', 'true');
+            slot.setAttribute('aria-expanded', String(trigger === slot));
+            slot.setAttribute('aria-controls', 'sample-overview');
+          } else {
+            for (const attr of ['aria-current', 'aria-expanded', 'aria-controls']) slot.removeAttribute(attr);
+          }
+          cards[index].toggleAttribute('data-current', index === current);
+          scenes[index].hidden = index !== current;
+        });
+        layouts.forEach(button => {
+          if (button.dataset.layout === 'default') button.hidden = !scene.hasAttribute('data-override');
+          else button.setAttribute('aria-pressed', String(button.dataset.layout === mode));
+        });
+      };
+
+      const switchTo = (index: number) => {
+        toggle(null);
+        current = index;
+        render();
+      };
+      slots.forEach((slot, index) => slot.addEventListener('click', () => {
+        if (current === index) toggle(slot);
+        else switchTo(index);
+      }));
+      cards.forEach((card, index) => card.addEventListener('click', () => {
+        switchTo(index);
+        slots[index].focus();
+      }));
+      panels.forEach(button => button.addEventListener('click', () => toggle(button)));
+      layouts.forEach(button => button.addEventListener('click', () => {
+        const scene = scenes[current];
+        const useDefault = button.dataset.layout === 'default';
+        scene.dataset.mode = useDefault ? scene.dataset.defaultLayout : button.dataset.layout;
+        scene.toggleAttribute('data-override', !useDefault);
+        render();
+        if (useDefault) layouts.find(layout => layout.dataset.layout === scene.dataset.mode)?.focus();
+      }));
+      this.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !trigger) return;
+        const returnTo = trigger;
+        toggle(null);
+        returnTo.focus();
+      });
+      render();
+      this.hidden = false;
+    }
+  }
+  customElements.define('workspace-bar-demo', WorkspaceBarDemo);
+</script>
+
+<style>
+  workspace-bar-demo {
+    display: block;
+    color: var(--ink);
+    border: 1px solid var(--line-2);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--room);
+    font: 500 .9rem/1.4 var(--ui);
+  }
+  [hidden] { display: none !important; }
+  .bar { padding: .5rem; background: #13151a; color: #f0f1f5; }
+  .top, .slots, .readings, .layout-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .top { align-items: center; justify-content: space-between; margin-block-end: .45rem; }
+  .front-app { padding-inline: .5rem; font-weight: 650; }
+  button {
+    min-height: 36px;
+    padding: .32rem .65rem;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--sl-color-accent); }
+  button:focus-visible { outline: 2px solid var(--sl-color-accent); outline-offset: 2px; }
+  .bar button { background: #242732; border-color: #414655; }
+  .bar button:hover { border-color: #aebcff; }
+  .bar button:is([aria-current], [aria-expanded="true"]) { background: #aebcff; color: #14192d; }
+  .slots button { min-width: 38px; }
+  .readings button { display: flex; flex: 1 0 auto; justify-content: space-between; gap: .5rem; }
+  .readings b { font-variant-numeric: tabular-nums; }
+  .overview { padding: .75rem; border-block-end: 1px solid var(--line-2); background: var(--surface-2); }
+  .layout-options [aria-pressed="true"], .overview-cards [data-current] { border-color: var(--sl-color-accent); background: var(--accent-soft); }
+  .overview-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-block-start: .65rem; }
+  .overview-cards button { display: grid; gap: .2rem; text-align: start; padding: .35rem; }
+  .mini { display: flex; gap: 3px; padding: 4px; height: 28px; border-radius: 4px; background: var(--room); }
+  .mini i { flex: 1; border-radius: 2px; background: var(--sl-color-accent); opacity: .7; }
+  .reading-panel { margin: 0; padding: .55rem; background: #13151a; }
+  .reading-panel img { display: block; width: min(100%, 32rem); height: auto; margin-inline: auto; border-radius: 8px; }
+  .desktop { padding: .75rem; }
+  .desktop p { margin: 0 0 .45rem; font-weight: 650; }
+  .windows {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .35rem;
+    min-height: 7rem;
+  }
+  .windows span {
+    min-width: 0;
+    padding: .35rem .45rem;
+    border: 1px solid var(--line-2);
+    border-block-start: 3px solid var(--sl-color-accent);
+    border-radius: 6px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+  }
+  .windows[data-mode="Accordion"] { grid-template: repeat(3, 1fr) / repeat(12, minmax(0, 1fr)); gap: 0; }
+  .windows[data-mode="Accordion"] span:nth-child(1) { grid-area: 1 / 1 / 4 / 11; z-index: 2; }
+  .windows[data-mode="Accordion"] span:nth-child(2) { grid-area: 2 / 2 / 4 / 12; z-index: 1; }
+  .windows[data-mode="Accordion"] span:nth-child(3) { grid-area: 3 / 3 / 4 / 13; }
+  .windows[data-mode="Zones"] { grid-template: repeat(2, 1fr) / 3fr 2fr; }
+  .windows[data-mode="Zones"] span:first-child { grid-row: span 2; }
+</style>

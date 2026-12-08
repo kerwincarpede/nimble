@@ -1,31 +1,52 @@
 ---
 title: Zones
-description: Draw your own window areas and drop windows into them.
+description: Try a custom layout, resize and split zones, and see how windows fill, stack and stay put.
 ---
 
-<p class="lead">Draw the areas you want. Windows fill them in order, and each area keeps its space when its window closes.</p>
-<p class="only">macOS, with editing and preview on Windows and Linux</p>
+import ZonesDemo from '../../components/ZonesDemo.astro';
 
-## Draw your zones
+<p class="lead">Give your editor the middle of an ultrawide display, put notes to one side and keep a corner free for the next window. With Zones, you draw the layout once and Nimble fills it in the order you choose.</p>
+<p class="only">Live window placement on macOS · Editor and preview on macOS, Windows and Linux</p>
 
-1. Open **Workspaces → Layout and spacing** and choose **Edit zones…**.
-2. Set up zones for a display, a Workspace, or both.
+## Try it here
 
-On macOS, Windows and X11 you can edit them directly on the display.
+Start with **Main and sides**. Choose **Open a sample window** and watch it land in the centre, which is Zone 1. Select a side zone and use **Top and bottom** to split it, or move **Resize shared edge** to give another window more room. Use **Open in selected zone** twice to stack windows, then close the front window to reveal the one behind it. Close both and the zone still has its space. All changes stay in this demo.
 
-## Drop a window in a zone
+<ZonesDemo />
 
-Hold `⌘` while you drag a window to see the zones under the pointer. Let go on the highlighted one. The Workspace switches to Zones and stays there until you change its layout.
+## Draw a layout
 
-- Drop on a zone that's in use to stack the windows.
-- Drag a window out without `⌘` to float it.
+1. Open **Workspaces → Layout and spacing → Edit zones…**.
+2. Choose **Halves**, **Thirds** or **Main and sides** under **Start from**. **Your layouts** lists saved designs you can reuse.
+3. Drag a shared line to resize neighbouring zones together. The line snaps to common fractions, such as a third of the display. Select a zone to type its **Width** or **Height**, or choose **Side by side** or **Top and bottom** to split it. Double-click inside a zone to split it at the pointer.
+4. Merge two neighbours under **Merge with**, or hold `⇧` while selecting a group and choose **Merge** if they form a rectangle. **Remove** gives the removed zone's space to a neighbour when they can be joined.
+5. Use **Fill earlier** or **Fill later** to change the order. The zone numbers show where the next windows will go.
+6. Pick **Use zones** if you want this scope to use the Zones layout. Choose **Apply** to save. You can also save the geometry for later with **Use zones** off.
 
-Change or turn off the drag key in **Layout and spacing**.
+In the editor, use the arrow keys to move between zones, `V` or `H` to split, and `Backspace` to remove a selected zone. Use **Undo** and **Redo** to try a few arrangements. A size warning means some apps may be too wide or too tall for that zone.
 
-## Move with the keyboard
+## Give each display or Workspace its own layout
 
-**Move left**, **Move right**, **Move up** and **Move down** use the same keys as in Tiles. The window goes to the next zone, or swaps with the front window there. If two zones share that side, it goes to the one with the longer shared edge.
+Choose the Workspace and display at the top of the editor. You can set zones for all Workspaces and displays, one Workspace, one display, or one Workspace on one display. This lets you give Writing two equal areas on a laptop and a wide centre on an external monitor.
 
-:::tip[Switching back is safe]
-Windows keep their zone order in Tiles and Accordion. Go back to Zones and each one returns to its place.
-:::
+For a Workspace on a display, Nimble looks for its combined override first, then its Workspace layout, the display layout and the default. The choice of layout mode and the zone geometry can inherit from different scopes. If the scope inherits a design, the editor tells you where it comes from. Use **Use … instead** to go back to the inherited design. If you edit a layout used elsewhere, Nimble asks whether to update the shared layout or keep the change local to that scope.
+
+## Edit on the display
+
+On macOS, Windows and X11, choose **Edit on** followed by the display name to use the whole display as a canvas. Adjust **Tint** to see more of the desktop through the overlay. Move the toolbar between the top and bottom if it covers the area you're editing. Choose **Done** to return your edits to the editor, then **Apply** to save.
+
+On macOS, **From my windows** drafts a layout from windows already on the display. You can also drag a divider near a window edge to snap it into alignment. This is handy when you've already found a layout you like and would rather keep it than draw it again.
+
+## Put windows in zones on macOS
+
+Choose **Zones** from the current Workspace in the [Workspace bar](/nimble/workspace-bar/#switch-and-rearrange-workspaces), or cycle through layouts with `⌥ T` when the shortcut is enabled. New windows fill empty zones in number order. Once all zones are occupied, new windows can stack in the focused zone. Closing a window frees its slot and leaves the other zones in place.
+
+### Drop a window where you want it
+
+Hold `⌘` while dragging to reveal the zones on the display under the pointer. Drop on the highlighted zone. Nimble switches that Workspace to Zones and keeps the layout until you change it. Drop on an occupied zone to stack windows, or drag a window out without the modifier to float it. Change the modifier or turn it off under **Placing windows in zones** in **Layout and spacing**.
+
+### Move with the keyboard
+
+Use **Move left**, **Move right**, **Move up** or **Move down** to move the focused window into an empty neighbour or swap it with the front window in an occupied one. When two zones share the same side, Nimble prefers the longer shared edge. See [Workspace shortcuts](/nimble/workspace-shortcuts/#suggested-keys) for the suggested bindings.
+
+Switch to Tiles or Accordion whenever you like. Windows keep their zone order, and switching back restores their assignments.

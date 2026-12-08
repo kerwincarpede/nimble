@@ -1,0 +1,35 @@
+---
+title: Settings and permissions
+description: Choose how Nimble starts and looks, grant access to desktop features, and find local command logs.
+---
+
+Open **Settings** with the gear in the toolbar, `⌘ ,` on macOS or `Ctrl+,` on Windows and Linux.
+
+## Start at login and stay in the background
+
+In **General**, turn on **Start at login** to start Nimble quietly at sign-in. Closing the main window leaves Nimble running so your leaders still work. Bring it back from the menu bar on macOS or the system tray on Windows and Linux. You can also open Nimble again from your app launcher. Use **Quit Nimble** to stop it.
+
+On macOS, opening Nimble normally turns on window management when Accessibility is allowed and no other window manager is active. Turn on **Resume window management at login** as well if you want the same behaviour when Nimble starts at sign-in. If management stays off, **General** shows the reason. You can turn it on from **Workspaces** when ready.
+
+## Make it easier to read
+
+In **Appearance**, choose **Auto** to follow your system theme, or pick **Light** or **Dark**. **Text size** scales Nimble and its leader menus. Use `⌘ +`, `⌘ -` and `⌘ 0` on macOS, or `Ctrl++`, `Ctrl+-` and `Ctrl+0` on Windows and Linux. The zero shortcut resets the size. Save the squinting for tiny print that can't be resized.
+
+Choose the menu's own appearance in [Leader menu](/nimble/leader-menu/).
+
+## Permissions
+
+| Platform | What to check |
+| --- | --- |
+| macOS | In **Permissions**, open System Settings for **Accessibility** to let Nimble see and move windows. Allow **Input Monitoring** for Tap and Hold leaders. Hyper needs both permissions. |
+| Windows | There's no permission prompt. Nimble cannot move windows running as administrator. |
+| Linux with X11 | There's no permission prompt for leader keys or window placement. |
+| Linux with Wayland | Approve leader shortcuts through your desktop's **Shortcuts portal**, if available. You can also bind a shortcut yourself. |
+
+See the [Wayland shortcut fallback](/nimble/leader-cuts/#wayland-shortcuts) if your desktop can't register a shortcut.
+
+## Files, updates and logs
+
+- **Configuration** shows the active folder and lets you [edit, import or export your setup](/nimble/config-files/).
+- **Updates** shows your version and lets you [choose an update channel](/nimble/updates/).
+- **About** shows your platform and version. Use **Open logs folder** under **Command logs** to see recent window manager command results. The logs stay on your computer. **About** also has copyable links to the docs, source and releases.
