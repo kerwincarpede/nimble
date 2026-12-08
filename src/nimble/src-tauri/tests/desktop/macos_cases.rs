@@ -552,7 +552,7 @@ fn layouts_and_workspaces() -> Result<(), String> {
         require_frame(&system, &pair[0])?,
         require_frame(&system, &pair[1])?,
     ];
-    windows.freeze(Duration::from_millis(500))?;
+    windows.freeze(Duration::from_millis(800))?;
     nimble.cli(&["workspace-switch", "2"])?;
     wait_until("switching to Workspace 2 parks Workspace 1 windows", || {
         let first = require_frame(&system, &title(1))?;

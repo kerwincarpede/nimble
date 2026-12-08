@@ -1106,11 +1106,20 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        let patient = self
-            .patient_until
-            .is_some_and(|until| Instant::now() < until);
-        Ok(identity_window(identity, patient)?
-            .map(|(element, frame)| (self.identify(identity.pid, element), frame)))
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient) {
+                Err(IdentityError::Read(_)) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
