@@ -44,7 +44,7 @@ For changes to window, highlight or leader code on Linux or Windows, also run `n
 
 ## CI
 
-`.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, the desktop tests on Ubuntu 24.04 and Windows, and links the app without bundling on three runners for every pull request. macOS tests and links in one job, since GitHub runs at most five macOS jobs at a time per account.
+`.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, the desktop tests on Ubuntu 24.04 and Windows, and links the app without bundling on three runners for every pull request. GitHub runs at most five macOS jobs at a time per account, so run one CI probe at a time, name its workflow `Probe`, give it `timeout-minutes: 20`, and cancel it once it has answered the question. `warm-caches.yml` saves the caches pull requests read on each push to `main`.
 
 `.github/workflows/installers.yml` is the separate installer check. Pull requests do not run it automatically. Run it on your branch whenever a change touches packaging inputs (`src-tauri/` outside `src/` and `tests/`, a binary in `src-tauri/src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers:
 
