@@ -258,6 +258,8 @@ const ATTRIBUTE_UNSUPPORTED: i32 = -25205;
 const NO_VALUE: i32 = -25212;
 const APP_TIMEOUT: f32 = 0.1;
 const READ_TIME: Duration = Duration::from_millis(500);
+const PATIENT_TIMEOUT: f32 = 1.0;
+const PATIENT_TIME: Duration = Duration::from_secs(1);
 const ACCESSIBILITY: &str = "Allow Nimble in System Settings → Privacy & Security → Accessibility.";
 
 struct Known {
@@ -275,6 +277,7 @@ pub(super) struct AxDesktop {
     last: HashMap<i32, Vec<Observed>>,
     stale: std::collections::BTreeSet<WindowId>,
     complete_snapshot: bool,
+    patient_until: Option<Instant>,
     glide: std::sync::Arc<std::sync::Mutex<Glide>>,
 }
 
@@ -419,7 +422,11 @@ fn reduce_motion() -> bool {
 unsafe impl Send for AxDesktop {}
 
 fn set_timeout(element: &CFType) -> Result<(), String> {
-    let result = unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), APP_TIMEOUT) };
+    wait_up_to(element, APP_TIMEOUT)
+}
+
+fn wait_up_to(element: &CFType, seconds: f32) -> Result<(), String> {
+    let result = unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), seconds) };
     (result == 0)
         .then_some(())
         .ok_or_else(|| format!("Could not set Accessibility timeout ({result})."))
@@ -743,6 +750,7 @@ impl AxDesktop {
             last: HashMap::new(),
             stale: Default::default(),
             complete_snapshot: false,
+            patient_until: None,
             glide: Default::default(),
         }
     }
@@ -906,16 +914,22 @@ fn in_original_process<T>(
     Ok(window)
 }
 
-fn identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)>, IdentityError> {
+fn identity_window(
+    identity: &Identity,
+    patient: bool,
+) -> Result<Option<(CFType, Rect)>, IdentityError> {
     if !unsafe { AXIsProcessTrusted() } {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
-        eligible_identity_window(identity)
+        eligible_identity_window(identity, patient)
     })
 }
 
-fn eligible_identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)>, IdentityError> {
+fn eligible_identity_window(
+    identity: &Identity,
+    patient: bool,
+) -> Result<Option<(CFType, Rect)>, IdentityError> {
     let eligible_app = autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
@@ -933,7 +947,12 @@ fn eligible_identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)
     }
     let unavailable =
         || IdentityError::Read("Could not read the original app's Accessibility windows.".into());
-    let deadline = Instant::now() + READ_TIME;
+    let (timeout, time) = if patient {
+        (PATIENT_TIMEOUT, PATIENT_TIME)
+    } else {
+        (APP_TIMEOUT, READ_TIME)
+    };
+    let deadline = Instant::now() + time;
     let element = unsafe {
         let element = AXUIElementCreateApplication(identity.pid);
         if element.is_null() {
@@ -941,7 +960,7 @@ fn eligible_identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)
         }
         CFType::wrap_under_create_rule(element)
     };
-    set_timeout(&element)?;
+    wait_up_to(&element, timeout)?;
     let windows = attribute(&element, "AXWindows")
         .map_err(|_| unavailable())?
         .and_then(|value| value.downcast::<CFArray>())
@@ -954,7 +973,7 @@ fn eligible_identity_window(identity: &Identity) -> Result<Option<(CFType, Rect)
         if element.type_of() != unsafe { AXUIElementGetTypeID() } {
             return Err(unavailable());
         }
-        set_timeout(&element)?;
+        wait_up_to(&element, timeout)?;
         let identifier = string(&element, "AXIdentifier").map_err(|_| unavailable())?;
         let number = read_window_number(&element, Some(identity.number))?;
         Ok((element, number, identifier))
@@ -1087,13 +1106,40 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        Ok(identity_window(identity)?
-            .map(|(element, frame)| (self.identify(identity.pid, element), frame)))
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient) {
+                Err(IdentityError::Read(_)) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
         server_window_frame(identity.number, Some(identity.pid))
             .is_some_and(|frame| !super::isolation::hidden(frame, topology))
+    }
+
+    fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
+        let deadline = Instant::now() + PATIENT_TIME;
+        loop {
+            let windows = self.windows()?;
+            if self.complete_snapshot {
+                self.patient_until = Some(Instant::now() + 2 * PATIENT_TIME);
+                return Ok(windows);
+            }
+            if Instant::now() >= deadline {
+                return Ok(windows);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {

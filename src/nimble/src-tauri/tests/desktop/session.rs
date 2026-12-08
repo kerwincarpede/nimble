@@ -330,6 +330,26 @@ impl TestWindows {
     pub fn tell(&self, command: &str) -> Result<(), String> {
         tell(self.pid, command)
     }
+
+    #[cfg(target_os = "macos")]
+    pub fn freeze(&self, time: Duration) -> Result<(), String> {
+        let pid = self.pid;
+        let status = Command::new("/bin/kill")
+            .args(["-STOP", &pid.to_string()])
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err("Could not freeze the test app.".into());
+        }
+        Command::new("/bin/sh")
+            .args([
+                "-c",
+                &format!("sleep {}; kill -CONT {pid}", time.as_secs_f32()),
+            ])
+            .spawn()
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
 }
 
 pub struct Nimble {

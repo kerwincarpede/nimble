@@ -702,7 +702,7 @@ impl Isolation {
                 continue;
             }
             if let Some((_, before)) = desktop.resolve_isolation(&entry.identity)? {
-                if before != entry.parked || !hidden(before, &topology) {
+                if !hidden(before, &topology) {
                     return Err("A parked window no longer has its parked frame.".into());
                 }
                 changes.push(Transition {
