@@ -4,7 +4,7 @@ Nimble's app icon is **Ink and blue** and its mark moves with **Shuffle**. This 
 
 Open [index.html](index.html) in a browser to compare the icons, play each motion, and see them in a Dock and as the in-app logo.
 
-The shape never changes: see [the mark](../../standards/design.md#the-mark). Each file in `variants/` is a 1024 px SVG. The `-small` files, for 44 px and under, leave out the slot and window buttons. Outline has neither, so it has one file.
+The shape never changes: see [the mark](../../standards/design.md#the-mark). Each file in `variants/` is a 1024 px SVG. The `-small` files, for sizes under 100 px, leave out the slot and window buttons. Outline has neither, so it has one file.
 
 ## Icons
 
@@ -33,4 +33,4 @@ The shape never changes: see [the mark](../../standards/design.md#the-mark). Eac
 
 The motions play inside Nimble. The icon in the Dock or taskbar is always still.
 
-To switch icon, copy a variant over `app-icon.svg` and `app-icon-small.svg` and follow the [icon README](../../../src/nimble/src-tauri/icons/source/README.md).
+To switch icon, copy a variant over `app-icon.svg` and `app-icon-small.svg`, set its colours in `build.py`, and follow the [icon README](../../../src/nimble/src-tauri/icons/source/README.md).

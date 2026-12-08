@@ -10,7 +10,7 @@
   <rect x="24" y="24" width="976" height="976" rx="216" fill="url(#tile)"/>
   <rect x="28" y="28" width="968" height="968" rx="212" fill="none" stroke="#808388" stroke-opacity="0.38" stroke-width="8"/>
   <!-- The mark, drawn on a 120 grid as in src/app/NimbleMark.tsx -->
-  <g transform="translate(162 168) scale(5.8333)">
+  <g transform="translate(116 128) scale(6.5)">
     <!-- The main window -->
     <rect x="14" y="16" width="42" height="88" rx="11" fill="#17140d"/>
     <!-- A second window, settled -->

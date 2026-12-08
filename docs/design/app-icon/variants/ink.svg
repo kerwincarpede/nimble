@@ -10,7 +10,7 @@
   <rect x="24" y="24" width="976" height="976" rx="216" fill="url(#tile)"/>
   <rect x="28" y="28" width="968" height="968" rx="212" fill="none" stroke="#808388" stroke-opacity="0.38" stroke-width="8"/>
   <!-- The mark, drawn on a 120 grid as in src/app/NimbleMark.tsx -->
-  <g transform="translate(162 168) scale(5.8333)">
+  <g transform="translate(116 128) scale(6.5)">
     <!-- Its slot, dashed: where the stray tile is about to land -->
     <rect x="65.5" y="17.5" width="39" height="37" rx="10" fill="none" stroke="#6a6d72" stroke-width="2.4" stroke-dasharray="5.5 4.5"/>
     <!-- The main window -->
