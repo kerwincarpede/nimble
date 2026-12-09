@@ -1,14 +1,35 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../app/icons";
 import { PLATFORM_NAMES, type Platform } from "../runtime/types";
 import { KEYBOARDS, type Keyboard } from "./layout";
 
+const EDGE = 8;
+const SHORTEST = 160;
+
+/** The bottom edge the menu must stay above: the nearest ancestor that clips its overflow, or the window. */
+function clipBottom(from: HTMLElement): number {
+  for (let node = from.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if ([style.overflow, style.overflowY].some((value) => value && value !== "visible")) return node.getBoundingClientRect().bottom;
+  }
+  return window.innerHeight;
+}
+
 export default function KeyboardPicker({ platform, keyboard, onChange }: { platform: Platform; keyboard: Keyboard; onChange: (keyboard: Keyboard) => void }) {
   const [open, setOpen] = useState(false);
+  const [maxHeight, setMaxHeight] = useState<number | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const choices = KEYBOARDS[platform];
   const current = choices.find(({ id }) => id === keyboard) ?? choices[choices.length - 1];
+
+  // The menu lists up to nine boards, more than a short map pane shows; it scrolls within the room it has.
+  useLayoutEffect(() => {
+    const pop = menu.current;
+    if (!open || !pop) return;
+    setMaxHeight(Math.max(SHORTEST, Math.floor(clipBottom(pop) - pop.getBoundingClientRect().top - EDGE)));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -18,7 +39,7 @@ export default function KeyboardPicker({ platform, keyboard, onChange }: { platf
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
+  }, [open, maxHeight]);
 
   const close = () => {
     setOpen(false);
@@ -47,7 +68,7 @@ export default function KeyboardPicker({ platform, keyboard, onChange }: { platf
         <Icon name="chev" className="chev" />
       </button>
       {open && (
-        <div className="pop kb-pop" role="menu" aria-label="Keyboard" onKeyDown={onKeyDown}>
+        <div ref={menu} className="pop kb-pop" role="menu" aria-label="Keyboard" onKeyDown={onKeyDown} style={maxHeight === null ? undefined : { maxHeight, overflowY: "auto" }}>
           <p className="pop-h">Keyboards for {PLATFORM_NAMES[platform]}</p>
           {choices.map(({ id, name, about, group }, at) => (
             <Fragment key={id}>
