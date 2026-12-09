@@ -64,7 +64,7 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
       footer={<button type="button" className="btn" onClick={cancel}>Cancel</button>}>
       <div className="dlg-body">
         <p>{waiting ? "Finish signing in in your browser. Nimble keeps this sign-in apart from your Codex CLI." : "Sign in with ChatGPT in your browser. Nimble keeps this sign-in apart from your Codex CLI."}</p>
-        <div className="row-actions">
+        <div className="row-actions ai-account-actions">
           <button type="button" className="btn ink" disabled={waiting !== null} onClick={signIn} data-autofocus>
             {waiting ? "Waiting for browser…" : "Sign in with browser"}
           </button>
@@ -100,7 +100,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
         <section className="set-group">
           <div className="set-row">
             <div><b><label htmlFor="ai-account-name">Name</label></b><p>Shown in the bar and usage details.</p></div>
-            <input id="ai-account-name" value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
+            <input id="ai-account-name" className="ai-account-name" value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
           </div>
           <div className="set-row">
             <div><b>Check usage</b><p>Pause to stop checking this account without removing it.</p></div>
