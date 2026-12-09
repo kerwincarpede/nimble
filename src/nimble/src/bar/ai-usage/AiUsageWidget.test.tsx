@@ -126,3 +126,19 @@ it("lets By provider grow to fit its providers on a rail", async () => {
     removeCss();
   }
 });
+
+it("names two Codex accounts apart in both display modes", async () => {
+  const balance = (id: string, name: string, percent: number) => ({ id, provider: "codex", name, percent, tone: "ok" as const, stale: false, ageMinutes: null, limit: "5-hour" });
+  const balances = [balance("codex", "Codex · me@example.com · Plus", 70), balance("codex-2", "Work", 20)];
+  const summary = { ...noSummary, percent: 20, provider: "Work", limit: "5-hour", balances };
+  mockCommands({ ai_usage: () => usage({ display: "byProvider", summary }) });
+  ring();
+  const button = await screen.findByRole("button", {
+    name: "AI usage: Codex · me@example.com · Plus: 70% left (5-hour); Work: 20% left (5-hour)",
+  });
+  const marks = [...button.querySelectorAll("[data-provider]")];
+  expect(marks.map((mark) => [mark.getAttribute("data-provider"), mark.getAttribute("data-account")])).toEqual([["codex", "codex"], ["codex", "codex-2"]]);
+  expect(button.querySelectorAll("svg.bar-ai-mark")).toHaveLength(2);
+  await act(() => emit(aiUsageEvent("bar-local"), usage({ revision: 2, display: "lowest", summary })));
+  expect(await screen.findByRole("button", { name: "AI usage: 20% left (Work 5-hour)" })).toBeInTheDocument();
+});

@@ -39,24 +39,37 @@ struct Entry {
     resting_until: Option<Instant>,
 }
 
-pub(super) type Job = (ProviderId, u64);
+/// One check of one account. The serial tells a result apart from one that
+/// belonged to an account removed, or re-added, while it ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Job {
+    pub account: String,
+    pub provider: ProviderId,
+    pub serial: u64,
+}
 
 #[derive(Default)]
 pub(super) struct Schedule {
-    entries: BTreeMap<ProviderId, Entry>,
+    entries: BTreeMap<String, (ProviderId, Entry)>,
     serial: u64,
 }
 
 impl Schedule {
-    pub fn configure(&mut self, providers: &[ProviderId]) {
-        self.entries.retain(|id, _| providers.contains(id));
-        for &id in providers {
-            self.entries.entry(id).or_default();
+    pub fn configure(&mut self, accounts: &[(String, ProviderId)]) {
+        self.entries.retain(|id, (provider, _)| {
+            accounts
+                .iter()
+                .any(|(account, kind)| account == id && kind == provider)
+        });
+        for (id, provider) in accounts {
+            self.entries
+                .entry(id.clone())
+                .or_insert_with(|| (*provider, Entry::default()));
         }
     }
 
-    pub fn checked_before(&mut self, id: ProviderId, at: Instant) {
-        if let Some(entry) = self.entries.get_mut(&id)
+    pub fn checked_before(&mut self, id: &str, at: Instant) {
+        if let Some((_, entry)) = self.entries.get_mut(id)
             && entry.checked.is_none()
         {
             entry.checked = Some(at);
@@ -71,7 +84,8 @@ impl Schedule {
         now: Instant,
     ) -> Vec<Job> {
         let mut jobs = Vec::new();
-        for (&id, entry) in &mut self.entries {
+        for (account, (provider, entry)) in &mut self.entries {
+            let id = *provider;
             if entry.running.is_some() {
                 entry.refresh_queued |= matches!(trigger, Trigger::Refresh);
                 continue;
@@ -99,17 +113,21 @@ impl Schedule {
                 self.serial += 1;
                 entry.running = Some(self.serial);
                 entry.refresh_queued = false;
-                jobs.push((id, self.serial));
+                jobs.push(Job {
+                    account: account.clone(),
+                    provider: id,
+                    serial: self.serial,
+                });
             }
         }
         jobs
     }
 
-    pub fn finish(&mut self, (id, serial): Job, rate_limited: bool, now: Instant) -> bool {
-        let Some(entry) = self.entries.get_mut(&id) else {
+    pub fn finish(&mut self, job: &Job, rate_limited: bool, now: Instant) -> bool {
+        let Some((_, entry)) = self.entries.get_mut(&job.account) else {
             return false;
         };
-        if entry.running != Some(serial) {
+        if entry.running != Some(job.serial) {
             return false;
         }
         entry.running = None;
@@ -124,19 +142,21 @@ impl Schedule {
         true
     }
 
-    pub fn resting_until(&self, id: ProviderId) -> Option<Instant> {
-        self.entries.get(&id)?.resting_until
+    pub fn resting_until(&self, id: &str) -> Option<Instant> {
+        self.entries.get(id)?.1.resting_until
     }
 
     pub fn running(&self) -> bool {
-        self.entries.values().any(|entry| entry.running.is_some())
+        self.entries
+            .values()
+            .any(|(_, entry)| entry.running.is_some())
     }
 
     pub fn next(&self, interval: Duration, now: Instant) -> Option<Instant> {
         self.entries
-            .iter()
+            .values()
             .filter(|(_, entry)| entry.running.is_none())
-            .map(|(&id, entry)| {
+            .map(|&(id, ref entry)| {
                 let due = entry.checked.map_or(now, |at| at + interval.max(floor(id)));
                 entry.resting_until.map_or(due, |until| due.max(until))
             })
@@ -148,6 +168,10 @@ impl Schedule {
 mod tests {
     use super::*;
     use ProviderId::{Claude, Codex};
+
+    fn accounts(ids: &[ProviderId]) -> Vec<(String, ProviderId)> {
+        ids.iter().map(|&id| (id.id().to_owned(), id)).collect()
+    }
     use Trigger::{Interval, Panel, Refresh};
 
     const FIVE_MINUTES: Duration = Duration::from_secs(300);
@@ -164,14 +188,14 @@ mod tests {
             schedule.start(Interval, visible, FIVE_MINUTES, at(now, secs))
         };
         assert!(start(&mut schedule, true, 0).is_empty());
-        schedule.configure(&[Codex, Codex]);
+        schedule.configure(&accounts(&[Codex, Codex]));
         assert!(start(&mut schedule, false, 0).is_empty());
         let jobs = start(&mut schedule, true, 0);
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].0, Codex);
+        assert_eq!(jobs[0].provider, Codex);
         assert!(start(&mut schedule, true, 1).is_empty());
         assert_eq!(schedule.next(FIVE_MINUTES, now), None);
-        assert!(schedule.finish(jobs[0], false, now));
+        assert!(schedule.finish(&jobs[0], false, now));
         assert_eq!(schedule.next(FIVE_MINUTES, now), Some(at(now, 300)));
         assert!(start(&mut schedule, true, 299).is_empty());
         assert!(start(&mut schedule, false, 300).is_empty());
@@ -182,14 +206,17 @@ mod tests {
     fn claude_is_checked_at_most_every_ten_minutes() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Claude, Codex]);
+        schedule.configure(&accounts(&[Claude, Codex]));
         let jobs = schedule.start(Interval, true, FIVE_MINUTES, now);
         for job in jobs {
-            assert!(schedule.finish(job, false, now));
+            assert!(schedule.finish(&job, false, now));
         }
         let five = schedule.start(Interval, true, FIVE_MINUTES, at(now, 300));
-        assert_eq!(five.iter().map(|job| job.0).collect::<Vec<_>>(), [Codex]);
-        assert!(schedule.finish(five[0], false, at(now, 300)));
+        assert_eq!(
+            five.iter().map(|job| job.provider).collect::<Vec<_>>(),
+            [Codex]
+        );
+        assert!(schedule.finish(&five[0], false, at(now, 300)));
         assert_eq!(
             schedule.next(FIVE_MINUTES, at(now, 300)),
             Some(at(now, 600))
@@ -202,10 +229,10 @@ mod tests {
     fn opening_the_panel_only_runs_checks_that_are_due() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Codex]);
+        schedule.configure(&accounts(&[Codex]));
         let jobs = schedule.start(Panel, true, FIVE_MINUTES, now);
         assert_eq!(jobs.len(), 1, "a provider never checked is due");
-        assert!(schedule.finish(jobs[0], false, now));
+        assert!(schedule.finish(&jobs[0], false, now));
         assert!(
             schedule
                 .start(Panel, true, FIVE_MINUTES, at(now, 120))
@@ -223,13 +250,16 @@ mod tests {
     fn refresh_waits_two_minutes_after_a_claude_check_but_not_for_others() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Claude, Codex]);
+        schedule.configure(&accounts(&[Claude, Codex]));
         for job in schedule.start(Interval, true, FIVE_MINUTES, now) {
-            assert!(schedule.finish(job, false, now));
+            assert!(schedule.finish(&job, false, now));
         }
         let early = schedule.start(Refresh, true, FIVE_MINUTES, at(now, 60));
-        assert_eq!(early.iter().map(|job| job.0).collect::<Vec<_>>(), [Codex]);
-        assert!(schedule.finish(early[0], false, at(now, 60)));
+        assert_eq!(
+            early.iter().map(|job| job.provider).collect::<Vec<_>>(),
+            [Codex]
+        );
+        assert!(schedule.finish(&early[0], false, at(now, 60)));
         let later = schedule.start(Refresh, true, FIVE_MINUTES, at(now, 120));
         assert_eq!(later.len(), 2);
     }
@@ -238,13 +268,13 @@ mod tests {
     fn a_rate_limited_provider_rests_longer_each_time_until_a_check_succeeds() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Codex]);
+        schedule.configure(&accounts(&[Codex]));
         let mut clock = 0;
         for rest in [600, 1200, 1800, 1800] {
             let jobs = schedule.start(Refresh, true, FIVE_MINUTES, at(now, clock));
             assert_eq!(jobs.len(), 1);
-            assert!(schedule.finish(jobs[0], true, at(now, clock)));
-            assert_eq!(schedule.resting_until(Codex), Some(at(now, clock + rest)));
+            assert!(schedule.finish(&jobs[0], true, at(now, clock)));
+            assert_eq!(schedule.resting_until("codex"), Some(at(now, clock + rest)));
             assert!(
                 schedule
                     .start(Refresh, true, FIVE_MINUTES, at(now, clock + rest - 1))
@@ -257,16 +287,16 @@ mod tests {
             clock += rest;
         }
         let jobs = schedule.start(Refresh, true, FIVE_MINUTES, at(now, clock));
-        assert!(schedule.finish(jobs[0], false, at(now, clock)));
-        assert_eq!(schedule.resting_until(Codex), None);
+        assert!(schedule.finish(&jobs[0], false, at(now, clock)));
+        assert_eq!(schedule.resting_until("codex"), None);
     }
 
     #[test]
     fn a_check_from_before_a_restart_is_not_repeated_until_due() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Codex]);
-        schedule.checked_before(Codex, now);
+        schedule.configure(&accounts(&[Codex]));
+        schedule.checked_before("codex", now);
         assert!(
             schedule
                 .start(Interval, true, FIVE_MINUTES, at(now, 60))
@@ -284,13 +314,13 @@ mod tests {
     fn queues_refresh_during_a_check_without_restoring_a_removed_accounts_result() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
-        schedule.configure(&[Claude, Codex]);
+        schedule.configure(&accounts(&[Claude, Codex]));
         let jobs = schedule.start(Interval, true, FIVE_MINUTES, now);
         assert!(schedule.start(Refresh, true, FIVE_MINUTES, now).is_empty());
-        schedule.configure(&[Claude]);
-        schedule.configure(&[Claude, Codex]);
-        assert!(schedule.finish(jobs[0], false, now));
-        assert!(!schedule.finish(jobs[1], false, now));
+        schedule.configure(&accounts(&[Claude]));
+        schedule.configure(&accounts(&[Claude, Codex]));
+        assert!(schedule.finish(&jobs[0], false, now));
+        assert!(!schedule.finish(&jobs[1], false, now));
         assert!(
             schedule
                 .start(Interval, false, FIVE_MINUTES, now)
@@ -298,7 +328,41 @@ mod tests {
         );
         let next = schedule.start(Interval, false, FIVE_MINUTES, at(now, 120));
         assert_eq!(next.len(), 1);
-        assert_eq!(next[0].0, Claude);
+        assert_eq!(next[0].provider, Claude);
         assert_ne!(next[0], jobs[0]);
+    }
+
+    #[test]
+    fn two_accounts_of_one_provider_keep_their_own_checks_backoff_and_removal() {
+        let now = Instant::now();
+        let mut schedule = Schedule::default();
+        let both = [("codex".to_owned(), Codex), ("codex-2".to_owned(), Codex)];
+        schedule.configure(&both);
+        let jobs = schedule.start(Interval, true, FIVE_MINUTES, now);
+        assert_eq!(
+            jobs.iter()
+                .map(|job| job.account.as_str())
+                .collect::<Vec<_>>(),
+            ["codex", "codex-2"]
+        );
+        assert!(schedule.finish(&jobs[0], true, now));
+        assert_eq!(schedule.resting_until("codex"), Some(at(now, 600)));
+        assert_eq!(schedule.resting_until("codex-2"), None);
+        schedule.configure(&both[..1]);
+        assert!(
+            !schedule.finish(&jobs[1], false, now),
+            "a removed account's result is dropped"
+        );
+        assert!(!schedule.running());
+        schedule.configure(&both);
+        let again = schedule.start(Interval, true, FIVE_MINUTES, at(now, 300));
+        assert_eq!(
+            again
+                .iter()
+                .map(|job| job.account.as_str())
+                .collect::<Vec<_>>(),
+            ["codex-2"],
+            "the resting account waits while the re-added one is checked"
+        );
     }
 }

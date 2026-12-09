@@ -14,6 +14,7 @@ export interface AiSummary {
 
 export interface AiBalance {
   id: string;
+  provider?: string;
   name: string;
   percent: number | null;
   tone: AiTone;
@@ -25,6 +26,24 @@ export interface AiBalance {
 export type AiDisplay = "lowest" | "byProvider";
 
 export type AiProviderId = "claude" | "codex" | "copilot" | "antigravity";
+
+/** One tracked account. Older settings listed provider ids instead. */
+export interface AiAccount {
+  id: string;
+  provider: AiProviderId;
+  name?: string;
+  nickname?: string;
+  paused?: boolean;
+  profile?: string;
+  identity?: string;
+}
+
+/** A Codex profile that finished signing in, or one the user chose. */
+export interface AiConnected {
+  profile: string;
+  identity: string | null;
+  name: string | null;
+}
 
 export interface AiLimit {
   name: string;
@@ -45,6 +64,7 @@ export interface AiWarning {
 
 export interface AiProvider {
   id: string;
+  provider?: string;
   name: string;
   detail: string | null;
   status: "fresh" | "stale" | "none";
@@ -54,6 +74,7 @@ export interface AiProvider {
   warning: AiWarning | null;
   resets?: number | null;
   retryAt?: number | null;
+  signIn?: boolean;
 }
 
 export interface AiRefresh {
@@ -79,4 +100,16 @@ export function aiUsage(): Promise<AiUsage> {
 
 export function aiUsageRefresh(): Promise<void> {
   return invoke("ai_usage_refresh");
+}
+
+export function aiUsageSignIn(account: string): Promise<AiConnected> {
+  return invoke("ai_usage_sign_in", { account });
+}
+
+export function aiUsageSignInCancel(account: string): Promise<void> {
+  return invoke("ai_usage_sign_in_cancel", { account });
+}
+
+export function aiUsageProfile(profile: string): Promise<AiConnected> {
+  return invoke("ai_usage_profile", { profile });
 }

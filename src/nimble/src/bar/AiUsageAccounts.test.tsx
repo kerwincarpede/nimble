@@ -1,0 +1,128 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it } from "vitest";
+import { resetSettings } from "../runtime/settingStore";
+import { mockCommands } from "../test/mockCommands";
+import { AiUsageChoices } from "./AiUsageAccounts";
+import { distinctName } from "./aiAccounts";
+import type { AiAccount, AiConnected } from "./ai-usage/api";
+import { provider, usage } from "./ai-usage/fixtures";
+
+const personal = { profile: "/data/ai-usage/codex/codex", identity: "codex:ws-personal", name: "Codex · me@example.com · Plus" } satisfies AiConnected;
+const team = { profile: "/data/ai-usage/codex/codex-2", identity: "codex:ws-team", name: "Codex · me@example.com · Team" } satisfies AiConnected;
+const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
+
+function saves(calls: { cmd: string; payload?: unknown }[]): AiAccount[][] {
+  return calls.flatMap(({ cmd, payload }) => {
+    const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: { accounts: AiAccount[] } } }).request : null;
+    return request?.kind === "setSetting" && request.value ? [request.value.accounts] : [];
+  });
+}
+
+function setup(answers: { signIn?: (account: string) => AiConnected | Promise<AiConnected>; folder?: string; profile?: AiConnected; signInNeeded?: string[] } = {}) {
+  return mockCommands({
+    runtime_request: ({ request }) => (request.kind === "pickFolder" ? answers.folder ?? null : { revision: "r1" }) as never,
+    ai_usage: () => usage({ providers: (answers.signInNeeded ?? []).map((id) => provider({ id, provider: "codex", signIn: true })) }),
+    ai_usage_sign_in: ({ account }) => answers.signIn!(account) as never,
+    ai_usage_sign_in_cancel: () => null,
+    ai_usage_profile: () => answers.profile!,
+  });
+}
+
+it("adds two Codex workspaces on one email with browser sign-in first", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [] } });
+  const calls = setup({ signIn: (account) => account === "codex" ? personal : team });
+  render(<AiUsageChoices />);
+
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  const setupDialog = screen.getByRole("dialog", { name: "Add a Codex account" });
+  const actions = within(setupDialog).getAllByRole("button").map((button) => button.textContent);
+  expect(actions.indexOf("Sign in with browser")).toBeLessThan(actions.indexOf("Use an existing profile"));
+  expect(within(setupDialog).getByRole("button", { name: "Sign in with browser" })).toHaveFocus();
+  await user.click(within(setupDialog).getByRole("button", { name: "Sign in with browser" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  await waitFor(() => expect(last(saves(calls))).toHaveLength(2));
+  expect(calls.filter(({ cmd }) => cmd === "ai_usage_sign_in").map(({ payload }) => payload)).toEqual([{ account: "codex" }, { account: "codex-2" }]);
+  expect(last(saves(calls))).toEqual([
+    { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity },
+    { id: "codex-2", provider: "codex", name: team.name, profile: team.profile, identity: team.identity },
+  ]);
+  expect(screen.getByRole("button", { name: `Configure ${personal.name}` })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: `Configure ${team.name}` })).toBeInTheDocument();
+});
+
+it("refuses a subscription that is already tracked", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  const calls = setup({ signIn: () => ({ ...personal, profile: "/data/ai-usage/codex/codex-2" }) });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(`This subscription is already tracked as ${personal.name}.`);
+  expect(saves(calls)).toEqual([]);
+});
+
+it("cancels a browser sign-in that is still waiting", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [] } });
+  const calls = setup({ signIn: () => new Promise<AiConnected>(() => {}) });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  expect(await screen.findByRole("button", { name: "Waiting for browser…" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(calls).toContainEqual({ cmd: "ai_usage_sign_in_cancel", payload: { account: "codex" } });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(saves(calls)).toEqual([]);
+});
+
+it("uses an existing profile folder as a secondary choice", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex" }] } });
+  const work: AiConnected = { profile: "/Users/me/.codex-work", identity: "codex:ws-work", name: null };
+  const calls = setup({ folder: work.profile, profile: work });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Use an existing profile" }));
+  await waitFor(() => expect(last(saves(calls))).toHaveLength(2));
+  expect(last(saves(calls))?.[1]).toEqual({ id: "codex-2", provider: "codex", name: "Codex 2", profile: work.profile, identity: work.identity });
+});
+
+it("names, pauses and reconnects one account without touching the other", async () => {
+  const user = userEvent.setup();
+  const first = { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity };
+  const second = { id: "codex-2", provider: "codex", name: team.name, profile: team.profile, identity: team.identity };
+  resetSettings({ aiUsage: { accounts: [first, second] } });
+  const calls = setup({ signInNeeded: ["codex-2"], signIn: () => team });
+  render(<AiUsageChoices />);
+  const rows = within(screen.getByRole("list", { name: "Tracked accounts" })).getAllByRole("listitem");
+  expect(await within(rows[1]).findByText("Needs sign-in")).toBeInTheDocument();
+  expect(within(rows[0]).getByText("Codex")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: `Configure ${team.name}` }));
+  const dialog = screen.getByRole("dialog", { name: team.name });
+  expect(within(dialog).getByText("Connection details").closest("details")).not.toHaveAttribute("open");
+  await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Work");
+  await user.click(within(dialog).getByRole("switch", { name: `Check usage for ${team.name}` }));
+  await waitFor(() => expect(last(saves(calls))?.[1]).toMatchObject({ nickname: "Work", paused: true }));
+  expect(last(saves(calls))?.[0]).toEqual(first);
+
+  await user.click(within(screen.getByRole("dialog", { name: "Work" })).getByRole("button", { name: "Reconnect" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "ai_usage_sign_in", payload: { account: "codex-2" } }));
+});
+
+it("gives an account without an identity a distinct fallback name", () => {
+  const accounts: AiAccount[] = [{ id: "codex", provider: "codex" }, { id: "codex-2", provider: "codex", name: "Codex 2" }];
+  expect(distinctName("Codex", accounts)).toBe("Codex 3");
+  expect(distinctName("Codex · me@example.com", accounts)).toBe("Codex · me@example.com");
+});

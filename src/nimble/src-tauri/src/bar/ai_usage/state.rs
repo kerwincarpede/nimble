@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
-use super::model::{Provider, Readings};
+use super::model::Readings;
 use super::providers::{Error, Reading};
 use super::view::{self, ProviderView, Summary, View};
 use super::{AiUsageDisplay, AiUsageSettings, ProviderId};
@@ -43,6 +45,7 @@ impl Changes {
 #[derive(Default)]
 pub(super) struct State {
     readings: Readings,
+    accounts: BTreeMap<String, (ProviderId, bool)>,
     interval_minutes: u8,
     running: bool,
     display: AiUsageDisplay,
@@ -53,19 +56,22 @@ pub(super) struct State {
 impl State {
     pub(super) fn configure(&mut self, settings: &AiUsageSettings, now: i64) -> Changes {
         self.interval_minutes = settings.interval_minutes;
-        self.readings.retain(|id, _| {
-            settings
-                .providers
-                .iter()
-                .any(|provider| provider.id() == id)
-        });
-        for &provider in &settings.providers {
-            self.readings
-                .entry(provider.id().to_owned())
-                .or_insert_with(|| Provider {
-                    name: Some(provider.name().to_owned()),
-                    ..Provider::default()
-                });
+        let tracked = settings.tracked();
+        self.readings
+            .retain(|id, _| tracked.iter().any(|account| &account.id == id));
+        self.accounts = tracked
+            .iter()
+            .map(|account| {
+                (
+                    account.id.clone(),
+                    (account.provider, account.profile.is_some()),
+                )
+            })
+            .collect();
+        for account in tracked {
+            let reading = self.readings.entry(account.id).or_default();
+            reading.name = Some(account.name);
+            reading.provider = Some(account.provider.id().to_owned());
         }
         let display_changed = settings.display != self.display;
         self.display = settings.display;
@@ -79,13 +85,16 @@ impl State {
 
     pub(super) fn checked(
         &mut self,
-        id: ProviderId,
+        account: &str,
         result: Result<Reading, Error>,
         now: i64,
     ) -> Changes {
-        let Some(provider) = self.readings.get_mut(id.id()) else {
+        let (Some(provider), Some(&(id, managed))) =
+            (self.readings.get_mut(account), self.accounts.get(account))
+        else {
             return Changes::default();
         };
+        provider.sign_in = matches!(result, Err(Error::SignIn));
         match result {
             Ok(reading) => {
                 provider.detail = reading.detail;
@@ -93,6 +102,12 @@ impl State {
                 provider.resets = reading.resets;
                 provider.checked_at = Some(now);
                 provider.error = None;
+            }
+            Err(Error::SignIn) if managed => {
+                provider.error = Some(format!(
+                    "Reconnect {} in Workspace bar settings to check limits.",
+                    provider.name.as_deref().unwrap_or(id.name())
+                ));
             }
             Err(error) => provider.error = Some(error.message(id, Platform::current())),
         }
@@ -119,8 +134,8 @@ impl State {
         self.readings.get(id)?.checked_at
     }
 
-    pub(super) fn set_retry(&mut self, id: ProviderId, at: Option<i64>, now: i64) -> Changes {
-        let Some(provider) = self.readings.get_mut(id.id()) else {
+    pub(super) fn set_retry(&mut self, id: &str, at: Option<i64>, now: i64) -> Changes {
+        let Some(provider) = self.readings.get_mut(id) else {
             return Changes::default();
         };
         if provider.retry_at == at {
@@ -191,11 +206,23 @@ mod tests {
         }
     }
 
+    fn account(id: &str, provider: ProviderId) -> super::super::AiAccount {
+        super::super::AiAccount {
+            id: id.into(),
+            provider,
+            name: None,
+            nickname: None,
+            paused: false,
+            profile: None,
+            identity: None,
+        }
+    }
+
     fn configured(interval_minutes: u8) -> State {
         let mut state = State::default();
         state.configure(
             &AiUsageSettings {
-                providers: vec![Claude],
+                accounts: vec![account("claude", Claude)],
                 interval_minutes,
                 ..Default::default()
             },
@@ -208,8 +235,8 @@ mod tests {
     fn good_readings_are_saved_without_errors_and_come_back_after_a_restart() {
         let mut state = configured(5);
         assert!(state.saved().is_empty(), "nothing checked yet");
-        state.checked(Claude, Ok(reading(50.0)), 1000);
-        state.checked(Claude, Err(Error::RateLimited), 1100);
+        state.checked("claude", Ok(reading(50.0)), 1000);
+        state.checked("claude", Err(Error::RateLimited), 1100);
         let json = serde_json::to_string(&state.saved()).unwrap();
         assert!(!json.contains("limiting"), "errors are never saved: {json}");
 
@@ -217,7 +244,7 @@ mod tests {
         restarted.restore(serde_json::from_str(&json).unwrap());
         restarted.configure(
             &AiUsageSettings {
-                providers: vec![Claude],
+                accounts: vec![account("claude", Claude)],
                 interval_minutes: 5,
                 ..Default::default()
             },
@@ -230,9 +257,9 @@ mod tests {
     #[test]
     fn a_provider_limiting_checks_says_when_it_is_tried_again() {
         let mut state = configured(5);
-        state.checked(Claude, Err(Error::RateLimited), 1000);
-        assert!(state.set_retry(Claude, Some(1600), 1000).any());
-        assert!(!state.set_retry(Claude, Some(1600), 1000).any());
+        state.checked("claude", Err(Error::RateLimited), 1000);
+        assert!(state.set_retry("claude", Some(1600), 1000).any());
+        assert!(!state.set_retry("claude", Some(1600), 1000).any());
         let providers = state.usage(true).providers.unwrap();
         assert_eq!(providers[0].retry_at, Some(1600));
     }
@@ -240,24 +267,24 @@ mod tests {
     #[test]
     fn an_unchanged_reading_announces_nothing_and_new_balance_reaches_both_views() {
         let mut state = configured(5);
-        let first = state.checked(Claude, Ok(reading(50.0)), 1000);
+        let first = state.checked("claude", Ok(reading(50.0)), 1000);
         assert!(first.summary && first.detail);
         let revision = state.usage(false).revision;
         assert_eq!(
-            state.checked(Claude, Ok(reading(50.0)), 1000),
+            state.checked("claude", Ok(reading(50.0)), 1000),
             Changes::default()
         );
         assert_eq!(state.recompute(1030), Changes::default());
         assert_eq!(state.usage(false).revision, revision);
-        let changes = state.checked(Claude, Ok(reading(49.0)), 1030);
+        let changes = state.checked("claude", Ok(reading(49.0)), 1030);
         assert!(changes.summary && changes.detail);
     }
 
     #[test]
     fn a_failed_check_keeps_the_reading_and_can_recover() {
         let mut state = configured(5);
-        state.checked(Claude, Ok(reading(50.0)), 1000);
-        let changes = state.checked(Claude, Err(Error::SignIn), 1010);
+        state.checked("claude", Ok(reading(50.0)), 1000);
+        let changes = state.checked("claude", Err(Error::SignIn), 1010);
         assert!(changes.summary && changes.detail);
         let last = state.usage(true);
         assert!(last.summary.stale);
@@ -272,12 +299,12 @@ mod tests {
                 "Sign in with Claude Code to check limits."
             })
         );
-        state.checked(Claude, Err(Error::RateLimited), 1020);
+        state.checked("claude", Err(Error::RateLimited), 1020);
         assert_eq!(
             state.usage(true).providers.unwrap()[0].message.as_deref(),
             Some("Claude is limiting usage checks, so Nimble is waiting.")
         );
-        state.checked(Claude, Ok(reading(60.0)), 1030);
+        state.checked("claude", Ok(reading(60.0)), 1030);
         assert!(!state.usage(false).summary.stale);
         assert_eq!(state.usage(true).providers.unwrap()[0].message, None);
     }
@@ -285,7 +312,7 @@ mod tests {
     #[test]
     fn ageing_changes_the_panel_each_minute_and_the_ring_only_when_stale() {
         let mut state = configured(30);
-        state.checked(Claude, Ok(reading(50.0)), 1000);
+        state.checked("claude", Ok(reading(50.0)), 1000);
         assert_eq!(
             state.recompute(1060),
             Changes {
@@ -303,7 +330,7 @@ mod tests {
     #[test]
     fn only_a_bar_with_the_panel_open_gets_providers_and_removal_drops_cached_limits() {
         let mut state = configured(5);
-        state.checked(Claude, Ok(reading(50.0)), 1000);
+        state.checked("claude", Ok(reading(50.0)), 1000);
         assert!(state.usage(false).providers.is_none());
         assert_eq!(state.usage(true).providers.unwrap().len(), 1);
         let changes = state.configure(&AiUsageSettings::default(), 1001);
@@ -347,13 +374,14 @@ mod tests {
             providers: vec![Claude, Codex, Copilot, Antigravity],
             display: AiUsageDisplay::Lowest,
             interval_minutes: 15,
+            ..Default::default()
         };
         let mut first = State::default();
         first.configure(&settings, 1000);
-        first.checked(Claude, Ok(reading(60.0)), 1000);
-        first.checked(Codex, Ok(reading(35.0)), 1001);
-        first.checked(Copilot, Ok(reading(80.0)), 1002);
-        first.checked(Antigravity, Ok(reading(50.0)), 1003);
+        first.checked("claude", Ok(reading(60.0)), 1000);
+        first.checked("codex", Ok(reading(35.0)), 1001);
+        first.checked("copilot", Ok(reading(80.0)), 1002);
+        first.checked("antigravity", Ok(reading(50.0)), 1003);
         let saved = serde_json::to_string(&first.saved()).unwrap();
 
         let mut restored = State::default();
@@ -366,5 +394,48 @@ mod tests {
         let providers = panel.providers.unwrap();
         let ids: Vec<&str> = providers.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(ids, ["antigravity", "claude", "codex", "copilot"]);
+    }
+
+    #[test]
+    fn two_codex_accounts_keep_their_own_reading_error_and_removal() {
+        let mut work = account("codex-work", ProviderId::Codex);
+        work.name = Some("Codex · me@example.com (Team)".into());
+        work.profile = Some("/profiles/work".into());
+        let mut personal = account("codex", ProviderId::Codex);
+        personal.name = Some("Codex · me@example.com".into());
+        let mut settings = AiUsageSettings {
+            accounts: vec![personal, work],
+            ..Default::default()
+        };
+        let mut state = State::default();
+        state.configure(&settings, 1000);
+        state.checked("codex", Ok(reading(70.0)), 1000);
+        state.checked("codex-work", Ok(reading(20.0)), 1000);
+        state.checked("codex-work", Err(Error::SignIn), 1010);
+        let providers = state.usage(true).providers.unwrap();
+        let work = providers
+            .iter()
+            .find(|view| view.id == "codex-work")
+            .unwrap();
+        assert!(work.sign_in);
+        assert_eq!(
+            work.message.as_deref(),
+            Some(
+                "Reconnect Codex · me@example.com (Team) in Workspace bar settings to check limits."
+            )
+        );
+        let personal = providers.iter().find(|view| view.id == "codex").unwrap();
+        assert_eq!(
+            (personal.message.as_deref(), personal.sign_in),
+            (None, false)
+        );
+        assert_eq!(personal.provider, "codex");
+
+        settings.accounts[1].paused = true;
+        state.configure(&settings, 1020);
+        assert_eq!(state.usage(false).summary.balances.len(), 1);
+        assert!(!state.checked("codex-work", Ok(reading(90.0)), 1030).any());
+        assert_eq!(state.usage(false).summary.percent, Some(70));
+        assert_eq!(state.saved().keys().collect::<Vec<_>>(), ["codex"]);
     }
 }

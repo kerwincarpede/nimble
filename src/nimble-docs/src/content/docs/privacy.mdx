@@ -11,7 +11,7 @@ Nimble checks GitHub for updates when it starts and every six hours. **Stable** 
 
 ## AI usage
 
-Nimble checks only the providers you add. It does so at the interval you choose while a bar shows the reading, when you open the panel and a check is due, or when you choose **Refresh**.
+Nimble checks only the accounts you add. It does so at the interval you choose while a bar shows the reading, when you open the panel and a check is due, or when you choose **Refresh**.
 
 | Provider | What's contacted | By |
 | --- | --- | --- |
@@ -19,6 +19,8 @@ Nimble checks only the providers you add. It does so at the interval you choose 
 | Copilot | `api.github.com` | Nimble |
 | Codex | `chatgpt.com`, and `auth.openai.com` to refresh your sign-in | Codex on your computer |
 | Antigravity | `cloudcode-pa.googleapis.com`, and `oauth2.googleapis.com` to refresh your sign-in | The Antigravity CLI on your computer |
+
+When you choose **Sign in with browser** for a Codex account, Nimble opens ChatGPT's sign-in page at `auth.openai.com` in your browser, and Codex on your computer exchanges the sign-in with `auth.openai.com`. Nimble only does this when you choose it, and keeps that sign-in in its own profile folder.
 
 Claude is checked at most every 10 minutes. If a provider replies with HTTP 429, Nimble waits 10 to 30 minutes before checking again. The last readings are saved on your computer.
 

@@ -77,7 +77,7 @@ it("saves each display's layout and widget choices on its own", async () => {
   expect(screen.getByRole("button", { name: "Move Workspaces earlier on Studio Display" })).toBeEnabled();
 });
 
-it("opts in to providers one at a time and saves the check interval", async () => {
+it("adds and removes integrations as accounts and saves the check interval", async () => {
   const user = userEvent.setup();
   resetSettings({ aiUsage: { refreshCommand: "old --write", display: "byProvider" } });
   const calls = mockCommands({
@@ -86,22 +86,32 @@ it("opts in to providers one at a time and saves the check interval", async () =
   });
   render(<BarSettingsSection />);
   const interval = await screen.findByRole("combobox", { name: "Check interval" });
-  const saved = (providers: string[], intervalMinutes: number) => ({
+  const saved = (accounts: unknown[], intervalMinutes: number) => ({
     cmd: "runtime_request",
-    payload: { request: { kind: "setSetting", key: "aiUsage", value: { providers, intervalMinutes, display: "byProvider" } } },
+    payload: { request: { kind: "setSetting", key: "aiUsage", value: { accounts, intervalMinutes, display: "byProvider" } } },
   });
   expect(interval).toHaveValue("5");
-  expect(screen.getAllByRole("button", { name: /^Add / })).toHaveLength(4);
+  expect(within(screen.getByRole("list", { name: "Tracked accounts" })).queryAllByRole("listitem")).toHaveLength(0);
 
-  await user.click(screen.getByRole("button", { name: "Add GitHub Copilot" }));
-  await waitFor(() => expect(calls).toContainEqual(saved(["copilot"], 5)));
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  const menu = screen.getByRole("dialog", { name: "Add account" });
+  expect(within(menu).getAllByRole("button").map((button) => button.textContent))
+    .toEqual(["", "Claude", "Codex", "GitHub Copilot", "Antigravity"]);
+  await user.click(within(menu).getByRole("button", { name: "GitHub Copilot" }));
+  const copilot = { id: "copilot", provider: "copilot" };
+  await waitFor(() => expect(calls).toContainEqual(saved([copilot], 5)));
   await user.selectOptions(interval, "1");
-  await waitFor(() => expect(calls).toContainEqual(saved(["copilot"], 1)));
-  await user.click(screen.getByRole("button", { name: "Remove GitHub Copilot" }));
+  await waitFor(() => expect(calls).toContainEqual(saved([copilot], 1)));
+
+  await user.click(screen.getByRole("button", { name: "Configure GitHub Copilot" }));
+  await user.click(within(screen.getByRole("dialog", { name: /GitHub Copilot/ })).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(calls).toContainEqual(saved([], 1)));
+  expect(screen.getByText("Stopped tracking GitHub Copilot. Its sign-in and profile folder are kept.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls.filter((call) => JSON.stringify(call) === JSON.stringify(saved([copilot], 1)))).toHaveLength(2));
 });
 
-it("offers By provider by default and saves Lowest balance without changing providers", async () => {
+it("offers By provider by default and keeps old provider selections as accounts", async () => {
   const user = userEvent.setup();
   resetSettings({ aiUsage: { providers: ["codex"], intervalMinutes: 15 } });
   const calls = mockCommands({
@@ -111,19 +121,21 @@ it("offers By provider by default and saves Lowest balance without changing prov
   render(<BarSettingsSection />);
   const group = await screen.findByRole("radiogroup", { name: "AI usage display" });
   expect(within(group).getByRole("radio", { name: "By provider" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByText("Each provider's mark and its lowest remaining balance.")).toBeInTheDocument();
+  expect(screen.getByText("Each account's mark and its lowest remaining balance.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Configure Codex" })).toBeInTheDocument();
+  const codex = [{ id: "codex", provider: "codex" }];
 
   await user.click(within(group).getByRole("radio", { name: "Lowest balance" }));
   await waitFor(() => expect(calls).toContainEqual({
     cmd: "runtime_request",
-    payload: { request: { kind: "setSetting", key: "aiUsage", value: { providers: ["codex"], intervalMinutes: 15, display: "lowest" } } },
+    payload: { request: { kind: "setSetting", key: "aiUsage", value: { accounts: codex, intervalMinutes: 15, display: "lowest" } } },
   }));
   expect(within(group).getByRole("radio", { name: "Lowest balance" })).toHaveAttribute("aria-checked", "true");
 
   await user.click(within(group).getByRole("radio", { name: "By provider" }));
   await waitFor(() => expect(calls).toContainEqual({
     cmd: "runtime_request",
-    payload: { request: { kind: "setSetting", key: "aiUsage", value: { providers: ["codex"], intervalMinutes: 15, display: "byProvider" } } },
+    payload: { request: { kind: "setSetting", key: "aiUsage", value: { accounts: codex, intervalMinutes: 15, display: "byProvider" } } },
   }));
 });
 

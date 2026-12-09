@@ -122,7 +122,7 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
   panel();
   const link = await screen.findByRole("button", { name: "Bar page" });
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
-  expect(screen.getByText(/Add providers to check/)).toHaveTextContent("Add providers to check on the Bar page.");
+  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Bar page.");
   await user.click(link);
   await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page"));
   fail = true;
@@ -131,12 +131,12 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
 });
 
 it.each([
-  ["windows", "Add providers to check on the Bar page. Nimble uses your sign-ins on Windows, not in WSL."],
-  ["linux", "Add providers to check on the Bar page. Nimble uses your sign-ins on this computer."],
+  ["windows", "Add accounts to check on the Bar page. Nimble uses your sign-ins on Windows, not in WSL."],
+  ["linux", "Add accounts to check on the Bar page. Nimble uses your sign-ins on this computer."],
 ] as const)("says which sign-ins are used on %s", async (platform, text) => {
   mockCommands({ ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }) });
   panel(platform);
-  expect((await screen.findByText(/Add providers to check/)).textContent).toBe(text);
+  expect((await screen.findByText(/Add accounts to check/)).textContent).toBe(text);
 });
 
 it("shows that a check is already running", async () => {

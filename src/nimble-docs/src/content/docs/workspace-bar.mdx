@@ -54,10 +54,12 @@ With suggested window keys installed, press `⌥ C` to keep the display awake. A
 
 ### Set up AI usage
 
-1. Select the bar on the **Workspaces** map and choose **Edit look…**. Under **AI usage**, choose **Add** for each provider you want to track.
-2. Sign in through Claude Code for Claude, Codex CLI for Codex, GitHub CLI for GitHub Copilot or Antigravity CLI for Antigravity. Nimble uses those existing sign-ins.
+1. Select the bar on the **Workspaces** map and choose **Edit look…**. Under **AI usage**, choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
+2. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
 3. Under the display's readings, turn on **AI usage**. Choose **By provider** for each provider's lowest balance, or **Lowest balance** for one ring showing the lowest balance across providers.
 4. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. Claude is checked at most every 10 minutes.
+
+Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in and profile folder. If a Codex sign-in expires, the account shows **Needs sign-in** and its settings offer **Reconnect**.
 
 Open the panel to see usage by limit and reset time where available. A pace warning can show when a limit looks likely to run out before its reset. If a check fails, the last successful reading can show as **Stale**. Use **Refresh** to request a check. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 

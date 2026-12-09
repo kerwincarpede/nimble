@@ -6,12 +6,17 @@ use serde::{Deserialize, Serialize};
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Provider {
     pub name: Option<String>,
+    /// Which integration this account uses, such as `codex`.
+    pub provider: Option<String>,
     pub detail: Option<String>,
     pub checked_at: Option<i64>,
     #[serde(skip)]
     pub error: Option<String>,
     #[serde(skip)]
     pub retry_at: Option<i64>,
+    /// The last check needs the user to sign in again.
+    #[serde(skip)]
+    pub sign_in: bool,
     pub limits: Vec<Limit>,
     pub resets: Option<u32>,
 }

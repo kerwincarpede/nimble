@@ -29,6 +29,7 @@ pub(super) struct Summary {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Balance {
     pub id: String,
+    pub provider: String,
     pub name: String,
     pub percent: Option<u8>,
     pub tone: Tone,
@@ -62,6 +63,7 @@ fn balance(provider: &ProviderView) -> Balance {
     let stale = provider.status == "stale";
     Balance {
         id: provider.id.clone(),
+        provider: provider.provider.clone(),
         name: provider.name.clone(),
         percent: shown.map(|limit| limit.remaining),
         tone: shown.map(|limit| limit.tone).unwrap_or_default(),
@@ -75,6 +77,7 @@ fn balance(provider: &ProviderView) -> Balance {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderView {
     pub id: String,
+    pub provider: String,
     pub name: String,
     pub detail: Option<String>,
     pub status: &'static str,
@@ -84,6 +87,7 @@ pub(super) struct ProviderView {
     pub warning: Option<Warning>,
     pub resets: Option<u32>,
     pub retry_at: Option<i64>,
+    pub sign_in: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -222,6 +226,7 @@ fn provider_view(id: &str, provider: &Provider, now: i64, stale_after: i64) -> P
     };
     ProviderView {
         id: id.to_owned(),
+        provider: provider.provider.clone().unwrap_or_else(|| id.to_owned()),
         name: provider.name.clone().unwrap_or_else(|| id.to_owned()),
         detail: provider.detail.clone(),
         status,
@@ -231,6 +236,7 @@ fn provider_view(id: &str, provider: &Provider, now: i64, stale_after: i64) -> P
         warning: warning.map(|(_, warning)| warning),
         resets: provider.resets,
         retry_at: provider.retry_at.filter(|at| *at > now),
+        sign_in: provider.sign_in,
     }
 }
 

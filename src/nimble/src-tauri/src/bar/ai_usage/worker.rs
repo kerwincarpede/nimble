@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager};
 use super::providers::{self, Error, Reading};
 use super::schedule::{Job, Schedule, Trigger};
 use super::state::{Changes, State, Usage};
-use super::{AiUsageSettings, WIDGET};
+use super::{AiUsageSettings, Tracked, WIDGET};
 
 const TICK: Duration = Duration::from_secs(60);
 const CLOCK_HEADROOM: Duration = Duration::from_secs(60 * 60);
@@ -92,7 +92,7 @@ pub(in crate::bar) fn start(app: &AppHandle) {
 fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
     let mut schedule = Schedule::default();
     let mut interval = Duration::ZERO;
-    let mut has_providers = false;
+    let mut accounts: Vec<Tracked> = Vec::new();
     let mut next_tick = clock() + TICK;
     let mut message = Ok(Message::Settings);
     shared
@@ -107,13 +107,19 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
         let trigger = match message {
             Ok(Message::Settings) => {
                 let settings = settings(app);
-                has_providers = !settings.providers.is_empty();
+                accounts = settings.tracked();
                 interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
-                schedule.configure(&settings.providers);
+                schedule.configure(
+                    &accounts
+                        .iter()
+                        .map(|account| (account.id.clone(), account.provider))
+                        .collect::<Vec<_>>(),
+                );
                 let mut state = shared.state.lock().unwrap();
                 changes.include(state.configure(&settings, unix));
-                for &id in &settings.providers {
-                    if let Some(at) = state.checked_at(id.id())
+                for account in &accounts {
+                    let id = account.id.as_str();
+                    if let Some(at) = state.checked_at(id)
                         && let Ok(age) = u64::try_from(unix - at)
                         && let Some(checked) = now.checked_sub(Duration::from_secs(age))
                     {
@@ -128,13 +134,13 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             Ok(Message::Checked(job, result)) => {
                 let limited = matches!(result, Err(Error::RateLimited));
                 let succeeded = result.is_ok();
-                if schedule.finish(job, limited, now) {
-                    let retry = schedule.resting_until(job.0).map(|until| {
+                if schedule.finish(&job, limited, now) {
+                    let retry = schedule.resting_until(&job.account).map(|until| {
                         unix + until.saturating_duration_since(now).as_secs().cast_signed()
                     });
                     let mut state = shared.state.lock().unwrap();
-                    changes.include(state.checked(job.0, result, unix));
-                    changes.include(state.set_retry(job.0, retry, unix));
+                    changes.include(state.checked(&job.account, result, unix));
+                    changes.include(state.set_retry(&job.account, retry, unix));
                     if succeeded {
                         save(&saved_path(app), &state.saved());
                     }
@@ -150,13 +156,17 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             next_tick = now + TICK;
         }
         for job in schedule.start(trigger, visible, interval, now) {
-            start_check(shared, job);
+            let profile = accounts
+                .iter()
+                .find(|account| account.id == job.account)
+                .and_then(|account| account.profile.clone());
+            start_check(shared, job, profile);
         }
         changes.include(shared.state.lock().unwrap().set_running(schedule.running()));
         if changes.any() {
             deliver(app, changes);
         }
-        message = if visible && has_providers {
+        message = if visible && !accounts.is_empty() {
             let deadline = schedule
                 .next(interval, now)
                 .map_or(next_tick, |at| at.min(next_tick));
@@ -203,17 +213,18 @@ fn wait_for_check(
     }
 }
 
-fn start_check(shared: &Shared, job: Job) {
+fn start_check(shared: &Shared, job: Job, profile: Option<PathBuf>) {
     let sender = shared.messages.clone();
+    let failed = job.clone();
     if std::thread::Builder::new()
-        .name(format!("bar-ai-{}", job.0.id()))
+        .name(format!("bar-ai-{}", job.provider.id()))
         .spawn(move || {
             let (done, finished) = channel();
-            let id = job.0;
+            let id = job.provider;
             let _ = std::thread::Builder::new()
                 .name(format!("bar-ai-{}-check", id.id()))
                 .spawn(move || {
-                    let _ = done.send(providers::check(id));
+                    let _ = done.send(providers::check(id, profile.as_deref()));
                 });
             let result = wait_for_check(&finished, CHECK_LIMIT);
             let _ = sender.send(Message::Checked(job, result));
@@ -222,7 +233,7 @@ fn start_check(shared: &Shared, job: Job) {
     {
         let _ = shared
             .messages
-            .send(Message::Checked(job, Err(Error::Unavailable)));
+            .send(Message::Checked(failed, Err(Error::Unavailable)));
     }
 }
 
@@ -254,7 +265,7 @@ pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
 }
 
 pub(in crate::bar) fn configured(app: &AppHandle) -> bool {
-    !settings(app).providers.is_empty()
+    !settings(app).tracked().is_empty()
 }
 
 pub(in crate::bar) fn shows_widget(display: &crate::bar::Display) -> bool {
@@ -339,12 +350,12 @@ mod tests {
         assert!(matches!(result, Err(Error::TimedOut)));
 
         let mut schedule = Schedule::default();
-        schedule.configure(&[ProviderId::Claude]);
+        schedule.configure(&[("claude".to_owned(), ProviderId::Claude)]);
         let now = Instant::now();
         let jobs = schedule.start(Trigger::Refresh, true, Duration::from_secs(300), now);
         assert_eq!(jobs.len(), 1);
         assert!(schedule.running());
-        assert!(schedule.finish(jobs[0], false, now));
+        assert!(schedule.finish(&jobs[0], false, now));
         assert!(!schedule.running());
     }
 
