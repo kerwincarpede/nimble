@@ -244,8 +244,31 @@ impl AppRule {
         Ok(())
     }
 
+    fn usable_for(&self, platform: Platform) -> bool {
+        let macos = self.bundle_id.is_some() || self.app_name.is_some();
+        let windows = self.exe.is_some() || self.aumid.is_some();
+        let linux = self.desktop_id.is_some() || self.wm_class.is_some();
+        let only = match platform {
+            Platform::Macos => macos && !windows && !linux,
+            Platform::Windows => windows && !macos && !linux,
+            Platform::Linux => linux && !macos && !windows,
+        };
+        only && self.platform.is_none_or(|declared| declared == platform)
+            && [
+                self.bundle_id.as_deref(),
+                self.app_name.as_deref(),
+                self.exe.as_deref(),
+                self.aumid.as_deref(),
+                self.desktop_id.as_deref(),
+                self.wm_class.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .all(|value| !value.trim().is_empty())
+    }
+
     pub fn matches_macos(&self, bundle_id: Option<&str>, app_name: &str) -> bool {
-        if self.effective_platform() != Some(Platform::Macos) || self.validate().is_err() {
+        if !self.usable_for(Platform::Macos) {
             return false;
         }
         let app_name = app_name.trim();
@@ -256,7 +279,7 @@ impl AppRule {
     }
 
     pub fn matches_windows(&self, exe: Option<&str>, aumid: Option<&str>) -> bool {
-        if self.effective_platform() != Some(Platform::Windows) || self.validate().is_err() {
+        if !self.usable_for(Platform::Windows) {
             return false;
         }
         non_empty(self.exe.as_deref())
@@ -266,7 +289,7 @@ impl AppRule {
     }
 
     pub fn matches_linux(&self, desktop_id: Option<&str>, wm_class: Option<&str>) -> bool {
-        if self.effective_platform() != Some(Platform::Linux) || self.validate().is_err() {
+        if !self.usable_for(Platform::Linux) {
             return false;
         }
         non_empty(self.desktop_id.as_deref()).is_some_and(|rule| {

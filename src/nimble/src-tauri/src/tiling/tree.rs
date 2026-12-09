@@ -140,6 +140,18 @@ impl Container {
         });
     }
 
+    pub fn insert_all(&mut self, ids: &[WindowId]) {
+        let weight = if self.children.is_empty() {
+            1.0
+        } else {
+            self.children.iter().map(|c| c.weight).sum::<f64>() / self.children.len() as f64
+        };
+        self.children.extend(ids.iter().map(|&id| Child {
+            node: Node::Window(id),
+            weight,
+        }));
+    }
+
     pub fn insert_beside(&mut self, anchor: WindowId, id: WindowId, after: bool) -> bool {
         if let Some(index) = self
             .children
@@ -343,8 +355,8 @@ fn make_room_in(
     padding: i32,
     minimum: &dyn Fn(WindowId) -> (i32, i32),
 ) {
+    let mut parts = child_areas(container, orientation, area, inner, padding, None);
     if container.mode != Mode::Accordion {
-        let parts = child_areas(container, orientation, area, inner, padding, None);
         let rooms: Vec<(i32, i32, i32)> = container
             .children
             .iter()
@@ -374,9 +386,9 @@ fn make_room_in(
                     - f64::from(extra) * given / f64::from(spare);
                 child.weight = length * weight / f64::from(total);
             }
+            parts = child_areas(container, orientation, area, inner, padding, None);
         }
     }
-    let parts = child_areas(container, orientation, area, inner, padding, None);
     for (child, part) in container.children.iter_mut().zip(parts) {
         if let Node::Container(group) = &mut child.node {
             let next = group.orientation.unwrap_or(orientation.opposite());
@@ -518,27 +530,39 @@ fn remove_from(container: &mut Container, id: WindowId) -> bool {
 }
 
 pub fn split(length: i32, gap: i32, weights: &[f64]) -> Vec<(i32, i32)> {
-    let count = weights.len() as i32;
-    if count == 0 {
-        return Vec::new();
+    let mut out = Vec::with_capacity(weights.len());
+    split_each(length, gap, weights.iter().copied(), |offset, size| {
+        out.push((offset, size));
+    });
+    out
+}
+
+fn split_each(
+    length: i32,
+    gap: i32,
+    weights: impl ExactSizeIterator<Item = f64> + Clone,
+    mut part: impl FnMut(i32, i32),
+) {
+    let len = weights.len();
+    if len == 0 {
+        return;
     }
+    let count = len as i32;
     let gap = gap.max(0).min((length / count).max(0));
     let available = (length - gap * (count - 1)).max(0);
-    let total: f64 = weights.iter().map(|w| w.max(f64::EPSILON)).sum();
-    let mut out = Vec::with_capacity(weights.len());
+    let total: f64 = weights.clone().map(|w| w.max(f64::EPSILON)).sum();
     let mut cumulative = 0.0;
     let mut previous = 0;
-    for (index, weight) in weights.iter().enumerate() {
+    for (index, weight) in weights.enumerate() {
         cumulative += weight.max(f64::EPSILON);
-        let boundary = if index + 1 == weights.len() {
+        let boundary = if index + 1 == len {
             available
         } else {
             (f64::from(available) * cumulative / total).round() as i32
         };
-        out.push((previous + gap * index as i32, boundary - previous));
+        part(previous + gap * index as i32, boundary - previous);
         previous = boundary;
     }
-    out
 }
 
 fn child_areas(
@@ -550,67 +574,85 @@ fn child_areas(
     focus: Option<WindowId>,
 ) -> Vec<Rect> {
     let count = container.children.len();
-    let focused = focus.and_then(|focus| {
-        container
-            .children
-            .iter()
-            .position(|child| match &child.node {
-                Node::Window(id) => *id == focus,
-                Node::Container(inner) => inner.holds(focus),
-            })
-    });
     match container.mode {
         Mode::Tiles | Mode::Zones => {
-            let weights: Vec<f64> = container.children.iter().map(|c| c.weight).collect();
-            match orientation {
-                Orientation::Horizontal => split(area.width, inner.horizontal, &weights)
-                    .into_iter()
-                    .map(|(offset, size)| Rect {
-                        x: area.x + offset,
-                        width: size,
-                        ..area
-                    })
-                    .collect(),
-                Orientation::Vertical => split(area.height, inner.vertical, &weights)
-                    .into_iter()
-                    .map(|(offset, size)| Rect {
-                        y: area.y + offset,
-                        height: size,
-                        ..area
-                    })
-                    .collect(),
-            }
+            let (length, gap) = match orientation {
+                Orientation::Horizontal => (area.width, inner.horizontal),
+                Orientation::Vertical => (area.height, inner.vertical),
+            };
+            let mut out = Vec::with_capacity(count);
+            split_each(
+                length,
+                gap,
+                container.children.iter().map(|c| c.weight),
+                |offset, size| {
+                    out.push(match orientation {
+                        Orientation::Horizontal => Rect {
+                            x: area.x + offset,
+                            width: size,
+                            ..area
+                        },
+                        Orientation::Vertical => Rect {
+                            y: area.y + offset,
+                            height: size,
+                            ..area
+                        },
+                    });
+                },
+            );
+            out
         }
-        Mode::Accordion => (0..count)
-            .map(|index| {
-                let length = match orientation {
-                    Orientation::Horizontal => area.width,
-                    Orientation::Vertical => area.height,
-                };
-                let padding = padding.clamp(0, length / 4);
-                let (before, after) = match index {
-                    _ if count == 1 => (0, 0),
-                    0 => (0, padding),
-                    _ if index + 1 == count => (padding, 0),
-                    _ if Some(index + 1) == focused => (0, 2 * padding),
-                    _ if Some(index - 1) == focused => (2 * padding, 0),
-                    _ => (padding, padding),
-                };
-                match orientation {
-                    Orientation::Horizontal => Rect {
-                        x: area.x + before,
-                        width: area.width - before - after,
-                        ..area
-                    },
-                    Orientation::Vertical => Rect {
-                        y: area.y + before,
-                        height: area.height - before - after,
-                        ..area
-                    },
-                }
-            })
-            .collect(),
+        Mode::Accordion => {
+            let focused = focus.and_then(|focus| {
+                container
+                    .children
+                    .iter()
+                    .position(|child| match &child.node {
+                        Node::Window(id) => *id == focus,
+                        Node::Container(inner) => inner.holds(focus),
+                    })
+            });
+            accordion_areas(count, focused, orientation, area, padding)
+        }
     }
+}
+
+fn accordion_areas(
+    count: usize,
+    focused: Option<usize>,
+    orientation: Orientation,
+    area: Rect,
+    padding: i32,
+) -> Vec<Rect> {
+    (0..count)
+        .map(|index| {
+            let length = match orientation {
+                Orientation::Horizontal => area.width,
+                Orientation::Vertical => area.height,
+            };
+            let padding = padding.clamp(0, length / 4);
+            let (before, after) = match index {
+                _ if count == 1 => (0, 0),
+                0 => (0, padding),
+                _ if index + 1 == count => (padding, 0),
+                _ if Some(index + 1) == focused => (0, 2 * padding),
+                _ if Some(index - 1) == focused => (2 * padding, 0),
+                _ => (padding, padding),
+            };
+            match orientation {
+                Orientation::Horizontal => Rect {
+                    x: area.x + before,
+                    width: area.width - before - after,
+                    ..area
+                },
+                Orientation::Vertical => Rect {
+                    y: area.y + before,
+                    height: area.height - before - after,
+                    ..area
+                },
+            }
+        })
+        .collect()
 }
 
 fn lay_out(

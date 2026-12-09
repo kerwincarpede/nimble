@@ -59,6 +59,37 @@ pub(super) struct Graph {
     observed: BTreeMap<PathBuf, String>,
     total: usize,
     merged: toml::Table,
+    revision: Option<String>,
+    merged_text: Option<String>,
+}
+
+const CACHE_LIMIT: usize = 16;
+
+static TABLES: Mutex<Vec<(Vec<u8>, toml::Table)>> = Mutex::new(Vec::new());
+
+type SourceKey = Vec<(PathBuf, Vec<String>, Vec<u8>)>;
+
+struct CachedGraph {
+    sources: SourceKey,
+    merged: toml::Table,
+    parts: Result<Parts, ConfigError>,
+    revision: String,
+    merged_text: Option<String>,
+}
+
+static GRAPHS: Mutex<Vec<CachedGraph>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+thread_local! {
+    static GRAPH_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn remember<T>(cache: &Mutex<Vec<T>>, entry: T) {
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if cache.len() >= CACHE_LIMIT {
+        cache.remove(0);
+    }
+    cache.push(entry);
 }
 
 type ReadSource<'a> = dyn FnMut(&Path) -> Result<(PathBuf, Vec<u8>), ConfigError> + 'a;
@@ -68,8 +99,19 @@ fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
 }
 
 fn table(path: &Path, bytes: &[u8]) -> Result<toml::Table, ConfigError> {
+    if let Some(hit) = TABLES
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(cached, _)| cached.as_slice() == bytes)
+        .map(|(_, table)| table.clone())
+    {
+        return Ok(hit);
+    }
     let text = std::str::from_utf8(bytes).map_err(|e| invalid(path, e))?;
-    toml::from_str(text).map_err(|e| invalid(path, e))
+    let parsed: toml::Table = toml::from_str(text).map_err(|e| invalid(path, e))?;
+    remember(&TABLES, (bytes.to_vec(), parsed.clone()));
+    Ok(parsed)
 }
 
 fn local_path(path: &Path) -> bool {
@@ -163,6 +205,61 @@ impl Source {
 impl Graph {
     fn read(&mut self, root: &Path, source: &mut ReadSource<'_>) -> Result<Parts, ConfigError> {
         self.visit(root, Vec::new(), &mut Vec::new(), source)?;
+        let same = |cached: &SourceKey| {
+            cached.len() == self.sources.len()
+                && cached
+                    .iter()
+                    .zip(&self.sources)
+                    .all(|((path, mount, bytes), source)| {
+                        *path == source.path && *mount == source.mount && *bytes == source.bytes
+                    })
+        };
+        if let Some(hit) = GRAPHS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .find(|cached| same(&cached.sources))
+        {
+            self.merged = hit.merged.clone();
+            self.revision = Some(hit.revision.clone());
+            self.merged_text.clone_from(&hit.merged_text);
+            return hit.parts.clone();
+        }
+        #[cfg(test)]
+        GRAPH_BUILDS.set(GRAPH_BUILDS.get() + 1);
+        let parts = self.merge_sources();
+        let revision = self.revision(&parts);
+        let merged_text = parts.as_ref().ok().and_then(|_| {
+            let mut merged = self.merged.clone();
+            merged.insert("version".into(), toml::Value::Integer(VERSION));
+            toml::to_string(&merged).ok()
+        });
+        remember(
+            &GRAPHS,
+            CachedGraph {
+                sources: self
+                    .sources
+                    .iter()
+                    .map(|source| {
+                        (
+                            source.path.clone(),
+                            source.mount.clone(),
+                            source.bytes.clone(),
+                        )
+                    })
+                    .collect(),
+                merged: self.merged.clone(),
+                parts: parts.clone(),
+                revision: revision.clone(),
+                merged_text: merged_text.clone(),
+            },
+        );
+        self.revision = Some(revision);
+        self.merged_text = merged_text;
+        parts
+    }
+
+    fn merge_sources(&mut self) -> Result<Parts, ConfigError> {
         for (index, entry) in self.sources.iter().enumerate() {
             let mut item = toml::Value::Table(entry.table.clone());
             for key in entry.mount.iter().rev() {
@@ -313,6 +410,9 @@ impl Graph {
     }
 
     fn revision(&self, result: &Result<Parts, ConfigError>) -> String {
+        if let Some(revision) = &self.revision {
+            return revision.clone();
+        }
         let mut stamp = Vec::new();
         for (path, revision) in &self.observed {
             stamp.extend_from_slice(path.as_os_str().as_encoded_bytes());
@@ -505,9 +605,14 @@ impl ConfigStore {
         let (namespaces, recovered_from) = match result {
             Ok(parts) => {
                 if refresh {
-                    let mut merged = graph.merged;
-                    merged.insert("version".into(), toml::Value::Integer(VERSION));
-                    let text = toml::to_string(&merged).map_err(|e| invalid(Path::new(ROOT), e))?;
+                    let text = match graph.merged_text {
+                        Some(text) => text,
+                        None => {
+                            let mut merged = graph.merged;
+                            merged.insert("version".into(), toml::Value::Integer(VERSION));
+                            toml::to_string(&merged).map_err(|e| invalid(Path::new(ROOT), e))?
+                        }
+                    };
                     let backup = self.last_good(LAST_GOOD);
                     if fs::read(&backup).ok().as_deref() != Some(text.as_bytes()) {
                         let _ = write_atomic(&backup, text.as_bytes());
@@ -1197,6 +1302,39 @@ mod tests {
                 .unwrap()
                 .contains("keyboard = \"iso\"")
         );
+    }
+
+    #[test]
+    fn repeated_reads_reuse_the_parsed_includes_and_see_an_outside_edit_at_once() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/rules.toml\", into = \"tiling\" }]\n",
+        );
+        write(&store, "parts/rules.toml", "inner = 8\n");
+        let builds = || GRAPH_BUILDS.get();
+        let first = store.load().unwrap();
+        let after_first = builds();
+        for _ in 0..3 {
+            assert_eq!(store.load().unwrap().document, first.document);
+            assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 8);
+        }
+        assert_eq!(builds(), after_first);
+        assert_eq!(store.load().unwrap().revision, first.revision);
+
+        write(&store, "parts/rules.toml", "inner = 9\n");
+        let edited = store.load().unwrap();
+        assert_eq!(edited.document.namespaces["tiling"]["inner"], 9);
+        assert_ne!(edited.revision, first.revision);
+        assert_eq!(builds(), after_first + 1);
+
+        write(&store, "parts/rules.toml", "inner = 8\n");
+        assert_eq!(store.load().unwrap().revision, first.revision);
+        write(&store, "parts/rules.toml", "inner = [");
+        let broken = store.load().unwrap();
+        assert!(broken.recovered_from.unwrap().contains("rules.toml"));
+        assert_eq!(broken.document, first.document);
     }
 
     #[test]

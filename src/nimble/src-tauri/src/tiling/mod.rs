@@ -230,16 +230,17 @@ fn join(
     id: WindowId,
     layout: tree::Mode,
 ) {
-    trees
-        .entry(key.to_owned())
-        .or_insert_with(|| {
-            tree_layouts.entry(key.to_owned()).or_insert(layout);
-            Container {
-                mode: layout,
-                ..Container::default()
-            }
-        })
-        .insert(id);
+    if let Some(tree) = trees.get_mut(key) {
+        tree.insert(id);
+        return;
+    }
+    tree_layouts.entry(key.to_owned()).or_insert(layout);
+    let mut tree = Container {
+        mode: layout,
+        ..Container::default()
+    };
+    tree.insert(id);
+    trees.insert(key.to_owned(), tree);
 }
 
 impl Engine {
@@ -275,14 +276,29 @@ impl Engine {
     fn remember(&mut self, window: &Observed) {
         self.seen.insert(window.id);
         self.originals.entry(window.id).or_insert(window.frame);
-        self.apps.insert(
-            window.id,
-            TrackedApp {
-                bundle_id: window.bundle_id.clone(),
-                app_ids: window.app_ids.clone(),
-                name: window.app_name.clone(),
-            },
-        );
+        match self.apps.get_mut(&window.id) {
+            Some(app) => {
+                if app.bundle_id != window.bundle_id {
+                    app.bundle_id.clone_from(&window.bundle_id);
+                }
+                if app.app_ids != window.app_ids {
+                    app.app_ids.clone_from(&window.app_ids);
+                }
+                if app.name != window.app_name {
+                    app.name.clone_from(&window.app_name);
+                }
+            }
+            None => {
+                self.apps.insert(
+                    window.id,
+                    TrackedApp {
+                        bundle_id: window.bundle_id.clone(),
+                        app_ids: window.app_ids.clone(),
+                        name: window.app_name.clone(),
+                    },
+                );
+            }
+        }
     }
 
     fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<String> {
@@ -388,7 +404,44 @@ impl Engine {
         let base = self.layout_for(screens, config, key);
         let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
         join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
-        self.tree_layouts.insert(key.into(), base);
+        match self.tree_layouts.get_mut(key) {
+            Some(layout) => *layout = base,
+            None => {
+                self.tree_layouts.insert(key.into(), base);
+            }
+        }
+    }
+
+    fn flush_joins(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        joins: &mut Vec<(String, Vec<WindowId>)>,
+        dirty: &mut BTreeSet<String>,
+    ) {
+        for (key, ids) in joins.drain(..) {
+            let base = self.layout_for(screens, config, &key);
+            let mode = self.workspace_modes.get(&key).copied().unwrap_or(base);
+            match self.trees.get_mut(&key) {
+                Some(tree) => tree.insert_all(&ids),
+                None => {
+                    self.tree_layouts.entry(key.clone()).or_insert(mode);
+                    let mut tree = Container {
+                        mode,
+                        ..Container::default()
+                    };
+                    tree.insert_all(&ids);
+                    self.trees.insert(key.clone(), tree);
+                }
+            }
+            match self.tree_layouts.get_mut(&key) {
+                Some(layout) => *layout = base,
+                None => {
+                    self.tree_layouts.insert(key.clone(), base);
+                }
+            }
+            dirty.insert(key);
+        }
     }
 
     fn zone_layout_for(
@@ -564,15 +617,17 @@ impl Engine {
         });
         dirty.extend(self.relayout(screens, config));
 
-        let present: BTreeSet<WindowId> = observed
+        let mut ordered: Vec<&Observed> = observed
             .iter()
             .filter(|w| !excluded.contains(&w.id))
-            .map(|w| w.id)
             .collect();
+        ordered.sort_by_key(|w| w.id);
         let closed: Vec<WindowId> = self
             .windows
             .keys()
-            .filter(|id| !present.contains(id) && !self.parked.contains(id))
+            .filter(|id| {
+                ordered.binary_search_by_key(*id, |w| w.id).is_err() && !self.parked.contains(id)
+            })
             .copied()
             .collect();
         for id in closed {
@@ -590,30 +645,36 @@ impl Engine {
             }
         }
 
-        let order: BTreeMap<WindowId, (String, usize)> = self
-            .trees
-            .iter()
-            .flat_map(|(key, tree)| {
-                tree.windows()
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, id)| (id, (key.clone(), index)))
+        let regroups = observed.iter().any(|window| {
+            self.windows.get(&window.id).is_some_and(|tracked| {
+                tracked.tree.is_some()
+                    && (tracked.target.is_none()
+                        || self.desks.members.get(&window.id) != tracked.member.as_ref())
             })
-            .collect();
+        });
+        let order: BTreeMap<WindowId, (String, usize)> = if regroups {
+            self.trees
+                .iter()
+                .flat_map(|(key, tree)| {
+                    tree.windows()
+                        .into_iter()
+                        .enumerate()
+                        .map(move |(index, id)| (id, (key.clone(), index)))
+                })
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         let finished = std::mem::take(&mut self.finished);
+        let mut joins: Vec<(String, Vec<WindowId>)> = Vec::new();
         let mut merges = Vec::new();
         let mut again = Vec::new();
         let mut moves = Vec::new();
-        let mut ordered: Vec<&Observed> = observed
-            .iter()
-            .filter(|w| !excluded.contains(&w.id))
-            .collect();
-        ordered.sort_by_key(|w| w.id);
         for window in ordered {
             let id = window.id;
-            let here = screen_for(screens, window.frame).id.clone();
+            let here = screen_for(screens, window.frame).id.as_str();
             let destination = opening_display.filter(|_| self.is_new(window, config));
-            let landing = destination.map_or(here.as_str(), |screen| screen.id.as_str());
+            let landing = destination.map_or(here, |screen| screen.id.as_str());
             self.remember(window);
             let overlay = self.is_overlay(window, config);
             let floating = self.is_floating(window, config);
@@ -632,6 +693,9 @@ impl Engine {
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
+            if current.is_some() || floating {
+                self.flush_joins(screens, config, &mut joins, &mut dirty);
+            }
             if floating
                 && self.zone_floats.contains(&id)
                 && self.dropped.as_ref().is_some_and(|drop| {
@@ -705,7 +769,7 @@ impl Engine {
                         && self.desks.shown(desk)
                         && self.desks.display(desk) != here
                     {
-                        let next = self.desks.tree_for(None, &here);
+                        let next = self.desks.tree_for(None, here);
                         if self.desks.is_desk(&next) {
                             let enrolled = self.enrol(id, &next, member.as_ref(), true);
                             self.windows.get_mut(&id).expect("tracked above").member = enrolled;
@@ -717,19 +781,27 @@ impl Engine {
             let Some(key) = current else {
                 let key = self.desks.tree_for(member.as_ref(), landing);
                 let slot = self.float_slots.remove(&id).filter(|slot| slot.tree == key);
+                if slot.is_some() {
+                    self.flush_joins(screens, config, &mut joins, &mut dirty);
+                }
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&key)
                         .is_some_and(|tree| tree.insert_beside(slot.anchor, id, slot.after))
                 });
-                if !beside {
-                    self.join_window(screens, config, &key, id);
-                }
                 let member = self.enrol(id, &key, member.as_ref(), false);
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
-                tracked.tree = Some(key.clone());
                 tracked.member = member;
-                dirty.insert(key);
+                if beside {
+                    tracked.tree = Some(key.clone());
+                    dirty.insert(key);
+                } else {
+                    match joins.iter_mut().find(|(tree, _)| *tree == key) {
+                        Some((_, ids)) => ids.push(id),
+                        None => joins.push((key.clone(), vec![id])),
+                    }
+                    tracked.tree = Some(key);
+                }
                 continue;
             };
             let rehomed = tracked.target.is_none()
@@ -739,7 +811,7 @@ impl Engine {
                     .is_some_and(|m| self.desks.is_desk(m) && self.desks.display(m) == here);
             if member != tracked.member || rehomed {
                 tracked.member = member.clone();
-                let next = self.desks.tree_for(member.as_ref(), &here);
+                let next = self.desks.tree_for(member.as_ref(), here);
                 if next != key {
                     tracked.tree = Some(next.clone());
                     tracked.target = None;
@@ -856,7 +928,7 @@ impl Engine {
                             .iter()
                             .find(|s| s.work_area.contains(drop.point.0, drop.point.1))
                     })
-                    .map_or(here.as_str(), |screen| screen.id.as_str());
+                    .map_or(here, |screen| screen.id.as_str());
                 if self.desks.display(&key) != here {
                     let next = self.desks.tree_for(None, here);
                     self.windows.get_mut(&id).expect("tracked above").tree = Some(next.clone());
@@ -886,6 +958,7 @@ impl Engine {
                 }
             }
         }
+        self.flush_joins(screens, config, &mut joins, &mut dirty);
         merges.sort();
         for (_, id, next) in merges {
             self.join_window(screens, config, &next, id);
@@ -954,10 +1027,11 @@ impl Engine {
                 let (width, height) = minimums.get(&window).copied().unwrap_or_default();
                 (width.min(area.width), height.min(area.height))
             };
-            if let Some(tree) = self
-                .trees
-                .get_mut(&key)
-                .filter(|tree| tree.mode != tree::Mode::Zones)
+            if !minimums.is_empty()
+                && let Some(tree) = self
+                    .trees
+                    .get_mut(&key)
+                    .filter(|tree| tree.mode != tree::Mode::Zones)
             {
                 tree.make_room(*area, *inner, config.accordion_padding, &least);
             }
@@ -991,6 +1065,8 @@ impl Engine {
             } else {
                 tree.frames(*area, *inner, config.accordion_padding, focus)
             };
+            let full = self.fullscreen.get(&key).copied();
+            moves.reserve(frames.len());
             for (id, frame) in frames {
                 if self.parked.contains(&id) {
                     continue;
@@ -998,7 +1074,7 @@ impl Engine {
                 let Some(tracked) = self.windows.get_mut(&id) else {
                     continue;
                 };
-                let frame = if self.fullscreen.get(&key) == Some(&id) {
+                let frame = if full == Some(id) {
                     *area
                 } else if zone_layout.is_some() {
                     minimums

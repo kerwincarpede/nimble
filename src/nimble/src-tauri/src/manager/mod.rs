@@ -714,7 +714,7 @@ impl Manager {
         if !state.tiling() || state.workspace_edit_pending {
             return Err("Enable and resume the window manager first.".into());
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let config = effective(
             &state.tiling_config,
             &state.desks.config.overlay,
@@ -756,7 +756,7 @@ impl Manager {
                 "Window management isn't ready.".into()
             });
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_desks(state.desks.view(&screens));
         tiler.set_workspace_mode(workspace, mode)?;
@@ -854,7 +854,7 @@ impl Manager {
 
     fn check_after_pause(&self, state: &mut State) {
         state.isolation.require_recovery();
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         Self::check_isolation(state, &mut self.tiler.lock().unwrap(), &screens);
     }
 
@@ -1424,7 +1424,7 @@ impl Manager {
         if bench && state.paused {
             return Err("Window management is paused.".into());
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         if !self.reread_tiling(&mut state) {
             return request.unavailable(TILING_UNREAD);
         }
@@ -1540,7 +1540,7 @@ impl Manager {
                 &screens,
             ),
             DeskRequest::Restored(window) => {
-                let Some(desk) = desks.view(&screens).members.get(&window).cloned() else {
+                let Some(desk) = desks.member(window).map(str::to_owned) else {
                     return Ok(DeskOutcome::Done);
                 };
                 desks.switch_to_window(&desk, window, &tiler.observed, &screens)
@@ -1790,7 +1790,7 @@ impl Manager {
         if !self.reread_tiling(&mut state) {
             return Err(TILING_UNREAD.into());
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
         for (id, desk) in tiler.take_reassigned() {
             state.desks.assign(id, &desk);
@@ -1853,7 +1853,7 @@ impl Manager {
         if state.ownership() != "manager" || state.paused || !self.reread_tiling(&mut state) {
             return None;
         }
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
         Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
@@ -1959,7 +1959,7 @@ impl Manager {
         }
         let result = (|| {
             let rules_read = self.reread_tiling(&mut state);
-            let screens = crate::tiling::screens(&state.observation.displays);
+            let screens = state.screens().to_vec();
             state.isolation.require_recovery();
             Self::recover_isolation(&mut state, &mut tiler, &screens)?;
             if !state.observation.permission {
@@ -2001,7 +2001,7 @@ impl Manager {
                 return Ok(());
             }
             if !state.quitting {
-                let screens = crate::tiling::screens(&state.observation.displays);
+                let screens = state.screens().to_vec();
                 let tiler = self.tiler.lock().unwrap();
                 if let Err(error) =
                     tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
@@ -2147,7 +2147,7 @@ impl Manager {
         let before = (
             state.tiled,
             state.tiling_error.clone(),
-            state.desks.snapshot(&screens),
+            state.desks.summary(&screens),
             state.isolation.needs_recovery(),
             state.isolation_reason.clone(),
             state.isolation_recovery_error.clone(),
@@ -2242,7 +2242,7 @@ impl Manager {
             != (
                 state.tiled,
                 state.tiling_error.clone(),
-                state.desks.snapshot(&screens),
+                state.desks.summary(&screens),
                 state.isolation.needs_recovery(),
                 state.isolation_reason.clone(),
                 state.isolation_recovery_error.clone(),
@@ -2274,7 +2274,7 @@ impl Manager {
             return Err("Layouts aren’t available on this system.".into());
         }
         state.tiling_config = config.clone();
-        let displays = crate::tiling::screens(&state.observation.displays);
+        let displays = state.screens().to_vec();
         let overlay = if config.excludes_macos(
             Some(&state.desks.config.overlay),
             &state.desks.config.overlay,
@@ -3202,7 +3202,7 @@ pub(crate) fn drag_preview(
     if !state.tiling() {
         return Ok(None);
     }
-    let screens = crate::tiling::screens(&state.observation.displays);
+    let screens = state.screens().to_vec();
     let tiler = manager.tiler.try_lock().map_err(|_| Busy)?;
     Ok(tiler.drag_preview(&screens, modifiers))
 }
@@ -3231,7 +3231,7 @@ pub(crate) fn track_drag(moved: Option<&crate::tiling::WindowHandle>) -> bool {
 pub(crate) fn record_drop(modifiers: crate::tiling::zones::Modifiers, previewed_zones: bool) {
     if let Some(manager) = MANAGER.get() {
         let state = manager.state.lock().unwrap();
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         manager
             .tiler
             .lock()
@@ -5903,7 +5903,7 @@ mod tests {
         let mut config = rider_config(false);
         old.tile(&mut config, || Ok(rider_config(false)));
         old.update(|state| {
-            let screens = crate::tiling::screens(&state.observation.displays);
+            let screens = state.screens().to_vec();
             state.desks.assign(2, "2");
             state
                 .desks
@@ -5943,7 +5943,7 @@ mod tests {
         new.tile(&mut config, || Ok(rider_config(false)));
         assert!(!layout.exists());
         let state = new.state.lock().unwrap();
-        let screens = crate::tiling::screens(&state.observation.displays);
+        let screens = state.screens().to_vec();
         let view = state.desks.view(&screens);
         assert_eq!(view.members[&1], "1");
         assert_eq!(view.members[&2], "2");
