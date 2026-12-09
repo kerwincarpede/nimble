@@ -148,7 +148,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const [stopPreference, setStopPreference] = useState(true);
   const stop = wrap === null || wrap === "mixed" ? stopPreference : wrap === "stop";
   const wrapDisabled = wrap === null ? "Set a Previous or Next key first."
-    : disabled ? "Fix tiling.toml first." : undefined;
+    : disabled ? "Fix the configuration first." : undefined;
   const refused = refusedChords(snapshot.status.shortcutError);
   const mac = platform === "macos";
 

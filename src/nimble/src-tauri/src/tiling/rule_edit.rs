@@ -131,7 +131,7 @@ impl RuleChange {
             };
             let list = list
                 .as_array_mut()
-                .ok_or_else(|| format!("[[{table}]] in tiling.toml is not a list of rules."))?;
+                .ok_or_else(|| format!("[[{table}]] is not a list of rules."))?;
             list.retain_mut(|entry| {
                 let Ok(rule) = serde_json::from_value::<AppRule>(entry.clone()) else {
                     return true;
@@ -177,7 +177,7 @@ impl RuleChange {
             }
         }
         TilingConfig::from_namespace(Some(&namespace)).map_err(|error| {
-            format!("{error} Fix tiling.toml in your editor, then change the rule.")
+            format!("{error} Fix the configuration in your editor, then change the rule.")
         })?;
         Ok(namespace)
     }
@@ -397,7 +397,7 @@ mod tests {
         let error = change("A", vec![bundle("a")], FloatOnWorkspace)
             .apply(Some(json!({"float": {"bundleId": "a"}})))
             .unwrap_err();
-        assert_eq!(error, "[[float]] in tiling.toml is not a list of rules.");
+        assert_eq!(error, "[[float]] is not a list of rules.");
         let error = change("A", vec![bundle("a")], FloatOnWorkspace)
             .apply(Some(json!(3)))
             .unwrap_err();

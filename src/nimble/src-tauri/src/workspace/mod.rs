@@ -161,11 +161,11 @@ fn read_tiling(store: &ConfigStore) -> (crate::tiling::TilingConfig, Option<Stri
         && let Ok(config) = TilingConfig::from_namespace(value.as_ref())
     {
         let problem = format!(
-            "{error} Nimble is using the rules from its last good copy. Fix tiling.toml in your editor to change them."
+            "{error} Nimble is using the rules from its last good copy. Fix the configuration in your editor to change them."
         );
         return (config, Some(problem));
     }
-    let problem = format!("{error} Fix tiling.toml in your editor to change the rules.");
+    let problem = format!("{error} Fix the configuration in your editor to change the rules.");
     (TilingConfig::default(), Some(problem))
 }
 

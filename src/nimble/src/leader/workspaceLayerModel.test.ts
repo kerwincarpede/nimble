@@ -111,7 +111,7 @@ describe("Workspace shortcut layer", () => {
 
   it("names every action and keeps a command's prefix and wrapping", () => {
     expect(["workspace-switch Mail", "desk-send Mail", "workspace-send-and-follow Mail", "workspace-move-all-then-switch Mail", "workspace-back", "resize grow", "reload", { run: "date" }, { run: "" }].map(shortcutName)).toEqual([
-      "Switch to Mail", "Send window to Mail", "Send window to Mail and follow", "Move all windows to Mail", "Last Workspace", "Grow", "Reloads tiling.toml", "Run date", "Run a command",
+      "Switch to Mail", "Send window to Mail", "Send window to Mail and follow", "Move all windows to Mail", "Last Workspace", "Grow", "Reloads the tiling rules", "Run date", "Run a command",
     ]);
     const labels = workspaceBindings({ shortcuts: { direct: { "Alt+1": "desk-send Mail", "Alt+2": "workspace-move-all-then-switch Mail", "Alt+3": { run: "date" }, "Alt+4": "workspace-switch Mail" } } }).map(({ label }) => label);
     expect(labels).toEqual(["Send to Mail", "All to Mail", "date", "Mail"]);

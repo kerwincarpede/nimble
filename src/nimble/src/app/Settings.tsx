@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type CSSProperties } from "rea
 import FileText from "./FileText";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
-import type { BackgroundStatus, ConfigFile, PermissionName, Permissions, Platform } from "../runtime/types";
+import type { BackgroundStatus, PermissionName, Permissions, Platform } from "../runtime/types";
 import MenuSettingsSection from "../leader/MenuSettingsSection";
 import { useLeaders } from "../leader/useLeaders";
 import { useWorkspaces, workspacesSettled } from "../workspace/useWorkspaces";
@@ -18,7 +18,7 @@ import { liveWorkspaces } from "../live-workspaces/api";
 import { useToast } from "./toast";
 import type { SettingsSection } from "./openSettings";
 import { TEXT_SCALE } from "./textSize";
-import { setTheme, showTheme, theme as savedTheme, type Theme } from "./theme";
+import { setTheme, showTheme, theme as savedTheme, THEME_EVENT, type Theme } from "./theme";
 import type { TextSize } from "./useTextSize";
 import type { UpdateChannel } from "./updates";
 import { channelName, type Updates } from "./useUpdates";
@@ -143,6 +143,8 @@ function ThemeRow() {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     savedTheme().then(setChoice).catch(() => setChoice("system"));
+    const stop = listen<Theme>(THEME_EVENT, ({ payload }) => setChoice(payload));
+    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);
   const choose = (next: Theme) => {
     if (next === theme) return;
@@ -373,12 +375,6 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
   );
 }
 
-const FILE_HELP: Record<string, string> = {
-  "tiling.toml": "Workspaces, displays, keys, layout and app rules.",
-  "benches.toml": "Benches, their apps and their window targets.",
-  "workspaces.toml": "Benches. This is the older filename.",
-};
-
 function Configuration() {
   const { platform } = useHost();
   const { dirty: leadersDirty } = useLeaders();
@@ -388,47 +384,30 @@ function Configuration() {
   const [folder, setFolder] = useState<string | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [files, setFiles] = useState<ConfigFile[]>([]);
   const vscode = useVsCode();
-  const [renaming, setRenaming] = useState(false);
-  const locked = dirty || renaming;
-  const listFiles = useCallback(() => runtime({ kind: "files" }).then(setFiles), []);
-  const load = useCallback(() => Promise.all([
-    listFiles(),
-    runtime({ kind: "load" }).then((snapshot) => {
-      setFolder(snapshot.folder);
-      setRevision(snapshot.revision);
-      setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
-    }),
-  ]), [listFiles]);
+  const load = useCallback(() => runtime({ kind: "load" }).then((snapshot) => {
+    setFolder(snapshot.folder);
+    setRevision(snapshot.revision);
+    setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
+  }), []);
   useEffect(() => {
     load().catch((e: unknown) => setMessage(String(e)));
     const stop = listen(CONFIG_CHANGED_EVENT, () => void load().catch((e: unknown) => setMessage(String(e))));
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, [load]);
   const fail = (e: unknown) => setMessage(String(e));
-  const renameBenchFile = (basedOn: string) => {
-    setRenaming(true);
-    runtime({ kind: "renameBenchFile", basedOn }).then(({ revision }) => {
-      setRevision(revision);
-      setMessage(null);
-      toast("Renamed to benches.toml");
-      return listFiles();
-    }).catch(fail).finally(() => setRenaming(false));
-  };
   const replaced = (next: { folder: string; revision: string } | null, text: string) => {
     if (!next) return;
     setFolder(next.folder);
     setRevision(next.revision);
     setMessage(null);
     toast(text);
-    listFiles().catch(fail);
   };
   return (
     <>
       <div>
         <h3>Configuration</h3>
-        <p className="sub">Every setting is saved in commented TOML files in one folder, ready to keep with your dotfiles.</p>
+        <p className="sub">Open settings.toml to edit your configuration and choose which other files to include.</p>
       </div>
       <section className="set-group">
         <div className="set-row">
@@ -438,7 +417,7 @@ function Configuration() {
             <code className="path">{folder ?? "…"}</code>
           </div>
           <div className="row">
-            <button type="button" className="btn sm" disabled={locked} onClick={() => runtime({ kind: "chooseFolder" }).then((next) => replaced(next, "Configuration folder changed")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty} onClick={() => runtime({ kind: "chooseFolder" }).then((next) => replaced(next, "Configuration folder changed")).catch(fail)}>
               Change…
             </button>
             <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealFolder" }).catch(fail)}>
@@ -453,45 +432,26 @@ function Configuration() {
         </div>
         <div className="set-row">
           <div className="set-wide">
-            <b>Files</b>
-            <p>Open them in VS Code or your text editor. Nimble keeps your comments and reloads a file when it changes. Linked files stay linked when Nimble saves.</p>
-            <ul className="cfg-files">
-              {files.map((file) => (
-                <li key={file.name}>
-                  <div>
-                    <code className="path">{file.name}</code>
-                    {file.linked && <span className="faint small"> · Linked</span>}
-                    {FILE_HELP[file.name] && <div className="faint small">{FILE_HELP[file.name]}</div>}
-                    {file.canRename && <div className="faint small">Rename it back in your file manager to undo.</div>}
-                  </div>
-                  <span className="row">
-                    {file.canRename && (
-                      <button type="button" className="btn sm" disabled={locked || !revision} onClick={() => revision && renameBenchFile(revision)}>
-                        Rename to benches.toml
-                      </button>
-                    )}
-                    <button type="button" className="btn sm" aria-label={`Open ${file.name} in ${vscode ? "VS Code" : "editor"}`} disabled={locked} onClick={() => openConfigFile(file.name.replace(/\.toml$/, "")).then(load).catch(fail)}>
-                      {vscode ? "Open in VS Code" : "Open in editor"}
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <b><code>settings.toml</code></b>
+            <p>Nimble reloads this file and the files it includes when they change.</p>
           </div>
+          <button type="button" className="btn sm" aria-label={`Open settings.toml in ${vscode ? "VS Code" : "editor"}`} disabled={dirty} onClick={() => openConfigFile("settings").then(load).catch(fail)}>
+            {vscode ? "Open in VS Code" : "Open in editor"}
+          </button>
         </div>
         <div className="set-row">
           <div>
             <b>Import and export</b>
-            <p>Export saves your configuration in one zip. Keep only one Bench file in the folder before exporting. Importing a zip or folder replaces your configuration, including its commands, and runs nothing.</p>
+            <p>Export saves settings.toml and its included files in one ZIP. Import replaces your configuration.</p>
           </div>
           <div className="row">
-            <button type="button" className="btn sm" disabled={locked || !revision} onClick={() => revision && runtime({ kind: "import", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && runtime({ kind: "import", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
               Import…
             </button>
-            <button type="button" className="btn sm" disabled={locked || !revision} onClick={() => revision && runtime({ kind: "importFolder", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && runtime({ kind: "importFolder", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
               Import folder…
             </button>
-            <button type="button" className="btn sm" disabled={renaming} onClick={() => runtime({ kind: "export" }).then((saved) => saved && toast("Configuration exported")).catch(fail)}>
+            <button type="button" className="btn sm" onClick={() => runtime({ kind: "export" }).then((saved) => saved && toast("Configuration exported")).catch(fail)}>
               Export…
             </button>
           </div>

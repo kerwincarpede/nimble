@@ -12,7 +12,7 @@ const EDIT_PENDING: &str = "Nimble couldn't finish or undo a Workspace edit. Che
 const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 const TILING_UNREAD: &str =
-    "Nimble won't place windows until tiling.toml is fixed, so no excluded app is moved.";
+    "Nimble won't place windows until the configuration is fixed, so no excluded app is moved.";
 
 const RELEASE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -8178,7 +8178,7 @@ mod tests {
             status["tilingError"]
                 .as_str()
                 .unwrap()
-                .contains("won't place windows until tiling.toml is fixed")
+                .contains("won't place windows until the configuration is fixed")
         );
         assert!(!manager.state.lock().unwrap().tiling());
         assert_eq!(

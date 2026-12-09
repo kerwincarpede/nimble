@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { BackgroundStatus, ConfigFile, ConfigSnapshot, PermissionName, Permissions, Platform } from "./types";
+import type { BackgroundStatus, ConfigSnapshot, PermissionName, Permissions, Platform } from "./types";
 
 export type RuntimeRequest =
   | { kind: "platform" }
@@ -10,11 +10,9 @@ export type RuntimeRequest =
   | { kind: "import"; basedOn: string }
   | { kind: "importFolder"; basedOn: string }
   | { kind: "export" }
-  | { kind: "files" }
   | { kind: "openFile"; file: string }
   | { kind: "vscode" }
   | { kind: "openFolderInVsCode" }
-  | { kind: "renameBenchFile"; basedOn: string }
   | { kind: "setting"; key: string }
   | { kind: "setSetting"; key: string; value: unknown }
   | { kind: "startAtLogin" }
@@ -39,11 +37,9 @@ export interface RuntimeResults {
   import: ConfigSnapshot | null;
   importFolder: ConfigSnapshot | null;
   export: boolean;
-  files: ConfigFile[];
   openFile: null;
   vscode: boolean;
   openFolderInVsCode: null;
-  renameBenchFile: { revision: string };
   setting: unknown;
   setSetting: { revision: string };
   startAtLogin: boolean;

@@ -1096,8 +1096,12 @@ fn live_triggers(
 }
 
 fn menu_changed(on_disk: &str, opened: &str) -> bool {
-    let outside_settings =
-        |part: &&str| !matches!(part.split_once('='), Some((runtime::settings::SETTINGS, _)));
+    let outside_settings = |part: &&str| {
+        !matches!(
+            part.split_once('='),
+            Some(("graph" | runtime::settings::SETTINGS, _))
+        )
+    };
     on_disk
         .split(';')
         .filter(outside_settings)
@@ -1809,7 +1813,9 @@ mod tests {
         assert_ne!(live().revision, opened);
         assert_eq!(run(), Ok(workspace_item("h", "home")));
 
-        std::fs::write(store.file("leaders"), "version = 1\n").unwrap();
+        store
+            .save_namespace("leader", json!({"leaders": []}), &live().revision)
+            .unwrap();
         assert!(run().unwrap_err().contains("Reopen it"));
     }
 

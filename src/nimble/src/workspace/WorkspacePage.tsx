@@ -210,7 +210,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
             );
           })}
         </ul>
-        <div className="lp-foot"><p>Benches live in <code>benches.toml</code>. Selecting one never runs it.</p></div>
+        <div className="lp-foot"><p>Selecting a Bench never runs it.</p></div>
       </aside>
       )} second={current && (
             <Inspector

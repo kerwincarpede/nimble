@@ -289,7 +289,7 @@ export default function WorkspacesPage({ start = null }: {
     try {
       const { revision } = await saveTiling(next, base.revision, options?.checkLeaderRevision);
       accept({ ...base, tiling: next, revision });
-      setAnnouncement("Saved to tiling.toml.");
+      setAnnouncement("Configuration saved.");
       void reload();
       return true;
     } catch (error) {
@@ -303,7 +303,7 @@ export default function WorkspacesPage({ start = null }: {
     });
     const next = await persist(base, update);
     accept(next);
-    setAnnouncement("Zones saved to tiling.toml.");
+    setAnnouncement("Zones saved.");
     toast(`Applied zones for ${place}.`, "ok", {
       label: "Undo",
       run: () => void queue(async () => {
@@ -334,7 +334,7 @@ export default function WorkspacesPage({ start = null }: {
   };
 
   const openTiling = () => openConfigFile("tiling").catch((e: unknown) => toast(String(e), "warn"));
-  const codeButton = <button type="button" className="ws-link" onClick={() => void openTiling()}>Open tiling.toml</button>;
+  const codeButton = <button type="button" className="ws-link" onClick={() => void openTiling()}>Open configuration</button>;
   if (!snapshot) return <section className="ws-page ws-loading">
     <h1>Workspaces</h1>
     {loading ? <p role="status">Loading Workspaces…</p> : <div className="notice bad" role="alert">
@@ -478,13 +478,13 @@ export default function WorkspacesPage({ start = null }: {
       {snapshot.upgraded && snapshot.upgradeError ? <div role="alert" className="notice bad">
         <Icon name="warn" />
         <div>
-          Nimble is using your previous built-in Workspaces but couldn’t save them to tiling.toml yet. {snapshot.upgradeError}{" "}
+          Nimble is using your previous built-in Workspaces but couldn’t save them to the configuration yet. {snapshot.upgradeError}{" "}
           <button type="button" className="btn" onClick={() => void reload()}>Try again</button> {codeButton}
         </div>
       </div> : snapshot.upgraded && !upgradeDismissed && <div className="notice info">
         <Icon name="info" />
         <div>
-          Your previous built-in Workspaces were saved to tiling.toml. {codeButton}{" "}
+          Your previous built-in Workspaces were saved to your configuration. {codeButton}{" "}
           <button type="button" className="btn" onClick={() => { remember(UPGRADE_DISMISSED_KEY, "true"); setUpgradeDismissed(true); }}>Dismiss</button>
         </div>
       </div>}
@@ -522,7 +522,7 @@ export default function WorkspacesPage({ start = null }: {
             {compact && detail && <button ref={backButton} type="button" className="btn" onClick={back}><Icon name="back" /> Back to the map</button>}
             {((!selection && !rows.length) || (selection && "map" in selection && selection.map.kind === "guide")) && guiding ? <Guide steps={steps}
               onOpen={select} onCreate={() => openDialog({ kind: "create" })} canCreate={!saving && !snapshot.problem}
-              footer={<div className="ws-card"><p>Changes save to tiling.toml in your Nimble folder.</p>{codeButton}</div>}
+              footer={<div className="ws-card"><p>Changes save to your configuration.</p>{codeButton}</div>}
               onHide={() => { setGuideHidden(true); setHideGuide(true); setSelection(null); }} />
               : paneMap ? <MapPane selection={paneMap} status={snapshot.status} rows={rows} tiling={tiling}
               macos={platform === "macos"} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
@@ -533,7 +533,7 @@ export default function WorkspacesPage({ start = null }: {
               : selection && "setup" in selection ? setupPage(selection.setup) : rows[selected] ? (
               <WorkspaceInspector key={rows[selected].name} row={rows[selected]} index={selected} total={rows.length} status={snapshot.status}
                 benches={snapshot.benches} saveStatus={saveStatus}
-                editBlockedReason={saving ? "Wait for the current change to finish." : snapshot.problem ? "Fix tiling.toml before switching." : undefined}
+                editBlockedReason={saving ? "Wait for the current change to finish." : snapshot.problem ? "Fix the configuration before switching." : undefined}
                 edit={(edit) => void save(edit)}
                 rename={() => openDialog({ kind: "rename", row: rows[selected] })}
                 remove={() => openDialog({ kind: "remove", row: rows[selected] })}
@@ -557,7 +557,7 @@ export default function WorkspacesPage({ start = null }: {
               <h2>Set up your Workspaces</h2>
               <p>A Workspace groups windows on one display. Give each Workspace a name, colour and preferred display.</p>
               <button type="button" className="btn ink" disabled={saving || !!snapshot.problem} onClick={() => openDialog({ kind: "create" })}>New Workspace</button>
-              <div className="ws-card"><p>Changes save to tiling.toml in your Nimble folder.</p>{codeButton}</div>
+              <div className="ws-card"><p>Changes save to your configuration.</p>{codeButton}</div>
             </>}
           </div>
         </article>

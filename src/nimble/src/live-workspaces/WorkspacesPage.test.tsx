@@ -389,7 +389,7 @@ describe("Workspaces", () => {
     });
     render(<WorkspacesPage />);
     const alerts = await screen.findAllByRole("alert");
-    expect(alerts.map((alert) => alert.textContent).join(" ")).toMatch(/couldn’t save them to tiling.toml yet\. tiling.toml has a mistake on line 3\./);
+    expect(alerts.map((alert) => alert.textContent).join(" ")).toMatch(/couldn’t save them to the configuration yet\. tiling.toml has a mistake on line 3\./);
     expect(button("Try again")).toBeVisible();
     expect(button("New")).toBeEnabled();
     await user.click(button("Dismiss"));

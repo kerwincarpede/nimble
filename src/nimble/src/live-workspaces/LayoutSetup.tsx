@@ -26,7 +26,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
         </header>
         <section className="ws-card" aria-labelledby="ws-layout-unavailable-title">
           <h3 id="ws-layout-unavailable-title">Window management isn’t available here</h3>
-          <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Values saved in tiling.toml are kept for your Mac.</p>
+          <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Layout settings are kept for your Mac.</p>
         </section>
       </>
     );
@@ -146,7 +146,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
         </>}
       </section> : !snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-drag-animation-title">
         <h3 id="ws-drag-animation-title">Dragging and animation</h3>
-        <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation work on macOS. Values saved in tiling.toml are kept for your Mac.</p>
+        <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation work on macOS. Layout settings are kept for your Mac.</p>
       </section>}
       <section className="ws-card" aria-labelledby="ws-float-title">
         <h3 id="ws-float-title">Floating windows</h3>

@@ -35,7 +35,7 @@ export interface MapPaneProps {
   onCreate: (prefill?: { display?: string }) => void;
   barOn?: boolean;
   onBarChanged?: () => void;
-  /** Saves tiling.toml; absent while saving is unavailable. */
+  /** Saves the configuration; absent while saving is unavailable. */
   saveTiling?: (update: (settings: TilingSettings) => TilingSettings) => void;
   away?: NotConnected[];
   onForget?: (display: NotConnected) => void;

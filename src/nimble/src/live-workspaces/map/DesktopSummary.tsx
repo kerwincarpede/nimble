@@ -71,7 +71,7 @@ export default function DesktopSummary({ status, rows, away, macos, onSelect, on
         </ul>
       </section>
       <section className="ws-card">
-        <p>Changes save to tiling.toml in your Nimble folder.</p>
+        <p>Changes save to your configuration.</p>
         <button type="button" className="btn ink" onClick={onCreate}>New Workspace</button>
       </section>
     </>

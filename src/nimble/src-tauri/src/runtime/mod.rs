@@ -60,13 +60,14 @@ pub fn announce_change<R: Runtime>(app: &AppHandle<R>, revision: &str) {
 
 pub fn start_watch<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<RuntimeState>();
-    let folder = state.store().folder().to_path_buf();
+    let store = state.store();
+    let folder = store.folder().to_path_buf();
     if let Err(error) = schemas::write_schemas(&folder, &schemas::folder(state.workspace_data())) {
         eprintln!("Nimble could not write the configuration schemas: {error}");
     }
     let handle = app.clone();
-    let started = watch::start(folder, move |file, revision| {
-        if touches_settings(Some(file)) {
+    let started = watch::start(store, move |file, revision| {
+        if touches_settings(file) {
             reapply_settings(&handle);
         }
         let _ = handle.emit(
@@ -100,6 +101,14 @@ impl RuntimeState {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
         let store = ConfigStore::new(folder).with_local(&workspace_data);
+        if let Err(error) = store.recover_workspace_edit().and_then(|_| {
+            if !store.uses_includes() {
+                crate::manager::editor::seed(&store, &workspace_data)?;
+            }
+            store.upgrade_configuration()
+        }) {
+            eprintln!("Nimble could not upgrade the configuration: {error}");
+        }
         if let Err(error) = settings::absorb_computers(&store, &app_config, &workspace_data) {
             eprintln!("Nimble could not move computers.toml into settings.toml: {error}");
         }
@@ -186,18 +195,20 @@ impl RuntimeState {
 
     fn relocate(&self, to: &std::path::Path) -> Result<ConfigSnapshot, String> {
         let mut inner = self.lock();
-        let copied_tiling = std::fs::symlink_metadata(inner.file("tiling")).is_ok()
-            && std::fs::symlink_metadata(ConfigStore::new(to).file("tiling")).is_err();
+        let target = ConfigStore::new(to);
+        let copied_tiling = target.is_new()
+            && (inner.uses_includes() || std::fs::symlink_metadata(inner.file("tiling")).is_ok());
         let moved = inner.relocate(to).map_err(|e| e.to_string())?;
-        config::write_location(&self.app_config, to).map_err(|e| e.to_string())?;
         crate::manager::editor::relocated(&inner, &moved, &self.workspace_data, copied_tiling);
+        if let Err(error) = crate::manager::editor::seed(&moved, &self.workspace_data) {
+            eprintln!("Nimble could not save the earlier Workspaces: {error}");
+        }
+        moved.upgrade_configuration().map_err(|e| e.to_string())?;
+        config::write_location(&self.app_config, to).map_err(|e| e.to_string())?;
         if let Err(error) =
             settings::absorb_computers(&moved, &self.app_config, &self.workspace_data)
         {
             eprintln!("Nimble could not move computers.toml into settings.toml: {error}");
-        }
-        if let Err(error) = crate::manager::editor::seed(&moved, &self.workspace_data) {
-            eprintln!("Nimble could not save the earlier Workspaces: {error}");
         }
         *inner = moved;
         inner.load().map_err(|e| e.to_string())
@@ -238,7 +249,6 @@ pub enum RuntimeRequest {
         based_on: String,
     },
     Export,
-    Files,
     OpenFile {
         file: String,
     },
@@ -251,9 +261,6 @@ pub enum RuntimeRequest {
     },
     Vscode,
     OpenFolderInVsCode,
-    RenameBenchFile {
-        based_on: String,
-    },
     StartAtLogin,
     SetStartAtLogin {
         enabled: bool,
@@ -367,6 +374,7 @@ pub async fn handle<R: Runtime>(
             })
             .await?
             .map_err(|e| e.to_string())?;
+            start_watch(app);
             settings_changed(app, None, &snapshot.revision);
             to_value(snapshot)
         }
@@ -383,6 +391,7 @@ pub async fn handle<R: Runtime>(
             })
             .await?
             .map_err(|e| e.to_string())?;
+            start_watch(app);
             settings_changed(app, None, &snapshot.revision);
             to_value(snapshot)
         }
@@ -405,10 +414,6 @@ pub async fn handle<R: Runtime>(
                 .await?
                 .map_err(|e| e.to_string())?;
             Ok(Value::Bool(true))
-        }
-        RuntimeRequest::Files => {
-            let store = state.store();
-            to_value(blocking(move || files(&store)).await?)
         }
         RuntimeRequest::Setting { key } => Ok(state.setting(&key).unwrap_or(Value::Null)),
         RuntimeRequest::SetSetting { key, value } => {
@@ -451,17 +456,6 @@ pub async fn handle<R: Runtime>(
                 announce_change(app, &revision);
             }
             Ok(Value::Null)
-        }
-        RuntimeRequest::RenameBenchFile { based_on } => {
-            let store = state.store();
-            let revision = blocking(move || {
-                store.rename_bench_file(&based_on)?;
-                store.current_revision()
-            })
-            .await?
-            .map_err(|e| e.to_string())?;
-            announce_change(app, &revision);
-            Ok(json!({ "revision": revision }))
         }
         RuntimeRequest::StartAtLogin => to_value(crate::background::start_at_login(app)?),
         RuntimeRequest::SetStartAtLogin { enabled } => {
@@ -518,45 +512,6 @@ pub async fn handle<R: Runtime>(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigFileInfo {
-    pub name: String,
-    pub path: String,
-    pub exists: bool,
-    pub linked: bool,
-    pub can_rename: bool,
-}
-
-fn files(store: &ConfigStore) -> Vec<ConfigFileInfo> {
-    let benches = store.bench_file();
-    config::FILES
-        .iter()
-        .filter(|(name, _)| {
-            !matches!(*name, config::BENCHES | config::LEGACY_BENCHES)
-                || benches.as_ref().map_or_else(
-                    |_| store.file(name).exists() || store.is_link(name),
-                    |active| name == active,
-                )
-        })
-        .map(|(name, _)| {
-            let path = store.file(name);
-            let linked = store.is_link(name);
-            ConfigFileInfo {
-                name: config::file_name(name),
-                path: path.to_string_lossy().into_owned(),
-                exists: path.exists() || linked,
-                linked,
-                can_rename: benches
-                    .as_ref()
-                    .is_ok_and(|file| file == &config::LEGACY_BENCHES)
-                    && *name == config::LEGACY_BENCHES
-                    && !linked,
-            }
-        })
-        .collect()
-}
-
 fn open_file(
     store: &ConfigStore,
     name: &str,
@@ -567,7 +522,15 @@ fn open_file(
     if !config::FILES.iter().any(|(file, _)| *file == name) {
         return Err(format!("There is no {name} configuration file."));
     }
-    let path = store.file(name);
+    let path = if store.uses_includes() {
+        store.included_editor_path(name)
+    } else {
+        store.file(name)
+    };
+    if store.uses_includes() {
+        code_editor::open_file(&path, platform, launcher, machine)?;
+        return Ok(None);
+    }
     let created = if path.exists() {
         None
     } else {
@@ -713,16 +676,12 @@ mod tests {
             )]
         );
         assert!(open_file(&store, "nimble", Platform::Linux, &launcher, &no_editors()).is_err());
-        let listed = files(&store);
-        assert_eq!(listed.len(), config::FILES.len() - 1);
-        assert!(listed.iter().any(|f| f.name == "settings.toml" && f.exists));
     }
 
     #[test]
     fn file_requests_parse() {
         for request in [
             json!({ "kind": "importFolder", "basedOn": "none" }),
-            json!({ "kind": "files" }),
             json!({ "kind": "openFile", "file": "settings" }),
             json!({ "kind": "vscode" }),
             json!({ "kind": "openFolderInVsCode" }),
@@ -753,6 +712,30 @@ mod tests {
     #[test]
     fn unknown_requests_are_refused() {
         assert!(serde_json::from_value::<RuntimeRequest>(json!({ "kind": "runShell" })).is_err());
+    }
+
+    #[test]
+    fn relocating_to_a_legacy_folder_carries_over_its_builtin_workspaces() {
+        let home = tempfile::tempdir().unwrap();
+        let state = RuntimeState::open_in(
+            home.path().join("config"),
+            home.path().join("data"),
+            home.path().join("local"),
+            &home.path().join("active"),
+        );
+        let legacy = home.path().join("legacy");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("tiling.toml"), "version = 1\ninner = 8\n").unwrap();
+        let moved = state.relocate(&legacy).unwrap();
+        let workspaces = moved.document.namespaces["desks"]["named"]
+            .as_array()
+            .unwrap();
+        assert!(!workspaces.is_empty());
+        assert!(
+            std::fs::read_to_string(legacy.join("settings.toml"))
+                .unwrap()
+                .contains("include =")
+        );
     }
 
     #[test]
