@@ -104,6 +104,7 @@ export class Spring {
 }
 export function loop(fn) {
   let last = performance.now();
-  const tick = (now) => { fn(Math.min(.05, Math.max(0, now - last) / 1000), now); last = now; requestAnimationFrame(tick); };
+  // Stops when fn returns false.
+  const tick = (now) => { const more = fn(Math.min(.05, Math.max(0, now - last) / 1000), now); last = now; if (more !== false) requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }

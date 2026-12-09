@@ -3,6 +3,7 @@
 import Logo from '../components/Logo.astro';
 import ThemeButton from '../components/ThemeButton.astro';
 import ThemeScript from '../components/ThemeProvider.astro';
+import { RELEASE_PAGE } from '../landing/release.js';
 import sans from '../fonts/instrument-sans-latin-wght-normal.woff2?url';
 import '../landing/kit.css';
 import '../landing/style.css';
@@ -33,10 +34,10 @@ const url = new URL(base, Astro.site).href;
 <meta name="twitter:card" content="summary_large_image">
 <ThemeScript />
 <script is:inline>
-	// `seen` leaves out the opening: it has played before, the link goes to a section, or motion is reduced.
+	// `seen` leaves out the opening: it has played on this visit, the link goes to a section, or motion is reduced.
 	(() => {
 		let seen;
-		try { seen = localStorage.getItem('nimble-intro'); } catch {}
+		try { seen = sessionStorage.getItem('nimble-intro'); } catch {}
 		if (new URLSearchParams(location.search).has('intro')) seen = null;
 		if (seen || location.hash.length > 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('seen');
 	})();
@@ -106,7 +107,7 @@ const url = new URL(base, Astro.site).href;
         <div class="foot">
           <p>One command on macOS and Linux. It installs the latest Nimble and opens it.</p>
           <div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div>
-          <ul class="dl"><li><a href="https://github.com/kerwincarpede/nimble/releases/latest"><b>Windows</b><span>.msi for Windows 10 and 11</span></a></li><li><a href="https://github.com/kerwincarpede/nimble/releases/latest"><b>macOS</b><span>.dmg for Apple silicon</span></a></li><li><a href="https://github.com/kerwincarpede/nimble/releases/latest"><b>Linux</b><span>.deb, .rpm and AppImage</span></a></li></ul>
+          <ul class="dl"><li><a href={RELEASE_PAGE} data-file="msi"><b>Windows</b><span>.msi for Windows 10 and 11</span></a></li><li><a href={RELEASE_PAGE} data-choose="mac" aria-haspopup="dialog"><b>macOS</b><span>For Apple silicon</span></a></li><li><a href={RELEASE_PAGE} data-choose="linux" aria-haspopup="dialog"><b>Linux</b><span>.deb, .rpm and AppImage</span></a></li></ul>
           <p class="small">No account. No analytics. <a href={docs}>Read the docs</a></p>
         </div>
       </div>
@@ -118,6 +119,31 @@ const url = new URL(base, Astro.site).href;
   <div class="hud" aria-hidden="true"></div>
   <p class="cue" aria-hidden="true">Scroll to see it work</p>
 </div>
+<dialog class="choose" data-for="mac" aria-labelledby="choose-mac">
+  <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+  <h3 id="choose-mac">Install on your Mac</h3>
+  <p class="ver" data-version>The latest Nimble</p>
+  <ul>
+    <li><b>One command</b><span class="tag">Recommended</span><p>Paste it into Terminal. Nimble goes into Applications and opens, without the “could not verify” prompt.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div></li>
+    <li><b>Homebrew</b><p>Opens without the prompt too. Nimble keeps itself up to date.</p><div class="cmd"><code>brew install --cask kerwincarpede/tap/nimble</code><button type="button">Copy</button></div></li>
+    <li><b>Disk image</b><p>macOS asks you to allow it the first time. <a href={`${base}install/#or-download-an-installer`}>See how</a></p><a class="btn alt" href={RELEASE_PAGE} data-file="dmg">Download the .dmg</a></li>
+  </ul>
+  <p class="small">For Macs with Apple silicon (M1 or later).</p>
+</dialog>
+<dialog class="choose" data-for="linux" aria-labelledby="choose-linux">
+  <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
+  <h3 id="choose-linux">Install on Linux</h3>
+  <p class="ver" data-version>The latest Nimble</p>
+  <ul>
+    <li><b>One command</b><span class="tag">Recommended</span><p>Picks the right package for your system, installs it and opens Nimble.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div></li>
+    <li class="files"><b>Or download a package</b>
+      <a href={RELEASE_PAGE} data-file="deb"><b>.deb</b><span>Ubuntu, Debian, Mint</span></a>
+      <a href={RELEASE_PAGE} data-file="rpm"><b>.rpm</b><span>Fedora, openSUSE, RHEL</span></a>
+      <a href={RELEASE_PAGE} data-file="appimage"><b>AppImage</b><span>Any other Linux</span></a>
+    </li>
+  </ul>
+  <p class="small">For x86_64 computers. <a href={`${base}install/`}>How to install a download</a></p>
+</dialog>
 <section class="intro" aria-label="It tiles. It snaps. It launches. It goes hyper. It’s Nimble.">
   <div aria-hidden="true">
     <i class="slot0"></i><i class="zn"></i><i class="zn"></i><i class="zn"></i><i class="burst"></i>
