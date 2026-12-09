@@ -260,15 +260,15 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
         <Icon name="warn" /><div>{error} <button type="button" className="btn" onClick={() => void reload()}>Reload</button></div>
       </div>}
       {rules?.problem && <div className="notice bad" role="alert">
-        <Icon name="warn" /><div>{rules.problem} <button type="button" className="ws-link" onClick={onCode}>Open tiling.toml</button></div>
+        <Icon name="warn" /><div>{rules.problem} <button type="button" className="ws-link" onClick={onCode}>Open configuration</button></div>
       </div>}
       {rules && rules.problems.length > 0 && (
         <div className="notice warn" role="status">
           <Icon name="warn" />
           <div>
-            <strong>{rules.problems.length === 1 ? "A rule in tiling.toml matches nothing" : `${rules.problems.length} rules in tiling.toml match nothing`}</strong>
+            <strong>{rules.problems.length === 1 ? "An app rule matches nothing" : `${rules.problems.length} app rules match nothing`}</strong>
             <ul className="ws-links">{rules.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
-            <button type="button" className="ws-link" onClick={onCode}>Open tiling.toml</button>
+            <button type="button" className="ws-link" onClick={onCode}>Open configuration</button>
           </div>
         </div>
       )}

@@ -190,8 +190,36 @@ fn alias(schema: &mut Value, canonical: &str, legacy: &str) {
     }
 }
 
+fn configuration() -> Value {
+    let section = |name: &str| json!({ "$ref": schema_name(name) });
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Nimble configuration",
+        "type": "object",
+        "properties": {
+            "version": { "const": 2 },
+            "include": {
+                "type": "array",
+                "items": { "oneOf": [
+                    { "type": "string" },
+                    {
+                        "type": "object",
+                        "required": ["path", "into"],
+                        "properties": { "path": { "type": "string" }, "into": { "type": "string" } }
+                    }
+                ] }
+            },
+            "settings": section("settings"),
+            "tiling": section("tiling"),
+            "benches": section("benches"),
+            "leaders": { "$ref": "leaders.schema.json#/properties/leaders" }
+        }
+    })
+}
+
 pub fn schema(name: &str) -> Value {
     match name {
+        "configuration" => configuration(),
         "leaders" => leaders(),
         "benches" | "workspaces" => {
             let mut builder = Builder { defs: Map::new() };
@@ -268,8 +296,10 @@ fn point_at(folder: &Path, schemas: &Path) {
 
 pub fn write_schemas(folder: &Path, schemas: &Path) -> Result<(), ConfigError> {
     std::fs::create_dir_all(schemas).map_err(|e| ConfigError::Io(e.to_string()))?;
-    point_at(folder, schemas);
-    for (name, _) in FILES {
+    if !config::ConfigStore::new(folder).uses_includes() {
+        point_at(folder, schemas);
+    }
+    for name in FILES.iter().map(|(name, _)| *name).chain(["configuration"]) {
         let path = schemas.join(schema_name(name));
         let mut bytes = serde_json::to_vec_pretty(&schema(name))
             .map_err(|e| ConfigError::Invalid(e.to_string()))?;

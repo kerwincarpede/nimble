@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
 import { WorkspacesContext, type SaveState } from "../workspace/useWorkspaces";
 import type { LeaderConfig, LeaderStatus, PortalStatus } from "../leader/types";
-import { CONFIG_CHANGED_EVENT, type RuntimeRequest, type RuntimeResults } from "../runtime/api";
+import { CONFIG_CHANGED_EVENT, type RuntimeRequest } from "../runtime/api";
 import type { ConfigSnapshot, Permissions, Platform } from "../runtime/types";
 import type { ManagementStatus } from "../live-workspaces/api";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
@@ -15,7 +15,7 @@ import { HostContext } from "./platform";
 import Settings from "./Settings";
 import { ToastProvider } from "./toasts";
 import type { Updates } from "./useUpdates";
-import type { Theme } from "./theme";
+import { THEME_EVENT, type Theme } from "./theme";
 import type { TextSize } from "./useTextSize";
 
 const SNAPSHOT: ConfigSnapshot = { folder: "/home/me/.config/nimble", revision: "r1", document: { version: 1, namespaces: {} }, recoveredFrom: null };
@@ -35,13 +35,10 @@ interface Backend {
   openFolderInVsCode?: () => null;
   revealLogsFolder?: () => null;
   load?: () => ConfigSnapshot;
-  files?: () => RuntimeResults["files"];
-  renameBenchFile?: () => { revision: string };
   loginReason?: string;
   capabilities?: ManagementStatus["capabilities"];
 }
 
-const FILES = ["leaders", "workspaces", "tiling", "settings"].map((name) => ({ name: `${name}.toml`, path: `/home/me/.config/nimble/${name}.toml`, exists: name !== "tiling", linked: false, canRename: false }));
 
 function backend(options: Backend = {}): CommandCall[] {
   return mockCommands({
@@ -77,10 +74,6 @@ function backend(options: Backend = {}): CommandCall[] {
         case "import":
         case "importFolder":
           return options.importConfig ? options.importConfig() : null;
-        case "files":
-          return options.files?.() ?? FILES;
-        case "renameBenchFile":
-          return options.renameBenchFile?.() ?? { revision: "r2" };
         case "openFile":
           return null;
         case "openFolderInVsCode":
@@ -491,31 +484,19 @@ describe("Settings", () => {
     it("keeps the files and imports usable while a workspace save is refused, but not while one is pending", async () => {
       backend();
       settings({ section: "configuration", workspaceSave: { state: "failed", message: "workspaces.toml has a mistake." } });
-      expect(await screen.findByRole("button", { name: "Open workspaces.toml in editor" })).toBeEnabled();
+      expect(await screen.findByRole("button", { name: "Open settings.toml in editor" })).toBeEnabled();
       await waitFor(() => expect(screen.getByRole("button", { name: "Import…" })).toBeEnabled());
       cleanup();
       backend();
       settings({ section: "configuration", workspaceSave: { state: "saving" } });
-      expect(await screen.findByRole("button", { name: "Open workspaces.toml in editor" })).toBeDisabled();
+      expect(await screen.findByRole("button", { name: "Open settings.toml in editor" })).toBeDisabled();
     });
 
-    it("renames a legacy Bench file only when asked", async () => {
-      const user = userEvent.setup();
-      let renamed = false;
-      const calls = backend({
-        files: () => [{ ...FILES[1], name: renamed ? "benches.toml" : "workspaces.toml", canRename: !renamed }],
-        renameBenchFile: () => {
-          renamed = true;
-          return { revision: "r2" };
-        },
-      });
+    it("offers a single entry point for editing configuration", async () => {
+      backend();
       settings({ section: "configuration" });
-      const rename = await screen.findByRole("button", { name: "Rename to benches.toml" });
-      await waitFor(() => expect(rename).toBeEnabled());
-      expect(requests(calls, "renameBenchFile")).toEqual([]);
-      await user.click(rename);
-      expect(await screen.findByRole("button", { name: "Open benches.toml in editor" })).toBeEnabled();
-      expect(requests(calls, "renameBenchFile")).toEqual([{ kind: "renameBenchFile", basedOn: "r1" }]);
+      expect(await screen.findByRole("button", { name: "Open settings.toml in editor" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Open workspaces.toml in editor" })).not.toBeInTheDocument();
     });
 
     it("imports on the revision after a change, such as one made in an editor", async () => {
@@ -535,8 +516,8 @@ describe("Settings", () => {
       const user = userEvent.setup();
       const calls = backend({ importConfig: () => ({ ...SNAPSHOT, revision: "r2" }) });
       settings({ section: "configuration" });
-      await user.click(await screen.findByRole("button", { name: "Open leaders.toml in editor" }));
-      await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "leaders" }]));
+      await user.click(await screen.findByRole("button", { name: "Open settings.toml in editor" }));
+      await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "settings" }]));
       await user.click(screen.getByRole("button", { name: "Import folder…" }));
       expect(await screen.findByText("Configuration imported")).toBeInTheDocument();
       expect(requests(calls, "importFolder")).toEqual([{ kind: "importFolder", basedOn: "r1" }]);
@@ -547,9 +528,9 @@ describe("Settings", () => {
       const user = userEvent.setup();
       const calls = backend({ vscode: true });
       settings({ section: "configuration" });
-      await user.click(await screen.findByRole("button", { name: "Open leaders.toml in VS Code" }));
-      await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "leaders" }]));
-      expect(screen.queryByRole("button", { name: "Open leaders.toml in editor" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Open settings.toml in VS Code" }));
+      await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "settings" }]));
+      expect(screen.queryByRole("button", { name: "Open settings.toml in editor" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFolderInVsCode")).toEqual([{ kind: "openFolderInVsCode" }]));
     });
@@ -557,7 +538,7 @@ describe("Settings", () => {
     it("offers VS Code only when it is installed, and no in-app code editor", async () => {
       const calls = backend({ vscode: false });
       settings({ section: "configuration" });
-      await screen.findByRole("button", { name: "Open leaders.toml in editor" });
+      await screen.findByRole("button", { name: "Open settings.toml in editor" });
       await waitFor(() => expect(requests(calls, "vscode")).toHaveLength(1));
       expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /as code/ })).not.toBeInTheDocument();
@@ -731,6 +712,15 @@ describe("Settings › Appearance", () => {
     const saves = calls.filter((call) => call.cmd === "set_theme").length;
     await user.click(screen.getByRole("radio", { name: "Auto" }));
     expect(calls.filter((call) => call.cmd === "set_theme")).toHaveLength(saves);
+  });
+
+  it("updates the open Appearance panel when the theme changes on disk", async () => {
+    themed({ saved: "dark" });
+    settings({ section: "appearance" });
+    expect(await screen.findByRole("radio", { name: "Dark" })).toBeChecked();
+    await act(() => emit(THEME_EVENT, "light"));
+    expect(await screen.findByText("Always light.")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
   });
 
   it("goes back and says why when the theme cannot be saved", async () => {

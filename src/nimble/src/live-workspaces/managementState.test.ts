@@ -15,7 +15,7 @@ describe("the management strip", () => {
       [{ paused: true }, "Paused", "resume"],
       [{ workspaceMode: "recoveryPending" }, "Waiting for windows to come back", "recover"],
       [{ recoveryError: "Slack “Team” on Chat." }, "Some windows couldn’t come back", "recover"],
-      [{ tilingError: "Line 14 isn't valid." }, "tiling.toml has a problem", "code"],
+      [{ tilingError: "Line 14 isn't valid." }, "The configuration has a problem", "code"],
       [{}, "Managing windows", undefined],
     ];
     for (const [change, heading, primary] of cases) {

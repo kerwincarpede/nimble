@@ -3,30 +3,48 @@ title: Config files
 description: The files Nimble keeps in your config folder, and the settings you may want to edit by hand.
 ---
 
-<p class="lead">Nimble keeps its configuration in plain TOML files. Your dotfiles have room for one more.</p>
+<p class="lead">Nimble starts with one file, <code>settings.toml</code>. Keep everything there or split it into the files you choose.</p>
 
 ## Find or move your configuration
 
-Open **Settings → Configuration** to see the active folder. The default is `~/.config/nimble` (under your user home folder on Windows too). Use **Change…** to select another folder, including one you sync yourself. You can also link the default folder to your dotfiles.
+Open **Settings → Configuration → Open in editor**. The active folder defaults to `~/.config/nimble` (under your home folder on Windows too). Use **Change…** to select another folder. You can also link the folder or any configuration file to your dotfiles.
 
-| File | What's in it |
-| --- | --- |
-| `benches.toml` | Your Benches |
-| `leaders.toml` | Your leaders and their menus |
-| `tiling.toml` | Workspaces, layouts, keys and the focus highlight |
-| `settings.toml` | Settings for this computer |
+## Use more than one file
 
-If you have an older `workspaces.toml` with Benches in it, it still works. Use **Rename to benches.toml** when offered. Keep just one Bench file in the folder. Older `desk-*` commands also work. See the [command line reference](/nimble/commands/).
+Start `settings.toml` with a format version. Put each section directly in this file or in an included file:
+
+```toml
+version = 2
+include = ["parts/keys.toml", "parts/benches.toml"]
+
+[settings]
+theme = "dark"
+```
+
+A file included by name uses the same section names as `settings.toml`. For example, `parts/keys.toml` could contain:
+
+```toml
+[tiling.shortcuts.direct]
+"Alt+1" = "workspace-switch mail"
+```
+
+Use `[settings]` for app preferences, `[tiling]` for layouts and rules, `[tiling.workspaces]` for Workspaces, `[benches]` for Bench recipes, and `[leaders]` for Leader Cuts.
+
+An included file can have its own `include` list. A relative path starts from the folder of the file that declares it. If that file is linked, paths start from the linked file's folder. Absolute local paths work too. You can define different keys in the same table across several files. Give each value, including lists such as Bench profiles, one source.
+
+Use `{ path = "file.toml", into = "section" }` to put a file's contents under a section. For example, `{ path = "tiling.toml", into = "tiling" }` puts legacy top-level tiling keys under `[tiling]`.
+
+Nimble upgrades existing configurations by adding explicit includes for their current tiling, Leader Cut and Bench files. Files named `workspaces.toml` in older setups still hold Bench recipes. An existing setup keeps its Workspace IDs and the references to them.
 
 ## Edit or back up your setup
 
-Open a file from **Files** in your editor, or use **Open in VS Code** when available. Nimble reloads changed files and keeps comments and file links when saving. Save or discard unsaved app edits before editing or replacing the files.
+Nimble reloads changed files. When you edit a value in the app, Nimble writes it to the file that defines it and keeps its comments and file links.
 
-**Export…** saves the configuration as a ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory. Either import replaces the active configuration, including its commands. Importing itself runs nothing. Review commands in someone else's setup before using it.
+**Export…** saves `settings.toml` and its included files as a portable ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory. Either import replaces the active configuration, including its commands.
 
 ## Preferred displays
 
-In a `[[profiles.layouts.placements]]` entry in `benches.toml`, list displays by name, ID or both:
+In a `[[benches.profiles.layouts.placements]]` entry under `[benches]`, list displays by name, ID or both:
 
 ```toml
 preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
@@ -34,11 +52,11 @@ preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
 
 A matching ID tells monitors with the same name apart. If the list is empty or missing, `displayId` sets the preference.
 
-Nimble records each display's work area under `displayWorkAreas` in the setup's `[[profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
+Nimble records each display's work area under `displayWorkAreas` in the setup's `[[benches.profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
 
 ## Workspace layouts for a Bench
 
-In a `[[profiles]]` entry in `benches.toml`:
+In a `[[benches.profiles]]` entry under `[benches]`:
 
 ```toml
 workspaceLayouts = { Code = "tiles", Mail = "accordion", Review = "unchanged" }
@@ -48,20 +66,20 @@ An existing `workspaceLayout` still applies to Workspaces without their own entr
 
 ## Workspaces
 
-Named Workspaces are set in `[workspaces]` in `tiling.toml`:
+Named Workspaces are under `[tiling.workspaces]`:
 
 ```toml
-[[workspaces.named]]
+[[tiling.workspaces.named]]
 id = "mail"
 name = "Mail"
 layout = "accordion"
 ```
 
-Nimble adds an `id` to each Workspace that lacks one, keeping your comments. At the same time it changes Workspace keys in `tiling.toml`, Bench targets and layouts, and preferred displays in `settings.toml` to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. A Workspace without an `id` uses its name in lowercase, with hyphens for spaces. Keep IDs unique and use lowercase letters, digits and hyphens. An older Nimble ignores the IDs until it updates.
+Nimble adds an `id` to each Workspace that lacks one, keeping your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. A Workspace without an `id` uses its name in lowercase, with hyphens for spaces. Keep IDs unique and use lowercase letters, digits and hyphens. An older Nimble ignores the IDs until it updates.
 
 ## Layout commands
 
-Use these in `tiling.toml` key bindings:
+Use these in key bindings under `[tiling.shortcuts]`:
 
 - `choose-layout` opens the layout picker.
 - `toggle-layout` switches the focused group between Tiles and Accordion.
@@ -69,10 +87,10 @@ Use these in `tiling.toml` key bindings:
 
 ## Layout changes in the bar
 
-In `settings.toml`:
+Under `[settings]`:
 
 ```toml
-[bar]
+[settings.bar]
 layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 ```
 
@@ -80,4 +98,4 @@ layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 ## Known displays
 
-`knownDisplays` in `settings.toml` keeps each display's name by ID, so Nimble can name it while it's unplugged. **Forget…** on the Workspaces map removes it.
+`knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's unplugged. **Forget…** on the Workspaces map removes it.

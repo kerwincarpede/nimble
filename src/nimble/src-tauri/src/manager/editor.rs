@@ -58,7 +58,8 @@ fn brand_new(store: &ConfigStore, data: &Path) -> bool {
 }
 
 fn implied(store: &ConfigStore, data: &Path, desks: Option<&Value>) -> bool {
-    desks.is_none_or(|desks| desks.get("named").is_none())
+    !store.uses_includes()
+        && desks.is_none_or(|desks| desks.get("named").is_none())
         && !migration(data).fresh.contains(&folder_key(store))
         && !brand_new(store, data)
 }

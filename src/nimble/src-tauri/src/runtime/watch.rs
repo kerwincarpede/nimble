@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
@@ -9,7 +11,16 @@ use super::config::{self, ConfigStore, FILES};
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub struct ConfigWatch {
-    _debouncer: Debouncer<RecommendedWatcher>,
+    _debouncer: Option<Debouncer<RecommendedWatcher>>,
+    stop: Option<mpsc::Sender<Option<DebounceEventResult>>>,
+}
+
+impl Drop for ConfigWatch {
+    fn drop(&mut self) {
+        if let Some(stop) = &self.stop {
+            let _ = stop.send(None);
+        }
+    }
 }
 
 pub fn touched_files(batch: &DebouncedEventBatch, folder: &Path) -> Vec<&'static str> {
@@ -48,16 +59,19 @@ pub fn outside_change(store: &ConfigStore, name: &str) -> Option<String> {
 }
 
 pub fn start(
-    folder: PathBuf,
-    changed: impl Fn(&str, String) + Send + 'static,
+    store: ConfigStore,
+    changed: impl Fn(Option<&str>, String) + Send + 'static,
 ) -> Result<ConfigWatch, String> {
-    let store = ConfigStore::new(&folder);
+    if store.uses_includes() {
+        return start_includes(store, changed);
+    }
+    let folder = store.folder().to_path_buf();
     let watched = folder.clone();
     let mut debouncer = new_debouncer(DEBOUNCE, move |result: DebounceEventResult| {
         let Ok(batch) = result else { return };
         for name in touched_files(&batch, &watched) {
             if let Some(revision) = outside_change(&store, name) {
-                changed(name, revision);
+                changed(Some(name), revision);
             }
         }
     })
@@ -68,7 +82,92 @@ pub fn start(
         .watch(&folder, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
     Ok(ConfigWatch {
-        _debouncer: debouncer,
+        _debouncer: Some(debouncer),
+        stop: None,
+    })
+}
+
+fn watch_parents(
+    debouncer: &mut Debouncer<RecommendedWatcher>,
+    watched: &mut BTreeSet<PathBuf>,
+    paths: &BTreeSet<PathBuf>,
+) {
+    let wanted = paths
+        .iter()
+        .filter_map(|file| {
+            file.ancestors()
+                .skip(1)
+                .find(|path| path.is_dir())
+                .map(Path::to_path_buf)
+        })
+        .collect::<BTreeSet<_>>();
+    for path in wanted.difference(watched).cloned().collect::<Vec<_>>() {
+        if debouncer
+            .watcher()
+            .watch(&path, RecursiveMode::NonRecursive)
+            .is_ok()
+        {
+            watched.insert(path);
+        }
+    }
+    for path in watched.difference(&wanted).cloned().collect::<Vec<_>>() {
+        let _ = debouncer.watcher().unwatch(&path);
+        watched.remove(&path);
+    }
+}
+
+fn start_includes(
+    store: ConfigStore,
+    changed: impl Fn(Option<&str>, String) + Send + 'static,
+) -> Result<ConfigWatch, String> {
+    let (sender, receiver) = mpsc::channel();
+    let events = sender.clone();
+    let mut debouncer = new_debouncer(DEBOUNCE, move |result| {
+        let _ = events.send(Some(result));
+    })
+    .map_err(|e| e.to_string())?;
+    let (mut paths, mut last, _) = store.include_watch_state();
+    let mut parents = BTreeSet::new();
+    watch_parents(&mut debouncer, &mut parents, &paths);
+    std::thread::Builder::new()
+        .name("nimble-config-watch".into())
+        .spawn(move || {
+            while let Ok(Some(result)) = receiver.recv() {
+                let affected = match result {
+                    Ok(DebouncedEventBatch::Events(events)) => events
+                        .iter()
+                        .any(|event| paths.iter().any(|path| path.starts_with(&event.path))),
+                    _ => true,
+                };
+                if !affected {
+                    continue;
+                }
+                let (next, revision, valid) = store.include_watch_state();
+                if valid {
+                    paths = next;
+                } else {
+                    paths.extend(next);
+                }
+                watch_parents(&mut debouncer, &mut parents, &paths);
+                if last != revision {
+                    let settings_changed = config::revision_part(&last, "settings")
+                        != config::revision_part(&revision, "settings");
+                    last = revision.clone();
+                    changed(
+                        Some(if settings_changed {
+                            "settings"
+                        } else {
+                            "configuration"
+                        }),
+                        revision,
+                    );
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(ConfigWatch {
+        _debouncer: None,
+        stop: Some(sender),
     })
 }
 
@@ -170,6 +269,54 @@ mod tests {
         let outside = seen(&store);
         assert!(outside.is_some());
         assert_ne!(outside, Some(rev));
+    }
+
+    #[test]
+    fn reloads_a_nested_file_and_a_new_include_without_restarting_the_watcher() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let parts = root.path().join("custom");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::create_dir(&parts).unwrap();
+        let settings = config.join("settings.toml");
+        let theme = parts.join("theme.toml");
+        let appearance = parts.join("appearance.toml");
+        std::fs::write(&theme, "[settings]\ntheme = \"light\"\n").unwrap();
+        std::fs::write(
+            &settings,
+            "version = 2\ninclude = [\"../custom/theme.toml\"]\n",
+        )
+        .unwrap();
+        let store = ConfigStore::new(&config);
+        let (events, recorded) = mpsc::channel();
+        let _watch = start(store.clone(), move |file, _| {
+            events.send(file.map(str::to_owned)).unwrap();
+        })
+        .unwrap();
+        std::fs::write(&theme, "[settings]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(
+            recorded
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .as_deref(),
+            Some("settings")
+        );
+        assert_eq!(
+            store.peek().unwrap().namespaces["settings"]["theme"],
+            "dark"
+        );
+        std::fs::write(
+            &settings,
+            "version = 2\ninclude = [\"../custom/appearance.toml\"]\n",
+        )
+        .unwrap();
+        recorded.recv_timeout(Duration::from_secs(5)).unwrap();
+        std::fs::write(&appearance, "[settings]\ntheme = \"light\"\n").unwrap();
+        recorded.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            store.peek().unwrap().namespaces["settings"]["theme"],
+            "light"
+        );
     }
 
     #[test]

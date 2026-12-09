@@ -405,7 +405,7 @@ describe("App rules", () => {
     });
     await openRules(user);
     expect(await screen.findByText(/Nimble is using the rules from its last good copy/)).toBeInTheDocument();
-    expect(screen.getByText("A rule in tiling.toml matches nothing")).toBeInTheDocument();
+    expect(screen.getByText("An app rule matches nothing")).toBeInTheDocument();
     expect(screen.getByText("[[exclude]] rule 2: Each app rule needs an app identity.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add rule" })).toBeDisabled();
     expect(ruleButton("Rider")).toBeDisabled();

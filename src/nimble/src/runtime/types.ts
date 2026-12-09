@@ -57,14 +57,6 @@ export interface ConfigSnapshot {
   benchError?: string;
 }
 
-export interface ConfigFile {
-  name: string;
-  path: string;
-  exists: boolean;
-  linked: boolean;
-  canRename: boolean;
-}
-
 export type RunOutcome =
   | { status: "handedOff" }
   | { status: "exited"; code: number | null; stdout: string; stderr: string; truncated: boolean }

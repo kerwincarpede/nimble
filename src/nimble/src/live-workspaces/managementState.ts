@@ -31,7 +31,7 @@ export function stripState(status: ManagementStatus, empty: boolean): StripState
   }
   const settings = status.tilingError ?? status.workspaceError;
   if (settings && status.enabled) {
-    return { shape: "attention", heading: "tiling.toml has a problem", reason: `${settings} Using the last settings that worked.`, primary: "code" };
+    return { shape: "attention", heading: "The configuration has a problem", reason: `${settings} Using the last settings that worked.`, primary: "code" };
   }
   if (status.ownership === "workspaceRecipe") {
     return { shape: "working", heading: "A Bench is placing windows", reason: "Tiling waits until it finishes." };

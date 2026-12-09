@@ -641,7 +641,7 @@ describe("Layout", () => {
     await user.click(entry);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
-    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Values saved in tiling\.toml are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for your Mac\./)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Default Layout" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Spacing" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
@@ -670,7 +670,7 @@ describe("Layout", () => {
     expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
-    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation work on macOS\. Values saved in tiling\.toml are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation work on macOS\. Layout settings are kept for your Mac\./)).toBeVisible();
     expect(screen.getByText("In Accordion, click a window’s exposed edge to bring it forward.")).toBeVisible();
     expect(screen.queryByText(/On macOS, drag a tiled window/)).toBeNull();
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();

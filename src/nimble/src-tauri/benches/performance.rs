@@ -61,6 +61,16 @@ fn config_load(criterion: &mut Criterion) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
     fs::write(
+        store.file("settings"),
+        r#"version = 2
+include = [
+    { path = "tiling.toml", into = "tiling" },
+    { path = "benches.toml", into = "benches" },
+]
+"#,
+    )
+    .expect("write configuration entry point");
+    fs::write(
         store.file("tiling"),
         r#"
 version = 1

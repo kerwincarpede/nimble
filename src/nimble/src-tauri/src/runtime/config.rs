@@ -11,6 +11,8 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use super::action::fnv1a;
 
+mod includes;
+
 pub const CONFIG_VERSION: u32 = 1;
 
 pub const FILES: &[(&str, &[&str])] = &[
@@ -1081,6 +1083,9 @@ impl ConfigStore {
     }
 
     pub fn current_revision(&self) -> Result<String, ConfigError> {
+        if self.uses_includes() {
+            return Ok(self.include_revision());
+        }
         let mut combined = String::new();
         for (name, _) in FILES {
             combined = with_revision_part(&combined, name, &self.file_revision(name)?);
@@ -1119,6 +1124,9 @@ impl ConfigStore {
     pub fn load(&self) -> Result<ConfigSnapshot, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return self.include_snapshot(true);
+        }
         let revision = self.current_revision()?;
         let mut document = ConfigDocument::default();
         let mut recovered = Vec::new();
@@ -1142,6 +1150,9 @@ impl ConfigStore {
     pub(crate) fn problem_with(&self, namespaces: &[&str]) -> Result<Option<String>, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return Ok(self.include_snapshot(false)?.recovered_from);
+        }
         let mut files = Vec::new();
         let mut problems = Vec::new();
         for namespace in namespaces {
@@ -1161,6 +1172,12 @@ impl ConfigStore {
     pub fn peek(&self) -> Result<ConfigDocument, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return Ok(ConfigDocument {
+                namespaces: self.included().1?,
+                ..ConfigDocument::default()
+            });
+        }
         let mut document = ConfigDocument::default();
         for (name, _) in Self::active_files(self.benches_if_unambiguous()?) {
             if let Some(bytes) = self.read(name)? {
@@ -1173,6 +1190,9 @@ impl ConfigStore {
     pub fn peek_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return Ok(self.included().1?.remove(namespace));
+        }
         let file = self.namespace_file(namespace)?;
         Ok(match self.read(file)? {
             None => None,
@@ -1183,6 +1203,13 @@ impl ConfigStore {
     pub fn read_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return Ok(self
+                .include_snapshot(true)?
+                .document
+                .namespaces
+                .remove(namespace));
+        }
         let file = self.namespace_file(namespace)?;
         Ok(self.load_file(file, false)?.0.remove(namespace))
     }
@@ -1195,6 +1222,22 @@ impl ConfigStore {
         check_namespace(namespace)?;
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return self.include_edit(
+                None,
+                &[],
+                self.local.as_deref(),
+                |namespaces| {
+                    let mut value = namespaces.remove(namespace);
+                    change(&mut value);
+                    if let Some(value) = value {
+                        namespaces.insert(namespace.to_owned(), value);
+                    }
+                    Ok(())
+                },
+                || Ok(None),
+            );
+        }
         let file = self.namespace_file(namespace)?;
         let mut namespaces = self.writable(file)?;
         let mut value = namespaces.remove(namespace);
@@ -1248,6 +1291,18 @@ impl ConfigStore {
         }
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return self.include_edit(
+                Some(based_on),
+                &[],
+                self.local.as_deref(),
+                |namespaces| {
+                    *namespaces = document.namespaces.clone();
+                    Ok(())
+                },
+                || Ok(None),
+            );
+        }
         let on_disk = self.current_revision()?;
         for (name, _) in FILES {
             if revision_part(&on_disk, name) != revision_part(based_on, name) {
@@ -1315,6 +1370,31 @@ impl ConfigStore {
         check_namespace(name)?;
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            let file = file_of(name).ok_or_else(|| ConfigError::UnknownNamespace(name.into()))?;
+            let related = [file]
+                .into_iter()
+                .chain(extra.iter().copied())
+                .collect::<Vec<_>>();
+            return self.include_edit(
+                Some(based_on),
+                &related,
+                self.local.as_deref(),
+                |namespaces| {
+                    let old = namespaces.remove(name);
+                    let shortcuts = (name == "tiling")
+                        .then(|| old.as_ref().and_then(|old| old.get("shortcuts")).cloned())
+                        .flatten();
+                    let value = update(old)?;
+                    if name == "tiling" && shortcuts.as_ref() != value.get("shortcuts") {
+                        validate_shortcut_edit(&value, shortcuts.as_ref())?;
+                    }
+                    namespaces.insert(name.into(), value);
+                    Ok(())
+                },
+                || Ok(None),
+            );
+        }
         let file = self.namespace_file(name)?;
         let related = if bench_file(file) {
             &[BENCHES, LEGACY_BENCHES][..]
@@ -1364,6 +1444,9 @@ impl ConfigStore {
     pub fn export(&self, path: &Path) -> Result<(), ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            return self.export_includes(path);
+        }
         let mut buffer = std::io::Cursor::new(Vec::new());
         {
             let mut archive = zip::ZipWriter::new(&mut buffer);
@@ -1383,6 +1466,9 @@ impl ConfigStore {
     }
 
     pub fn import(&self, path: &Path, based_on: &str) -> Result<String, ConfigError> {
+        if let Some(revision) = self.bundled_import(path, based_on)? {
+            return Ok(revision);
+        }
         let file = fs::File::open(path).map_err(io)?;
         let mut archive = zip::ZipArchive::new(file)
             .map_err(|e| ConfigError::Invalid(format!("The file is not a zip: {e}")))?;
@@ -1399,6 +1485,9 @@ impl ConfigStore {
     }
 
     pub fn import_folder(&self, folder: &Path, based_on: &str) -> Result<String, ConfigError> {
+        if let Some(revision) = self.import_included_folder(folder, based_on)? {
+            return Ok(revision);
+        }
         let files = ConfigStore::new(folder).files()?;
         self.replace_files(&files, based_on)
     }
@@ -1418,6 +1507,9 @@ impl ConfigStore {
         }
         for (name, bytes) in files {
             parse(name, bytes)?;
+        }
+        if self.uses_includes() {
+            return self.replace_with_legacy_bundle(files, based_on);
         }
         let _guard = write_guard();
         self.check_workspace_edit()?;
@@ -1550,42 +1642,6 @@ impl ConfigStore {
         fs::symlink_metadata(self.file(name)).is_ok_and(|m| m.file_type().is_symlink())
     }
 
-    pub fn rename_bench_file(&self, based_on: &str) -> Result<(), ConfigError> {
-        let _guard = write_guard();
-        self.check_workspace_edit()?;
-        let on_disk = self.current_revision()?;
-        if revision_part(&on_disk, LEGACY_BENCHES) != revision_part(based_on, LEGACY_BENCHES)
-            || revision_part(&on_disk, BENCHES) != revision_part(based_on, BENCHES)
-        {
-            return Err(ConfigError::Conflict { on_disk });
-        }
-        if self.bench_file()? != LEGACY_BENCHES {
-            return Err(ConfigError::Invalid(
-                "There is no workspaces.toml to rename.".into(),
-            ));
-        }
-        if self.is_link(LEGACY_BENCHES) {
-            return Err(ConfigError::Invalid(
-                "Rename a linked workspaces.toml in your dotfiles and update its link.".into(),
-            ));
-        }
-        let bytes = self
-            .read(LEGACY_BENCHES)?
-            .ok_or(ConfigError::Conflict { on_disk })?;
-        parse(LEGACY_BENCHES, &bytes)?;
-        let old = self.file(LEGACY_BENCHES);
-        let new = self.file(BENCHES);
-        fs::hard_link(&old, &new).map_err(io)?;
-        if let Err(error) = fs::remove_file(&old) {
-            let _ = fs::remove_file(&new);
-            return Err(io(error));
-        }
-        let _ = write_atomic(&self.last_good(BENCHES), &bytes);
-        note_seen(&old, "none");
-        note_seen(&new, &revision(Some(&bytes)));
-        Ok(())
-    }
-
     pub fn relocate(&self, to: &Path) -> Result<ConfigStore, ConfigError> {
         let target = ConfigStore {
             folder: to.to_path_buf(),
@@ -1593,6 +1649,14 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() || target.uses_includes() {
+            if self.uses_includes() {
+                self.relocate_included(&target)?;
+            }
+            drop(_guard);
+            target.load()?;
+            return Ok(target);
+        }
         let from = Self::active_files(Some(self.bench_file()?));
         let target_benches = target.bench_file()?;
         for (name, _) in from {
@@ -1612,6 +1676,8 @@ impl ConfigStore {
 #[derive(Serialize, Deserialize)]
 struct WorkspaceWrite {
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<PathBuf>,
     before: Option<Vec<u8>>,
     after: Vec<u8>,
 }
@@ -1679,11 +1745,15 @@ fn write_fault() -> bool {
     })
 }
 
-fn edit_file_label(name: &str) -> String {
-    if name == RECOVERY_JOURNAL {
-        "The parked-window record".into()
-    } else {
-        file_name(name)
+impl WorkspaceWrite {
+    fn label(&self) -> String {
+        if let Some(path) = &self.path {
+            path.display().to_string()
+        } else if self.name == RECOVERY_JOURNAL {
+            "The parked-window record".into()
+        } else {
+            file_name(&self.name)
+        }
     }
 }
 
@@ -1720,7 +1790,11 @@ impl ConfigStore {
         Ok(notice)
     }
 
-    fn workspace_path(&self, name: &str, data: &Path) -> Result<PathBuf, ConfigError> {
+    fn workspace_path(&self, write: &WorkspaceWrite, data: &Path) -> Result<PathBuf, ConfigError> {
+        if let Some(path) = &write.path {
+            return Ok(path.clone());
+        }
+        let name = &write.name;
         if name == RECOVERY_JOURNAL {
             return Ok(data.join(RECOVERY_JOURNAL));
         }
@@ -1730,7 +1804,7 @@ impl ConfigStore {
 
     fn found(&self, write: &WorkspaceWrite, data: &Path) -> Holds {
         match self
-            .workspace_path(&write.name, data)
+            .workspace_path(write, data)
             .and_then(|path| read_optional(&path))
         {
             Ok(current) if current == write.before => Holds::Before,
@@ -1746,7 +1820,7 @@ impl ConfigStore {
         mut after_write: impl FnMut() -> Result<(), ConfigError>,
     ) -> Result<(), ConfigError> {
         for write in writes {
-            let path = self.workspace_path(&write.name, data)?;
+            let path = self.workspace_path(write, data)?;
             let current = read_optional(&path)?;
             if current.as_deref() == Some(write.after.as_slice()) {
                 continue;
@@ -1760,7 +1834,10 @@ impl ConfigStore {
             write_durable(&path, &write.after)?;
             after_write()?;
         }
-        for write in writes.iter().filter(|write| write.name != RECOVERY_JOURNAL) {
+        for write in writes
+            .iter()
+            .filter(|write| write.path.is_none() && write.name != RECOVERY_JOURNAL)
+        {
             let _ = write_atomic(&self.last_good(&write.name), &write.after);
         }
         Ok(())
@@ -1776,12 +1853,12 @@ impl ConfigStore {
             if self.found(write, data) != Holds::After {
                 continue;
             }
-            let path = self.workspace_path(&write.name, data)?;
+            let path = self.workspace_path(write, data)?;
             let result = match &write.before {
                 Some(before) => {
                     note_seen(&path, &revision(Some(before)));
                     write_durable(&path, before).map(|()| {
-                        if write.name != RECOVERY_JOURNAL {
+                        if write.path.is_none() && write.name != RECOVERY_JOURNAL {
                             let _ = write_atomic(&self.last_good(&write.name), before);
                         }
                     })
@@ -1803,10 +1880,10 @@ impl ConfigStore {
             let refused = || {
                 ConfigError::Io(format!(
                     "{} can't be written. Check that it and its folder aren't read-only.",
-                    edit_file_label(&write.name)
+                    write.label()
                 ))
             };
-            let target = resolve_link(&self.workspace_path(&write.name, data)?)?;
+            let target = resolve_link(&self.workspace_path(write, data)?)?;
             #[cfg(windows)]
             if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
                 return Err(refused());
@@ -1843,6 +1920,13 @@ impl ConfigStore {
     ) -> Result<String, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.uses_includes() {
+            let files = related
+                .iter()
+                .filter_map(|namespace| file_of(namespace))
+                .collect::<Vec<_>>();
+            return self.include_edit(Some(based_on), &files, Some(data), edit, prepare);
+        }
         let on_disk = self.current_revision()?;
         let files: Vec<_> = related
             .iter()
@@ -1892,6 +1976,7 @@ impl ConfigStore {
             let text = render(name, &self.schema(name), existing.as_deref(), &after)?;
             writes.push(WorkspaceWrite {
                 name: name.into(),
+                path: None,
                 before: old,
                 after: text.into_bytes(),
             });
@@ -1901,6 +1986,7 @@ impl ConfigStore {
         if let Some(after) = prepare()? {
             writes.push(WorkspaceWrite {
                 name: RECOVERY_JOURNAL.into(),
+                path: None,
                 before: read_optional(&journal)?,
                 after,
             });
@@ -1909,7 +1995,7 @@ impl ConfigStore {
             return Ok(on_disk);
         }
         for write in &writes {
-            let current = read_optional(&self.workspace_path(&write.name, data)?)?;
+            let current = read_optional(&self.workspace_path(write, data)?)?;
             if current != write.before {
                 return Err(ConfigError::Conflict {
                     on_disk: revision(current.as_deref()),
@@ -1977,7 +2063,7 @@ fn settle_workspace_edit(local: &Path, replay: Replay) -> Result<Option<String>,
         .iter()
         .zip(&found)
         .filter(|(write, found)| **found == Holds::Outside && write.name != RECOVERY_JOURNAL)
-        .map(|(write, _)| file_name(&write.name))
+        .map(|(write, _)| write.label())
         .collect();
     let notice = if found.iter().all(|found| *found == Holds::Before) {
         None
@@ -2284,11 +2370,16 @@ mod tests {
                 r#"[1,{"entries":[{"desk":"Review","identity":{"pid":123,"number":5},"parked":{"x":999,"y":900}}],"pending":[]}]"#,
             ),
         ] {
-            let path = store.workspace_path(name, local).unwrap();
+            let path = if name == RECOVERY_JOURNAL {
+                local.join(name)
+            } else {
+                store.file(name)
+            };
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, before).unwrap();
             writes.push(WorkspaceWrite {
                 name: name.into(),
+                path: None,
                 before: Some(before.as_bytes().to_vec()),
                 after: after.as_bytes().to_vec(),
             });
@@ -2593,7 +2684,7 @@ mod tests {
     fn v1_folder_and_zip_import_and_export_with_their_original_names_and_bytes() {
         let fixture = legacy_fixture();
         let (dir, store) = store();
-        let mut rev = store.import_folder(&fixture.join("v1"), "none").unwrap();
+        let rev = store.import_folder(&fixture.join("v1"), "none").unwrap();
         let via_folder = store.load().unwrap().document;
         assert_eq!(
             via_folder.namespaces["workspace"]["profiles"][0]["id"],
@@ -2605,7 +2696,7 @@ mod tests {
             "bench-code"
         );
 
-        rev = store.import(&fixture.join("v1.zip"), &rev).unwrap();
+        store.import(&fixture.join("v1.zip"), &rev).unwrap();
         assert_eq!(store.load().unwrap().document, via_folder);
         let output = dir.path().join("export.zip");
         store.export(&output).unwrap();
@@ -2618,20 +2709,6 @@ mod tests {
             assert_eq!(bytes, fs::read(fixture.join("v1").join(name)).unwrap());
         }
         assert!(!store.file(BENCHES).exists());
-
-        store.rename_bench_file(&rev).unwrap();
-        assert!(!store.file(LEGACY_BENCHES).exists());
-        assert_eq!(
-            fs::read(store.file(BENCHES)).unwrap(),
-            fs::read(fixture.join("v1/workspaces.toml")).unwrap()
-        );
-        assert_eq!(store.load().unwrap().document, via_folder);
-        assert!(matches!(
-            store.save_namespace("workspace", json!({}), &rev),
-            Err(ConfigError::Conflict { .. })
-        ));
-        fs::rename(store.file(BENCHES), store.file(LEGACY_BENCHES)).unwrap();
-        assert_eq!(store.load().unwrap().document, via_folder);
 
         let (canonical_dir, canonical) = self::store();
         fs::write(canonical.file(BENCHES), "version = 1\nprofiles = []").unwrap();
@@ -3112,7 +3189,7 @@ vertical = 12 # rows
 
     #[cfg(unix)]
     #[test]
-    fn a_linked_legacy_bench_file_keeps_its_link_and_refuses_rename_and_opposite_import() {
+    fn a_linked_legacy_bench_file_keeps_its_link_and_refuses_opposite_import() {
         let (_dir, store) = store();
         let (source, fresh) = self::store();
         let original = source.path().join("linked-recipes.toml");
@@ -3131,7 +3208,6 @@ vertical = 12 # rows
                 .unwrap()
                 .contains("landingDesk = \"Code\" # Keep")
         );
-        assert!(store.rename_bench_file(&rev).is_err());
         fs::write(fresh.file(BENCHES), "version = 1").unwrap();
         assert!(store.import_folder(source.path(), &rev).is_err());
         assert!(!store.file(BENCHES).exists());

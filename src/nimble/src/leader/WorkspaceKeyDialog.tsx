@@ -84,7 +84,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
             <p className="hyper-help">Goes back to Option, with a number for each Workspace.</p>
           </div>
         </div>
-        <div className="chip-note"><Icon name="info" /><span>Window keys, such as Focus left, and command keys from tiling.toml keep their own shortcuts and keep working.</span></div>
+        <div className="chip-note"><Icon name="info" /><span>Window keys, such as Focus left, and command keys from your configuration keep their own shortcuts and keep working.</span></div>
         {problem && <div className="chip-note warn" role="alert"><Icon name="warn" /><span>{problem}</span></div>}
       </div>
     </Dialog>
