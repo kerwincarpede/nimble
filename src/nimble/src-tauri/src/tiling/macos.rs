@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::c_void,
     ptr,
     time::{Duration, Instant},
@@ -103,6 +103,23 @@ fn symbol<T>(name: &std::ffi::CStr) -> Option<T> {
     (!found.is_null()).then(|| unsafe { std::mem::transmute_copy(&found) })
 }
 
+struct Symbols {
+    for_pid: Option<GetProcessForPid>,
+    get_window: Option<AxGetWindow>,
+    set_front: Option<SetFrontProcess>,
+    post: Option<PostEventRecord>,
+}
+
+fn symbols() -> &'static Symbols {
+    static SYMBOLS: std::sync::OnceLock<Symbols> = std::sync::OnceLock::new();
+    SYMBOLS.get_or_init(|| Symbols {
+        for_pid: symbol::<GetProcessForPid>(c"GetProcessForPID"),
+        get_window: symbol::<AxGetWindow>(c"_AXUIElementGetWindow"),
+        set_front: symbol::<SetFrontProcess>(c"_SLPSSetFrontProcessWithOptions"),
+        post: symbol::<PostEventRecord>(c"SLPSPostEventRecordTo"),
+    })
+}
+
 fn window_number(element: &CFType) -> Option<u32> {
     read_window_number(element, None).ok().flatten()
 }
@@ -111,7 +128,7 @@ fn read_window_number(
     element: &CFType,
     expected: Option<u32>,
 ) -> Result<Option<u32>, IdentityError> {
-    let Some(get_window) = symbol::<AxGetWindow>(c"_AXUIElementGetWindow") else {
+    let Some(get_window) = symbols().get_window else {
         return Err(IdentityError::Read(
             "The Accessibility window number API is unavailable.".into(),
         ));
@@ -218,11 +235,12 @@ pub(crate) fn unhide_app(bundle_id: &str) {
 }
 
 fn front_window(pid: i32, element: &CFType) -> bool {
+    let symbols = symbols();
     let (Some(for_pid), Some(get_window), Some(set_front), Some(post)) = (
-        symbol::<GetProcessForPid>(c"GetProcessForPID"),
-        symbol::<AxGetWindow>(c"_AXUIElementGetWindow"),
-        symbol::<SetFrontProcess>(c"_SLPSSetFrontProcessWithOptions"),
-        symbol::<PostEventRecord>(c"SLPSPostEventRecordTo"),
+        symbols.for_pid,
+        symbols.get_window,
+        symbols.set_front,
+        symbols.post,
     ) else {
         return false;
     };
@@ -267,18 +285,37 @@ struct Known {
     element: CFType,
     id: WindowId,
     number: Option<u32>,
+    settable: bool,
 }
 
 pub(super) struct AxDesktop {
     app: tauri::AppHandle,
-    known: Vec<Known>,
+    known: BTreeMap<WindowId, Known>,
     overlay: String,
     next: WindowId,
     last: HashMap<i32, Vec<Observed>>,
+    scanned: HashMap<i32, Scan>,
     stale: std::collections::BTreeSet<WindowId>,
     complete_snapshot: bool,
     patient_until: Option<Instant>,
     glide: std::sync::Arc<std::sync::Mutex<Glide>>,
+}
+
+const RESCAN: Duration = Duration::from_secs(3);
+
+type ServerWindow = (u32, i64, bool, Option<Rect>);
+
+type Placement = (WindowId, CFType, bool, Rect);
+
+struct Scan {
+    windows: Vec<ServerWindow>,
+    at: Instant,
+}
+
+fn unchanged(scan: Option<&Scan>, windows: &[ServerWindow], now: Instant) -> bool {
+    scan.is_some_and(|scan| {
+        scan.windows == windows && now.saturating_duration_since(scan.at) < RESCAN
+    })
 }
 
 const SLOW_WRITE: Duration = Duration::from_millis(40);
@@ -415,6 +452,26 @@ fn write_frame(element: &CFType, frame: Rect) {
     }
 }
 
+fn backoff(pause: Duration, longest: Duration) -> Duration {
+    (pause * 2).min(longest)
+}
+
+fn poll_until(within: Duration, longest: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + within;
+    let mut pause = Duration::from_millis(1);
+    loop {
+        if done() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        std::thread::sleep(pause.min(deadline - now));
+        pause = backoff(pause, longest);
+    }
+}
+
 fn reduce_motion() -> bool {
     autoreleasepool(|_| NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion())
 }
@@ -449,7 +506,7 @@ fn attribute(element: &CFType, name: &str) -> Result<Option<CFType>, i32> {
     }
 }
 
-fn focused_window_app(known: &[Known]) -> Option<FocusedWindowApp> {
+fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindowApp> {
     let system = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
     set_timeout(&system).ok()?;
     let element = attribute(&system, "AXFocusedApplication").ok()??;
@@ -480,7 +537,7 @@ fn focused_window_app(known: &[Known]) -> Option<FocusedWindowApp> {
         }
         Some(FocusedWindowApp {
             app_ids: Vec::new(),
-            window: matching_window(known.iter().filter(|k| k.pid == pid), &window),
+            window: matching_window(known.values().filter(|k| k.pid == pid), &window),
             name: app.localizedName().map(|name| name.to_string()),
             bundle_id: app.bundleIdentifier().map(|id| id.to_string()),
         })
@@ -666,6 +723,7 @@ fn eligible_with_attributes(
     window: &CFType,
     overlay: bool,
     attributes: &CFArray<CFString>,
+    confirmed: bool,
 ) -> Result<Option<Rect>, i32> {
     let mut values: CFArrayRef = ptr::null();
     let result = unsafe {
@@ -680,7 +738,9 @@ fn eligible_with_attributes(
         let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
         let items = array.get_all_values();
         if items.len() == attributes.len() as usize {
-            return eligible_from_batch(&items, overlay, |name| settable(window, name));
+            return eligible_from_batch(&items, overlay, |name| {
+                confirmed || settable(window, name)
+            });
         }
         return eligible_sequential(window, overlay);
     }
@@ -692,7 +752,7 @@ fn eligible_with_attributes(
 
 fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
     let attributes = eligible_attributes(overlay);
-    eligible_with_attributes(window, overlay, &attributes)
+    eligible_with_attributes(window, overlay, &attributes, false)
 }
 
 struct App {
@@ -745,10 +805,11 @@ impl AxDesktop {
     pub(super) fn new(app: tauri::AppHandle) -> Self {
         Self {
             app,
-            known: Vec::new(),
+            known: BTreeMap::new(),
             overlay: String::new(),
             next: 0,
             last: HashMap::new(),
+            scanned: HashMap::new(),
             stale: Default::default(),
             complete_snapshot: false,
             patient_until: None,
@@ -759,20 +820,103 @@ impl AxDesktop {
     fn identify(&mut self, pid: i32, element: CFType) -> WindowId {
         if let Some(known) = self
             .known
-            .iter()
+            .values()
             .find(|known| known.pid == pid && known.element == element)
         {
             return known.id;
         }
         self.next += 1;
         let number = window_number(&element);
-        self.known.push(Known {
-            pid,
-            element,
-            id: self.next,
-            number,
-        });
+        self.known.insert(
+            self.next,
+            Known {
+                pid,
+                element,
+                id: self.next,
+                number,
+                settable: false,
+            },
+        );
         self.next
+    }
+
+    fn scan(&mut self, full: bool) -> Result<Vec<Observed>, String> {
+        self.complete_snapshot = false;
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err(ACCESSIBILITY.into());
+        }
+        let deadline = Instant::now() + READ_TIME;
+        let apps = running_apps(&self.overlay);
+        self.known
+            .retain(|_, known| apps.iter().any(|app| app.pid == known.pid));
+        let mut server = server_windows();
+        let mut last = HashMap::new();
+        let mut scanned = HashMap::new();
+        let mut out = Vec::new();
+        self.stale.clear();
+        let mut complete = true;
+        for app in apps.iter().filter(|app| !app.hidden) {
+            let now = Instant::now();
+            let listed = server
+                .as_mut()
+                .map(|server| server.remove(&app.pid).unwrap_or_default());
+            if !full
+                && let Some(listed) = &listed
+                && unchanged(self.scanned.get(&app.pid), listed, now)
+                && let Some(mut windows) = self.last.remove(&app.pid)
+            {
+                for window in &mut windows {
+                    window.bundle_id.clone_from(&app.bundle_id);
+                    window.app_name.clone_from(&app.name);
+                }
+                out.extend(windows.iter().cloned());
+                last.insert(app.pid, windows);
+                if let Some(scan) = self.scanned.remove(&app.pid) {
+                    scanned.insert(app.pid, scan);
+                }
+                continue;
+            }
+            let read = if now < deadline {
+                self.read_app(app, deadline)
+            } else {
+                Err(CANNOT_COMPLETE)
+            };
+            let windows = match read {
+                Ok(windows) => {
+                    if let Some(listed) = listed {
+                        scanned.insert(
+                            app.pid,
+                            Scan {
+                                windows: listed,
+                                at: now,
+                            },
+                        );
+                    }
+                    windows
+                }
+                Err(API_DISABLED) => return Err(ACCESSIBILITY.into()),
+                Err(_) => {
+                    complete = false;
+                    let cached = self.last.get(&app.pid).cloned().unwrap_or_default();
+                    self.stale.extend(cached.iter().map(|w| w.id));
+                    cached
+                }
+            };
+            out.extend(windows.iter().cloned());
+            last.insert(app.pid, windows);
+        }
+        self.last = last;
+        self.scanned = scanned;
+        self.complete_snapshot = complete;
+        Ok(out)
+    }
+
+    fn known_isolation_window(&self, identity: &Identity) -> Option<(WindowId, Rect)> {
+        let known = self
+            .known
+            .values()
+            .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
+        known_identity_frame(identity, &known.element).map(|frame| (known.id, frame))
     }
 
     fn read_app(&mut self, app: &App, deadline: Instant) -> Result<Vec<Observed>, i32> {
@@ -810,20 +954,30 @@ impl AxDesktop {
                 value
             };
             listed.push(window.clone());
-            match eligible_with_attributes(&window, app.overlay, &attributes) {
+            let confirmed = !app.overlay
+                && self
+                    .known
+                    .values()
+                    .any(|known| known.pid == app.pid && known.settable && known.element == window);
+            match eligible_with_attributes(&window, app.overlay, &attributes, confirmed) {
                 Ok(Some(frame)) => identified.push((window, frame)),
                 Ok(None) => {}
                 Err(INVALID_ELEMENT) => {}
                 Err(code) => return Err(code),
             }
         }
-        self.known.retain(|known| {
+        self.known.retain(|_, known| {
             known.pid != app.pid
                 || listed.contains(&known.element)
                 || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
         });
         for (window, frame) in identified {
             let id = self.identify(app.pid, window);
+            if !app.overlay
+                && let Some(known) = self.known.get_mut(&id)
+            {
+                known.settable = true;
+            }
             found.push(Observed {
                 app_ids: Vec::new(),
                 id,
@@ -928,11 +1082,8 @@ fn identity_window(
     })
 }
 
-fn eligible_identity_window(
-    identity: &Identity,
-    patient: bool,
-) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    let eligible_app = autoreleasepool(|_| {
+fn identity_app_eligible(identity: &Identity) -> bool {
+    autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
                 !app.isHidden()
@@ -941,8 +1092,35 @@ fn eligible_identity_window(
                         .bundleIdentifier()
                         .is_some_and(|bundle| bundle.to_string() == identity.bundle_id)
             })
-    });
-    if !eligible_app {
+    })
+}
+
+fn known_identity_frame(identity: &Identity, element: &CFType) -> Option<Rect> {
+    if !unsafe { AXIsProcessTrusted() } {
+        return None;
+    }
+    in_original_process(identity, process_start, || {
+        if !identity_app_eligible(identity) {
+            return Ok(None);
+        }
+        let read = wait_up_to(element, APP_TIMEOUT).is_ok()
+            && read_window_number(element, Some(identity.number))
+                .is_ok_and(|number| number == Some(identity.number))
+            && string(element, "AXIdentifier")
+                .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
+        Ok(read
+            .then(|| eligible(element, false).ok().flatten())
+            .flatten())
+    })
+    .ok()
+    .flatten()
+}
+
+fn eligible_identity_window(
+    identity: &Identity,
+    patient: bool,
+) -> Result<Option<(CFType, Rect)>, IdentityError> {
+    if !identity_app_eligible(identity) {
         return Err(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
@@ -1036,7 +1214,7 @@ fn display_topology() -> Result<Topology, String> {
 impl Desktop for AxDesktop {
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         self.known
-            .iter()
+            .values()
             .map(|known| (known.id, WindowHandle::new(known.element.clone())))
             .collect()
     }
@@ -1065,11 +1243,7 @@ impl Desktop for AxDesktop {
             number,
             reason: "This window has no recoverable Accessibility identity.",
         };
-        let known = self
-            .known
-            .iter()
-            .find(|known| known.id == id)
-            .ok_or_else(|| unavailable(None))?;
+        let known = self.known.get(&id).ok_or_else(|| unavailable(None))?;
         let unavailable = || unavailable(known.number);
         let started = process_start(known.pid)?.ok_or_else(unavailable)?;
         let identifier = string(&known.element, "AXIdentifier")
@@ -1111,6 +1285,9 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        if let Some(found) = self.known_isolation_window(identity) {
+            return Ok(Some(found));
+        }
         loop {
             let patient = self
                 .patient_until
@@ -1135,7 +1312,7 @@ impl Desktop for AxDesktop {
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
         let deadline = Instant::now() + PATIENT_TIME;
         loop {
-            let windows = self.windows()?;
+            let windows = self.scan(true)?;
             if self.complete_snapshot {
                 self.patient_until = Some(Instant::now() + 2 * PATIENT_TIME);
                 return Ok(windows);
@@ -1148,40 +1325,7 @@ impl Desktop for AxDesktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
-        self.complete_snapshot = false;
-        if !unsafe { AXIsProcessTrusted() } {
-            return Err(ACCESSIBILITY.into());
-        }
-        let deadline = Instant::now() + READ_TIME;
-        let apps = running_apps(&self.overlay);
-        self.known
-            .retain(|known| apps.iter().any(|app| app.pid == known.pid));
-        let mut last = HashMap::new();
-        let mut out = Vec::new();
-        self.stale.clear();
-        let mut complete = true;
-        for app in apps.iter().filter(|app| !app.hidden) {
-            let read = if Instant::now() < deadline {
-                self.read_app(app, deadline)
-            } else {
-                Err(CANNOT_COMPLETE)
-            };
-            let windows = match read {
-                Ok(windows) => windows,
-                Err(API_DISABLED) => return Err(ACCESSIBILITY.into()),
-                Err(_) => {
-                    complete = false;
-                    let cached = self.last.get(&app.pid).cloned().unwrap_or_default();
-                    self.stale.extend(cached.iter().map(|w| w.id));
-                    cached
-                }
-            };
-            out.extend(windows.iter().cloned());
-            last.insert(app.pid, windows);
-        }
-        self.last = last;
-        self.complete_snapshot = complete;
-        Ok(out)
+        self.scan(false)
     }
 
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
@@ -1203,23 +1347,23 @@ impl Desktop for AxDesktop {
     }
 
     fn known_ids(&self) -> Option<std::collections::BTreeSet<WindowId>> {
-        Some(self.known.iter().map(|w| w.id).collect())
+        Some(self.known.keys().copied().collect())
     }
 
     fn set_overlay(&mut self, overlay: &str) {
         if self.overlay != overlay {
             self.overlay = overlay.to_owned();
             self.last.clear();
+            self.scanned.clear();
+            for known in self.known.values_mut() {
+                known.settable = false;
+            }
         }
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
         use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
-        let known = self
-            .known
-            .iter()
-            .find(|k| k.id == id)
-            .ok_or("The window has closed.")?;
+        let known = self.known.get(&id).ok_or("The window has closed.")?;
         autoreleasepool(|_| {
             let app = NSRunningApplication::runningApplicationWithProcessIdentifier(known.pid)
                 .ok_or("The application has closed.")?;
@@ -1241,34 +1385,30 @@ impl Desktop for AxDesktop {
             if raised == API_DISABLED {
                 return Err(ACCESSIBILITY.into());
             }
-            let deadline = Instant::now() + Duration::from_millis(350);
-            while self.focused().ok() != Some(id) {
-                if Instant::now() >= deadline {
-                    return Err("The requested window did not receive focus.".into());
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Ok(())
+            poll_until(
+                Duration::from_millis(350),
+                Duration::from_millis(20),
+                || self.focused().ok() == Some(id),
+            )
+            .then_some(())
+            .ok_or_else(|| "The requested window did not receive focus.".into())
         })
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
-        let known = self
-            .known
-            .iter()
-            .find(|k| k.id == id)
-            .ok_or("The window has closed.")?;
+        let known = self.known.get(&id).ok_or("The window has closed.")?;
         if front_window(known.pid, &known.element) {
-            let deadline = Instant::now() + Duration::from_millis(200);
-            while Instant::now() < deadline
-                && autoreleasepool(|_| {
-                    NSWorkspace::sharedWorkspace()
-                        .frontmostApplication()
-                        .map(|app| app.processIdentifier())
-                }) != Some(known.pid)
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            poll_until(
+                Duration::from_millis(200),
+                Duration::from_millis(10),
+                || {
+                    autoreleasepool(|_| {
+                        NSWorkspace::sharedWorkspace()
+                            .frontmostApplication()
+                            .map(|app| app.processIdentifier())
+                    }) == Some(known.pid)
+                },
+            );
         }
         let result = unsafe {
             AXUIElementPerformAction(
@@ -1292,7 +1432,7 @@ impl Desktop for AxDesktop {
                 if let Some(id) = attribute(&app, name)
                     .ok()
                     .flatten()
-                    .and_then(|window| matching_window(self.known.iter(), &window))
+                    .and_then(|window| matching_window(self.known.values(), &window))
                 {
                     return Ok(id);
                 }
@@ -1306,7 +1446,7 @@ impl Desktop for AxDesktop {
         .ok_or("No focused application.")?;
         let number = front_window_number(pid).ok_or("No focused window.")?;
         self.known
-            .iter()
+            .values()
             .find(|k| k.pid == pid && k.number == Some(number))
             .map(|k| k.id)
             .ok_or_else(|| "Focus an eligible visible window first.".into())
@@ -1333,7 +1473,10 @@ impl Desktop for AxDesktop {
             .ok()
             .flatten()
             .and_then(|window| {
-                matching_window(self.known.iter().filter(|known| known.pid == app), &window)
+                matching_window(
+                    self.known.values().filter(|known| known.pid == app),
+                    &window,
+                )
             });
         Some(super::FocusOwner { app, window })
     }
@@ -1350,7 +1493,7 @@ impl Desktop for AxDesktop {
         super::watch::button_down()
     }
     fn window_number(&self, id: WindowId) -> Option<u32> {
-        self.known.iter().find(|k| k.id == id)?.number
+        self.known.get(&id)?.number
     }
     fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
         use core_graphics::window::{
@@ -1374,11 +1517,7 @@ impl Desktop for AxDesktop {
             .or_else(|| self.live_frame(id).ok())
     }
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
-        let known = self
-            .known
-            .iter()
-            .find(|k| k.id == id)
-            .ok_or("Window closed.")?;
+        let known = self.known.get(&id).ok_or("Window closed.")?;
         let visible = autoreleasepool(|_| {
             objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(known.pid)
                 .is_some_and(|app| !app.isHidden() && !app.isTerminated())
@@ -1392,11 +1531,7 @@ impl Desktop for AxDesktop {
             .ok_or("Could not confirm the window's current frame.".into())
     }
     fn close(&self, id: WindowId) -> Result<(), String> {
-        let known = self
-            .known
-            .iter()
-            .find(|k| k.id == id)
-            .ok_or("Window closed.")?;
+        let known = self.known.get(&id).ok_or("Window closed.")?;
         let button = attribute(&known.element, "AXCloseButton")
             .ok()
             .flatten()
@@ -1422,17 +1557,48 @@ impl Desktop for AxDesktop {
     }
 
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
-        let mut error = None;
+        let mut guard = self.glide.lock().ok();
+        let mut groups: Vec<(i32, Vec<Placement>)> = Vec::new();
         for m in moves {
-            let Some(known) = self.known.iter().find(|known| known.id == m.id) else {
+            let Some(known) = self.known.get(&m.id) else {
                 continue;
             };
-            let mut guard = self.glide.lock().ok();
             if let Some(glide) = guard.as_mut() {
                 glide.stop(m.id);
             }
-            if let Some(declined) = place_window(known.pid, &known.element, m.frame)? {
-                error = Some(declined);
+            let placement = (m.id, known.element.clone(), known.settable, m.frame);
+            match groups.iter_mut().find(|(pid, _)| *pid == known.pid) {
+                Some((_, placements)) => placements.push(placement),
+                None => groups.push((known.pid, vec![placement])),
+            }
+        }
+        let mut error = None;
+        for (pid, placements) in groups {
+            let enhanced = enhanced_interface(pid);
+            if let Some(app) = &enhanced {
+                set_enhanced(app, false);
+            }
+            let mut fatal = None;
+            for (id, element, confirmed, frame) in placements {
+                match place_frame(&element, frame, confirmed) {
+                    Ok(None) => {}
+                    Ok(Some(declined)) => {
+                        error = Some(declined);
+                        if let Some(known) = self.known.get_mut(&id) {
+                            known.settable = false;
+                        }
+                    }
+                    Err(reason) => {
+                        fatal = Some(reason);
+                        break;
+                    }
+                }
+            }
+            if let Some(app) = &enhanced {
+                set_enhanced(app, true);
+            }
+            if let Some(reason) = fatal {
+                return Err(reason);
             }
         }
         error.map_or(Ok(()), Err)
@@ -1450,7 +1616,7 @@ impl Desktop for AxDesktop {
         let now = Instant::now();
         let mut instant = Vec::new();
         for m in moves {
-            let Some(known) = self.known.iter().find(|known| known.id == m.id) else {
+            let Some(known) = self.known.get(&m.id) else {
                 continue;
             };
             let Ok(Some(live)) = eligible(&known.element, false) else {
@@ -1471,34 +1637,48 @@ impl Desktop for AxDesktop {
     }
 }
 
+fn enhanced_interface(pid: i32) -> Option<CFType> {
+    let app = unsafe { AXUIElementCreateApplication(pid) };
+    if app.is_null() {
+        return None;
+    }
+    let app = unsafe { CFType::wrap_under_create_rule(app) };
+    unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), APP_TIMEOUT) };
+    flag(&app, "AXEnhancedUserInterface")
+        .unwrap_or(false)
+        .then_some(app)
+}
+
+fn set_enhanced(app: &CFType, on: bool) {
+    unsafe {
+        AXUIElementSetAttributeValue(
+            app.as_CFTypeRef(),
+            CFString::new("AXEnhancedUserInterface").as_concrete_TypeRef(),
+            CFBoolean::from(on).as_CFTypeRef(),
+        );
+    }
+}
+
 fn place_window(pid: i32, element: &CFType, frame: Rect) -> Result<Option<String>, String> {
-    let mut error = None;
+    let enhanced = enhanced_interface(pid);
+    if let Some(app) = &enhanced {
+        set_enhanced(app, false);
+    }
+    let placed = place_frame(element, frame, false);
+    if let Some(app) = &enhanced {
+        set_enhanced(app, true);
+    }
+    placed
+}
+
+fn same_size(now: CGSize, size: &CGSize) -> bool {
+    (now.width - size.width).abs() < 1.0 && (now.height - size.height).abs() < 1.0
+}
+
+fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<String>, String> {
     let position = CGPoint::new(f64::from(frame.x), f64::from(frame.y));
     let size = CGSize::new(f64::from(frame.width), f64::from(frame.height));
-    let app = unsafe {
-        let app = AXUIElementCreateApplication(pid);
-        (!app.is_null()).then(|| {
-            let app = CFType::wrap_under_create_rule(app);
-            AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), APP_TIMEOUT);
-            app
-        })
-    };
-    let enhanced = app
-        .as_ref()
-        .filter(|app| flag(app, "AXEnhancedUserInterface").unwrap_or(false));
-    let enhance = |on: bool| {
-        if let Some(app) = enhanced {
-            unsafe {
-                AXUIElementSetAttributeValue(
-                    app.as_CFTypeRef(),
-                    CFString::new("AXEnhancedUserInterface").as_concrete_TypeRef(),
-                    CFBoolean::from(on).as_CFTypeRef(),
-                );
-            }
-        }
-    };
-    enhance(false);
-    let resizable = settable(element, "AXSize");
+    let resizable = confirmed || settable(element, "AXSize");
     let resize = |size: &CGSize| {
         if resizable {
             set_geometry(element, "AXSize", SIZE, size)
@@ -1506,19 +1686,32 @@ fn place_window(pid: i32, element: &CFType, frame: Rect) -> Result<Option<String
             0
         }
     };
-    resize(&size);
-    let mut reposition = set_geometry(element, "AXPosition", POSITION, &position);
-    let mut resized = resize(&size);
-    if resizable
-        && let Ok(Some(now)) = geometry::<CGSize>(element, "AXSize", SIZE)
-        && now.height > size.height + 2.0
-    {
-        resize(&CGSize::new(now.width, (size.height / 2.0).round()));
-        resized = resize(&size);
+    let current = || geometry::<CGSize>(element, "AXSize", SIZE).ok().flatten();
+    let mut resized = 0;
+    let mut reposition = 0;
+    let sized = resizable && current().is_some_and(|now| same_size(now, &size));
+    if sized {
         reposition = set_geometry(element, "AXPosition", POSITION, &position);
     }
-    enhance(true);
-    for code in [resized, reposition] {
+    if !sized || !current().is_some_and(|now| same_size(now, &size)) {
+        resize(&size);
+        reposition = set_geometry(element, "AXPosition", POSITION, &position);
+        resized = resize(&size);
+        if resizable
+            && let Some(now) = current()
+            && now.height > size.height + 2.0
+        {
+            resize(&CGSize::new(now.width, (size.height / 2.0).round()));
+            resized = resize(&size);
+            reposition = set_geometry(element, "AXPosition", POSITION, &position);
+        }
+    }
+    placement_result([resized, reposition])
+}
+
+fn placement_result(codes: [i32; 2]) -> Result<Option<String>, String> {
+    let mut error = None;
+    for code in codes {
         match code {
             0 | INVALID_ELEMENT => {}
             API_DISABLED => return Err(ACCESSIBILITY.into()),
@@ -1547,6 +1740,57 @@ fn cg_window_frame(
             width: frame.size.width.round() as i32,
             height: frame.size.height.round() as i32,
         })
+}
+
+fn server_windows() -> Option<HashMap<i32, Vec<ServerWindow>>> {
+    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowLayer,
+        kCGWindowListOptionAll, kCGWindowNumber, kCGWindowOwnerPID,
+    };
+    let list = copy_window_info(kCGWindowListOptionAll, kCGNullWindowID)?;
+    let (owner, number, layer, onscreen, bounds) = unsafe {
+        (
+            CFString::wrap_under_get_rule(kCGWindowOwnerPID),
+            CFString::wrap_under_get_rule(kCGWindowNumber),
+            CFString::wrap_under_get_rule(kCGWindowLayer),
+            CFString::wrap_under_get_rule(kCGWindowIsOnscreen),
+            CFString::wrap_under_get_rule(kCGWindowBounds),
+        )
+    };
+    let mut windows: HashMap<i32, Vec<ServerWindow>> = HashMap::new();
+    for item in list.get_all_values() {
+        if item.is_null() {
+            continue;
+        }
+        let info: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+        let int = |key: &CFString| {
+            info.find(key)
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| value.to_i64())
+        };
+        let (Some(pid), Some(id)) = (
+            int(&owner).and_then(|pid| i32::try_from(pid).ok()),
+            int(&number).and_then(|id| u32::try_from(id).ok()),
+        ) else {
+            continue;
+        };
+        let shown = info
+            .find(&onscreen)
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .is_some_and(bool::from);
+        windows.entry(pid).or_default().push((
+            id,
+            int(&layer).unwrap_or_default(),
+            shown,
+            cg_window_frame(&info, &bounds),
+        ));
+    }
+    for listed in windows.values_mut() {
+        listed.sort_unstable_by_key(|window| window.0);
+    }
+    Some(windows)
 }
 
 pub(super) fn server_frame(number: u32) -> Option<Rect> {
@@ -1849,5 +2093,71 @@ mod tests {
             eligible_from_batch(&errored, false, |_| true),
             Err(API_DISABLED)
         );
+    }
+
+    #[test]
+    fn an_app_is_read_again_only_when_its_server_windows_change_or_the_read_ages() {
+        let frame = Rect {
+            x: 0,
+            y: 25,
+            width: 800,
+            height: 600,
+        };
+        let now = Instant::now();
+        let windows = vec![(7, 0, true, Some(frame)), (9, 0, false, None)];
+        let scan = Scan {
+            windows: windows.clone(),
+            at: now,
+        };
+        assert!(unchanged(Some(&scan), &windows, now));
+        assert!(!unchanged(None, &windows, now));
+        assert!(!unchanged(Some(&scan), &windows, now + RESCAN));
+        let moved = vec![
+            (7, 0, true, Some(Rect { x: 10, ..frame })),
+            (9, 0, false, None),
+        ];
+        assert!(!unchanged(Some(&scan), &moved, now));
+        let minimised = vec![(7, 0, false, Some(frame)), (9, 0, false, None)];
+        assert!(!unchanged(Some(&scan), &minimised, now));
+        assert!(!unchanged(Some(&scan), &windows[..1], now));
+    }
+
+    #[test]
+    fn placement_reports_refusals_and_stops_on_lost_permission() {
+        assert_eq!(placement_result([0, INVALID_ELEMENT]), Ok(None));
+        assert_eq!(
+            placement_result([CANNOT_COMPLETE, 0]),
+            Ok(Some(String::from(
+                "An application declined window placement (AX -25204)."
+            )))
+        );
+        assert_eq!(
+            placement_result([CANNOT_COMPLETE, API_DISABLED]),
+            Err(ACCESSIBILITY.to_owned())
+        );
+        let size = CGSize::new(800.0, 600.0);
+        assert!(same_size(CGSize::new(800.4, 599.6), &size));
+        assert!(!same_size(CGSize::new(801.0, 600.0), &size));
+    }
+
+    #[test]
+    fn polling_backs_off_from_a_millisecond_and_stops_at_its_deadline() {
+        let longest = Duration::from_millis(20);
+        let mut pause = Duration::from_millis(1);
+        let mut pauses = Vec::new();
+        for _ in 0..7 {
+            pauses.push(pause.as_millis());
+            pause = backoff(pause, longest);
+        }
+        assert_eq!(pauses, [1, 2, 4, 8, 16, 20, 20]);
+        let mut checks = 0;
+        assert!(poll_until(Duration::from_secs(1), longest, || {
+            checks += 1;
+            checks == 3
+        }));
+        assert_eq!(checks, 3);
+        let started = Instant::now();
+        assert!(!poll_until(Duration::from_millis(30), longest, || false));
+        assert!(started.elapsed() >= Duration::from_millis(30));
     }
 }
