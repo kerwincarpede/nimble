@@ -1,5 +1,6 @@
 import { $, $$, APPS, appWindow, showRun, showPanel, PANELS, leaderMenu, MENU_SIZE, tiles, accordion, Spring, loop, reduced, wait, clamp } from './kit.js';
 import { play } from './intro.js';
+import { linkFiles, RELEASE_PAGE } from './release.js';
 
 const desk = $('.desk'), bar = $('.bar'), pill = new Spring({ i: 0 }, 260, 24), ring = new Spring({ x: 0, y: 0, w: 100, h: 100, o: 0 }, 300, 30);
 const wins = {};
@@ -83,6 +84,7 @@ function go(n) {
     $$('.notch a').forEach((a, n) => (n === i ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
     $$('.copy').forEach((c, n) => { c.inert = n !== i; });
   }
+  if (i === STOPS.at(-1)[0]) void linkFiles();
   menu(false); desk.classList.remove('spot'); $('.focus').dataset.mark = 'frame';
   $$('.steps li', $$('.copy')[i]).forEach((li, n) => { li.classList.toggle('on', n === step); li.classList.toggle('done', n < step); });
   (SHOW[i] ?? (() => place(dir)))(step, token, dir);
@@ -239,7 +241,7 @@ const onScroll = () => {
   go(n);
 };
 addEventListener('scroll', onScroll, { passive: true });
-$$('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); jump(parts.findIndex((s) => `#${s.id}` === a.getAttribute('href'))); history.replaceState(null, '', a.hash); }));
+$$('a[href^="#"]:not(.logo)').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); jump(parts.findIndex((s) => `#${s.id}` === a.getAttribute('href'))); history.replaceState(null, '', a.hash); }));
 $$('.copy').forEach((c, i) => $$('.steps button', c).forEach((b, n) => (b.onclick = () => jump(i, n))));
 addEventListener('resize', () => { if (messy) scatter(); else place(); });
 
@@ -265,19 +267,41 @@ $('[data-theme-button]').onclick = () => {
   const root = document.documentElement; root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   try { localStorage.setItem('starlight-theme', root.dataset.theme); } catch { /* storage blocked */ }
 };
-$('.cmd button').onclick = async ({ target }) => {
-  const code = $('.cmd code');
-  try { await navigator.clipboard.writeText(code.textContent); target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(code); target.textContent = 'Selected'; }
-  setTimeout(() => (target.textContent = 'Copy'), 1600);
-};
+$$('.cmd button').forEach((button) => (button.onclick = async () => {
+  const code = $('code', button.parentElement);
+  try { await navigator.clipboard.writeText(code.textContent); button.textContent = 'Copied'; } catch { getSelection().selectAllChildren(code); button.textContent = 'Selected'; }
+  setTimeout(() => (button.textContent = 'Copy'), 1600);
+}));
 
-// The opening plays once per person, unless the link goes to a section; add ?intro to see it again. Its last four pieces land exactly on the home windows.
+// Downloads: Windows starts the .msi; macOS and Linux open a choice first
+$$('[data-choose]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); $(`dialog[data-for="${a.dataset.choose}"]`).showModal(); void linkFiles(); }));
+$$('dialog.choose').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+$('.dl [data-file]').addEventListener('click', async (e) => {
+  const a = e.currentTarget;
+  if (a.href.startsWith(RELEASE_PAGE)) { e.preventDefault(); await linkFiles(); location.href = a.href; }
+});
+
+// The opening plays once per visit, unless the link goes to a section. The logo, or ?intro, plays it again.
+// Its last four pieces land exactly on the home windows.
 const stage = $('.stage'), html = document.documentElement, target = parts.findIndex((s) => `#${s.id}` === location.hash);
 const show = (here, bar) => { landed = here; stage.inert = !here; desk.style.visibility = here ? 'visible' : 'hidden'; stage.classList.toggle('bare', !bar); };
+let playing = false;
+function opening() {
+  playing = true; html.classList.remove('seen'); history.scrollRestoration = 'manual';
+  token++; messy = false; menu(false); jump(0); onScroll();
+  play(homeRects, (here, bar) => {
+    show(here, bar);
+    if (!here) return;
+    playing = false; history.scrollRestoration = 'auto';
+    try { sessionStorage.setItem('nimble-intro', 'seen'); } catch { /* storage blocked */ }
+  });
+}
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);
 const skip = html.classList.contains('seen');
-if (skip) { $('.intro').remove(); show(true, true); if (target > 0) jump(target); } else { history.scrollRestoration = 'manual'; scrollTo(0, 0); }
-onScroll(); Object.values(wins).forEach((w) => w.on && w.s.jump({ ...w.s.t }));
-if (!skip) play(homeRects, (here, bar) => {
-  show(here, bar);
-  if (here) { history.scrollRestoration = 'auto'; try { localStorage.setItem('nimble-intro', 'seen'); } catch { /* storage blocked */ } }
+if (skip) { show(true, true); if (target > 0) jump(target); onScroll(); } else opening();
+Object.values(wins).forEach((w) => w.on && w.s.jump({ ...w.s.t }));
+$('.logo').addEventListener('click', (e) => {
+  e.preventDefault(); history.replaceState(null, '', location.pathname);
+  if (playing) return;
+  if (reduced) jump(0); else opening();
 });

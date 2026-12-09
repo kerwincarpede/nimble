@@ -4,6 +4,7 @@ description: Install Nimble with one command on macOS or Linux, with Homebrew, o
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LatestRelease from '../../components/LatestRelease.astro';
 
 ## macOS and Linux: one command
 
@@ -32,15 +33,17 @@ It opens without the "Apple could not verify" prompt, like the one-command insta
 
 ## Or download an installer
 
-Download the installer for your computer from the **[latest release](https://github.com/kerwincarpede/nimble/releases/latest)** (scroll down to **Assets**). On Windows, this is the way to install.
+Select the file for your computer to download it, or open the **[latest release](https://github.com/kerwincarpede/nimble/releases/latest)** and scroll down to **Assets**. On Windows, this is the way to install.
 
 | Computer | Download | Notes |
 | --- | --- | --- |
-| **Windows** 10 or 11 | `Nimble_<version>_x64_en-US.msi` | For x64 PCs. |
-| **Mac** with Apple silicon | `Nimble_<version>_aarch64.dmg` | M1 or later. Intel Macs are not supported. |
-| **Ubuntu**, Debian | `Nimble_<version>_amd64.deb` | Also Mint and Pop!_OS. |
-| **Fedora**, openSUSE | `Nimble-<version>-1.x86_64.rpm` | Also RHEL. |
-| **Other Linux** | `Nimble_<version>_amd64.AppImage` | Runs without installing. |
+| **Windows** 10 or 11 | <a data-file="msi" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_x64_en-US.msi</code></a> | For x64 PCs. |
+| **Mac** with Apple silicon | <a data-file="dmg" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_aarch64.dmg</code></a> | M1 or later. Intel Macs are not supported. |
+| **Ubuntu**, Debian | <a data-file="deb" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_amd64.deb</code></a> | Also Mint and Pop!_OS. |
+| **Fedora**, openSUSE | <a data-file="rpm" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble-&lt;version&gt;-1.x86_64.rpm</code></a> | Also RHEL. |
+| **Other Linux** | <a data-file="appimage" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_amd64.AppImage</code></a> | Runs without installing. |
+
+<LatestRelease />
 
 Linux downloads require an x86_64 processor. Run `uname -m` to check your architecture.
 

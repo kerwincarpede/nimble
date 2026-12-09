@@ -94,14 +94,17 @@ function snap(S, step) {
 export function play(getHome, onState) {
   let T = 0, rate = 1, said = '', fly = null, over = false;
   const html = document.documentElement; html.classList.add('opening');
+  // Start from nothing, so it can play again
+  root.classList.remove('done'); root.inert = false; root.style.removeProperty('--ground'); delete root.dataset.say;
+  $$('[data-say]', root).forEach((el) => el.classList.remove('on')); Object.assign(word.style, { transform: '', opacity: '' });
   const hurry = (e) => { if (!over && !e.target.closest?.('.skip') && T > 300) rate = 5; };
   ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((e) => addEventListener(e, hurry, { passive: true }));
   const finish = () => { if (over) return; over = true; html.classList.remove('opening'); root.classList.add('done'); root.inert = true; ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((e) => removeEventListener(e, hurry)); onState(true, true); };
   $('.skip', root).onclick = finish;
   onState(false, false);
   loop((dt) => {
-    if (over) return;
-    T += dt * 1000 * rate; if (T >= END) return finish();
+    if (over) return false;
+    T += dt * 1000 * rate; if (T >= END) { finish(); return false; }
     const phone = innerWidth <= 820, pad = phone ? 12 : 16, S = { phone, x: pad, y: pad, w: innerWidth - pad * 2, h: $('.line', root).offsetTop - pad * (phone ? 2 : 1.4) }; S.cx = S.x + S.w / 2; S.cy = S.y + S.h / 2;
     let k = LAST; while (CUES[k][1] > T) k--;
     const [f, start, takes] = CUES[k], words = CUES.slice(0, k + 1).findLast((c) => c[3])?.[3] ?? 'icon';
