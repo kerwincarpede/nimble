@@ -114,6 +114,20 @@ impl State {
         self.recompute(now)
     }
 
+    /// Clears an account's sign-in request once the user reconnects it.
+    pub(super) fn reconnected(&mut self, account: &str, now: i64) -> Changes {
+        let Some(provider) = self.readings.get_mut(account) else {
+            return Changes::default();
+        };
+        if !provider.sign_in {
+            return Changes::default();
+        }
+        provider.sign_in = false;
+        provider.error = None;
+        provider.retry_at = None;
+        self.recompute(now)
+    }
+
     pub(super) fn restore(&mut self, saved: Readings) {
         for (id, provider) in saved {
             if provider.checked_at.is_some() && !provider.limits.is_empty() {
@@ -430,6 +444,15 @@ mod tests {
             (None, false)
         );
         assert_eq!(personal.provider, "codex");
+
+        assert!(state.reconnected("codex-work", 1015).detail);
+        let providers = state.usage(true).providers.unwrap();
+        let work = providers
+            .iter()
+            .find(|view| view.id == "codex-work")
+            .unwrap();
+        assert_eq!((work.sign_in, work.message.as_deref()), (false, None));
+        assert!(!state.reconnected("codex-work", 1016).any());
 
         settings.accounts[1].paused = true;
         state.configure(&settings, 1020);

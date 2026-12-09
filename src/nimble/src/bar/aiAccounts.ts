@@ -52,10 +52,17 @@ export function distinctName(base: string, accounts: AiAccount[]): string {
   return `${base} ${count}`;
 }
 
-export function newId(provider: AiProviderId, accounts: AiAccount[]): string {
-  if (!accounts.some(({ id }) => id === provider)) return provider;
-  let count = 2;
-  while (accounts.some(({ id }) => id === `${provider}-${count}`)) count += 1;
-  return `${provider}-${count}`;
+/**
+ * An id no account has used. Codex ids name the account's profile folder, so a
+ * new one never reuses a removed account's id and its kept sign-in.
+ */
+export function newId(provider: AiProviderId, accounts: AiAccount[], unique: () => string = randomSuffix): string {
+  if (provider !== "codex" && !accounts.some(({ id }) => id === provider)) return provider;
+  let id = `${provider}-${unique()}`;
+  while (accounts.some((account) => account.id === id)) id = `${provider}-${unique()}`;
+  return id;
 }
 
+function randomSuffix(): string {
+  return `${Date.now().toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36).padStart(4, "0")}`;
+}

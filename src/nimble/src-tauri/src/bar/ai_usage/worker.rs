@@ -42,6 +42,7 @@ enum Message {
     Visible,
     Panel,
     Refresh,
+    Reconnected(String),
     Checked(Job, Result<Reading, Error>),
 }
 
@@ -131,6 +132,11 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             }
             Ok(Message::Panel) => Trigger::Panel,
             Ok(Message::Refresh) => Trigger::Refresh,
+            Ok(Message::Reconnected(account)) => {
+                schedule.forget(&account);
+                changes.include(shared.state.lock().unwrap().reconnected(&account, unix));
+                Trigger::Panel
+            }
             Ok(Message::Checked(job, result)) => {
                 let limited = matches!(result, Err(Error::RateLimited));
                 let succeeded = result.is_ok();
@@ -299,6 +305,16 @@ pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
 pub(in crate::bar) fn catch_up_panel(app: &AppHandle, label: &str) {
     send_current(app, label);
     let _ = shared(app).messages.send(Message::Panel);
+}
+
+/// Checks an account again right after the user reconnects it, and stops
+/// asking for sign-in in the meantime.
+pub(super) fn reconnected(app: &AppHandle, account: &str) {
+    if let Some(shared) = app.try_state::<Arc<Shared>>() {
+        let _ = shared
+            .messages
+            .send(Message::Reconnected(account.to_owned()));
+    }
 }
 
 pub(super) fn refresh(app: &AppHandle) -> Result<(), String> {

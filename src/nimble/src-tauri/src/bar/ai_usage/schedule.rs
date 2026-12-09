@@ -142,6 +142,16 @@ impl Schedule {
         true
     }
 
+    /// Makes an account due now, such as after the user signs it in again.
+    /// A check already running keeps going; its result still counts.
+    pub fn forget(&mut self, id: &str) {
+        if let Some((_, entry)) = self.entries.get_mut(id) {
+            entry.checked = None;
+            entry.strikes = 0;
+            entry.resting_until = None;
+        }
+    }
+
     pub fn resting_until(&self, id: &str) -> Option<Instant> {
         self.entries.get(id)?.1.resting_until
     }
@@ -363,6 +373,24 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["codex-2"],
             "the resting account waits while the re-added one is checked"
+        );
+    }
+
+    #[test]
+    fn a_reconnected_account_is_due_at_once_even_while_hidden() {
+        let now = Instant::now();
+        let mut schedule = Schedule::default();
+        schedule.configure(&accounts(&[Codex, Claude]));
+        for job in schedule.start(Interval, true, FIVE_MINUTES, now) {
+            assert!(schedule.finish(&job, true, now));
+        }
+        schedule.forget("codex");
+        let jobs = schedule.start(Panel, false, FIVE_MINUTES, at(now, 1));
+        assert_eq!(
+            jobs.iter()
+                .map(|job| job.account.as_str())
+                .collect::<Vec<_>>(),
+            ["codex"]
         );
     }
 }

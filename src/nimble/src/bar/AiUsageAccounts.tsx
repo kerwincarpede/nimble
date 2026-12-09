@@ -127,7 +127,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
   );
 }
 
-function useAttention(): Set<string> {
+function useAttention(): [Set<string>, (id: string) => void] {
   const [ids, setIds] = useState<Set<string>>(new Set());
   useEffect(() => {
     let live = true;
@@ -136,7 +136,12 @@ function useAttention(): Set<string> {
     }, () => {});
     return () => { live = false; };
   }, []);
-  return ids;
+  const clear = (id: string) => setIds((current) => {
+    const next = new Set(current);
+    next.delete(id);
+    return next;
+  });
+  return [ids, clear];
 }
 
 export function AiUsageChoices() {
@@ -145,7 +150,7 @@ export function AiUsageChoices() {
   const [problem, setProblem] = useState<string | null>(null);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   const [removed, setRemoved] = useState<{ account: AiAccount; at: number } | null>(null);
-  const attention = useAttention();
+  const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
     setProblem(null);
     void saveSetting("aiUsage", { ...stored, ...change }).catch((error: unknown) => setProblem(String(error)));
@@ -161,9 +166,10 @@ export function AiUsageChoices() {
   };
   const undo = () => {
     if (!removed) return;
+    setRemoved(null);
+    if (accounts.some(({ id }) => id === removed.account.id)) return;
     const next = [...accounts];
     next.splice(Math.max(0, Math.min(removed.at, next.length)), 0, removed.account);
-    setRemoved(null);
     save({ accounts: next });
   };
   const addable = AI_PROVIDERS.filter(({ id }) => id === "codex" || !accounts.some((account) => account.provider === id));
@@ -231,7 +237,7 @@ export function AiUsageChoices() {
       )}
       {dialogue?.kind === "codex" && (
         <CodexSetup accounts={accounts} reconnect={dialogue.reconnect} onClose={() => setDialogue(null)}
-          onConnected={(account) => { setDialogue(null); replace(account); }} />
+          onConnected={(account) => { setDialogue(null); reconnected(account.id); replace(account); }} />
       )}
       {open && (
         <AccountDialog key={open.id} account={open} attention={attention.has(open.id)} onChange={replace}

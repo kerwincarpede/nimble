@@ -67,8 +67,45 @@ pub(super) fn profile_folder(data: &Path, account: &str) -> Result<PathBuf, Stri
         .join(usable_id(account)?))
 }
 
-fn signing_in() -> &'static Mutex<BTreeMap<String, Sender<()>>> {
-    static SIGNING_IN: OnceLock<Mutex<BTreeMap<String, Sender<()>>>> = OnceLock::new();
+/// Sign-ins waiting in the browser, by account, with a generation so a
+/// finished sign-in never forgets a newer one for the same account.
+#[derive(Default)]
+struct SigningIn {
+    waiting: BTreeMap<String, (u64, Sender<()>)>,
+    generation: u64,
+}
+
+impl SigningIn {
+    fn start(&mut self, account: &str, stop: Sender<()>) -> u64 {
+        self.generation += 1;
+        if let Some((_, previous)) = self
+            .waiting
+            .insert(account.to_owned(), (self.generation, stop))
+        {
+            let _ = previous.send(());
+        }
+        self.generation
+    }
+
+    fn finish(&mut self, account: &str, generation: u64) {
+        if self
+            .waiting
+            .get(account)
+            .is_some_and(|(current, _)| *current == generation)
+        {
+            self.waiting.remove(account);
+        }
+    }
+
+    fn cancel(&mut self, account: &str) {
+        if let Some((_, stop)) = self.waiting.remove(account) {
+            let _ = stop.send(());
+        }
+    }
+}
+
+fn signing_in() -> &'static Mutex<SigningIn> {
+    static SIGNING_IN: OnceLock<Mutex<SigningIn>> = OnceLock::new();
     SIGNING_IN.get_or_init(Mutex::default)
 }
 
@@ -116,9 +153,7 @@ pub(crate) async fn ai_usage_sign_in(
         .to_path_buf();
     let folder = profile_folder(&data, &account)?;
     let (stop, cancel) = channel();
-    if let Some(previous) = signing_in().lock().unwrap().insert(account.clone(), stop) {
-        let _ = previous.send(());
-    }
+    let generation = signing_in().lock().unwrap().start(&account, stop);
     let result = tauri::async_runtime::spawn_blocking(move || {
         sign_in_at(
             &mut Machine::current(),
@@ -130,15 +165,16 @@ pub(crate) async fn ai_usage_sign_in(
     })
     .await
     .map_err(|error| error.to_string())?;
-    signing_in().lock().unwrap().remove(&account);
+    signing_in().lock().unwrap().finish(&account, generation);
+    if result.is_ok() {
+        super::worker::reconnected(&app, &account);
+    }
     result
 }
 
 #[tauri::command]
 pub(crate) fn ai_usage_sign_in_cancel(account: String) {
-    if let Some(stop) = signing_in().lock().unwrap().remove(&account) {
-        let _ = stop.send(());
-    }
+    signing_in().lock().unwrap().cancel(&account);
 }
 
 /// Reads who an existing Codex profile folder is signed in as.
@@ -194,6 +230,27 @@ mod tests {
         for unusable in ["", "../codex", "a/b", &"x".repeat(65)] {
             assert!(profile_folder(data, unusable).is_err(), "{unusable}");
         }
+    }
+
+    #[test]
+    fn a_finished_sign_in_leaves_a_newer_one_for_the_same_account_cancellable() {
+        let mut waiting = SigningIn::default();
+        let (first_stop, first) = channel();
+        let older = waiting.start("codex-2", first_stop);
+        let (second_stop, second) = channel();
+        waiting.start("codex-2", second_stop);
+        assert_eq!(
+            first.try_recv(),
+            Ok(()),
+            "starting again cancels the older one"
+        );
+        waiting.finish("codex-2", older);
+        waiting.cancel("codex-2");
+        assert_eq!(
+            second.try_recv(),
+            Ok(()),
+            "Cancel still reaches the newer one"
+        );
     }
 
     #[test]
