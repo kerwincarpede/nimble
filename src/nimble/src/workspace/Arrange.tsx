@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { workspaceName } from "../live-workspaces/keyBindings";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
 import { useHost } from "../app/platform";
@@ -61,7 +62,7 @@ export function Canvas({ profile, layout, live, platform, excluded: excludedApps
                 const excluded = isExcludedItem(excludedApps, platform, item);
                 const style = { left: `${placement.rect.x}%`, top: `${placement.rect.y}%`, width: `${placement.rect.width}%`, height: `${placement.rect.height}%` };
                 const fallback = preview(placement).fallback;
-                const suffix = [excluded ? EXCLUDED_LABEL : placement.desk ?? "No Workspace", fallback && "Preview"].filter(Boolean).join(" · ");
+                const suffix = [excluded ? EXCLUDED_LABEL : (placement.desk ? workspaceName(placement.desk) : "No Workspace"), fallback && "Preview"].filter(Boolean).join(" · ");
                 const label = [`${item.label} window`, excluded && EXCLUDED_LABEL, fallback && `Preview on ${display.name}`].filter(Boolean).join(", ");
                 const body = (
                   <>

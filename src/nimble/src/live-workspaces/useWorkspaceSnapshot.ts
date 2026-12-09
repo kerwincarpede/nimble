@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { liveWorkspaces, type WorkspaceSnapshot } from "./api";
+import { rememberWorkspaceIds } from "./keyBindings";
 
 export function useWorkspaceSnapshot(enabled = true) {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
@@ -10,6 +11,7 @@ export function useWorkspaceSnapshot(enabled = true) {
   const generation = useRef(0);
   const accept = (next: WorkspaceSnapshot) => {
     generation.current += 1;
+    rememberWorkspaceIds(next.workspaces);
     setSnapshot(next);
     setError(null);
     setLoading(false);
@@ -19,6 +21,7 @@ export function useWorkspaceSnapshot(enabled = true) {
     try {
       const next = await liveWorkspaces({ kind: "load" });
       if (current === generation.current) {
+        rememberWorkspaceIds(next.workspaces);
         setSnapshot(next);
         setError(null);
       }

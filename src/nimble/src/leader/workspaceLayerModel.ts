@@ -1,4 +1,4 @@
-import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
+import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, workspaceRef, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer, WorkspaceModifier } from "../live-workspaces/tiling";
 import { MENU_KEY_NAMES, isReservedKey } from "./menuKeys";
 import type { MenuItem } from "./types";
@@ -83,7 +83,7 @@ function shortcutLabel(value: ShortcutValue): string {
 export function deskCommand(settings: TilingSettings, verb: DeskBinding["verb"], workspace: string, current?: ShortcutValue): string {
   const desk = typeof current === "string" ? parseDesk(current) : null;
   const prefix = desk?.prefix ?? commandPrefix(settings);
-  if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${workspace}`;
+  if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${workspaceRef(workspace)}`;
   if (verb === "back") return `${prefix}back`;
   const wraps = (desk?.verb === "next" || desk?.verb === "previous") && !desk.noWrap;
   return `${prefix}${verb}${wraps ? "" : " --no-wrap"}`;

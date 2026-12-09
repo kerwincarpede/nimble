@@ -496,6 +496,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 leader={leader}
                 siblings={itemsAt(leader.items, selected.slice(0, -1)) ?? []}
                 profiles={profiles}
+                workspaces={platform === "macos" ? workspaces.snapshot?.workspaces : undefined}
                 onChange={(next) => {
                   setItems(updateAt(leader.items, selected, next));
                   if (next.key !== selectedItem.key) setSelected([...selected.slice(0, -1), next.key]);

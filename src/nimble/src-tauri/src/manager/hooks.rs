@@ -169,11 +169,15 @@ pub(super) fn run_detached(script: String) {
 }
 
 fn variables(focus: &Focus, previous: &str) -> Vec<EnvVar> {
+    let focused_id = super::desk_config::live_id(&focus.desk);
+    let previous_id = super::desk_config::live_id(previous);
     [
         ("NIMBLE_FOCUSED_DESK", focus.desk.as_str()),
         ("NIMBLE_PREVIOUS_DESK", previous),
         ("NIMBLE_FOCUSED_WORKSPACE", focus.desk.as_str()),
         ("NIMBLE_PREVIOUS_WORKSPACE", previous),
+        ("NIMBLE_FOCUSED_WORKSPACE_ID", focused_id.as_str()),
+        ("NIMBLE_PREVIOUS_WORKSPACE_ID", previous_id.as_str()),
         ("NIMBLE_FOCUSED_APP", focus.app.as_str()),
         ("NIMBLE_FOCUSED_BUNDLE_ID", focus.bundle_id.as_str()),
     ]
@@ -474,6 +478,8 @@ mod tests {
         assert_eq!(env(&runs[1], "NIMBLE_PREVIOUS_DESK"), "1");
         assert_eq!(env(&runs[0], "NIMBLE_FOCUSED_WORKSPACE"), "2");
         assert_eq!(env(&runs[0], "NIMBLE_PREVIOUS_WORKSPACE"), "1");
+        assert_eq!(env(&runs[0], "NIMBLE_FOCUSED_WORKSPACE_ID"), "2");
+        assert_eq!(env(&runs[0], "NIMBLE_PREVIOUS_WORKSPACE_ID"), "1");
         assert_eq!(env(&runs[1], "NIMBLE_PREVIOUS_WORKSPACE"), "1");
         assert_eq!(env(&runs[1], "NIMBLE_FOCUSED_APP"), "");
     }

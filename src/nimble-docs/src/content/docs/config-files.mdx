@@ -52,9 +52,12 @@ Named Workspaces are set in `[workspaces]` in `tiling.toml`:
 
 ```toml
 [[workspaces.named]]
+id = "mail"
 name = "Mail"
 layout = "accordion"
 ```
+
+Nimble adds an `id` to each Workspace that lacks one, keeping your comments. At the same time it changes Workspace keys in `tiling.toml`, Bench targets and layouts, and preferred displays in `settings.toml` to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. A Workspace without an `id` uses its name in lowercase, with hyphens for spaces. Keep IDs unique and use lowercase letters, digits and hyphens. An older Nimble ignores the IDs until it updates.
 
 ## Layout commands
 

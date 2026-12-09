@@ -493,6 +493,55 @@ function showItem(props: Partial<ItemProps> = {}, host: Host = { platform: "linu
 }
 
 describe("ItemSettings", () => {
+  const ghostty: MenuItem = {
+    type: "action",
+    key: "t",
+    action: { id: "ghostty", label: "Ghostty", targets: { ...unavailableTargets(), macos: { type: "app", app: { kind: "bundleId", id: "com.mitchellh.ghostty" } } } },
+  };
+  const spaces = [{ id: "code", name: "Code" }, { id: "dev-tools", name: "Dev tools" }];
+  const mac: Host = { platform: "macos", wayland: false };
+
+  it("chooses the Workspace an Open app item opens on, Focused Workspace by default", async () => {
+    const user = userEvent.setup();
+    forgetInstalledApps();
+    mockCommands({ workspace_request: () => [] });
+    const { onChange } = showItem({ item: ghostty, path: ["t"], workspaces: spaces }, mac);
+    const opensOn = screen.getByRole("combobox", { name: "Opens on" });
+    expect(opensOn).toHaveValue("");
+    expect(within(opensOn).getAllByRole("option").map((option) => option.textContent)).toEqual(["Focused Workspace", "Code", "Dev tools"]);
+    await user.selectOptions(opensOn, "Dev tools");
+    expect(onChange).toHaveBeenLastCalledWith({ ...ghostty, opensOn: "dev-tools" });
+  });
+
+  it("clears Opens on back to the focused Workspace", async () => {
+    const user = userEvent.setup();
+    forgetInstalledApps();
+    mockCommands({ workspace_request: () => [] });
+    const { onChange } = showItem({ item: { ...ghostty, opensOn: "code" }, path: ["t"], workspaces: spaces }, mac);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Opens on" }), "Focused Workspace");
+    expect(onChange).toHaveBeenLastCalledWith(ghostty);
+  });
+
+  it("warns when Opens on names a Workspace that no longer exists", () => {
+    forgetInstalledApps();
+    mockCommands({ workspace_request: () => [] });
+    showItem({ item: { ...ghostty, opensOn: "gone" }, path: ["t"], workspaces: spaces }, mac);
+    const opensOn = screen.getByRole("combobox", { name: "Opens on" });
+    expect(opensOn).toHaveAttribute("aria-invalid", "true");
+    expect(opensOn).toHaveAccessibleDescription(/No Workspace has the ID “gone”. The app opens on the focused Workspace/);
+  });
+
+  it("hides Opens on outside macOS and for other kinds of item", () => {
+    forgetInstalledApps();
+    mockCommands({ workspace_request: () => [] });
+    const linux = { ...ghostty, action: { ...ghostty.action, targets: { ...unavailableTargets(), linux: { type: "app", app: { kind: "desktopId", id: "ghostty.desktop" } } } } } as MenuItem;
+    const { unmount } = showItem({ item: linux, path: ["t"], workspaces: spaces });
+    expect(screen.queryByRole("combobox", { name: "Opens on" })).toBeNull();
+    unmount();
+    showItem({ workspaces: spaces }, mac);
+    expect(screen.queryByRole("combobox", { name: "Opens on" })).toBeNull();
+  });
+
   it("uses installed names for a picker choice and a typed local ID", async () => {
     const user = userEvent.setup();
     forgetInstalledApps();

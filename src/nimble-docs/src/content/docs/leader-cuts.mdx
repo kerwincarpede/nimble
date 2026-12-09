@@ -18,6 +18,10 @@ Give the cut a label and choose what it **Does**. For a Bench, choose whether to
 
 Drag a key to move it. Right-click it to copy, cut, paste or delete it. Changes normally save as you make them. If you turn off **Save changes automatically**, save your edits to activate them.
 
+## Choose your keyboard
+
+Use the keyboard menu above the map to match the keyboard you type on. Every computer offers 60%, 65%, 75%, Tenkeyless (80%), 96% and Full size (100%) boards with this computer's modifier keys. On a Mac, the menu also lists the MacBook and Magic Keyboards. Windows and Linux add a laptop keyboard. On 60% and 65% boards the top-left key is `Esc`, which every menu keeps for closing.
+
 ## Choose how a leader opens
 
 Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**. A hold can be 100 to 1,000 milliseconds. The [Hyper key](/nimble/hyper-key/) has its own shortcuts.
@@ -40,5 +44,18 @@ On macOS, Windows and X11, an app cut can bring an open window forward. If the a
 
 - **macOS:** while Nimble manages windows, the cut switches to the window's Workspace first.
 - **Windows and X11:** the cut brings forward the window you used last, switching virtual desktop if needed. Cuts with a folder open the app too, as do cuts with arguments on Windows.
+
+### Open an app on a Workspace
+
+On macOS, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When the app is already running, the cut switches to where it is, as before.
+
+In `leaders.toml`, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
+
+```toml
+[leaders.main.keys]
+t = { app = "com.mitchellh.ghostty", opensOn = "dev-tools" }
+```
+
+If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. Windows and Linux ignore `opensOn`.
 
 Turn on **Hide apps already in front** in **Settings → Leader menu** to use the same cut to put an app away. On a Mac it hides the app if its window is visible and focused. On Windows and X11 it minimises the app's windows, and pressing it again brings them back.

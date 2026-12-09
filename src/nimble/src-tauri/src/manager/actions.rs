@@ -430,11 +430,15 @@ fn run_step(step: &ActionStep, from: &str, to: &str, executors: &ActionExecutors
     let at_ms = now_ms();
     match &step.action {
         WorkspaceAction::Command { command } => {
+            let to_id = super::desk_config::live_id(to);
+            let from_id = super::desk_config::live_id(from);
             let env = [
                 ("NIMBLE_WORKSPACE", step.workspace.as_str()),
                 ("NIMBLE_WORKSPACE_EVENT", step.trigger.field()),
                 ("NIMBLE_FOCUSED_WORKSPACE", to),
                 ("NIMBLE_PREVIOUS_WORKSPACE", from),
+                ("NIMBLE_FOCUSED_WORKSPACE_ID", to_id.as_str()),
+                ("NIMBLE_PREVIOUS_WORKSPACE_ID", from_id.as_str()),
                 ("NIMBLE_FOCUSED_DESK", to),
                 ("NIMBLE_PREVIOUS_DESK", from),
             ]
@@ -653,6 +657,7 @@ mod tests {
 
     fn named(name: &str, enter: Vec<WorkspaceAction>, leave: Vec<WorkspaceAction>) -> Named {
         Named {
+            id: String::new(),
             name: name.into(),
             display: String::new(),
             color: None,

@@ -111,6 +111,9 @@ impl WorkspaceAction {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Named {
+    /// A stable, readable reference: the slug of the Workspace's first name. Kept on rename.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) id: String,
     pub(crate) name: String,
     #[serde(default)]
     pub(crate) display: String,
@@ -126,6 +129,126 @@ pub(crate) struct Named {
     pub(crate) enter: Vec<WorkspaceAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) leave: Vec<WorkspaceAction>,
+}
+
+/// The lowercase kebab-case slug of a Workspace name: "Dev tools" is `dev-tools`.
+pub(crate) fn workspace_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "workspace".into()
+    } else {
+        slug
+    }
+}
+
+/// A new ID for `name`, made unique against `taken` with -2, -3 and so on.
+pub(crate) fn unique_workspace_id<'a>(
+    name: &str,
+    taken: impl IntoIterator<Item = &'a str> + Clone,
+) -> String {
+    let base = workspace_slug(name);
+    let free = |id: &str| !taken.clone().into_iter().any(|t| t == id);
+    if free(&base) {
+        return base;
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| free(id))
+        .expect("an unused suffix exists")
+}
+
+/// Whether `id` is a valid Workspace ID: lowercase letters, digits and single hyphens.
+pub(crate) fn valid_workspace_id(id: &str) -> bool {
+    !id.is_empty()
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+        && !id.contains("--")
+        && id
+            .chars()
+            .all(|c| c == '-' || (c.is_alphanumeric() && !c.is_uppercase()))
+}
+
+/// Gives every Workspace without an `id` the slug of its name, made unique.
+pub(crate) fn fill_workspace_ids(named: &mut [Named]) {
+    let mut taken: Vec<String> = named
+        .iter()
+        .map(|desk| desk.id.clone())
+        .filter(|id| !id.is_empty())
+        .collect();
+    for desk in named.iter_mut().filter(|desk| desk.id.is_empty()) {
+        let id = unique_workspace_id(&desk.name, taken.iter().map(String::as_str));
+        taken.push(id.clone());
+        desk.id = id;
+    }
+}
+
+impl Config {
+    /// Finds a Workspace by its ID, then by its name.
+    pub(crate) fn find(&self, reference: &str) -> Option<&Named> {
+        self.named
+            .iter()
+            .find(|desk| desk.id == reference)
+            .or_else(|| self.named.iter().find(|desk| desk.name == reference))
+    }
+
+    /// The name of the Workspace an ID or name refers to.
+    pub(crate) fn resolve_name(&self, reference: &str) -> Option<&str> {
+        self.find(reference).map(|desk| desk.name.as_str())
+    }
+}
+
+/// The name of the Workspace an Open app item opens on, or None for the focused Workspace,
+/// including when the ID is no longer known.
+pub(crate) fn opens_on_target(config: &Config, opens_on: Option<&str>) -> Option<String> {
+    let reference = opens_on.map(str::trim).filter(|id| !id.is_empty())?;
+    config.resolve_name(reference).map(str::to_owned)
+}
+
+static LIVE_IDS: std::sync::RwLock<BTreeMap<String, String>> =
+    std::sync::RwLock::new(BTreeMap::new());
+
+/// Remembers the IDs of the Workspaces the manager is running, for event command variables.
+pub(crate) fn remember_live_ids(named: &[Named]) {
+    let ids = named
+        .iter()
+        .map(|desk| (desk.name.clone(), desk.id.clone()))
+        .collect();
+    *LIVE_IDS.write().unwrap_or_else(|e| e.into_inner()) = ids;
+}
+
+/// The ID of a running Workspace, or the slug of its name when it isn't known. Empty stays empty.
+pub(crate) fn live_id(name: &str) -> String {
+    if name.is_empty() {
+        return String::new();
+    }
+    LIVE_IDS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(name)
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .unwrap_or_else(|| workspace_slug(name))
+}
+
+/// The current name of a running Workspace an ID refers to; a name or unknown ID stays as written.
+pub(crate) fn live_name(reference: &str) -> String {
+    let ids = LIVE_IDS.read().unwrap_or_else(|e| e.into_inner());
+    if ids.contains_key(reference) {
+        return reference.to_owned();
+    }
+    ids.iter()
+        .find(|(_, id)| id.as_str() == reference)
+        .map_or_else(|| reference.to_owned(), |(name, _)| name.clone())
 }
 
 pub(crate) const PLATE_COLORS: usize = 6;
@@ -154,6 +277,7 @@ impl Config {
         Self {
             named: (1..=7)
                 .map(|i| Named {
+                    id: i.to_string(),
                     name: i.to_string(),
                     display: if i < 6 { "HISENSE" } else { "built-in" }.into(),
                     color: None,
@@ -173,9 +297,10 @@ impl Config {
     pub fn with_displays(mut self, displays: Option<&Value>) -> Self {
         // A Workspace's display is saved on this computer only; a `display` left in tiling.toml is ignored.
         let displays = displays.and_then(Value::as_object);
+        fill_workspace_ids(&mut self.named);
         for desk in &mut self.named {
             desk.display = displays
-                .and_then(|displays| displays.get(&desk.name))
+                .and_then(|displays| displays.get(&desk.id).or_else(|| displays.get(&desk.name)))
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
@@ -187,8 +312,24 @@ impl Config {
         let Some(value) = value else {
             return Ok(Self::default());
         };
-        let config: Self = serde_json::from_value(value.clone())
+        let mut config: Self = serde_json::from_value(value.clone())
             .map_err(|e| format!("Invalid workspace settings: {e}"))?;
+        let mut ids = BTreeSet::new();
+        for desk in &config.named {
+            if !desk.id.is_empty() && !valid_workspace_id(&desk.id) {
+                return Err(format!(
+                    "The workspace \"{}\" needs an id of lowercase letters, digits and hyphens.",
+                    desk.name
+                ));
+            }
+            if !desk.id.is_empty() && !ids.insert(desk.id.clone()) {
+                return Err(format!(
+                    "Each workspace needs a unique id; \"{}\" is used twice.",
+                    desk.id
+                ));
+            }
+        }
+        fill_workspace_ids(&mut config.named);
         let mut names = BTreeSet::new();
         if config
             .named
@@ -339,6 +480,55 @@ mod tests {
                 "named": [{"name": "Mail", "enter": [bad]}]
             })));
             assert!(parsed.is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn workspaces_get_readable_unique_ids_and_keep_stored_ones() {
+        assert_eq!(workspace_slug("Dev tools"), "dev-tools");
+        assert_eq!(workspace_slug("  Deep  Work!! "), "deep-work");
+        assert_eq!(workspace_slug("!!!"), "workspace");
+        assert_eq!(unique_workspace_id("Code", ["code", "code-2"]), "code-3");
+        let config = Config::parse(Some(&json!({"named": [
+            {"name": "Code"},
+            {"id": "code", "name": "Writing"},
+            {"name": "Dev tools"},
+        ]})))
+        .unwrap();
+        let ids: Vec<_> = config.named.iter().map(|desk| desk.id.as_str()).collect();
+        assert_eq!(ids, ["code-2", "code", "dev-tools"]);
+        assert_eq!(config.resolve_name("code"), Some("Writing"));
+        assert_eq!(config.resolve_name("Code"), Some("Code"));
+        assert_eq!(config.resolve_name("dev-tools"), Some("Dev tools"));
+        assert_eq!(config.resolve_name("missing"), None);
+    }
+
+    #[test]
+    fn opens_on_falls_back_to_the_focused_workspace_for_an_unknown_id() {
+        let config = Config::parse(Some(&json!({"named": [
+            {"id": "term", "name": "Terminal work"},
+        ]})))
+        .unwrap();
+        assert_eq!(
+            opens_on_target(&config, Some("term")).as_deref(),
+            Some("Terminal work")
+        );
+        assert_eq!(opens_on_target(&config, Some("gone")), None);
+        assert_eq!(opens_on_target(&config, Some(" ")), None);
+        assert_eq!(opens_on_target(&config, None), None);
+    }
+
+    #[test]
+    fn a_workspace_id_must_be_a_unique_slug() {
+        for named in [
+            json!([{"id": "Code", "name": "Code"}]),
+            json!([{"id": "a b", "name": "Code"}]),
+            json!([{"id": "a", "name": "A"}, {"id": "a", "name": "B"}]),
+        ] {
+            assert!(
+                Config::parse(Some(&json!({"named": named}))).is_err(),
+                "{named}"
+            );
         }
     }
 }

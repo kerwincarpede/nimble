@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../app/icons";
 import { PLATFORM_NAMES, type Platform } from "../runtime/types";
 import { KEYBOARDS, type Keyboard } from "./layout";
@@ -49,24 +49,30 @@ export default function KeyboardPicker({ platform, keyboard, onChange }: { platf
       {open && (
         <div className="pop kb-pop" role="menu" aria-label="Keyboard" onKeyDown={onKeyDown}>
           <p className="pop-h">Keyboards for {PLATFORM_NAMES[platform]}</p>
-          {choices.map(({ id, name, about }) => (
-            <button
-              key={id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={id === current.id}
-              className="opt"
-              onClick={() => {
-                onChange(id);
-                close();
-              }}
-            >
-              <span>
-                <b>{name}</b>
-                <small>{about}</small>
-              </span>
-              <Icon name="check" className="kb-tick" />
-            </button>
+          {choices.map(({ id, name, about, group }, at) => (
+            <Fragment key={id}>
+              {group && group !== choices[at - 1]?.group && (
+                <p className="pop-h" role="presentation">
+                  {group}
+                </p>
+              )}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={id === current.id}
+                className="opt"
+                onClick={() => {
+                  onChange(id);
+                  close();
+                }}
+              >
+                <span>
+                  <b>{name}</b>
+                  <small>{about}</small>
+                </span>
+                <Icon name="check" className="kb-tick" />
+              </button>
+            </Fragment>
           ))}
         </div>
       )}

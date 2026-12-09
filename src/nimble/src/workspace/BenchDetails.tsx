@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { workspaceName } from "../live-workspaces/keyBindings";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
@@ -70,7 +71,7 @@ function WindowPreview({ item, layout, placement, displays, excluded }: { item: 
         <span style={rectStyle(placement.rect)}><i className={excluded ? "excluded" : "active"} /></span>
       </div>
       <p><b>{item.label}</b> · {where.fallback ? `Preview on ${screen.name}` : `${positionName(placement.rect)} of ${screen.name}`}
-        {others.length > 0 && <small>Outlines are the other windows saved there{placement.desk ? ` in ${placement.desk}` : ""}.</small>}</p>
+        {others.length > 0 && <small>Outlines are the other windows saved there{placement.desk ? ` in ${workspaceName(placement.desk)}` : ""}.</small>}</p>
     </div>
   );
 }
@@ -122,10 +123,10 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
           onChange={(preferredDisplays) => !preferredDisplays.length ? remove() : placement ? update({ preferredDisplays }) : add({ preferredDisplays })} />
         {placement && <>
           <WorkspacePicker label="Workspace" empty="None, use the position below" names={deskNames} value={placement.desk} onChange={(desk) => update({ desk })} />
-          <p className="bench-help">{!managed ? "Nimble isn't managing Workspaces now, so the position below is used." : placement.desk ? `The window joins ${placement.desk} and takes its place in that Workspace's layout.` : "Choose a Workspace to tile the window there instead."}</p>
+          <p className="bench-help">{!managed ? "Nimble isn't managing Workspaces now, so the position below is used." : placement.desk ? `The window joins ${workspaceName(placement.desk)} and takes its place in that Workspace's layout.` : "Choose a Workspace to tile the window there instead."}</p>
         </>}
         <div className="field" role="group" aria-labelledby={`${ids}-position`}>
-          <span className="label" id={`${ids}-position`}>{placement?.desk ? `If ${placement.desk} isn't available` : "Position"}</span>
+          <span className="label" id={`${ids}-position`}>{placement?.desk ? `If ${workspaceName(placement.desk)} isn't available` : "Position"}</span>
           <div className="bench-presets"><Positions presets={COMMON_POSITIONS} rect={placement?.rect} onChange={position} /></div>
           {!placement && <p className="bench-help">Choose a position to save one.</p>}
           <details key={`${placement?.id}-${extra}`} open={extra || undefined}>

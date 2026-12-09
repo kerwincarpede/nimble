@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
@@ -86,6 +87,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
       .then((names) => { if (current) setDeskNames(names ?? null); })
       .catch(() => { if (current) setDeskNames(null); });
     workspace({ kind: "deskColors" }).then((colors) => { if (current) setDeskColors(colors ?? {}); }).catch(() => {});
+    workspace({ kind: "deskIds" }).then((ids) => { if (current && Array.isArray(ids)) rememberWorkspaceIds(ids); }).catch(() => {});
     return () => { current = false; };
   }, [snapshot?.revision]);
 

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager as _};
 
 use super::desk_config::{
-    ActionTrigger, Config, MAX_ACTIONS, Named, WorkspaceAction, is_hex_color,
+    ActionTrigger, Config, MAX_ACTIONS, Named, WorkspaceAction, is_hex_color, unique_workspace_id,
 };
 use crate::{
     runtime::{
@@ -123,7 +123,73 @@ pub(crate) fn initialise(store: &ConfigStore, data: &Path) -> Result<(), ConfigE
     if let Some(notice) = store.recover_workspace_edit()? {
         eprintln!("{notice}");
     }
-    seed(store, data)
+    seed(store, data)?;
+    if let Err(error) = stamp_workspace_ids(store, data) {
+        eprintln!("Nimble couldn't save Workspace IDs: {error}");
+    }
+    Ok(())
+}
+
+/// Writes an `id` on each Workspace in tiling.toml that lacks one and rewrites references by name
+/// in tiling, Bench and settings files to IDs, keeping comments, so a later rename keeps them.
+/// Runs once: when every Workspace has an ID, nothing changes.
+pub(crate) fn stamp_workspace_ids(store: &ConfigStore, data: &Path) -> Result<(), ConfigError> {
+    let Some(desks) = store.read_namespace("desks")? else {
+        return Ok(());
+    };
+    let missing = desks
+        .get("named")
+        .and_then(Value::as_array)
+        .is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row.get("id")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+            })
+        });
+    if !missing {
+        return Ok(());
+    }
+    store.edit_workspaces(
+        &store.current_revision()?,
+        &["desks", "workspace", "settings", "leader"],
+        data,
+        None,
+        |namespaces| {
+            migrate_to_ids(namespaces);
+            Ok(())
+        },
+        || Ok(None),
+    )?;
+    Ok(())
+}
+
+/// Gives each Workspace an ID and points references by name in shortcuts, Benches and
+/// display overrides at that ID instead.
+fn migrate_to_ids(namespaces: &mut BTreeMap<String, Value>) {
+    let Some(rows) = namespaces
+        .get_mut("desks")
+        .and_then(|desks| desks.get_mut("named"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    stamp_ids(rows);
+    let pairs: Vec<(String, String)> = rows
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row["name"].as_str()?.to_owned(),
+                row["id"].as_str()?.to_owned(),
+            ))
+        })
+        .filter(|(name, id)| name != id)
+        .collect();
+    for (name, id) in pairs {
+        if let Err(error) = retarget(namespaces, &name, Some(&id), false) {
+            eprintln!("Nimble kept references to the Workspace \"{name}\" by name: {error}");
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -187,7 +253,8 @@ pub(crate) enum Edit {
 impl Edit {
     fn files(&self) -> &[&str] {
         match self {
-            Self::Rename { .. } | Self::Remove { .. } => &["desks", "workspace", "settings"],
+            Self::Rename { .. } => &["desks", "workspace", "settings"],
+            Self::Remove { .. } => &["desks", "workspace", "settings", "leader"],
             Self::Display { .. } | Self::Create { .. } => &["desks", "settings"],
             _ => &["desks"],
         }
@@ -242,6 +309,31 @@ fn checked_name(name: &str, rows: &[Value], except: Option<usize>) -> Result<Str
     Ok(name.into())
 }
 
+/// Writes an `id` on every Workspace row without one, so a later rename keeps it.
+fn stamp_ids(rows: &mut [Value]) {
+    let mut taken: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row.get("id").and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for row in rows.iter_mut() {
+        if row
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty())
+        {
+            continue;
+        }
+        let id = unique_workspace_id(
+            row["name"].as_str().unwrap_or_default(),
+            taken.iter().map(String::as_str),
+        );
+        taken.push(id.clone());
+        row["id"] = json!(id);
+    }
+}
+
 fn checked_color(color: &Option<String>) -> Result<Value, ConfigError> {
     match color {
         Some(color) if is_hex_color(color) => Ok(json!(color.to_ascii_lowercase())),
@@ -272,6 +364,24 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 .ok_or_else(|| ConfigError::Invalid("This Workspace no longer exists.".into()))
         })
         .transpose()?;
+    stamp_ids(rows);
+    let id_of = |name: &str, rows: &[Value]| {
+        rows.iter()
+            .find(|row| row["name"] == name)
+            .and_then(|row| row["id"].as_str())
+            .map(str::to_owned)
+    };
+    let removed_ids = match edit {
+        Edit::Remove { name, target } => id_of(name, &rows[..]).map(|id| {
+            (
+                id,
+                target
+                    .as_deref()
+                    .and_then(|target| id_of(target, &rows[..])),
+            )
+        }),
+        _ => None,
+    };
     if let Edit::Create {
         name,
         color,
@@ -280,7 +390,12 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     } = edit
     {
         let name = checked_name(name, rows, None)?;
-        let mut row = json!({"name": name});
+        let id = unique_workspace_id(
+            &name,
+            rows.iter()
+                .filter_map(|row| row.get("id").and_then(Value::as_str)),
+        );
+        let mut row = json!({"id": id, "name": name});
         if color.is_some() {
             row["color"] = checked_color(color)?;
         }
@@ -405,28 +520,52 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     let config = Config::parse(Some(desks)).map_err(ConfigError::Invalid)?;
     match edit {
         Edit::Rename { name, target } => retarget(namespaces, name, Some(target.trim()), false)?,
-        Edit::Remove { name, target } => retarget(namespaces, name, target.as_deref(), true)?,
-        Edit::Display { name, display } => set_display(namespaces, name, display)?,
-        Edit::Create { name, display, .. } => set_display(namespaces, name.trim(), display)?,
+        Edit::Remove { name, target } => {
+            retarget(namespaces, name, target.as_deref(), true)?;
+            if let Some((id, target_id)) = &removed_ids {
+                if id != name {
+                    retarget(namespaces, id, target_id.as_deref(), true)?;
+                }
+                if let Some(leader) = namespaces.get_mut("leader") {
+                    retarget_opens_on(leader, id, target_id.as_deref());
+                }
+            }
+        }
+        Edit::Display { name, display } => {
+            let id = config
+                .find(name)
+                .map_or(name.as_str(), |desk| desk.id.as_str());
+            set_display(namespaces, name, id, display)?;
+        }
+        Edit::Create { name, display, .. } => {
+            let name = name.trim();
+            let id = config.find(name).map_or(name, |desk| desk.id.as_str());
+            set_display(namespaces, name, id, display)?;
+        }
         _ => {}
     }
     Ok(config)
 }
 
+/// Saves a Workspace's display on this computer under its ID, replacing any entry under its name.
 fn set_display(
     namespaces: &mut BTreeMap<String, Value>,
     name: &str,
+    id: &str,
     display: &str,
 ) -> Result<(), ConfigError> {
     let display = display.trim();
-    if display.is_empty() {
-        if let Some(displays) = namespaces
-            .get_mut("settings")
-            .and_then(|settings| settings.get_mut(super::DESK_DISPLAYS))
-            .and_then(Value::as_object_mut)
-        {
-            displays.remove(name);
+    if let Some(displays) = namespaces
+        .get_mut("settings")
+        .and_then(|settings| settings.get_mut(super::DESK_DISPLAYS))
+        .and_then(Value::as_object_mut)
+    {
+        displays.remove(name);
+        if display.is_empty() {
+            displays.remove(id);
         }
+    }
+    if display.is_empty() {
         return Ok(());
     }
     let settings = namespaces
@@ -435,7 +574,7 @@ fn set_display(
     let displays = object(settings)?
         .entry(super::DESK_DISPLAYS)
         .or_insert_with(|| json!({}));
-    object(displays)?.insert(name.into(), json!(display));
+    object(displays)?.insert(id.into(), json!(display));
     Ok(())
 }
 
@@ -525,6 +664,35 @@ fn retarget(
         displays.insert(target.into(), display);
     }
     Ok(())
+}
+
+/// Moves Open app Leader Cuts that open on a removed Workspace to its target, or back to the focused Workspace.
+fn retarget_opens_on(value: &mut Value, old: &str, target: Option<&str>) {
+    match value {
+        Value::Object(fields) => {
+            if fields.get("type").and_then(Value::as_str) == Some("action")
+                && fields.get("opensOn").and_then(Value::as_str) == Some(old)
+            {
+                match target {
+                    Some(target) => {
+                        fields.insert("opensOn".into(), json!(target));
+                    }
+                    None => {
+                        fields.remove("opensOn");
+                    }
+                }
+            }
+            for child in fields.values_mut() {
+                retarget_opens_on(child, old, target);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                retarget_opens_on(item, old, target);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn points_to(binding: &str, name: &str) -> bool {
@@ -979,10 +1147,10 @@ fn describe(
         for kind in ["direct", "service"] {
             if let Some(bindings) = tiling["shortcuts"][kind].as_object() {
                 for (chord, binding) in bindings {
-                    if binding
-                        .as_str()
-                        .is_some_and(|binding| points_to(binding, &desk.name))
-                    {
+                    if binding.as_str().is_some_and(|binding| {
+                        points_to(binding, &desk.name)
+                            || (!desk.id.is_empty() && points_to(binding, &desk.id))
+                    }) {
                         keys.push(json!({"chord": chord, "scope": kind, "command": binding}));
                     } else if binding["run"]
                         .as_str()
@@ -1009,13 +1177,15 @@ fn describe(
         .and_then(|value| value["profiles"].as_array())
     {
         for bench in profiles {
-            let landing = bench["landingDesk"] == desk.name;
+            let refers =
+                |value: &Value| *value == desk.name || (!desk.id.is_empty() && *value == desk.id);
+            let landing = refers(&bench["landingDesk"]);
             let placements = bench["layouts"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .flat_map(|layout| layout["placements"].as_array().into_iter().flatten())
-                .filter(|slot| slot["desk"] == desk.name)
+                .filter(|slot| refers(&slot["desk"]))
                 .count();
             if landing || placements > 0 {
                 benches.push(
@@ -1029,12 +1199,9 @@ fn describe(
         .and_then(|value| value["leaders"].as_array())
     {
         for leader in leaders {
-            command_links(
-                &leader["items"],
-                &desk.name,
-                leader["name"].as_str().unwrap_or("Leader Cut"),
-                &mut commands,
-            );
+            let path = leader["name"].as_str().unwrap_or("Leader Cut");
+            command_links(&leader["items"], &desk.name, path, &mut commands);
+            opens_on_links(&leader["items"], &desk.id, path, &mut commands);
         }
     }
     for other in all {
@@ -1049,12 +1216,22 @@ fn describe(
         }
     }
     json!({
-        "name": desk.name, "color": desk.color, "layout": desk.layout,
+        "id": desk.id, "name": desk.name, "color": desk.color, "layout": desk.layout,
         "zoneLayout": desk.zone_layout, "displayLayouts": desk.display_layouts,
-        "display": overrides.and_then(|value| value.get(&desk.name)).and_then(Value::as_str).unwrap_or_default(),
+        "display": overrides.and_then(|value| value.get(&desk.id).or_else(|| value.get(&desk.name))).and_then(Value::as_str).unwrap_or_default(),
         "enter": desk.enter, "leave": desk.leave,
         "keys": keys, "benches": benches, "commands": commands,
     })
+}
+
+fn opens_on_links(items: &Value, id: &str, path: &str, found: &mut Vec<String>) {
+    for item in items.as_array().into_iter().flatten() {
+        let path = format!("{path} › {}", item["key"].as_str().unwrap_or_default());
+        if !id.is_empty() && item["opensOn"].as_str() == Some(id) {
+            found.push(format!("Leader Cut {path} opens on it"));
+        }
+        opens_on_links(&item["items"], id, &path, found);
+    }
 }
 
 fn command_links(items: &Value, name: &str, path: &str, found: &mut Vec<String>) {
@@ -1508,6 +1685,7 @@ mod tests {
             assert!(!mentions(command, name), "{command}");
         }
         let desk = Named {
+            id: String::new(),
             name: "1".into(),
             color: None,
             layout: None,
@@ -1531,6 +1709,160 @@ mod tests {
             describe(&desk, std::slice::from_ref(&desk), &values, None)["commands"],
             json!(["Command key Alt+1"])
         );
+    }
+
+    #[test]
+    fn removing_a_workspace_moves_or_clears_opens_on_and_lists_those_leader_cuts() {
+        let leader = json!({"leaders": [{"name": "Main", "items": [
+            {"type": "action", "key": "t", "opensOn": "term", "action": {"id": "t"}},
+            {"type": "submenu", "key": "o", "items": [
+                {"type": "action", "key": "g", "opensOn": "term", "action": {"id": "g"}},
+                {"type": "action", "key": "m", "opensOn": "mail", "action": {"id": "m"}},
+            ]},
+        ]}]});
+        let desk = Named {
+            id: "term".into(),
+            name: "Terminal".into(),
+            color: None,
+            layout: None,
+            zone_layout: None,
+            display_layouts: BTreeMap::new(),
+            display: String::new(),
+            enter: Vec::new(),
+            leave: Vec::new(),
+        };
+        let values = BTreeMap::from([("leader".to_owned(), leader.clone())]);
+        let described = describe(&desk, std::slice::from_ref(&desk), &values, None);
+        assert_eq!(described["id"], "term");
+        assert_eq!(
+            described["commands"],
+            json!([
+                "Leader Cut Main › t opens on it",
+                "Leader Cut Main › o › g opens on it"
+            ])
+        );
+
+        let mut moved = leader.clone();
+        retarget_opens_on(&mut moved, "term", Some("code"));
+        let items = &moved["leaders"][0]["items"];
+        assert_eq!(items[0]["opensOn"], "code");
+        assert_eq!(items[1]["items"][0]["opensOn"], "code");
+        assert_eq!(items[1]["items"][1]["opensOn"], "mail");
+
+        let mut cleared = leader;
+        retarget_opens_on(&mut cleared, "term", None);
+        let items = &cleared["leaders"][0]["items"];
+        assert!(items[0].get("opensOn").is_none());
+        assert!(items[1]["items"][0].get("opensOn").is_none());
+        assert_eq!(items[1]["items"][1]["opensOn"], "mail");
+    }
+
+    #[test]
+    fn migration_points_name_references_at_ids() {
+        let mut namespaces = BTreeMap::from([
+            (
+                "desks".to_owned(),
+                json!({"named": [{"name": "Dev tools"}, {"name": "1"}]}),
+            ),
+            (
+                "tiling".to_owned(),
+                json!({"shortcuts": {"direct": {
+                    "Alt+1": "workspace-switch Dev tools",
+                    "Alt+2": "workspace-switch 1",
+                    "Alt+R": {"run": "nimble workspace-switch 'Dev tools'"},
+                }}}),
+            ),
+            (
+                "workspace".to_owned(),
+                json!({"profiles": [{
+                    "landingDesk": "Dev tools",
+                    "workspaceLayouts": {"Dev tools": "tiles"},
+                    "layouts": [{"placements": [{"desk": "Dev tools"}, {"desk": "1"}]}],
+                }]}),
+            ),
+            (
+                "settings".to_owned(),
+                json!({"deskDisplays": {"Dev tools": "DELL"}}),
+            ),
+        ]);
+        migrate_to_ids(&mut namespaces);
+        assert_eq!(namespaces["desks"]["named"][0]["id"], "dev-tools");
+        let keys = &namespaces["tiling"]["shortcuts"]["direct"];
+        assert_eq!(keys["Alt+1"], "workspace-switch dev-tools");
+        assert_eq!(keys["Alt+2"], "workspace-switch 1");
+        assert_eq!(keys["Alt+R"]["run"], "nimble workspace-switch 'Dev tools'");
+        let bench = &namespaces["workspace"]["profiles"][0];
+        assert_eq!(bench["landingDesk"], "dev-tools");
+        assert_eq!(bench["workspaceLayouts"], json!({"dev-tools": "tiles"}));
+        assert_eq!(bench["layouts"][0]["placements"][0]["desk"], "dev-tools");
+        assert_eq!(bench["layouts"][0]["placements"][1]["desk"], "1");
+        assert_eq!(
+            namespaces["settings"]["deskDisplays"],
+            json!({"dev-tools": "DELL"})
+        );
+        let config = Config::parse(namespaces.get("desks"))
+            .unwrap()
+            .with_displays(namespaces["settings"].get("deskDisplays"));
+        assert_eq!(config.named[0].display, "DELL");
+        assert_eq!(config.resolve_name("dev-tools"), Some("Dev tools"));
+    }
+
+    #[test]
+    fn ids_are_written_once_on_load_keeping_comments() {
+        let source = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(source.path());
+        fs::write(
+            store.file("tiling"),
+            "version = 1\n\n# My Workspaces\n[[workspaces.named]]\nname = \"Dev tools\" # tools\n\n[[workspaces.named]]\nid = \"mail\"\nname = \"Inbox\"\n",
+        )
+        .unwrap();
+        stamp_workspace_ids(&store, local.path()).unwrap();
+        let text = fs::read_to_string(store.file("tiling")).unwrap();
+        assert!(text.contains("# My Workspaces"), "{text}");
+        assert!(text.contains("name = \"Dev tools\" # tools"), "{text}");
+        assert!(text.contains("id = \"dev-tools\""), "{text}");
+        assert!(text.contains("id = \"mail\""), "{text}");
+        let once = fs::read(store.file("tiling")).unwrap();
+        stamp_workspace_ids(&store, local.path()).unwrap();
+        assert_eq!(fs::read(store.file("tiling")).unwrap(), once);
+    }
+
+    #[test]
+    fn new_workspaces_get_unique_ids_and_renames_keep_them() {
+        let mut rows = vec![
+            json!({"name": "Code"}),
+            json!({"id": "code", "name": "Other"}),
+        ];
+        stamp_ids(&mut rows);
+        assert_eq!(rows[0]["id"], "code-2");
+        assert_eq!(rows[1]["id"], "code");
+        let mut namespaces = BTreeMap::from([(
+            "desks".to_owned(),
+            json!({"named": [{"id": "dev-tools", "name": "Dev tools"}]}),
+        )]);
+        let config = edit_file(
+            &mut namespaces,
+            &Edit::Rename {
+                name: "Dev tools".into(),
+                target: "Tools".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(config.named[0].id, "dev-tools");
+        assert_eq!(config.named[0].name, "Tools");
+        let config = edit_file(
+            &mut namespaces,
+            &Edit::Create {
+                name: "Dev tools".into(),
+                color: None,
+                display: String::new(),
+                position: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(config.named[1].id, "dev-tools-2");
+        assert_eq!(namespaces["desks"]["named"][1]["id"], "dev-tools-2");
     }
 
     #[test]
