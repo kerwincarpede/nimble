@@ -1081,6 +1081,21 @@ impl Manager {
         });
     }
 
+    fn refresh_after_command(&self) {
+        let next = (self.observe.lock().unwrap())();
+        if next.displays != self.state.lock().unwrap().observation.displays {
+            self.refresh();
+            return;
+        }
+        self.update(|state| {
+            let changed = next != state.observation;
+            state.set_observation(next);
+            let sampled = state.ownership() != "manager"
+                && Self::sample_window_app(state, &mut self.tiler.lock().unwrap());
+            changed || sampled
+        });
+    }
+
     fn sample_window_app(state: &mut State, tiler: &mut Tiler) -> bool {
         let next = if state.observation.supported && state.observation.permission {
             tiler.desktop().focused_window_app()
