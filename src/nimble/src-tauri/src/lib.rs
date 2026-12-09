@@ -100,6 +100,7 @@ pub fn run() {
             bar::ai_usage::accounts::ai_usage_sign_in,
             bar::ai_usage::accounts::ai_usage_sign_in_cancel,
             bar::ai_usage::accounts::ai_usage_profile,
+            bar::ai_usage::accounts::ai_usage_reconnected,
             bar::device::device_reading,
             bar::device::set_display_awake,
             bar::device::set_volume,

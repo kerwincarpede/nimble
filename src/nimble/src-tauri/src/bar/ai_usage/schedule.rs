@@ -142,14 +142,21 @@ impl Schedule {
         true
     }
 
-    /// Makes an account due now, such as after the user signs it in again.
-    /// A check already running keeps going; its result still counts.
-    pub fn forget(&mut self, id: &str) {
-        if let Some((_, entry)) = self.entries.get_mut(id) {
-            entry.checked = None;
-            entry.strikes = 0;
-            entry.resting_until = None;
+    /// Starts one account's check now, unless it is already running or
+    /// still waiting after a 429. Other accounts are left alone.
+    pub fn start_one(&mut self, id: &str, now: Instant) -> Option<Job> {
+        let (provider, entry) = self.entries.get_mut(id)?;
+        if entry.running.is_some() || entry.resting_until.is_some_and(|until| now < until) {
+            return None;
         }
+        self.serial += 1;
+        entry.running = Some(self.serial);
+        entry.refresh_queued = false;
+        Some(Job {
+            account: id.to_owned(),
+            provider: *provider,
+            serial: self.serial,
+        })
     }
 
     pub fn resting_until(&self, id: &str) -> Option<Instant> {
@@ -377,20 +384,18 @@ mod tests {
     }
 
     #[test]
-    fn a_reconnected_account_is_due_at_once_even_while_hidden() {
+    fn starting_one_account_leaves_the_others_and_keeps_a_429_wait() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
         schedule.configure(&accounts(&[Codex, Claude]));
-        for job in schedule.start(Interval, true, FIVE_MINUTES, now) {
-            assert!(schedule.finish(&job, true, now));
-        }
-        schedule.forget("codex");
-        let jobs = schedule.start(Panel, false, FIVE_MINUTES, at(now, 1));
-        assert_eq!(
-            jobs.iter()
-                .map(|job| job.account.as_str())
-                .collect::<Vec<_>>(),
-            ["codex"]
-        );
+        let job = schedule.start_one("codex", now).unwrap();
+        assert_eq!(job.account, "codex");
+        assert!(schedule.start_one("codex", now).is_none());
+        assert!(schedule.finish(&job, true, now));
+        assert!(schedule.start_one("codex", at(now, 599)).is_none());
+        assert!(schedule.start_one("codex", at(now, 600)).is_some());
+        assert!(schedule.start_one("missing", now).is_none());
+        let others = schedule.start(Interval, false, FIVE_MINUTES, now);
+        assert!(others.is_empty(), "nothing else starts while hidden");
     }
 }

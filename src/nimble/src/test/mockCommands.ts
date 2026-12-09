@@ -48,6 +48,7 @@ type Commands = {
   ai_usage_sign_in: (args: { account: string }) => AiConnected;
   ai_usage_sign_in_cancel: (args: { account: string }) => null;
   ai_usage_profile: (args: { profile: string }) => AiConnected;
+  ai_usage_reconnected: (args: { account: string }) => null;
   device_reading: () => DeviceReading;
   set_display_awake: (args: { enabled: boolean }) => null;
   set_volume: (args: { outputId: number; percent: number }) => DeviceReading;

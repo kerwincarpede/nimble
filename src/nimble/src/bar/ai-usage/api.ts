@@ -113,3 +113,7 @@ export function aiUsageSignInCancel(account: string): Promise<void> {
 export function aiUsageProfile(profile: string): Promise<AiConnected> {
   return invoke("ai_usage_profile", { profile });
 }
+
+export function aiUsageReconnected(account: string): Promise<void> {
+  return invoke("ai_usage_reconnected", { account });
+}

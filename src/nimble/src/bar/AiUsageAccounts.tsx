@@ -5,7 +5,7 @@ import { Segmented, Switch } from "../app/controls";
 import { runtime } from "../runtime/api";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import {
-  aiUsage, aiUsageProfile, aiUsageSignIn, aiUsageSignInCancel,
+  aiUsage, aiUsageProfile, aiUsageReconnected, aiUsageSignIn, aiUsageSignInCancel,
   type AiAccount, type AiConnected, type AiDisplay,
 } from "./ai-usage/api";
 import { AI_DISPLAYS, AI_INTERVALS, AI_PROVIDERS, accountName, aiUsageSettings, distinctName, newId, providerOf, type AiUsageSettings } from "./aiAccounts";
@@ -153,11 +153,14 @@ export function AiUsageChoices() {
   const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
     setProblem(null);
-    void saveSetting("aiUsage", { ...stored, ...change }).catch((error: unknown) => setProblem(String(error)));
+    return saveSetting("aiUsage", { ...stored, ...change }).then(() => true, (error: unknown) => {
+      setProblem(String(error));
+      return false;
+    });
   };
   const replace = (account: AiAccount) => {
     const at = accounts.findIndex(({ id }) => id === account.id);
-    save({ accounts: at < 0 ? [...accounts, account] : accounts.map((item, index) => index === at ? account : item) });
+    return save({ accounts: at < 0 ? [...accounts, account] : accounts.map((item, index) => index === at ? account : item) });
   };
   const remove = (account: AiAccount) => {
     setDialogue(null);
@@ -237,7 +240,13 @@ export function AiUsageChoices() {
       )}
       {dialogue?.kind === "codex" && (
         <CodexSetup accounts={accounts} reconnect={dialogue.reconnect} onClose={() => setDialogue(null)}
-          onConnected={(account) => { setDialogue(null); reconnected(account.id); replace(account); }} />
+          onConnected={(account) => {
+            const again = dialogue.reconnect !== undefined;
+            setDialogue(null);
+            reconnected(account.id);
+            // Check a reconnected account once, after its new profile is saved.
+            void replace(account).then((saved) => saved && again ? aiUsageReconnected(account.id) : undefined).catch(() => {});
+          }} />
       )}
       {open && (
         <AccountDialog key={open.id} account={open} attention={attention.has(open.id)} onChange={replace}

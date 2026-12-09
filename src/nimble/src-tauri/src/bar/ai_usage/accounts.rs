@@ -166,10 +166,14 @@ pub(crate) async fn ai_usage_sign_in(
     .await
     .map_err(|error| error.to_string())?;
     signing_in().lock().unwrap().finish(&account, generation);
-    if result.is_ok() {
-        super::worker::reconnected(&app, &account);
-    }
     result
+}
+
+/// Called by the settings page once it has saved a reconnected account, so
+/// the one check that follows uses the new sign-in.
+#[tauri::command]
+pub(crate) fn ai_usage_reconnected(app: tauri::AppHandle, account: String) {
+    super::worker::reconnected(&app, &account);
 }
 
 #[tauri::command]

@@ -26,6 +26,7 @@ function setup(answers: { signIn?: (account: string) => AiConnected | Promise<Ai
     ai_usage_sign_in: ({ account }) => answers.signIn!(account) as never,
     ai_usage_sign_in_cancel: () => null,
     ai_usage_profile: () => answers.profile!,
+    ai_usage_reconnected: () => null,
   });
 }
 
@@ -89,6 +90,20 @@ it("cancels a browser sign-in that is still waiting", async () => {
   expect(saves(calls)).toEqual([]);
 });
 
+it("checks a migrated account once after reconnecting gives it a profile", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { providers: ["codex"] } });
+  const calls = setup({ signInNeeded: ["codex"], signIn: () => personal });
+  render(<AiUsageChoices />);
+  await user.click(await screen.findByRole("button", { name: "Configure Codex" }));
+  await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "ai_usage_reconnected", payload: { account: "codex" } }));
+  const saved = last(calls.filter(({ cmd }) => cmd === "runtime_request"));
+  expect(saved?.payload).toMatchObject({ request: { value: { accounts: [{ id: "codex", profile: personal.profile }] } } });
+  expect(calls.indexOf(saved!)).toBeLessThan(calls.findIndex(({ cmd }) => cmd === "ai_usage_reconnected"));
+});
+
 it("uses an existing profile folder as a secondary choice", async () => {
   const user = userEvent.setup();
   resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex" }] } });
@@ -123,7 +138,10 @@ it("names, pauses and reconnects one account without touching the other", async 
 
   await user.click(within(screen.getByRole("dialog", { name: "Work" })).getByRole("button", { name: "Reconnect" }));
   await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
-  await waitFor(() => expect(calls).toContainEqual({ cmd: "ai_usage_sign_in", payload: { account: "codex-2" } }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "ai_usage_reconnected", payload: { account: "codex-2" } }));
+  const order = calls.map(({ cmd, payload }) => cmd === "runtime_request" ? "save" : cmd === "ai_usage_reconnected" ? `check ${(payload as { account: string }).account}` : cmd);
+  expect(order.lastIndexOf("save")).toBeLessThan(order.indexOf("check codex-2"));
+  expect(order.filter((cmd) => cmd.startsWith("check"))).toEqual(["check codex-2"]);
   await waitFor(() => expect(within(rows[1]).queryByText("Needs sign-in")).not.toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "Configure Work" }));
   expect(within(screen.getByRole("dialog", { name: "Work" })).queryByText("Sign-in expired")).not.toBeInTheDocument();
