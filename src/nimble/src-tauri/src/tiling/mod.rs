@@ -1573,7 +1573,10 @@ pub struct Tiler {
     pub(crate) observed: Vec<Observed>,
     tiled_now: BTreeSet<WindowId>,
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
+    settled_until: Option<std::time::Instant>,
 }
+
+const SETTLED_SAMPLE: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Tiler {
     pub fn new(desktop: Box<dyn Desktop>) -> Self {
@@ -1585,6 +1588,7 @@ impl Tiler {
             observed: Vec::new(),
             tiled_now: BTreeSet::new(),
             parked_frames: BTreeMap::new(),
+            settled_until: None,
         }
     }
 
@@ -1752,7 +1756,11 @@ impl Tiler {
     }
 
     pub(crate) fn set_parked(&mut self, isolation: &isolation::Isolation) {
-        self.engine.parked = isolation.parked_ids();
+        let parked = isolation.parked_ids();
+        if parked != self.engine.parked {
+            self.settled_until = None;
+        }
+        self.engine.parked = parked;
         self.parked_frames = self
             .engine
             .parked
@@ -1982,14 +1990,57 @@ impl Tiler {
         };
         let windows = self.desktop.windows()?;
         let windows = self.logical_windows(windows)?;
+        self.retile_windows(screens, windows, &config);
+        Ok(())
+    }
+
+    pub(crate) fn retile_sampled(
+        &mut self,
+        screens: &[Screen],
+        config: Option<&TilingConfig>,
+    ) -> Result<(), String> {
+        if !self.desktop.fresh_isolation_snapshot() || !self.desktop.stale().is_empty() {
+            return self.retile(screens, config);
+        }
+        let Some(config) = config
+            .cloned()
+            .or_else(|| self.engine.config.clone())
+            .filter(|_| self.active)
+        else {
+            return Ok(());
+        };
+        let windows = std::mem::take(&mut self.observed);
+        self.retile_windows(screens, windows, &config);
+        Ok(())
+    }
+
+    fn retile_windows(
+        &mut self,
+        screens: &[Screen],
+        windows: Vec<Observed>,
+        config: &TilingConfig,
+    ) {
         self.engine.focus = self.focused();
         self.engine.gliding = self.desktop.gliding();
         self.engine.finished = self.desktop.finished_glides();
-        let moves = self.engine.step(screens, &windows, &config);
+        let moves = self.engine.step(screens, &windows, config);
         self.desktop.apply(&moves);
+        let in_place = moves.iter().all(|movement| {
+            windows
+                .iter()
+                .any(|window| window.id == movement.id && window.frame == movement.frame)
+        });
+        self.settled_until = (in_place && self.desktop.stale().is_empty())
+            .then(|| std::time::Instant::now() + SETTLED_SAMPLE);
         self.tiled_now = moves.iter().map(|m| m.id).collect();
         self.observed = windows;
-        Ok(())
+    }
+
+    fn settled_sample(&mut self) -> Option<Vec<Observed>> {
+        self.settled_until
+            .take()
+            .filter(|until| std::time::Instant::now() < *until)
+            .map(|_| self.observed.clone())
     }
 
     pub(crate) fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -2175,6 +2226,7 @@ impl Tiler {
         if moves.is_empty() {
             return Ok(());
         }
+        self.settled_until = None;
         self.record_transfers(moves);
         self.desktop.place(moves)?;
         let after = self.desktop.windows()?;
@@ -2227,6 +2279,7 @@ impl Tiler {
     }
 
     pub(crate) fn undo(&mut self, moves: &[Move]) -> Result<(), String> {
+        self.settled_until = None;
         let old = moves
             .iter()
             .filter_map(|m| {
@@ -2395,6 +2448,14 @@ impl Tiler {
         if screens.is_empty() {
             return Err("No displays available.".into());
         }
+        if matches!(
+            action,
+            actions::Action::Focus(_) | actions::Action::Next | actions::Action::Previous
+        ) && let Some(result) = self.focus_from_layout(action, screens, config)
+        {
+            return result;
+        }
+        self.settled_until = None;
         let observed = self.desktop.windows()?;
         let mut observed = self.logical_windows(observed)?;
         if action == Layout {
@@ -2602,6 +2663,80 @@ impl Tiler {
         Ok(())
     }
 
+    fn focus_from_layout(
+        &mut self,
+        action: actions::Action,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Option<Result<(), String>> {
+        let id = self.desktop.focused().ok()?;
+        let stale = self.desktop.stale();
+        let window = self.observed.iter().find(|window| window.id == id)?;
+        if self.engine.parked.contains(&id)
+            || stale.contains(&id)
+            || self.engine.is_excluded(window, config)
+        {
+            return None;
+        }
+        let tracked = self
+            .engine
+            .windows
+            .get(&id)
+            .filter(|tracked| tracked.settled)?;
+        let key = tracked.tree.clone()?;
+        let (_, area, gap) = *self.engine.areas.get(&key)?;
+        let tree = self.engine.trees.get_mut(&key)?;
+        let zoned = tree.mode == tree::Mode::Zones;
+        let target = match action {
+            actions::Action::Focus(direction) if zoned => {
+                let frames = tree
+                    .windows()
+                    .into_iter()
+                    .filter_map(|window| {
+                        (!self.engine.parked.contains(&window))
+                            .then(|| {
+                                self.engine
+                                    .windows
+                                    .get(&window)?
+                                    .target
+                                    .map(|frame| (window, frame))
+                            })
+                            .flatten()
+                    })
+                    .collect::<Vec<_>>();
+                actions::neighbour(&frames, id, direction)?
+            }
+            _ => tree
+                .edit(action, id, area, gap, config.accordion_padding)
+                .ok()
+                .flatten()?,
+        };
+        let accordion = tree.has_accordion();
+        if self.engine.parked.contains(&target)
+            || stale.contains(&target)
+            || !self.observed.iter().any(|window| window.id == target)
+        {
+            return None;
+        }
+        #[cfg(target_os = "macos")]
+        let _accordion_focus_change = accordion.then(|| self.desktop.layout_change());
+        self.desktop.focus(target).ok()?;
+        self.engine.focus = Some(target);
+        if zoned {
+            self.engine.tree_focus.insert(key, target);
+        }
+        if !accordion {
+            return Some(Ok(()));
+        }
+        self.settled_until = None;
+        Some(
+            self.desktop
+                .windows()
+                .and_then(|observed| self.logical_windows(observed))
+                .map(|observed| self.finish_action(screens, observed, config)),
+        )
+    }
+
     fn finish_action(
         &mut self,
         screens: &[Screen],
@@ -2698,11 +2833,16 @@ impl Tiler {
                     self.engine.invalidate();
                     self.active = true;
                 }
-                let windows = self
-                    .desktop
-                    .windows()
-                    .inspect_err(|_| self.active = false)?;
-                let windows = self.logical_windows(windows)?;
+                let windows = match self.settled_sample() {
+                    Some(windows) => windows,
+                    None => {
+                        let windows = self
+                            .desktop
+                            .windows()
+                            .inspect_err(|_| self.active = false)?;
+                        self.logical_windows(windows)?
+                    }
+                };
                 if !self.restore_restart(screens, &windows, config) {
                     return Ok(self.engine.tiled());
                 }
@@ -3477,6 +3617,124 @@ mod tests {
         *clamp.lock().unwrap() = false;
         assert_eq!(tiler.place(&send, &screens), Ok(()));
         assert_eq!(tiler.place(&[], &screens), Ok(()));
+    }
+
+    #[derive(Default)]
+    struct Navigation {
+        windows: Vec<Observed>,
+        focused: WindowId,
+        scans: usize,
+        focus_requests: Vec<WindowId>,
+        refuse_focus: bool,
+    }
+
+    struct NavigationDesktop(Arc<Mutex<Navigation>>);
+
+    impl Desktop for NavigationDesktop {
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            let mut state = self.0.lock().unwrap();
+            state.scans += 1;
+            Ok(state.windows.clone())
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            settle(&mut self.0.lock().unwrap().windows, moves);
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            Ok(self.0.lock().unwrap().focused)
+        }
+        fn focus(&self, id: WindowId) -> Result<(), String> {
+            let mut state = self.0.lock().unwrap();
+            state.focus_requests.push(id);
+            if state.refuse_focus {
+                return Err("The requested window did not receive focus.".into());
+            }
+            state.focused = id;
+            Ok(())
+        }
+    }
+
+    fn navigation(config: &TilingConfig) -> (Arc<Mutex<Navigation>>, Tiler, [Screen; 1]) {
+        let screens = [screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: (1..=3)
+                .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                .collect(),
+            focused: 1,
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        for _ in 0..2 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, config)
+                .unwrap();
+        }
+        state.lock().unwrap().scans = 0;
+        (state, tiler, screens)
+    }
+
+    #[test]
+    fn focus_navigation_uses_the_settled_layout_without_reading_every_window() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let frames_before = state.lock().unwrap().windows.clone();
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        tiler.action(Action::Next, &screens, &config).unwrap();
+        tiler.action(Action::Previous, &screens, &config).unwrap();
+        tiler
+            .action(Action::Focus(Direction::Left), &screens, &config)
+            .unwrap();
+        let state_now = state.lock().unwrap();
+        assert_eq!(state_now.focus_requests, [2, 3, 2, 1]);
+        assert_eq!(state_now.focused, 1);
+        assert_eq!(state_now.scans, 0);
+        assert_eq!(state_now.windows, frames_before);
+        drop(state_now);
+        assert_eq!(
+            tiler.action(Action::Focus(Direction::Left), &screens, &config),
+            Err("No tiled window in that direction.".into())
+        );
+        assert_eq!(state.lock().unwrap().scans, 1);
+    }
+
+    #[test]
+    fn focus_navigation_reads_the_windows_when_focus_is_refused_or_an_accordion_must_move() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        state.lock().unwrap().refuse_focus = true;
+        assert!(
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .is_err()
+        );
+        let refused = state.lock().unwrap();
+        assert_eq!(refused.focus_requests, [2, 2]);
+        assert_eq!(refused.scans, 1);
+        drop(refused);
+
+        let accordion: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "accordion", "accordionPadding": 30}),
+        )
+        .unwrap();
+        let (state, mut tiler, screens) = navigation(&accordion);
+        let spans = |state: &Navigation| {
+            state
+                .windows
+                .iter()
+                .map(|w| (w.id, w.frame.x, w.frame.x + w.frame.width))
+                .collect::<Vec<_>>()
+        };
+        let before = spans(&state.lock().unwrap());
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &accordion)
+            .unwrap();
+        let after = state.lock().unwrap();
+        assert_eq!(after.focus_requests, [2]);
+        assert_eq!(after.scans, 1);
+        assert_ne!(spans(&after), before);
     }
 
     #[test]
