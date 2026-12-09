@@ -185,9 +185,22 @@ fn migrate_to_ids(namespaces: &mut BTreeMap<String, Value>) {
         })
         .filter(|(name, id)| name != id)
         .collect();
-    for (name, id) in pairs {
-        if let Err(error) = retarget(namespaces, &name, Some(&id), false) {
+    // Move every name to a placeholder first, then every placeholder to its ID, so a value
+    // rewritten for one Workspace is never rewritten again for another.
+    let placeholder = |index: usize| format!("\u{1}nimble-workspace-{index}");
+    let mut moved = Vec::new();
+    for (index, (name, id)) in pairs.iter().enumerate() {
+        match retarget(namespaces, name, Some(&placeholder(index)), false) {
+            Ok(()) => moved.push((index, name, id)),
+            Err(error) => {
+                eprintln!("Nimble kept references to the Workspace \"{name}\" by name: {error}");
+            }
+        }
+    }
+    for (index, name, id) in moved {
+        if let Err(error) = retarget(namespaces, &placeholder(index), Some(id), false) {
             eprintln!("Nimble kept references to the Workspace \"{name}\" by name: {error}");
+            let _ = retarget(namespaces, &placeholder(index), Some(name), false);
         }
     }
 }
@@ -289,7 +302,12 @@ fn object(value: &mut Value) -> Result<&mut serde_json::Map<String, Value>, Conf
         .ok_or_else(|| ConfigError::Invalid("Expected a TOML table.".into()))
 }
 
-fn checked_name(name: &str, rows: &[Value], except: Option<usize>) -> Result<String, ConfigError> {
+fn checked_name(
+    name: &str,
+    rows: &[Value],
+    ids: &[String],
+    except: Option<usize>,
+) -> Result<String, ConfigError> {
     let name = name.trim();
     if name.is_empty() || name.chars().any(char::is_control) {
         return Err(ConfigError::Invalid(
@@ -306,6 +324,15 @@ fn checked_name(name: &str, rows: &[Value], except: Option<usize>) -> Result<Str
             "That Workspace name is already used. Names ignore case.".into(),
         ));
     }
+    if ids
+        .iter()
+        .enumerate()
+        .any(|(index, id)| Some(index) != except && id == name)
+    {
+        return Err(ConfigError::Invalid(
+            "Another Workspace uses that as its ID. Choose a different name.".into(),
+        ));
+    }
     Ok(name.into())
 }
 
@@ -317,7 +344,11 @@ fn stamp_ids(rows: &mut [Value]) {
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
         .collect();
-    for row in rows.iter_mut() {
+    let names: Vec<String> = rows
+        .iter()
+        .map(|row| row["name"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    for (index, row) in rows.iter_mut().enumerate() {
         if row
             .get("id")
             .and_then(Value::as_str)
@@ -325,9 +356,15 @@ fn stamp_ids(rows: &mut [Value]) {
         {
             continue;
         }
+        // An ID never matches another Workspace's name, so a reference can't mean both.
+        let others = names
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .map(|(_, name)| name.as_str());
         let id = unique_workspace_id(
-            row["name"].as_str().unwrap_or_default(),
-            taken.iter().map(String::as_str),
+            &names[index],
+            taken.iter().map(String::as_str).chain(others),
         );
         taken.push(id.clone());
         row["id"] = json!(id);
@@ -350,7 +387,9 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     let desks = namespaces
         .entry("desks".into())
         .or_insert_with(|| json!({}));
-    Config::parse(Some(desks)).map_err(ConfigError::Invalid)?;
+    // Workspaces without a stored `id` read as the slug of their name.
+    let before = Config::parse(Some(desks)).map_err(ConfigError::Invalid)?;
+    let ids: Vec<String> = before.named.iter().map(|desk| desk.id.clone()).collect();
     let rows = object(desks)?
         .entry("named")
         .or_insert_with(|| json!([]))
@@ -364,22 +403,17 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 .ok_or_else(|| ConfigError::Invalid("This Workspace no longer exists.".into()))
         })
         .transpose()?;
-    stamp_ids(rows);
-    let id_of = |name: &str, rows: &[Value]| {
-        rows.iter()
-            .find(|row| row["name"] == name)
-            .and_then(|row| row["id"].as_str())
-            .map(str::to_owned)
+    let id_of = |name: &str| {
+        before
+            .named
+            .iter()
+            .find(|desk| desk.name == name)
+            .map(|desk| desk.id.clone())
     };
     let removed_ids = match edit {
-        Edit::Remove { name, target } => id_of(name, &rows[..]).map(|id| {
-            (
-                id,
-                target
-                    .as_deref()
-                    .and_then(|target| id_of(target, &rows[..])),
-            )
-        }),
+        Edit::Remove { name, target } => {
+            id_of(name).map(|id| (id, target.as_deref().and_then(&id_of)))
+        }
         _ => None,
     };
     if let Edit::Create {
@@ -389,11 +423,13 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
         ..
     } = edit
     {
-        let name = checked_name(name, rows, None)?;
+        let name = checked_name(name, rows, &ids, None)?;
         let id = unique_workspace_id(
             &name,
-            rows.iter()
-                .filter_map(|row| row.get("id").and_then(Value::as_str)),
+            before
+                .named
+                .iter()
+                .flat_map(|desk| [desk.id.as_str(), desk.name.as_str()]),
         );
         let mut row = json!({"id": id, "name": name});
         if color.is_some() {
@@ -410,7 +446,15 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     if let Some(index) = index {
         match edit {
             Edit::Rename { target, .. } => {
-                let name = checked_name(target, rows, Some(index))?;
+                let name = checked_name(target, rows, &ids, Some(index))?;
+                // Save the ID the Workspace had before the rename, so references to it still work.
+                if rows[index]
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    rows[index]["id"] = json!(ids[index]);
+                }
                 rows[index]["name"] = json!(name);
             }
             Edit::Remove { target, .. } => {
@@ -652,16 +696,23 @@ fn retarget(
         .get_mut("settings")
         .and_then(|settings| settings.get_mut(super::DESK_DISPLAYS))
         .and_then(Value::as_object_mut)
-        && let Some(display) = displays.remove(old)
-        && !removing
-        && let Some(target) = target
     {
-        if target != old && displays.contains_key(target) {
+        if !removing
+            && let Some(target) = target
+            && target != old
+            && displays.contains_key(old)
+            && displays.contains_key(target)
+        {
             return Err(ConfigError::Invalid(format!(
                 "There is already a display saved for {target}."
             )));
         }
-        displays.insert(target.into(), display);
+        if let Some(display) = displays.remove(old)
+            && !removing
+            && let Some(target) = target
+        {
+            displays.insert(target.into(), display);
+        }
     }
     Ok(())
 }
@@ -1575,7 +1626,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(displays(&store), Some(json!({"Mail": "DELL-ID"})));
+        assert_eq!(displays(&store), Some(json!({"mail": "DELL-ID"})));
         let tiling = fs::read_to_string(store.file("tiling")).unwrap();
         assert!(!tiling.contains("display"), "{tiling}");
 
@@ -1590,7 +1641,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             displays(&store),
-            Some(json!({"Mail": "DELL-ID", "Code": "built-in"}))
+            Some(json!({"mail": "DELL-ID", "code": "built-in"}))
         );
         let values = store.load().unwrap().document.namespaces;
         let config = Config::parse(values.get("desks")).unwrap();
@@ -1611,7 +1662,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(displays(&store), Some(json!({"Code": "built-in"})));
+        assert_eq!(displays(&store), Some(json!({"code": "built-in"})));
         apply(
             &store,
             root.path(),
@@ -1623,7 +1674,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(displays(&store), Some(json!({"Code": "built-in"})));
+        assert_eq!(displays(&store), Some(json!({"code": "built-in"})));
     }
 
     #[test]
@@ -1805,6 +1856,73 @@ mod tests {
             .with_displays(namespaces["settings"].get("deskDisplays"));
         assert_eq!(config.named[0].display, "DELL");
         assert_eq!(config.resolve_name("dev-tools"), Some("Dev tools"));
+    }
+
+    #[test]
+    fn migration_never_rewrites_a_reference_twice() {
+        let mut namespaces = BTreeMap::from([
+            (
+                "desks".to_owned(),
+                json!({"named": [{"name": "Dev tools"}, {"name": "dev-tools"}]}),
+            ),
+            (
+                "tiling".to_owned(),
+                json!({"shortcuts": {"direct": {
+                    "Alt+1": "workspace-switch Dev tools",
+                    "Alt+2": "workspace-switch dev-tools",
+                }}}),
+            ),
+        ]);
+        migrate_to_ids(&mut namespaces);
+        let rows = &namespaces["desks"]["named"];
+        assert_eq!(rows[0]["id"], "dev-tools-2");
+        assert_eq!(rows[1]["id"], "dev-tools");
+        let keys = &namespaces["tiling"]["shortcuts"]["direct"];
+        assert_eq!(keys["Alt+1"], "workspace-switch dev-tools-2");
+        assert_eq!(keys["Alt+2"], "workspace-switch dev-tools");
+        let config = Config::parse(namespaces.get("desks")).unwrap();
+        assert_eq!(config.resolve_name("dev-tools-2"), Some("Dev tools"));
+        assert_eq!(config.resolve_name("dev-tools"), Some("dev-tools"));
+    }
+
+    #[test]
+    fn a_name_cannot_take_another_workspaces_id() {
+        let mut namespaces = BTreeMap::from([(
+            "desks".to_owned(),
+            json!({"named": [{"id": "1", "name": "Mail"}, {"id": "2", "name": "2"}]}),
+        )]);
+        let error = edit_file(
+            &mut namespaces,
+            &Edit::Rename {
+                name: "2".into(),
+                target: "1".into(),
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("as its ID"), "{error}");
+        assert!(
+            edit_file(
+                &mut namespaces,
+                &Edit::Create {
+                    name: "1".into(),
+                    color: None,
+                    display: String::new(),
+                    position: 2,
+                },
+            )
+            .is_err()
+        );
+        let config = edit_file(
+            &mut namespaces,
+            &Edit::Create {
+                name: "Two".into(),
+                color: None,
+                display: String::new(),
+                position: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(config.named[2].id, "two");
     }
 
     #[test]
@@ -2236,7 +2354,7 @@ display = \"built-in\"
         assert_eq!(
             renamed_toml,
             after_actions
-                .replace("name = \"Mail\"", "name = \"Inbox\"")
+                .replace("name = \"Mail\"", "name = \"Inbox\"\nid = \"mail\"")
                 .replace("'workspace-switch Mail'", "\"workspace-switch Inbox\"")
         );
         let renamed = Config::parse(store.peek_namespace("desks").unwrap().as_ref()).unwrap();

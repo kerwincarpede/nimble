@@ -185,8 +185,18 @@ pub(crate) fn fill_workspace_ids(named: &mut [Named]) {
         .map(|desk| desk.id.clone())
         .filter(|id| !id.is_empty())
         .collect();
-    for desk in named.iter_mut().filter(|desk| desk.id.is_empty()) {
-        let id = unique_workspace_id(&desk.name, taken.iter().map(String::as_str));
+    let names: Vec<String> = named.iter().map(|desk| desk.name.clone()).collect();
+    for (index, desk) in named.iter_mut().enumerate() {
+        if !desk.id.is_empty() {
+            continue;
+        }
+        // An ID never matches another Workspace's name, so a reference can't mean both.
+        let others = names
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != index)
+            .map(|(_, name)| name.as_str());
+        let id = unique_workspace_id(&desk.name, taken.iter().map(String::as_str).chain(others));
         taken.push(id.clone());
         desk.id = id;
     }

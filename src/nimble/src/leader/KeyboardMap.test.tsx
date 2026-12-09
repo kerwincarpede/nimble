@@ -442,10 +442,13 @@ describe("KeyboardMap's keyboard picker", () => {
     await user.click(chip);
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     const options = within(menu).getAllByRole("menuitemradio");
+    expect(options[2]).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(options[3]).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
     expect(options[0]).toHaveFocus();
     await user.keyboard("{ArrowUp}");
-    expect(options[2]).toHaveFocus();
+    expect(options[options.length - 1]).toHaveFocus();
     await user.keyboard("{Shift}");
     expect(menu).toBeInTheDocument();
     await user.keyboard("{Escape}");

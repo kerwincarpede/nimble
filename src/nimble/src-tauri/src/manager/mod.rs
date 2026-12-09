@@ -1300,6 +1300,22 @@ impl Manager {
         .map(|_| ())
     }
 
+    /// Switches to an Open app cut's Workspace before its app launches. Does nothing when the
+    /// ID is unknown or Nimble isn't managing windows, so the app opens on the focused Workspace.
+    fn switch_for_opens_on(&self, reference: &str) -> Result<(), String> {
+        let name = {
+            let state = self.state.lock().unwrap();
+            if state.ownership() != "manager" {
+                return Ok(());
+            }
+            desk_config::opens_on_target(&state.desks.config, Some(reference))
+        };
+        match name {
+            Some(name) => self.desk_command("desk-switch", Some(&name), false),
+            None => Ok(()),
+        }
+    }
+
     #[cfg(any(target_os = "macos", test))]
     fn leader_app(&self, bundle_id: &str) -> Result<DeskOutcome, String> {
         self.execute_desk_action(DeskRequest::App(bundle_id), |_| Ok(None))
@@ -3267,17 +3283,8 @@ pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
     let Some(manager) = MANAGER.get() else {
         return Ok(());
     };
-    let name = {
-        let state = manager.state.lock().unwrap();
-        desk_config::opens_on_target(&state.desks.config, Some(reference))
-    };
-    match name {
-        Some(name) => {
-            manager.refresh();
-            manager.desk_command("desk-switch", Some(&name), false)
-        }
-        None => Ok(()),
-    }
+    manager.refresh();
+    manager.switch_for_opens_on(reference)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -5557,6 +5564,51 @@ mod tests {
 
         manager.recover(false).unwrap();
         assert!(minimised().is_empty());
+    }
+
+    #[test]
+    fn opens_on_switches_to_a_known_workspace_and_otherwise_stays_put() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.microsoft.edgemac", "Edge", 20, 40, 300, 300),
+                observed_win(3, "com.example.Notes", "Notes", 30, 40, 300, 300),
+                observed_win(5, "com.example.Mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let observation = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(
+            desktop.clone(),
+            observation,
+            dir.path().join("recovery.json"),
+        );
+        let mut config = rider_config(false);
+        let settings = || Ok(rider_config(false));
+        manager.tile(&mut config, settings);
+
+        manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        manager.switch_for_opens_on("gone").unwrap();
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        manager.state.lock().unwrap().requested = false;
+        assert_eq!(manager.switch_for_opens_on("1"), Ok(()));
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
     }
 
     #[test]
