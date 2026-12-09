@@ -60,6 +60,58 @@ struct Sink {
     border: Box<BorderColor>,
     foreground: isize,
     last: Option<Option<Focused>>,
+    identity: Identity,
+}
+
+#[derive(Debug, Default)]
+struct Identity {
+    key: Option<(isize, u32)>,
+    app: String,
+    class: String,
+}
+
+impl Identity {
+    fn of(
+        &mut self,
+        window: isize,
+        pid: u32,
+        read: impl FnOnce() -> (String, String),
+    ) -> (String, String) {
+        if self.key != Some((window, pid)) {
+            (self.app, self.class) = read();
+            self.key = Some((window, pid));
+        }
+        (self.app.clone(), self.class.clone())
+    }
+
+    fn forget(&mut self) {
+        *self = Self::default();
+    }
+
+    fn forget_window(&mut self, window: isize) {
+        if self.key.is_some_and(|(cached, _)| cached == window) {
+            self.forget();
+        }
+    }
+}
+
+fn forget_identity(window: Option<isize>) {
+    SINK.with_borrow_mut(|sink| {
+        if let Some(sink) = sink {
+            match window {
+                Some(window) => sink.identity.forget_window(window),
+                None => sink.identity.forget(),
+            }
+        }
+    });
+}
+
+fn identity(hwnd: HWND, pid: u32) -> (String, String) {
+    let read = || (exe_name(pid).unwrap_or_default(), class(hwnd));
+    SINK.with_borrow_mut(|sink| match sink {
+        Some(sink) => sink.identity.of(hwnd.0 as isize, pid, read),
+        None => read(),
+    })
 }
 
 thread_local! {
@@ -110,6 +162,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             border: Box::new(move |focused| super::native_border(&border_app, focused)),
             foreground: 0,
             last: None,
+            identity: Identity::default(),
         });
     });
     unsafe {
@@ -149,6 +202,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                 SINK.with_borrow_mut(|sink| {
                     if let Some(sink) = sink {
                         sink.last = None;
+                        sink.identity.forget();
                     }
                 });
                 refresh(GetForegroundWindow());
@@ -184,6 +238,11 @@ unsafe extern "system" fn on_event(
     }
     let foreground = SINK.with_borrow(|sink| sink.as_ref().map_or(0, |sink| sink.foreground));
     let ours = hwnd.0 as isize == foreground;
+    match event {
+        EVENT_SYSTEM_FOREGROUND => forget_identity(None),
+        EVENT_OBJECT_DESTROY => forget_identity(Some(hwnd.0 as isize)),
+        _ => {}
+    }
     match event {
         EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZEEND => refresh(hwnd),
         EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND if ours => {
@@ -255,7 +314,13 @@ fn restore_border() {
 
 fn describe(hwnd: HWND) -> Option<Focused> {
     unsafe {
-        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || dialog(&class(hwnd)) {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
+        let (app, class) = identity(hwnd, pid);
+        if dialog(&class) {
             return None;
         }
         let mut bounds = RECT::default();
@@ -274,12 +339,10 @@ fn describe(hwnd: HWND) -> Option<Focused> {
         let screen = GetMonitorInfoW(monitor, &raw mut info)
             .as_bool()
             .then_some(edges(info.rcMonitor));
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
         let window = edges(bounds);
         Some(Focused {
             rect: to_logical(window, 1.0),
-            app: exe_name(pid).unwrap_or_default(),
+            app,
             title: title(hwnd),
             full_screen: screen.is_some_and(|screen| covers(window, screen)),
             pid,
@@ -381,6 +444,46 @@ mod tests {
         assert!(dialog("#32770"));
         assert!(!dialog("Chrome_WidgetWin_1"));
         assert!(!dialog("Notepad"));
+    }
+
+    #[test]
+    fn moving_the_same_window_reads_its_process_only_once() {
+        let mut identity = Identity::default();
+        let reads = std::cell::Cell::new(0);
+        let read = |app: &str| {
+            reads.set(reads.get() + 1);
+            (app.to_owned(), "Notepad".to_owned())
+        };
+        for _ in 0..60 {
+            assert_eq!(
+                identity.of(7, 42, || read("notepad.exe")),
+                ("notepad.exe".to_owned(), "Notepad".to_owned())
+            );
+        }
+        assert_eq!(reads.get(), 1);
+        assert_eq!(identity.of(8, 42, || read("other.exe")).0, "other.exe");
+        assert_eq!(identity.of(8, 43, || read("reused.exe")).0, "reused.exe");
+        assert_eq!(reads.get(), 3);
+    }
+
+    #[test]
+    fn a_new_foreground_or_a_destroyed_window_forgets_its_process() {
+        let mut identity = Identity::default();
+        let reads = std::cell::Cell::new(0);
+        let read = || {
+            reads.set(reads.get() + 1);
+            ("code.exe".to_owned(), "Chrome_WidgetWin_1".to_owned())
+        };
+        identity.of(7, 42, read);
+        identity.forget_window(9);
+        identity.of(7, 42, read);
+        assert_eq!(reads.get(), 1);
+        identity.forget_window(7);
+        identity.of(7, 42, read);
+        assert_eq!(reads.get(), 2);
+        identity.forget();
+        identity.of(7, 42, read);
+        assert_eq!(reads.get(), 3);
     }
 
     #[test]

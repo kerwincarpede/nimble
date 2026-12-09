@@ -8,8 +8,12 @@ use tauri::{
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) mod observers;
 #[cfg(target_os = "macos")]
 mod skylight;
+#[cfg(target_os = "macos")]
+pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 use macos as platform;
 #[cfg(target_os = "windows")]
@@ -286,8 +290,12 @@ impl LayoutTransition {
         (self.hidden && self.active == 0).then_some(self.generation)
     }
 
-    fn end(&mut self) {
-        self.active -= 1;
+    fn end(&mut self) -> bool {
+        let Some(active) = self.active.checked_sub(1) else {
+            return false;
+        };
+        self.active = active;
+        self.ready().is_some()
     }
 }
 
@@ -299,7 +307,9 @@ pub struct LayoutChange {
 #[cfg(target_os = "macos")]
 impl Drop for LayoutChange {
     fn drop(&mut self) {
-        lock().layout.end();
+        if lock().layout.end() {
+            macos::wake();
+        }
     }
 }
 
@@ -1071,6 +1081,35 @@ mod tests {
         ));
         assert_eq!(mark_frame(&inner), Some(around(settled.rect)));
         assert_eq!(inner.native_window, Some(settled.window));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_last_layout_change_to_finish_settles_the_mark() {
+        let mut layout = LayoutTransition::default();
+        assert!(layout.begin());
+        assert!(!layout.begin());
+        assert!(!layout.end());
+        assert!(layout.end());
+        assert!(!layout.end());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_last_layout_change_to_finish_wakes_the_highlight_at_once() {
+        let _wake = macos::WAKE.attach().expect("a run loop source");
+        lock().layout.begin();
+        lock().layout.begin();
+        let first = LayoutChange { _private: () };
+        let last = LayoutChange { _private: () };
+        drop(first);
+        assert!(lock().layout.ready().is_none());
+        drop(last);
+        let started = std::time::Instant::now();
+        assert!(wake::run_until_woken(std::time::Duration::from_secs(5)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(lock().layout.ready().is_some());
+        lock().layout.hidden = false;
     }
 
     #[test]

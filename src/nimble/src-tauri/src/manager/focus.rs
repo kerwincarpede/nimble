@@ -82,6 +82,17 @@ impl Overview {
     }
 }
 
+const IDLE_WAIT: Duration = Duration::from_millis(250);
+const OVERVIEW_WAIT: Duration = Duration::from_millis(4);
+
+fn event_wait(overview_in_use: bool, choosing: bool) -> Duration {
+    if overview_in_use || choosing {
+        OVERVIEW_WAIT
+    } else {
+        IDLE_WAIT
+    }
+}
+
 #[derive(Debug, Default)]
 struct Front {
     pid: Option<i32>,
@@ -104,7 +115,11 @@ impl Front {
 #[cfg(target_os = "macos")]
 mod native {
     use super::super::Event;
-    use super::{Front, Overview};
+    use super::{Front, Overview, event_wait};
+    use crate::highlight::{
+        observers::{self, OBSERVER_LIMIT, PidCache, Watch},
+        wake::{self, Activations, RunLoopWake},
+    };
     use core_foundation::{
         base::{CFType, CFTypeRef, TCFType},
         string::{CFString, CFStringRef},
@@ -146,11 +161,8 @@ mod native {
         fn CFRunLoopGetCurrent() -> *mut c_void;
         fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
         fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
     }
 
-    const SLICE: f64 = 0.03;
-    const OVERVIEW_SLICE: f64 = 0.004;
     const CHOICE_TIME: Duration = Duration::from_millis(150);
     const DOCK_CHECK: Duration = Duration::from_secs(2);
     const DOCK_NOTIFICATIONS: [&str; 4] = [
@@ -161,6 +173,9 @@ mod native {
     ];
     const IDLE: Duration = Duration::from_millis(250);
     const NOTIFICATIONS: [&str; 2] = ["AXFocusedWindowChanged", "AXMainWindowChanged"];
+    const REGISTERED: [i32; 4] = [0, -25207, -25208, -25209];
+
+    static WAKE: RunLoopWake = RunLoopWake::new();
 
     thread_local! {
         static NOTIFIED: Cell<bool> = const { Cell::new(false) };
@@ -172,6 +187,8 @@ mod native {
         _observer: CFType,
         source: CFTypeRef,
         run_loop: CFTypeRef,
+        attached: bool,
+        complete: bool,
     }
 
     impl Observer {
@@ -187,39 +204,61 @@ mod native {
                 return None;
             }
             let element = unsafe { CFType::wrap_under_create_rule(element) };
+            let mut complete = true;
             for name in notifications {
                 let name = CFString::new(name);
-                unsafe {
+                let added = unsafe {
                     AXObserverAddNotification(
                         observer.as_CFTypeRef(),
                         element.as_CFTypeRef(),
                         name.as_concrete_TypeRef(),
                         ptr::null_mut(),
-                    );
-                }
+                    )
+                };
+                complete &= REGISTERED.contains(&added);
             }
-            let (source, run_loop) = unsafe {
-                let source = AXObserverGetRunLoopSource(observer.as_CFTypeRef());
-                let run_loop = CFRunLoopGetCurrent() as CFTypeRef;
-                if !source.is_null() {
-                    CFRunLoopAddSource(run_loop, source, kCFRunLoopDefaultMode);
-                }
-                (source, run_loop)
-            };
+            let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
+            let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
             Some(Self {
                 pid,
                 _observer: observer,
                 source,
                 run_loop,
+                attached: false,
+                complete,
             })
+        }
+
+        fn attached(pid: i32, notifications: &[&str]) -> Option<Self> {
+            let mut observer = Self::new(pid, notifications)?;
+            observer.attach();
+            Some(observer)
+        }
+    }
+
+    impl Watch for Observer {
+        fn attach(&mut self) {
+            if !self.attached && !self.source.is_null() {
+                unsafe { CFRunLoopAddSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
+                self.attached = true;
+            }
+        }
+
+        fn detach(&mut self) {
+            if self.attached {
+                unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
+                self.attached = false;
+            }
+        }
+
+        fn complete(&self) -> bool {
+            self.complete
         }
     }
 
     impl Drop for Observer {
         fn drop(&mut self) {
-            if !self.source.is_null() {
-                unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-            }
+            self.detach();
         }
     }
 
@@ -256,6 +295,16 @@ mod native {
         })
     }
 
+    fn trusted() -> bool {
+        unsafe { AXIsProcessTrusted() }
+    }
+
+    fn front_observer(pid: i32) -> Option<Observer> {
+        trusted()
+            .then(|| Observer::new(pid, &NOTIFICATIONS))
+            .flatten()
+    }
+
     pub(in crate::manager) fn watch(
         events: Sender<Event>,
         wanted: impl Fn() -> bool + Send + 'static,
@@ -264,15 +313,17 @@ mod native {
         let _ = std::thread::Builder::new()
             .name("nimble-focus".into())
             .spawn(move || {
+                let _wake = WAKE.attach();
+                let _activations = Activations::wake(&WAKE);
                 let mut front = Front::default();
-                let mut observer: Option<Observer> = None;
+                let mut observers: PidCache<Observer> = PidCache::new(OBSERVER_LIMIT);
                 let mut dock: Option<Observer> = None;
                 let mut dock_checked: Option<Instant> = None;
                 let mut overview = Overview::default();
                 let mut choosing: Option<Instant> = None;
                 loop {
                     if !wanted() {
-                        observer = None;
+                        observers.clear();
                         dock = None;
                         dock_checked = None;
                         overview = Overview::default();
@@ -282,29 +333,23 @@ mod native {
                         continue;
                     }
                     let pid = frontmost_pid();
-                    if observer.as_ref().map(|o| o.pid) != pid {
-                        let trusted = unsafe { AXIsProcessTrusted() };
-                        observer = pid
-                            .filter(|_| trusted)
-                            .and_then(|pid| Observer::new(pid, &NOTIFICATIONS));
-                    }
+                    observers.activate(pid, front_observer);
                     if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
                         dock_checked = Some(Instant::now());
+                        observers.retain(observers::alive);
+                        observers.ensure(front_observer);
                         let found = dock_pid();
                         if dock.as_ref().map(|o| o.pid) != found {
-                            let trusted = unsafe { AXIsProcessTrusted() };
                             dock = found
-                                .filter(|_| trusted)
-                                .and_then(|pid| Observer::new(pid, &DOCK_NOTIFICATIONS));
+                                .filter(|_| trusted())
+                                .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
                             overview = Overview::default();
                         }
                     }
-                    let slice = if overview.in_use(Instant::now()) {
-                        OVERVIEW_SLICE
-                    } else {
-                        SLICE
-                    };
-                    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, slice, 0) };
+                    wake::run_until_woken(event_wait(
+                        overview.in_use(Instant::now()),
+                        choosing.is_some(),
+                    ));
                     let now = Instant::now();
                     if let Some(open) = OVERVIEW.with(Cell::take) {
                         overview.hear(open, now);
@@ -333,7 +378,10 @@ pub(super) use native::watch;
 
 #[cfg(test)]
 mod tests {
-    use super::{AFTER_OVERVIEW, AFTER_SWITCH, FocusTrail, Front, Overview};
+    use super::{
+        AFTER_OVERVIEW, AFTER_SWITCH, FocusTrail, Front, IDLE_WAIT, OVERVIEW_WAIT, Overview,
+        event_wait,
+    };
     use crate::tiling::{FocusOwner, WindowId};
     use std::time::Instant;
 
@@ -396,6 +444,14 @@ mod tests {
         assert!(front.sample(Some(2), false));
         assert!(front.sample(None, false));
         assert!(!front.sample(None, false));
+    }
+
+    #[test]
+    fn focus_events_end_the_wait_and_only_mission_control_polls_quickly() {
+        assert_eq!(event_wait(false, false), IDLE_WAIT);
+        assert_eq!(event_wait(true, false), OVERVIEW_WAIT);
+        assert_eq!(event_wait(false, true), OVERVIEW_WAIT);
+        assert!(IDLE_WAIT > OVERVIEW_WAIT * 10);
     }
 
     #[test]

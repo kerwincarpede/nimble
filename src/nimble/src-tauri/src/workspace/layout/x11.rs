@@ -11,7 +11,9 @@ use x11rb::{
     connection::Connection,
     protocol::{
         randr::ConnectionExt as _,
-        xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask},
+        xproto::{
+            Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
+        },
     },
     rust_connection::RustConnection,
 };
@@ -55,6 +57,9 @@ x11rb::atom_manager! {
 }
 
 const ICONIC_STATE: u32 = 3;
+const FOCUS_WAIT: Duration = Duration::from_millis(160);
+const FOCUS_SETTLE: Duration = Duration::from_millis(30);
+const FOCUS_POLL_CAP: Duration = Duration::from_millis(15);
 
 pub(in crate::workspace) struct Desktop {
     conn: RustConnection,
@@ -269,19 +274,30 @@ impl Desktop {
     }
 
     fn frame(&self, window: u32) -> Result<Rect, String> {
-        let geo = self
-            .conn
-            .get_geometry(window)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
+        let geo = self.conn.get_geometry(window).map_err(error)?;
         let pos = self
             .conn
             .translate_coordinates(window, self.root, 0, 0)
-            .map_err(error)?
-            .reply()
             .map_err(error)?;
-        let [left, right, top, bottom] = self.frame_extents(window);
+        let extents = self
+            .conn
+            .get_property(
+                false,
+                window,
+                self.atoms._NET_FRAME_EXTENTS,
+                AtomEnum::CARDINAL,
+                0,
+                65_536,
+            )
+            .ok();
+        let geo = geo.reply().map_err(error)?;
+        let pos = pos.reply().map_err(error)?;
+        let [left, right, top, bottom] = extents
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.value32().map(Iterator::collect::<Vec<u32>>))
+            .and_then(|values| <[u32; 4]>::try_from(values).ok())
+            .map(|values| values.map(|value| value.min(4096) as i32))
+            .unwrap_or_default();
         Ok(Rect {
             x: i32::from(pos.dst_x) - left,
             y: i32::from(pos.dst_y) - top,
@@ -301,25 +317,77 @@ impl Desktop {
         if clients.is_empty() {
             clients = self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)?;
         }
+        clients.reverse();
+        let rules = LeaderRules {
+            id,
+            class: class.as_deref(),
+            normal: self.atoms._NET_WM_WINDOW_TYPE_NORMAL,
+            dialog: self.atoms._NET_WM_WINDOW_TYPE_DIALOG,
+            own_pid: std::process::id(),
+        };
         Ok(clients
-            .into_iter()
-            .rev()
-            .filter_map(|window| {
-                let pid = self.pid(window).unwrap_or_default();
-                let kinds = self
-                    .values(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM)
-                    .ok()?;
-                let focusable = kinds.is_empty()
-                    || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL)
-                    || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_DIALOG);
-                (focusable && self.leader_owns(window, pid, id, class.as_deref())).then_some(
-                    LeaderWindow {
-                        id: u64::from(window),
-                        pid,
-                    },
-                )
+            .iter()
+            .zip(self.leader_facts(&clients))
+            .filter_map(|(window, facts)| {
+                leader_window_from(*window, facts, &rules, desktop_entry_of_pid)
             })
             .collect())
+    }
+
+    fn leader_facts(&self, windows: &[u32]) -> Vec<LeaderFacts> {
+        let property = |window: u32, property: Atom, kind: Atom, length: u32| {
+            self.conn
+                .get_property(false, window, property, kind, 0, length)
+                .ok()
+        };
+        let pending: Vec<_> = windows
+            .iter()
+            .map(|&window| {
+                (
+                    property(
+                        window,
+                        self.atoms._NET_WM_PID,
+                        AtomEnum::CARDINAL.into(),
+                        65_536,
+                    ),
+                    property(
+                        window,
+                        self.atoms._NET_WM_WINDOW_TYPE,
+                        AtomEnum::ATOM.into(),
+                        65_536,
+                    ),
+                    property(
+                        window,
+                        self.atoms._GTK_APPLICATION_ID,
+                        self.atoms.UTF8_STRING,
+                        1024,
+                    ),
+                    property(
+                        window,
+                        AtomEnum::WM_CLASS.into(),
+                        AtomEnum::STRING.into(),
+                        1024,
+                    ),
+                )
+            })
+            .collect();
+        pending
+            .into_iter()
+            .map(|(pid, kinds, gtk, wm_class)| {
+                let reply = |cookie: Option<x11rb::cookie::Cookie<'_, _, GetPropertyReply>>| {
+                    cookie.and_then(|cookie| cookie.reply().ok())
+                };
+                LeaderFacts {
+                    pid: reply(pid)
+                        .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
+                        .unwrap_or_default(),
+                    kinds: reply(kinds)
+                        .map(|reply| reply.value32().into_iter().flatten().collect()),
+                    gtk: reply(gtk).map_or_else(Vec::new, |reply| reply.value),
+                    wm_class: reply(wm_class).map_or_else(Vec::new, |reply| reply.value),
+                }
+            })
+            .collect()
     }
 
     fn pid(&self, window: u32) -> Option<u32> {
@@ -327,20 +395,6 @@ impl Desktop {
             .ok()?
             .first()
             .copied()
-    }
-
-    fn leader_owns(&self, window: u32, pid: u32, id: &str, class: Option<&str>) -> bool {
-        if pid == std::process::id() {
-            return false;
-        }
-        let entry = (pid != 0).then(|| desktop_entry_of_pid(pid)).flatten();
-        let gtk = self.text(
-            window,
-            self.atoms._GTK_APPLICATION_ID,
-            self.atoms.UTF8_STRING,
-        );
-        let wm_class = self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-        matches_leader_identity(id, class, entry.as_deref(), &gtk, &wm_class)
     }
 
     fn active_window(&self) -> Option<u32> {
@@ -383,7 +437,7 @@ impl Desktop {
         } else {
             self.activate_window(window)?;
         }
-        if crate::leader::wait_for(
+        if crate::backoff::wait_until(
             || {
                 self.pid(window).unwrap_or_default() == selected.pid
                     && self.leader_minimised(selected) == minimise
@@ -450,15 +504,10 @@ impl Desktop {
         // restored window can drop or undo a request, so check that it holds.
         for _ in 0..4 {
             self.activate_window(window)?;
-            if crate::leader::wait_for(
-                focused,
-                Duration::from_millis(160),
-                Duration::from_millis(15),
-            ) {
-                std::thread::sleep(Duration::from_millis(45));
-                if focused() {
-                    return Ok(());
-                }
+            if crate::backoff::wait_until(focused, FOCUS_WAIT, FOCUS_POLL_CAP)
+                && crate::backoff::holds(focused, FOCUS_SETTLE, FOCUS_POLL_CAP)
+            {
+                return Ok(());
             }
         }
         Err("The X11 window manager did not focus the application window.".into())
@@ -589,6 +638,48 @@ impl Desktop {
             String::from_utf8_lossy(&name).into_owned()
         }
     }
+}
+
+#[derive(Debug, Default)]
+struct LeaderFacts {
+    pid: u32,
+    kinds: Option<Vec<u32>>,
+    gtk: Vec<u8>,
+    wm_class: Vec<u8>,
+}
+
+struct LeaderRules<'a> {
+    id: &'a str,
+    class: Option<&'a str>,
+    normal: Atom,
+    dialog: Atom,
+    own_pid: u32,
+}
+
+fn leader_window_from(
+    window: u32,
+    facts: LeaderFacts,
+    rules: &LeaderRules<'_>,
+    entry_of: impl Fn(u32) -> Option<String>,
+) -> Option<LeaderWindow> {
+    let kinds = facts.kinds?;
+    let focusable =
+        kinds.is_empty() || kinds.contains(&rules.normal) || kinds.contains(&rules.dialog);
+    if !focusable || facts.pid == rules.own_pid {
+        return None;
+    }
+    let entry = (facts.pid != 0).then(|| entry_of(facts.pid)).flatten();
+    matches_leader_identity(
+        rules.id,
+        rules.class,
+        entry.as_deref(),
+        &facts.gtk,
+        &facts.wm_class,
+    )
+    .then_some(LeaderWindow {
+        id: u64::from(window),
+        pid: facts.pid,
+    })
 }
 
 fn xywh(values: &[u32]) -> Option<Rect> {
@@ -823,6 +914,85 @@ mod tests {
         assert!(matches("browser", None, Some("browser")));
         assert!(!matches("web-app", Some("AnotherApp"), Some("browser")));
         assert!(!matches("org.example.Editor", None, Some("browser")));
+    }
+
+    fn editor_rules(class: Option<&str>) -> LeaderRules<'_> {
+        LeaderRules {
+            id: "org.example.Editor",
+            class,
+            normal: 20,
+            dialog: 21,
+            own_pid: 7,
+        }
+    }
+
+    fn editor(pid: u32, kinds: Option<Vec<u32>>) -> LeaderFacts {
+        LeaderFacts {
+            pid,
+            kinds,
+            gtk: b"org.example.Editor\0".to_vec(),
+            wm_class: b"editor\0Editor\0".to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_batch_of_window_replies_picks_the_app_s_focusable_windows() {
+        let none = |_| None;
+        let rules = editor_rules(None);
+        assert_eq!(
+            leader_window_from(5, editor(42, Some(vec![])), &rules, none),
+            Some(LeaderWindow { id: 5, pid: 42 })
+        );
+        assert_eq!(
+            leader_window_from(5, editor(42, Some(vec![21])), &rules, none),
+            Some(LeaderWindow { id: 5, pid: 42 })
+        );
+        assert_eq!(
+            leader_window_from(5, editor(0, Some(vec![20, 99])), &rules, none),
+            Some(LeaderWindow { id: 5, pid: 0 })
+        );
+        assert_eq!(
+            leader_window_from(5, editor(42, Some(vec![99])), &rules, none),
+            None
+        );
+        assert_eq!(leader_window_from(5, editor(42, None), &rules, none), None);
+        assert_eq!(
+            leader_window_from(5, editor(7, Some(vec![])), &rules, none),
+            None
+        );
+    }
+
+    #[test]
+    fn a_batched_window_uses_its_process_desktop_entry_before_other_identities() {
+        let asked = std::cell::Cell::new(Vec::new());
+        let entry = |pid| {
+            let mut seen = asked.take();
+            seen.push(pid);
+            asked.set(seen);
+            Some("browser".to_owned())
+        };
+        let rules = editor_rules(None);
+        assert_eq!(
+            leader_window_from(5, editor(42, Some(vec![])), &rules, entry),
+            None
+        );
+        assert_eq!(
+            leader_window_from(5, editor(0, Some(vec![])), &rules, entry),
+            Some(LeaderWindow { id: 5, pid: 0 })
+        );
+        assert_eq!(
+            leader_window_from(5, editor(43, Some(vec![99])), &rules, entry),
+            None
+        );
+        assert_eq!(asked.take(), vec![42]);
+        let classed = LeaderRules {
+            id: "web-app",
+            ..editor_rules(Some("Editor"))
+        };
+        assert_eq!(
+            leader_window_from(5, editor(42, Some(vec![])), &classed, entry),
+            Some(LeaderWindow { id: 5, pid: 42 })
+        );
     }
 
     #[test]
