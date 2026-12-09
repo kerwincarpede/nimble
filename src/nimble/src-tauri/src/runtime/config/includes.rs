@@ -546,7 +546,19 @@ impl ConfigStore {
     pub(crate) fn include_watch_state(&self) -> (BTreeSet<PathBuf>, String, bool) {
         let (graph, result) = self.included();
         let revision = graph.revision(&result);
-        (graph.dependencies, revision, result.is_ok())
+        let mut paths = graph.dependencies;
+        let resolved = paths
+            .iter()
+            .filter_map(|path| {
+                path.ancestors().skip(1).find_map(|parent| {
+                    let directory = fs::canonicalize(parent).ok()?;
+                    let suffix = path.strip_prefix(parent).ok()?;
+                    Some(directory.join(suffix))
+                })
+            })
+            .collect::<Vec<_>>();
+        paths.extend(resolved);
+        (paths, revision, result.is_ok())
     }
 
     pub(super) fn include_edit(

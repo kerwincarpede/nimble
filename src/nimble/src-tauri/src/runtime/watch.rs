@@ -98,7 +98,9 @@ fn watch_parents(
             file.ancestors()
                 .skip(1)
                 .find(|path| path.is_dir())
-                .map(Path::to_path_buf)
+                .map(|parent| {
+                    std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
+                })
         })
         .collect::<BTreeSet<_>>();
     for path in wanted.difference(watched).cloned().collect::<Vec<_>>() {
@@ -311,6 +313,10 @@ mod tests {
         )
         .unwrap();
         recorded.recv_timeout(Duration::from_secs(5)).unwrap();
+        let resolved = std::fs::canonicalize(&parts)
+            .unwrap()
+            .join("appearance.toml");
+        assert!(store.include_watch_state().0.contains(&resolved));
         std::fs::write(&appearance, "[settings]\ntheme = \"light\"\n").unwrap();
         recorded.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(
