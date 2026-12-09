@@ -307,11 +307,15 @@ it("never acknowledges a return to the old volume from a clock event or a timer"
     set_volume: ({ percent }) => percent === 61 ? first.promise : last.promise,
   });
   render(<BarWindow />);
-  const slider = await screen.findByRole("slider", { name: "Volume" });
-  fireEvent.change(slider, { target: { value: "61" } });
-  fireEvent.change(slider, { target: { value: "45" } });
+  const slider = await screen.findByRole("slider", { name: "Volume", value: { text: "45%" } });
+  await act(async () => { fireEvent.change(slider, { target: { value: "61" } }); });
+  expect(slider).toHaveValue("61");
+  await act(async () => { fireEvent.change(slider, { target: { value: "45" } }); });
+  expect(slider).toHaveValue("45");
   vi.useFakeTimers();
   try {
+    await act(() => emit(deviceReadingEvent("bar-local"), { ...reading, revision: 2, clock: { ...reading.clock, time: "10:43", minuteMs: minuteMs + 60_000 } }));
+    expect(screen.getByRole("button", { name: /^Clock: 10:43/ })).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(2500));
     expect(calls.filter(({ cmd }) => cmd === "set_volume")).toEqual([
       { cmd: "set_volume", payload: { outputId: 12, percent: 61 } },
@@ -321,7 +325,6 @@ it("never acknowledges a return to the old volume from a clock event or a timer"
       { cmd: "set_volume", payload: { outputId: 12, percent: 61 } },
       { cmd: "set_volume", payload: { outputId: 12, percent: 45 } },
     ]);
-    await act(() => emit(deviceReadingEvent("bar-local"), { ...reading, revision: 2, clock: { ...reading.clock, time: "10:43", minuteMs: minuteMs + 60_000 } }));
     await act(() => emit(deviceReadingEvent("bar-local"), raised));
     expect(slider).toHaveValue("45");
     expect(screen.getByRole("button", { name: "Volume: 61%" })).toBeInTheDocument();
