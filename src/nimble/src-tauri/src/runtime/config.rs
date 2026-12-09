@@ -501,14 +501,35 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
             continue;
         };
         let found = if let Some(id) = fields.get("id") {
-            old.iter().position(|table| {
-                table
-                    .as_ref()
-                    .and_then(|t| t.get("id"))
-                    .and_then(item_value)
-                    .as_ref()
-                    == Some(id)
-            })
+            old.iter()
+                .position(|table| {
+                    table
+                        .as_ref()
+                        .and_then(|t| t.get("id"))
+                        .and_then(item_value)
+                        .as_ref()
+                        == Some(id)
+                })
+                .or_else(|| {
+                    // A row that just gained an `id`, such as a renamed Workspace, keeps its
+                    // table by name, or by place when its old name is gone.
+                    let name = fields.get("name")?;
+                    old.iter()
+                        .position(|table| {
+                            table.as_ref().is_some_and(|t| {
+                                t.get("id").is_none() && name_of(t).as_ref() == Some(name)
+                            })
+                        })
+                        .or_else(|| {
+                            old.get(index)
+                                .and_then(Option::as_ref)
+                                .is_some_and(|t| {
+                                    t.get("id").is_none()
+                                        && name_of(t).is_some_and(|name| !names.contains(&&name))
+                                })
+                                .then_some(index)
+                        })
+                })
         } else if let (Some(platform), Some(displays)) =
             (fields.get("platform"), fields.get("displays"))
         {

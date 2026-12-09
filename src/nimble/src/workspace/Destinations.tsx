@@ -5,6 +5,7 @@ import { LAYOUT_CHOICES } from "../live-workspaces/tiling";
 import { plateStyle } from "../live-workspaces/presentation";
 import type { Displays, Placement, PreferredDisplay, Profile, SavedLayout, WorkspaceLayoutChoice } from "./api";
 import { DeskColors } from "./deskColors";
+import { workspaceName, workspaceRef } from "../live-workspaces/keyBindings";
 import { benchWorkspaceLayout, benchWorkspaces, displayLabel, displayPreference, preferredDisplays, realDisplayName, resolvePreferredDisplay, sameDisplayPreference, savedDisplayName } from "./layouts";
 
 export function WorkspacePicker({ label, empty, names, value, onChange }: {
@@ -16,18 +17,20 @@ export function WorkspacePicker({ label, empty, names, value, onChange }: {
 }) {
   const id = useId();
   const colours = useContext(DeskColors);
-  const missing = value && !names?.includes(value) ? [value] : [];
+  // A saved target may be a Workspace ID; show and match it by the Workspace's current name, and save the ID.
+  const shown = value ? workspaceName(value) : value;
+  const missing = shown && !names?.includes(shown) ? [shown] : [];
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <Dropdown id={id} value={value ?? ""} onChange={(next) => onChange(next || null)} options={[
+      <Dropdown id={id} value={shown ?? ""} onChange={(next) => onChange(next ? workspaceRef(next) : null)} options={[
         { value: "", label: empty },
         ...[...missing, ...(names ?? [])].map((name) => ({
           value: name, label: name, mark: colours[name] && <span className="dropdown-swatch" style={plateStyle(colours[name], 0)} />,
         })),
       ]} />
       {names === null && <p className="faint small">Workspace names are unavailable. Saved targets are kept.</p>}
-      {value && names && !names.includes(value) && <p className="msg bad">Workspace “{value}” is no longer configured.</p>}
+      {shown && names && !names.includes(shown) && <p className="msg bad">Workspace “{shown}” is no longer configured.</p>}
     </div>
   );
 }
@@ -47,8 +50,8 @@ export function WorkspaceLayouts({ profile, onChange }: { profile: Profile; onCh
       <h2 id={id}>Workspace layouts</h2>
       {names.map((name) => (
         <div className="bench-workspace-layout" key={name}>
-          <span>{name}</span>
-          <Dropdown label={`${name} layout`} value={benchWorkspaceLayout(profile, name)} onChange={(value) => {
+          <span>{workspaceName(name)}</span>
+          <Dropdown label={`${workspaceName(name)} layout`} value={benchWorkspaceLayout(profile, name)} onChange={(value) => {
             const layout = BENCH_LAYOUTS.find((choice) => choice.value === value)?.value;
             if (layout) onChange(name, layout);
           }} options={BENCH_LAYOUTS} />

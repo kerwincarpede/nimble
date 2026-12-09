@@ -217,6 +217,21 @@ describe("Workspaces", () => {
     expect(await screen.findByRole("option", { name: /Code/, selected: true })).toBeInTheDocument();
   });
 
+  it("shows the Workspace ID read-only and keeps it through a rename", async () => {
+    const user = userEvent.setup();
+    backend([{ ...first, id: "code" }, second]);
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Code");
+    expect(await screen.findByLabelText("Workspace ID")).toHaveTextContent("code");
+    expect(screen.queryByRole("textbox", { name: /ID/ })).toBeNull();
+    await user.click(button("Rename Code"));
+    await replaceText(user, screen.getByRole("textbox", { name: "Name" }), "Review");
+    await user.click(button("Continue"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" }));
+    expect(await screen.findByRole("button", { name: "Rename Review" })).toBeVisible();
+    expect(screen.getByLabelText("Workspace ID")).toHaveTextContent("code");
+  });
+
   it("guards duplicate names and previews rename links before any save", async () => {
     const user = userEvent.setup();
     const { edits, calls } = backend([first, second]);

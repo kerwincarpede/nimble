@@ -57,6 +57,9 @@ pub enum MenuItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auto_label: Option<bool>,
         action: Box<Action>,
+        /// The ID of the Workspace an Open app item launches its app on, on macOS. None is the focused Workspace.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opens_on: Option<String>,
     },
     Workspace {
         key: String,
@@ -642,6 +645,7 @@ mod tests {
     fn action(key: &str) -> MenuItem {
         MenuItem::Action {
             auto_label: None,
+            opens_on: None,
             key: key.into(),
             action: Box::new(Action {
                 id: key.into(),
@@ -1437,6 +1441,7 @@ mod tests {
     fn raycast_deeplinks_must_include_a_command_target() {
         let with_url = |url: &str| MenuItem::Action {
             auto_label: None,
+            opens_on: None,
             key: "r".into(),
             action: Box::new(Action {
                 id: "r".into(),
@@ -1468,6 +1473,7 @@ mod tests {
         }
         let in_a_list = MenuItem::Action {
             auto_label: None,
+            opens_on: None,
             key: "r".into(),
             action: Box::new(Action {
                 id: "r".into(),

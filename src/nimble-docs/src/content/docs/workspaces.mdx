@@ -17,7 +17,11 @@ import Shot from '../../components/Shot.astro';
 3. Choose **Turn on** at the top to let Nimble manage your windows.
 4. With the [suggested keys](/nimble/workspace-shortcuts/), press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it.
 
-Drag a Workspace under another display on the map to move it. Select a Workspace to change its colour, preferred display, layout or number keys. Its action menu also lets you rename or remove it. Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+Drag a Workspace under another display on the map to move it. Select a Workspace to change its colour, preferred display, layout or number keys. Its action menu also lets you rename or remove it. When you remove a Workspace, Nimble lists what uses it, including app cuts that open on it, and moves them to the Workspace you choose. Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+
+## Workspace IDs
+
+Each Workspace has an ID, shown under its name. Nimble makes it from the first name you give the Workspace: **Dev tools** becomes `dev-tools`, and a second **Dev tools** becomes `dev-tools-2`. The ID stays the same when you rename the Workspace, so app cuts that [open on a Workspace](/nimble/leader-cuts/#open-an-app-on-a-workspace) keep working. Workspace keys, Bench targets and preferred displays are saved with the ID, and Nimble still shows the Workspace's name. Commands accept either the ID or the name.
 
 ## Use the map
 

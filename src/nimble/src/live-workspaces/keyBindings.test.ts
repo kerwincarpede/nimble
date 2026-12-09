@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder,
-  parseDesk, refusedChords, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, type KeyCell,
+  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 
@@ -226,5 +226,20 @@ describe("window keys", () => {
     expect(suggestions(taken, ["Code"], [], "macos", "window")).toContainEqual({
       cell: { kind: "window", command: "bar-focus" }, chord: "Alt+B", skipped: "Already switches to Code.",
     });
+  });
+});
+
+describe("Workspace IDs in bindings", () => {
+  afterEach(() => rememberWorkspaceIds([]));
+
+  it("shows a binding's Workspace ID by its current name and saves new bindings by ID", () => {
+    rememberWorkspaceIds([{ id: "dev-tools", name: "Tools" }, { name: "Mail" }]);
+    expect(parseDesk("workspace-switch dev-tools")).toMatchObject({ verb: "switch", workspace: "Tools" });
+    expect(parseDesk("workspace-switch Mail")).toMatchObject({ workspace: "Mail" });
+    expect(describeBinding("workspace-send dev-tools")).toBe("sends the window to Tools");
+    expect(workspaceName("gone")).toBe("gone");
+    expect(workspaceRef("Tools")).toBe("dev-tools");
+    expect(workspaceRef("Mail")).toBe("Mail");
+    expect(Object.values(bindDigit(null, "Tools", "3").shortcuts?.direct ?? {})).toContain("workspace-switch dev-tools");
   });
 });

@@ -56,6 +56,17 @@ pub(crate) fn desk_names(value: Option<&serde_json::Value>) -> Result<Vec<String
         .collect())
 }
 
+/// Each Workspace's ID and name, in order, so Bench screens can show ID references by name.
+pub(crate) fn desk_ids(
+    value: Option<&serde_json::Value>,
+) -> Result<Vec<serde_json::Value>, String> {
+    Ok(desk_config::Config::parse(value)?
+        .named
+        .into_iter()
+        .map(|desk| serde_json::json!({"id": desk.id, "name": desk.name}))
+        .collect())
+}
+
 pub(crate) fn desk_colors(
     value: Option<&serde_json::Value>,
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
@@ -1221,6 +1232,17 @@ impl Manager {
         });
     }
 
+    /// The name of the Workspace an ID or name refers to; an unknown reference stays as written.
+    fn resolve_workspace(&self, reference: &str) -> String {
+        let state = self.state.lock().unwrap();
+        state
+            .desks
+            .config
+            .resolve_name(reference)
+            .unwrap_or(reference)
+            .to_owned()
+    }
+
     fn desk_command(
         &self,
         command: &str,
@@ -1276,6 +1298,22 @@ impl Manager {
             identify,
         )
         .map(|_| ())
+    }
+
+    /// Switches to an Open app cut's Workspace before its app launches. Does nothing when the
+    /// ID is unknown or Nimble isn't managing windows, so the app opens on the focused Workspace.
+    fn switch_for_opens_on(&self, reference: &str) -> Result<(), String> {
+        let name = {
+            let state = self.state.lock().unwrap();
+            if state.ownership() != "manager" {
+                return Ok(());
+            }
+            desk_config::opens_on_target(&state.desks.config, Some(reference))
+        };
+        match name {
+            Some(name) => self.desk_command("desk-switch", Some(&name), false),
+            None => Ok(()),
+        }
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -1390,6 +1428,16 @@ impl Manager {
         if !self.reread_tiling(&mut state) {
             return request.unavailable(TILING_UNREAD);
         }
+        // A command may name its Workspace by ID or by name; the manager works with names.
+        let resolved_target = target.map(|reference| {
+            state
+                .desks
+                .config
+                .resolve_name(reference)
+                .unwrap_or(reference)
+                .to_owned()
+        });
+        let target = resolved_target.as_deref();
         let mut tiler = self.tiler.lock().unwrap();
         #[cfg(target_os = "macos")]
         let _early_change =
@@ -1838,6 +1886,9 @@ impl Manager {
         desk: &str,
         identify: impl Fn(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
     ) -> Result<(), String> {
+        // A Bench slot may name its Workspace by ID or by name.
+        let resolved = self.resolve_workspace(desk);
+        let desk = resolved.as_str();
         let elsewhere = self.hidden_window(&identify).filter(|hidden| {
             let state = self.state.lock().unwrap();
             let sent = state.desks.parked_send(hidden.id, desk, state.screens());
@@ -2467,6 +2518,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                     && let Ok(config) = desks::Config::parse(runtime.desks(&store, value).as_ref())
                 {
                     let displays = runtime.setting(DESK_DISPLAYS);
+                    desk_config::remember_live_ids(&config.named);
                     state.desks.config = config.with_displays(displays.as_ref());
                 }
             }
@@ -3224,6 +3276,17 @@ pub(crate) fn activate_leader_app(bundle_id: &str) -> Result<DeskOutcome, String
     })
 }
 
+/// Switches to the Workspace an Open app Leader Cut opens its app on, before the app launches.
+/// An unknown ID leaves the focused Workspace in place.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
+    let Some(manager) = MANAGER.get() else {
+        return Ok(());
+    };
+    manager.refresh();
+    manager.switch_for_opens_on(reference)
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn send_bench_window(
     pid: i32,
@@ -3393,7 +3456,8 @@ pub(crate) fn desks_unavailable() -> Option<&'static str> {
 pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
-    manager.set_bench_layout(desk, mode)
+    let resolved = manager.resolve_workspace(desk);
+    manager.set_bench_layout(&resolved, mode)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -5500,6 +5564,51 @@ mod tests {
 
         manager.recover(false).unwrap();
         assert!(minimised().is_empty());
+    }
+
+    #[test]
+    fn opens_on_switches_to_a_known_workspace_and_otherwise_stays_put() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.microsoft.edgemac", "Edge", 20, 40, 300, 300),
+                observed_win(3, "com.example.Notes", "Notes", 30, 40, 300, 300),
+                observed_win(5, "com.example.Mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+        }));
+        let observation = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(
+            desktop.clone(),
+            observation,
+            dir.path().join("recovery.json"),
+        );
+        let mut config = rider_config(false);
+        let settings = || Ok(rider_config(false));
+        manager.tile(&mut config, settings);
+
+        manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        manager.switch_for_opens_on("gone").unwrap();
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        manager.state.lock().unwrap().requested = false;
+        assert_eq!(manager.switch_for_opens_on("1"), Ok(()));
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
     }
 
     #[test]

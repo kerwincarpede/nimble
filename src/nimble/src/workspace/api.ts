@@ -206,6 +206,7 @@ export type WorkspaceRequest =
   | { kind: "load" }
   | { kind: "displays" }
   | { kind: "deskNames" }
+  | { kind: "deskIds" }
   | { kind: "deskColors" }
   | { kind: "appRules" }
   | { kind: "excludedApps"; apps: AppId[] }
@@ -229,6 +230,7 @@ export interface WorkspaceResults {
   load: WorkspaceSnapshot;
   displays: Displays;
   deskNames: string[];
+  deskIds: { id: string; name: string }[];
   deskColors: Record<string, string>;
   appRules: AppRulesSnapshot;
   excludedApps: boolean[];

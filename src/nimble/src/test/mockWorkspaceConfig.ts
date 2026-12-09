@@ -89,7 +89,10 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
   const rows = [...snapshot.workspaces];
   if (edit.kind === "create") {
     const { name, color, display, position } = edit;
-    rows.splice(position, 0, { name, color, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
+    const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "workspace";
+    let id = slug;
+    for (let n = 2; rows.some((other) => other.id === id); n += 1) id = `${slug}-${n}`;
+    rows.splice(position, 0, { id, name, color, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
     return { ...snapshot, workspaces: rows };
   }
   const index = rows.findIndex(({ name }) => name === edit.name);

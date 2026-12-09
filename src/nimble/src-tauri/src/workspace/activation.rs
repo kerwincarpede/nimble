@@ -289,7 +289,10 @@ impl BenchMeta {
         Self {
             color: profile.color,
             glyph: profile.glyph.clone(),
-            landing_desk: profile.landing_desk.clone(),
+            landing_desk: profile
+                .landing_desk
+                .as_deref()
+                .map(crate::manager::desk_config::live_name),
             items: items
                 .iter()
                 .map(|item| {

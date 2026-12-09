@@ -463,8 +463,10 @@ impl CutMenu {
 }
 
 async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Value, String> {
-    let action = match item {
-        MenuItem::Action { action, .. } => *action,
+    let (action, opens_on) = match item {
+        MenuItem::Action {
+            action, opens_on, ..
+        } => (*action, opens_on),
         MenuItem::Workspace {
             profile_id, mode, ..
         } => return run_workspace(app, &profile_id, mode, menu).await,
@@ -473,6 +475,8 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             return Err("That key does not lead to an action.".into());
         }
     };
+    #[cfg(not(target_os = "macos"))]
+    let _ = opens_on;
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
     let foreground = menu.claim(app).await?;
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -515,6 +519,20 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         })?;
         if outcome == DeskOutcome::Done {
             return Ok(json!(RunOutcome::HandedOff));
+        }
+        // The app is not running: launch it on its Opens on Workspace, switching there first.
+        if let Some(opens_on) = opens_on {
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::manager::switch_for_opens_on(&opens_on)
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+            .inspect_err(|error| {
+                if matches!(menu, CutMenu::Focused) {
+                    show_error(app, error);
+                }
+            })?;
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -2051,6 +2069,7 @@ mod tests {
                     label: "Ops".into(),
                     items: vec![MenuItem::Action {
                         auto_label: None,
+                        opens_on: None,
                         key: "r".into(),
                         action: Box::new(Action {
                             id: "run-op".into(),

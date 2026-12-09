@@ -442,6 +442,7 @@ impl Desks {
             }
         }
         self.members.retain(|_, name| config.index(name).is_some());
+        super::desk_config::remember_live_ids(&config.named);
         self.config = config;
     }
 
@@ -1213,6 +1214,7 @@ mod tests {
         ]));
         let display = |name: &str| {
             Named {
+                id: String::new(),
                 name: "1".into(),
                 display: name.into(),
                 color: None,

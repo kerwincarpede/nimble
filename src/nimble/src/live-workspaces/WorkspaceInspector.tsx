@@ -122,6 +122,7 @@ export default function WorkspaceInspector({ row, index, total, status, benches,
           <h2><button type="button" className="ws-title-button" aria-label={`Rename ${row.name}`} disabled={disabled} onClick={rename}>{row.name}</button></h2>
           {saveStatus}
           <div className="ws-muted">Workspace {index + 1} of {total}{state?.focused ? " · Focused" : state?.active ? " · Active" : ""}</div>
+          {row.id && <div className="ws-muted ws-id" title="Settings refer to this Workspace by its ID. Renaming keeps it.">ID <code aria-label="Workspace ID">{row.id}</code></div>}
         </div>
         <div className="ws-actions">
           {status.ownership === "manager" && <div className="ws-action">

@@ -1,4 +1,5 @@
 import { targetProblem, type Action, type AppId, type Platform } from "../runtime/types";
+import { workspaceName, workspaceRef } from "../live-workspaces/keyBindings";
 import type { DisplayRect, OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
 import { EXCLUDED_LABEL } from "./rules";
 
@@ -717,5 +718,8 @@ export function benchWorkspaces(profile: Profile): string[] {
 
 export function benchWorkspaceLayout(profile: Profile, name: string): WorkspaceLayoutChoice {
   const overrides = profile.workspaceLayouts;
-  return (overrides && Object.prototype.hasOwnProperty.call(overrides, name) ? overrides[name] : profile.workspaceLayout) ?? "unchanged";
+  const has = (key: string) => !!overrides && Object.prototype.hasOwnProperty.call(overrides, key);
+  // The override may be saved under the Workspace's ID or its name.
+  const key = [name, workspaceRef(workspaceName(name)), workspaceName(name)].find(has);
+  return (overrides && key !== undefined ? overrides[key] : profile.workspaceLayout) ?? "unchanged";
 }

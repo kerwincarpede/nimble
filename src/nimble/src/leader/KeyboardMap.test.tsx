@@ -358,7 +358,15 @@ describe("KeyboardMap's keyboard picker", () => {
       "MacBook keyboardBuilt in, with Touch ID",
       "Magic KeyboardFunction row, arrows and navigation keys",
       "Magic Keyboard with Numeric KeypadF1 to F19, navigation keys and keypad",
+      "60%Typing keys only, Esc in place of `",
+      "65%Adds arrows and a navigation column",
+      "75%Adds a function row, packed tight",
+      "Tenkeyless (80%)Function row, arrows and navigation keys",
+      "96%A packed keypad beside the arrows",
+      "Full size (100%)Navigation keys and numpad",
     ]);
+    expect(within(menu).getByText("Apple")).toBeInTheDocument();
+    expect(within(menu).getByText("Generic")).toBeInTheDocument();
     expect(options[2]).toHaveAttribute("aria-checked", "true");
     expect(options[2].querySelector(".kb-tick")).toBeInTheDocument();
     expect(options[2]).toHaveFocus();
@@ -392,20 +400,39 @@ describe("KeyboardMap's keyboard picker", () => {
         <KeyboardMap leader={main} leaders={[main]} path={[]} selectedKey={null} adding={null} direction={0} onPath={vi.fn()} onSelect={vi.fn()} onOpen={vi.fn()} onFree={vi.fn()} onAdd={vi.fn()} />
       </HostContext.Provider>,
     );
-    await user.click(screen.getByRole("button", { name: "Keyboard: Full size" }));
+    await user.click(screen.getByRole("button", { name: "Keyboard: Full size (100%)" }));
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     expect(menu).toHaveTextContent("Keyboards for Linux");
     const choices = within(menu);
     expect(choices.getAllByRole("menuitemradio")).toEqual([
       choices.getByRole("menuitemradio", { name: /^Laptop/ }),
+      choices.getByRole("menuitemradio", { name: /^60%/ }),
+      choices.getByRole("menuitemradio", { name: /^65%/ }),
+      choices.getByRole("menuitemradio", { name: /^75%/ }),
       choices.getByRole("menuitemradio", { name: /^Tenkeyless/ }),
+      choices.getByRole("menuitemradio", { name: /^96%/ }),
       choices.getByRole("menuitemradio", { name: /^Full size/ }),
     ]);
+    expect(choices.queryByText("Generic")).not.toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitemradio", { name: /^Laptop/ }));
     const keys = screen.getByRole("group", { name: "Keys in this menu" });
     expect(cols()).toBe("15");
     expect(within(keys).getByRole("button", { name: "Insert, free" })).toBeInTheDocument();
     expect(within(keys).queryByRole("button", { name: "Home, free" })).not.toBeInTheDocument();
+  });
+
+  it("shows a 65% board with Esc in the top-left corner, reserved as Close", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: /^Keyboard:/ }));
+    await user.click(within(screen.getByRole("menu", { name: "Keyboard" })).getByRole("menuitemradio", { name: /^65%/ }));
+    expect(setting("keyboard")).toBe("sixty-five");
+    expect(cols()).toBe("16");
+    expect(rows()).toBe("5");
+    const keys = screen.getByRole("group", { name: "Keys in this menu" });
+    expect(within(keys).getByRole("button", { name: /kept in every menu: Close/ })).toBeDisabled();
+    expect(within(keys).getByRole("button", { name: "Up Arrow, free" })).toBeInTheDocument();
+    expect(within(keys).queryByRole("button", { name: /^F1,/ })).not.toBeInTheDocument();
   });
 
   it("moves through the keyboards with the arrow keys and closes on Escape or a click elsewhere", async () => {
@@ -415,10 +442,13 @@ describe("KeyboardMap's keyboard picker", () => {
     await user.click(chip);
     const menu = screen.getByRole("menu", { name: "Keyboard" });
     const options = within(menu).getAllByRole("menuitemradio");
+    expect(options[2]).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(options[3]).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
     expect(options[0]).toHaveFocus();
     await user.keyboard("{ArrowUp}");
-    expect(options[2]).toHaveFocus();
+    expect(options[options.length - 1]).toHaveFocus();
     await user.keyboard("{Shift}");
     expect(menu).toBeInTheDocument();
     await user.keyboard("{Escape}");

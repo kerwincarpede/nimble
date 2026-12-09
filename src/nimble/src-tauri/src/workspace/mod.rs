@@ -83,6 +83,7 @@ pub enum WorkspaceRequest {
     Load,
     Displays,
     DeskNames,
+    DeskIds,
     DeskColors,
     AppRules,
     ExcludedApps {
@@ -261,6 +262,18 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             })
             .await?;
             Ok(json!(names))
+        }
+        WorkspaceRequest::DeskIds => {
+            let ids = blocking(move || {
+                let runtime = app.state::<RuntimeState>();
+                let store = runtime.store();
+                let value = store
+                    .read_namespace("desks")
+                    .map_err(|error| error.to_string())?;
+                crate::manager::desk_ids(runtime.desks(&store, value).as_ref())
+            })
+            .await?;
+            Ok(json!(ids))
         }
         WorkspaceRequest::DeskColors => {
             let colors = blocking(move || {

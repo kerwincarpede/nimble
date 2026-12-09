@@ -27,6 +27,8 @@ export interface KnownDisplay {
 }
 
 export interface NamedWorkspace {
+  /** The stable ID other settings use to refer to this Workspace. It stays the same when the Workspace is renamed. */
+  id?: string;
   name: string;
   color: string | null;
   layout?: WorkspaceLayout | null;

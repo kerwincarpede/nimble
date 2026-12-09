@@ -82,11 +82,15 @@ describe("keyboardBoard", () => {
     expect(slots.find((slot) => slot.code === "Backspace")).toMatchObject({ key: null, reserved: "Back" });
   });
 
-  it("offers three keyboards on each platform, full size by default", () => {
-    expect(KEYBOARDS.macos.map(({ name }) => name)).toEqual(["MacBook keyboard", "Magic Keyboard", "Magic Keyboard with Numeric Keypad"]);
-    expect(KEYBOARDS.windows.map(({ name }) => name)).toEqual(["Laptop", "Tenkeyless", "Full size"]);
-    expect(KEYBOARDS.linux.map(({ id }) => id)).toEqual(["laptop", "tenkeyless", "full"]);
-    expect(KEYBOARDS.macos.map(({ short }) => short)).toEqual([undefined, undefined, "Magic Keyboard + Keypad"]);
+  it("offers Apple and generic keyboards on macOS and generic sizes everywhere, full size by default", () => {
+    const generic = ["60%", "65%", "75%", "Tenkeyless (80%)", "96%", "Full size (100%)"];
+    expect(KEYBOARDS.macos.map(({ name }) => name)).toEqual(["MacBook keyboard", "Magic Keyboard", "Magic Keyboard with Numeric Keypad", ...generic]);
+    expect(KEYBOARDS.macos.map(({ group }) => group)).toEqual(["Apple", "Apple", "Apple", ...generic.map(() => "Generic")]);
+    expect(KEYBOARDS.windows.map(({ name }) => name)).toEqual(["Laptop", ...generic]);
+    expect(KEYBOARDS.linux.map(({ id }) => id)).toEqual(["laptop", "sixty", "sixty-five", "seventy-five", "tenkeyless", "ninety-six", "full"]);
+    expect(KEYBOARDS.windows.every(({ group }) => group === undefined)).toBe(true);
+    expect(KEYBOARDS.macos.slice(0, 3).map(({ short }) => short)).toEqual([undefined, undefined, "Magic Keyboard + Keypad"]);
+    expect(keyboardFor("macos", "tenkeyless")).toBe("tenkeyless");
     expect(defaultKeyboard("macos")).toBe("magic-numpad");
     expect(defaultKeyboard("linux")).toBe("full");
     expect(keyboardFor("macos", "magic")).toBe("magic");
@@ -116,6 +120,28 @@ describe("keyboardBoard", () => {
     const tenkeyless = keyboardBoard("windows", "tenkeyless");
     expect(tenkeyless.slots.some((slot) => slot.zone === "numpad")).toBe(false);
     expect(tenkeyless.slots.find((slot) => slot.code === "Insert")?.key).toBe("Insert");
+  });
+
+  it.each(["sixty", "sixty-five"] as const)("puts a reserved Esc where ` sits on a %s board", (keyboard) => {
+    for (const platform of PLATFORMS) {
+      const { slots, height } = keyboardBoard(platform, keyboard);
+      expect(height).toBe(5);
+      expect(slots.find((slot) => slot.code === "Escape")).toMatchObject({ x: 0, y: 0, key: null, reserved: "Close" });
+      expect(slots.find((slot) => slot.code === "Backquote")).toBeUndefined();
+      expect(slots.some((slot) => slot.zone === "function" || slot.zone === "numpad")).toBe(false);
+    }
+    expect(keyboardBoard("linux", "sixty").slots.some((slot) => slot.code.startsWith("Arrow"))).toBe(false);
+    expect(keyboardBoard("linux", "sixty-five").slots.find((slot) => slot.code === "ArrowUp")).toMatchObject({ x: 14, y: 3 });
+  });
+
+  it("uses this platform's modifier caps on generic boards", () => {
+    const mac = keyboardBoard("macos", "tenkeyless").slots;
+    expect(mac.find((slot) => slot.code === "MetaLeft")?.cap).toBe("⌘");
+    expect(mac.find((slot) => slot.code === "Insert")?.key).toBe("Insert");
+    expect(mac.find((slot) => slot.code === "F13")).toBeUndefined();
+    expect(keyboardBoard("windows", "sixty").slots.find((slot) => slot.code === "MetaLeft")?.cap).toBe("Win");
+    expect(keyboardBoard("macos", "full").slots.find((slot) => slot.code === "NumLock")?.cap).toBe("Num");
+    expect(keyboardBoard("linux", "ninety-six").slots.filter((slot) => slot.zone === "numpad")).toHaveLength(17);
   });
 
   it("puts Insert and Delete at the end of a PC laptop's function row", () => {

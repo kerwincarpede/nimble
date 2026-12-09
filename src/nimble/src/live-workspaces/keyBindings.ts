@@ -47,6 +47,25 @@ export interface DeskBinding {
 }
 
 const NAMED = new Set(["switch", "send", "send-and-follow", "move-all-then-switch"]);
+
+let namesById = new Map<string, string>();
+let idsByName = new Map<string, string>();
+
+/** Remembers the Workspaces' IDs, so bindings that refer to an ID show and match the Workspace's current name. */
+export function rememberWorkspaceIds(workspaces: readonly { id?: string; name: string }[]) {
+  namesById = new Map(workspaces.flatMap(({ id, name }): [string, string][] => (id ? [[id, name]] : [])));
+  idsByName = new Map(workspaces.flatMap(({ id, name }): [string, string][] => (id ? [[name, id]] : [])));
+}
+
+/** The current name of the Workspace an ID or name refers to. */
+export function workspaceName(reference: string): string {
+  return namesById.get(reference) ?? reference;
+}
+
+/** What a binding should store for a Workspace: its ID when known, else its name. */
+export function workspaceRef(name: string): string {
+  return idsByName.get(name) ?? name;
+}
 const STEPS = new Set(["next", "previous"]);
 
 export function parseDesk(text: string): DeskBinding | null {
@@ -58,7 +77,7 @@ export function parseDesk(text: string): DeskBinding | null {
   if (!match) return null;
   const verb = match[2] as DeskBinding["verb"];
   const prefix = match[1] as DeskBinding["prefix"];
-  if (NAMED.has(verb)) return rest ? { prefix, verb, workspace: rest, noWrap: false } : null;
+  if (NAMED.has(verb)) return rest ? { prefix, verb, workspace: workspaceName(rest), noWrap: false } : null;
   if (STEPS.has(verb)) {
     if (!rest) return { prefix, verb, noWrap: false };
     return rest === "--no-wrap" ? { prefix, verb, noWrap: true } : null;
@@ -196,9 +215,9 @@ function command(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): s
     case "window":
       return cell.command;
     case "switch":
-      return `${prefix}switch ${cell.workspace}`;
+      return `${prefix}switch ${workspaceRef(cell.workspace)}`;
     case "send":
-      return `${prefix}send-and-follow ${cell.workspace}`;
+      return `${prefix}send-and-follow ${workspaceRef(cell.workspace)}`;
     case "back":
       return `${prefix}back`;
     default:

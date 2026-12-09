@@ -267,9 +267,28 @@ interface ItemProps {
   onOpen: () => void;
   physicalKey?: (code: string) => string | null;
   renderDoes?: (id: string) => ReactNode;
+  /** The Workspaces an Open app item can open on. Only macOS switches Workspaces, so other platforms leave this out. */
+  workspaces?: { id?: string; name: string }[];
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes }: ItemProps) {
+function OpensOn({ id, value, workspaces, onChange }: { id: string; value: string | undefined; workspaces: { id?: string; name: string }[]; onChange: (opensOn: string | undefined) => void }) {
+  const choices = workspaces.filter((workspace): workspace is { id: string; name: string } => !!workspace.id);
+  const unknown = !!value && !choices.some((workspace) => workspace.id === value);
+  return (
+    <div className="field">
+      <label htmlFor={id}>Opens on</label>
+      <select id={id} value={value ?? ""} aria-invalid={unknown || undefined} aria-describedby={unknown ? `${id}-warn` : undefined} onChange={(event) => onChange(event.target.value || undefined)}>
+        <option value="">Focused Workspace</option>
+        {choices.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+        {unknown && <option value={value}>Unknown Workspace ({value})</option>}
+      </select>
+      {unknown && <div className="chip-note warn" id={`${id}-warn`}><Icon name="warn" /><span>No Workspace has the ID “{value}”. The app opens on the focused Workspace until you choose another.</span></div>}
+      <small>When the app isn't running, Nimble switches to this Workspace and opens it there. A running app is shown where it is.</small>
+    </div>
+  );
+}
+
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
   const { platform, wayland } = useHost();
   const ids = useId();
   const [listening, setListening] = useState(false);
@@ -327,6 +346,13 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
             const known = target.type === "app" ? apps?.find((entry) => sameAppIdentity(entry.app, target.app))?.name : undefined;
             onChange(followsTarget(item) ? namedItem(next, targetLabel(target, pickedName ?? known), true) : { ...next, autoLabel: false });
           }} />
+          {kind === "app" && platform === "macos" && workspaces && (
+            <OpensOn id={`${ids}-opens`} value={item.opensOn} workspaces={workspaces} onChange={(opensOn) => {
+              const next = { ...item, opensOn };
+              if (!opensOn) delete next.opensOn;
+              onChange(next);
+            }} />
+          )}
         </>
       )}
       {item.type === "workspace" && (
