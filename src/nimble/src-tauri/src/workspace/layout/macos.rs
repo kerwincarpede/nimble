@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication, NSScreen,
     NSWorkspace,
 };
-use objc2_foundation::{NSNumber, NSString};
+use objc2_foundation::{NSNumber, NSRect, NSString};
 use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
@@ -56,6 +56,12 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGDisplayCreateUUIDFromDisplayID(id: u32) -> CFUUIDRef;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFPreferencesAppSynchronize(application: CFStringRef) -> u8;
+    fn CFPreferencesCopyAppValue(key: CFStringRef, application: CFStringRef) -> CFTypeRef;
 }
 
 const POSITION: u32 = 1;
@@ -128,10 +134,11 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
+        let reclaim_bottom_dock = auto_hiding_bottom_dock();
         let (send, receive) = mpsc::sync_channel(1);
         self.0
             .run_on_main_thread(move || {
-                let _ = send.send(displays_on_main());
+                let _ = send.send(displays_on_main(reclaim_bottom_dock));
             })
             .map_err(|error| format!("Could not ask AppKit for display work areas. {error}"))?;
         receive
@@ -170,7 +177,51 @@ fn explain(reason: String) -> String {
     crate::manager::ownership_reason(&reason).map_or(reason.clone(), |text| format!("{text}."))
 }
 
-fn displays_on_main() -> Result<Vec<Display>, String> {
+fn auto_hiding_bottom_dock() -> bool {
+    let domain = CFString::from_static_string("com.apple.dock");
+    let domain = domain.as_concrete_TypeRef();
+    if unsafe { CFPreferencesAppSynchronize(domain) } == 0 {
+        return false;
+    }
+    let preference = |key| {
+        let key = CFString::from_static_string(key);
+        let value = unsafe { CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), domain) };
+        (!value.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(value) })
+    };
+    preference("autohide")
+        .and_then(|value| value.downcast_into::<CFBoolean>())
+        .is_some_and(bool::from)
+        && preference("orientation").is_none_or(|value| {
+            value
+                .downcast_into::<CFString>()
+                .is_some_and(|edge| edge == CFString::from_static_string("bottom"))
+        })
+}
+
+fn display_work_area(
+    desktop_top: f64,
+    full: NSRect,
+    visible: NSRect,
+    reclaim_bottom_dock: bool,
+    safe_bottom: f64,
+) -> (Rect, i32) {
+    let screen_bottom = (desktop_top - full.origin.y).floor() as i32;
+    let reported_bottom = (desktop_top - visible.origin.y).floor() as i32;
+    let bottom = if reclaim_bottom_dock {
+        reported_bottom.max((desktop_top - full.origin.y - safe_bottom).floor() as i32)
+    } else {
+        reported_bottom
+    };
+    let area = Rect::from_edges(
+        visible.origin.x.ceil() as i32,
+        (desktop_top - visible.origin.y - visible.size.height).ceil() as i32,
+        (visible.origin.x + visible.size.width).floor() as i32,
+        bottom,
+    );
+    (area, (screen_bottom - bottom).max(0))
+}
+
+fn displays_on_main(reclaim_bottom_dock: bool) -> Result<Vec<Display>, String> {
     let marker = MainThreadMarker::new().ok_or("Display work areas need the macOS main thread.")?;
     let screens = NSScreen::screens(marker);
     let primary = screens
@@ -183,15 +234,18 @@ fn displays_on_main() -> Result<Vec<Display>, String> {
         .filter_map(|(index, screen)| {
             let raw_id = screen_number(&screen)?;
             let id = display_uuid(raw_id)?;
-            let frame = screen.visibleFrame();
-            let work_area = Rect::from_edges(
-                frame.origin.x.ceil() as i32,
-                (desktop_top - frame.origin.y - frame.size.height).ceil() as i32,
-                (frame.origin.x + frame.size.width).floor() as i32,
-                (desktop_top - frame.origin.y).floor() as i32,
+            let safe_bottom = if reclaim_bottom_dock && objc2::available!(macos = 12.0) {
+                screen.safeAreaInsets().bottom
+            } else {
+                0.0
+            };
+            let (work_area, system_bottom_inset) = display_work_area(
+                desktop_top,
+                screen.frame(),
+                screen.visibleFrame(),
+                reclaim_bottom_dock,
+                safe_bottom,
             );
-            let screen_bottom = (desktop_top - screen.frame().origin.y).floor() as i32;
-            let system_bottom_inset = (screen_bottom - work_area.y - work_area.height).max(0);
             Some(Display {
                 id,
                 name: screen.localizedName().to_string(),
@@ -660,6 +714,22 @@ pub(in crate::workspace) fn last_app() -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reclaims_the_bottom_reservation_only_for_an_auto_hiding_bottom_dock() {
+        use objc2_foundation::{NSPoint, NSSize};
+        let full = NSRect::new(NSPoint::new(-2056.0, -60.0), NSSize::new(2056.0, 1329.0));
+        let visible = NSRect::new(NSPoint::new(-2048.0, 3.0), NSSize::new(2048.0, 1228.0));
+        let (reserved, inset) = display_work_area(1329.0, full, visible, false, 0.0);
+        assert_eq!(inset, 63);
+        assert_eq!(reserved, Rect::from_edges(-2048, 98, 0, 1326));
+        let (reclaimed, inset) = display_work_area(1329.0, full, visible, true, 0.0);
+        assert_eq!(inset, 0);
+        assert_eq!(reclaimed, Rect::from_edges(-2048, 98, 0, 1389));
+        let (safe, inset) = display_work_area(1329.0, full, visible, true, 4.0);
+        assert_eq!(inset, 4);
+        assert_eq!(safe, Rect::from_edges(-2048, 98, 0, 1385));
+    }
 
     #[test]
     fn skips_only_closed_or_geometry_less_windows() {
