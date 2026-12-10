@@ -869,12 +869,6 @@ impl Nimble {
         Self::start_home(home, &[])
     }
 
-    /// Starts Nimble with extra environment variables.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub fn start_with_env(env: &[(&str, &str)]) -> Result<Self, String> {
-        Self::start_home(new_home()?, env)
-    }
-
     /// Starts Nimble with the Workspace bar turned on from the first frame.
     #[cfg(target_os = "linux")]
     pub fn start_with_bar(env: &[(&str, &str)]) -> Result<Self, String> {
