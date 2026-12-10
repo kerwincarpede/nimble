@@ -131,6 +131,7 @@
 .zone-size-warning, .zone-message { color: var(--warn); font-size: 12px; }
 .zone-size-warning .i { width: 13px; height: 13px; }
 .zone-message { margin: 8px 0 0; }
+.zone-area-note { max-width: 70ch; margin: 10px auto 0; color: var(--ink-3); font-size: 12px; text-align: center; }
 .zone-how { display: grid; gap: 8px; margin: 0; padding-left: 15px; color: var(--ink-2); font-size: 12.5px; }
 .zone-how li::marker { color: var(--accent); }
 .zone-how strong { color: var(--ink); font-weight: 600; }

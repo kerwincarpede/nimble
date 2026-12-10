@@ -36,8 +36,10 @@ function columns(id: string, name: string, boundaries: number[], order: number[]
   };
 }
 
+export const WHOLE = columns("whole", "Whole display", [0, ZONE_SCALE], [0]);
 export const HALVES = columns("halves", "Halves", [0, 5000, ZONE_SCALE], [0, 1]);
 export const PRESETS = [
+  WHOLE,
   HALVES,
   columns("thirds", "Thirds", [0, 3333, 6667, ZONE_SCALE], [0, 1, 2]),
   columns("main-and-sides", "Main and sides", [0, 2500, 7500, ZONE_SCALE], [1, 0, 2]),

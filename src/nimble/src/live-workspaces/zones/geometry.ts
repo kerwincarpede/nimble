@@ -59,3 +59,19 @@ export function positionStyle(frame: Rect, screen: Rect) {
     width: `${frame.width * 100 / width}%`, height: `${frame.height * 100 / height}%`,
   };
 }
+
+export function reservedSpace({ screen, available }: ZoneGeometry): number {
+  const above = Math.max(0, available.y - screen.y);
+  const below = Math.max(0, screen.y + screen.height - (available.y + available.height));
+  return above + below;
+}
+
+export function areaSummary(geometry: ZoneGeometry, gaps: Gaps, name: string): string {
+  const { screen, area, gapX, gapY } = geometry;
+  const reserved = reservedSpace(geometry);
+  const sameEdges = gaps.top === gaps.bottom && gaps.top === gaps.left && gaps.top === gaps.right;
+  const edges = sameEdges ? `${gaps.top} pt around the edge` : `${gaps.top} top, ${gaps.bottom} bottom, ${gaps.left} left and ${gaps.right} right around the edge`;
+  const between = gapX === gapY ? `${gapX} pt between zones` : `${gapX} pt side by side and ${gapY} pt stacked between zones`;
+  const rest = [reserved > 0 ? `${reserved} pt for the Workspace bar` : "", edges, between].filter(Boolean).join("; ");
+  return `Zones share ${area.width} × ${area.height} pt of ${name}’s ${screen.width} × ${screen.height} pt. The rest: ${rest}.`;
+}

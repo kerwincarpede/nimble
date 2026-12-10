@@ -13,8 +13,8 @@
 .ws-map-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .map-board { flex: 1 1 0; min-height: 0; overflow: auto; padding-bottom: 16px; border-radius: 12px; background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 14px 14px; }
 .map-stage { overflow-x: auto; padding: 16px; }
-.map-canvas { display: flex; align-items: flex-start; justify-content: center; gap: 24px; width: max-content; min-width: 100%; margin: 0 auto; padding: 8px 0; }
-.map-display { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.map-canvas { position: relative; margin: 8px auto; }
+.map-display { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .map-frame { position: relative; flex: none; }
 .map-part { appearance: none; border: 0; padding: 0; margin: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .map-part:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -48,10 +48,10 @@
 .map-base { display: block; height: 8px; margin-top: -8px; border-radius: 0 0 10px 10px; background: linear-gradient(var(--line-2), var(--ink-3)); }
 .map-window.focus { box-shadow: 0 0 0 2px var(--accent), 0 1px 4px rgb(0 0 0 / 30%); }
 .map-window.focus.paused { box-shadow: none; outline: 2px dashed var(--accent); outline-offset: -2px; }
-.map-name { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; max-width: 100%; font-size: 12px; text-align: center; }
+.map-name { min-width: var(--map-label-width); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; max-width: 100%; font-size: 12px; text-align: center; }
 .map-name small { color: var(--ink-3); }
 .map-tag { padding: 1px 6px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); font-size: 10px; }
-.map-shelf { list-style: none; margin: 0; padding: 4px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 26px; border-radius: 8px; max-width: 100%; }
+.map-shelf { min-width: var(--map-label-width); list-style: none; margin: 0; padding: 4px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 26px; border-radius: 8px; max-width: 100%; }
 .map-shelf.drop { box-shadow: 0 0 0 2px var(--accent-edge); background: var(--accent-soft); }
 .map-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; padding: 3px 6px; border-radius: 6px; font-size: 11px; }
 .map-chip:hover { background: var(--fill); }
@@ -122,8 +122,12 @@
 .ws-now-workspace small { color: var(--ink-3); }
 .ws-now-workspace:hover { background: var(--fill); }
 .map-hint { margin: 4px 16px 0; text-align: center; font-size: 12px; color: var(--ink-3); }
-.ws-gap-group { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 8px; align-self: stretch; }
-.ws-gap-group legend { margin-bottom: 6px; font-weight: 600; color: var(--ink-2); }
+.ws-gap-group { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; align-self: stretch; }
+.ws-gap-group legend { padding: 0; margin-bottom: 6px; font-weight: 600; color: var(--ink-2); }
+.ws-gap-group .ws-number { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: 4px; min-width: 0; }
+.ws-gap-group .ws-number > label { overflow: hidden; font-size: 12px; font-weight: 500; color: var(--ink-3); white-space: nowrap; text-overflow: ellipsis; }
+.ws-gap-group .ws-number input { width: 100%; min-width: 0; box-sizing: border-box; }
+.ws-gap-group .ws-number-error { max-width: none; }
 
 .map-zone { position: absolute; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--glass-line); border-radius: 4px; background: color-mix(in srgb, var(--glass-ink) 11%, transparent); color: var(--glass-ink); font: 600 10px/1 var(--mono); pointer-events: none; }
 .map-zone.empty { border-style: dashed; background: transparent; }

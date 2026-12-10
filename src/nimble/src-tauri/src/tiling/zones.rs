@@ -125,6 +125,7 @@ pub struct ZoneLayout {
 
 pub fn preset(id: &str) -> Option<ZoneLayout> {
     let (name, columns): (&str, &[i32]) = match id {
+        "whole" => ("Whole display", &[0, ZONE_SCALE]),
         "halves" => ("Halves", &[0, 5000, ZONE_SCALE]),
         "thirds" => ("Thirds", &[0, 3333, 6667, ZONE_SCALE]),
         "main-and-sides" => ("Main and sides", &[0, 2500, 7500, ZONE_SCALE]),
@@ -438,12 +439,13 @@ mod tests {
 
     #[test]
     fn presets_cover_the_display_in_fill_order() {
-        for id in ["halves", "thirds", "main-and-sides"] {
+        for id in ["whole", "halves", "thirds", "main-and-sides"] {
             let layout = preset(id).unwrap();
             assert!(layout.validate().is_ok());
             assert_eq!(layout, preset(id).unwrap());
         }
         assert_eq!(preset("main-and-sides").unwrap().zones[0].width, 5000);
+        assert_eq!(preset("whole").unwrap().zones.len(), 1);
     }
 
     #[test]

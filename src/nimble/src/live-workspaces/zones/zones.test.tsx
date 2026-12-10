@@ -80,6 +80,32 @@ describe("zone editor", () => {
     });
   });
 
+  it("starts a display without its own zones from one zone that fills it, and explains the space zones share", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { ...base, tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("radio", { name: "Whole display" })).toBeChecked();
+    expect(dialog.getAllByRole("button", { name: /^Zone \d,/ })).toHaveLength(1);
+    expect(dialog.getByRole("button", { name: "Zone 1, 1580 by 948 points" })).toBeVisible();
+    expect(dialog.getByText("Zones share 1580 × 948 pt of Built-in’s 1600 × 1000 pt. The rest: 32 pt for the Workspace bar; 10 pt around the edge; 8 pt between zones.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Undo" }));
+    expect(dialog.getAllByRole("button", { name: /^Zone \d,/ })).toHaveLength(2);
+    await user.click(dialog.getByRole("button", { name: "Redo" }));
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls[0][1]).toEqual({ layouts: [], levels: [{ workspace: null, display: home.id, settings: { zoneLayout: "whole" } }] });
+  });
+
+  it("keeps zones a display already has", () => {
+    const snapshot = { ...base, tiling: { displays: [{ id: home.id, zoneLayout: "thirds" }] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("radio", { name: "Thirds" })).toBeChecked();
+    expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
+  });
+
   it("edits point sizes, supports keyboard, undo and redo, and discards on Escape", async () => {
     const user = userEvent.setup();
     const close = vi.fn();
@@ -87,6 +113,7 @@ describe("zone editor", () => {
     render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={apply} onClose={close} />);
     const dialog = screen.getByRole("dialog");
     const area = within(dialog);
+    await user.click(area.getByRole("radio", { name: "Halves" }));
     await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
     expect(area.getByRole("heading", { name: "Zone 1" })).toBeVisible();
     const width = area.getByRole("spinbutton", { name: "Width" });
@@ -113,6 +140,7 @@ describe("zone editor", () => {
     expect(savedLayoutUsages(saved.id, snapshot, snapshot.status.displays)).toEqual(["Default", "Docs"]);
     render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
     const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Use the default instead" }));
     await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
     await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
     await user.click(dialog.getByRole("switch", { name: "Use zones" }));

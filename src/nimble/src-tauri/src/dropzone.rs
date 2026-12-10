@@ -147,8 +147,8 @@ mod macos {
                 .get_webview_window(&label)
                 .or_else(|| crate::highlight::create_panel(app, &label, "dropzone"));
             if let Some(window) = window {
-                let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
                 let _ = window.set_size(tauri::LogicalSize::new(area.width, area.height));
+                let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
                 displays.push((label, area));
             }
         }
@@ -159,8 +159,8 @@ mod macos {
                 app.get_webview_window(&label)
                     .or_else(|| crate::highlight::create_panel(app, &label, "dropzone"))
                     .map(|window| {
-                        let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
                         let _ = window.set_size(tauri::LogicalSize::new(area.width, area.height));
+                        let _ = window.set_position(tauri::LogicalPosition::new(area.x, area.y));
                         for zone in &mut zones.zones {
                             zone.rect.x -= area.x;
                             zone.rect.y -= area.y;

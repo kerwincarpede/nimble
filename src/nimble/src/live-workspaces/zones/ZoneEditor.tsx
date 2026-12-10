@@ -9,8 +9,8 @@ import type { WorkspaceSnapshot } from "../api";
 import { allDisplays, effectiveGaps, type DisplayInfo } from "../tiling";
 import { ScopeTitle } from "./ScopePicker";
 import { joinNames, layoutTitle, levelName, sameLevel, type ZoneLevel } from "./settings";
-import { changeDraft, draftSettings, originalLevel, readDraft, resolveDraft, type LevelDraft, type ZoneDraft } from "./draft";
-import { isPortrait, zoneGeometry, transpose } from "./geometry";
+import { changeDraft, draftSettings, originalLevel, readDraft, resolveDraft, startingDraft, type LevelDraft, type ZoneDraft } from "./draft";
+import { areaSummary, isPortrait, zoneGeometry, transpose } from "./geometry";
 import ZoneCanvas from "./ZoneCanvas";
 import StartFrom from "./StartFrom";
 import ZoneSelection from "./ZoneSelection";
@@ -53,7 +53,8 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const main = connected.find(({ primary }) => primary) ?? connected[0];
   const [level, setLevel] = useState(target.level);
   const [previewId, setPreviewId] = useState(target.shown ?? target.level.display ?? main?.id ?? null);
-  const history = useHistory<ZoneDraft>([]);
+  const [start] = useState(() => startingDraft(target.level, snapshot, displays));
+  const history = useHistory<ZoneDraft>(start, start.length ? [[]] : []);
   const [choices, setChoices] = useState<Record<string, Sharing> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -249,6 +250,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
           <ZoneCanvas zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select}
             onEdit={(next) => { edits.setMessage(""); edits.commit(next); }} onSplit={edits.split} onKeyEdit={edits.keyEdit} />
           {edits.message && <p className="zone-message" role="status">{edits.message}</p>}
+          <p className="zone-area-note">{areaSummary(geometry, gaps, display?.name ?? "the display")}</p>
         </div>
       </section>
       <aside className="zone-inspector" aria-label="Selection">

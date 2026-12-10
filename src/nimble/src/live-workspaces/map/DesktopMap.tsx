@@ -9,7 +9,7 @@ import { allDisplays, type TilingSettings } from "../tiling";
 import WorkspaceKeys from "./WorkspaceKeys";
 import MapActions from "./MapActions";
 import type { NotConnected } from "./remembered";
-import { displayLayout, mapZones, MAX_DRAWN, placeDisplays, sampleWindows } from "./layout";
+import { displayLayout, LABEL_WIDTH, mapZones, MAX_DRAWN, placeDisplays, sampleWindows } from "./layout";
 
 import { resolveZones } from "../zones/settings";
 
@@ -72,7 +72,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
     return () => observer.disconnect();
   }, []);
   const known = allDisplays(status.displays, status.knownDisplays);
-  const { placed, scale, scrolls } = placeDisplays(status.displays, room);
+  const { placed, scale, scrolls, width: canvasWidth, height: canvasHeight } = placeDisplays(status.displays, room);
   const now = new Date();
   const macos = platform === "macos";
   const showsBar = bar ?? macos;
@@ -102,7 +102,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
       <div className="map-board" onClick={() => onSelect({ kind: "desktop" })}>
       {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
       <div ref={stage} className={`map-stage${scrolls ? " scrolls" : ""}`} data-scale={Math.round(scale * 100)}>
-        <div className="map-canvas">
+        <div className="map-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
           {placed.map(({ display, rect, portrait, bar }) => {
             const shelf = owners.filter(({ id }) => id.display?.id === display.id);
             const active = shelf.find(({ id }) => id.state?.focused) ?? shelf.find(({ id }) => id.state?.active);
@@ -132,7 +132,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
               }));
             const focused = display === focusDisplay?.display && (!chosen || chosen === active);
             return (
-              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ width: Math.max(rect.width, 140), marginTop: rect.y }}>
+              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ left: rect.x, top: rect.y, width: rect.width, "--map-label-width": `${LABEL_WIDTH}px` } as CSSProperties}>
                 <div className="map-frame" style={{ width: rect.width, height: rect.height }}>
                 {part(`${display.name}${display.primary ? ", main display" : ""}`, { kind: "display", display: display.id }, "map-bezel",
                   { width: rect.width, height: rect.height })}

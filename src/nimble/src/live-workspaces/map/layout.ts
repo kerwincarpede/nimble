@@ -22,26 +22,59 @@ export interface PlacedDisplay {
 
 /** Points to drawn pixels at 100%: a 1512-point laptop is drawn about 450 pixels wide. */
 const BASE = 0.3;
+export const LABEL_ROOM = 110;
+export const LABEL_WIDTH = 140;
+export const DRAWN_HEIGHT = 560;
+const TOUCHING = 2;
+
+type Frame = Rect & { display: Displays[number] };
+
+function frameOf(display: Displays[number]): Frame {
+  const { x, y, width, height } = display.workArea;
+  return { display, x, y, width, height: height + (display.systemBottomInset ?? 0) };
+}
+
+function before(a: Rect, b: Rect, axis: "x" | "y"): boolean {
+  return axis === "x" ? a.x + a.width <= b.x + TOUCHING : a.y + a.height <= b.y + TOUCHING;
+}
 
 export function placeDisplays(displays: Displays, room: number, gap = 24) {
-  const ordered = [...displays].sort((a, b) => a.workArea.x - b.workArea.x || a.workArea.y - b.workArea.y);
-  const total = ordered.reduce((sum, display) => sum + display.workArea.width, 0);
-  const free = Math.max(0, room - gap * Math.max(0, ordered.length - 1));
-    const fit = total > 0 ? Math.min(BASE, free / total) : BASE;
-  const scale = Math.max(fit, MIN_SCALE * BASE);
-  const tallest = Math.max(0, ...ordered.map((display) => display.workArea.height * scale));
-  let x = 0;
-  const placed: PlacedDisplay[] = ordered.map((display) => {
-    const width = display.workArea.width * scale;
-    const height = display.workArea.height * scale;
-    const rect = { x, y: tallest - height, width, height };
-    x += width + gap;
-    return {
-      display, rect, portrait: display.workArea.height > display.workArea.width,
-      bar: width < NUMBERS_BAR ? "numbers" : width < COMPACT_BAR ? "compact" : "full",
-    };
-  });
-  return { placed, scale: scale / BASE, width: Math.max(0, x - gap), height: tallest, scrolls: fit < MIN_SCALE * BASE };
+  const frames = displays.map(frameOf).sort((a, b) => a.x - b.x || a.y - b.y);
+  if (!frames.length) return { placed: [] as PlacedDisplay[], scale: 1, width: 0, height: 0, scrolls: false };
+  const left = Math.min(...frames.map(({ x }) => x));
+  const top = Math.min(...frames.map(({ y }) => y));
+  const spanX = Math.max(...frames.map(({ x, width }) => x + width)) - left;
+  const spanY = Math.max(...frames.map(({ y, height }) => y + height)) - top;
+  const columns = frames.map((frame) => frames.filter((other) => before(other, frame, "x")).length);
+  const rows = frames.map((frame) => frames.filter((other) => before(other, frame, "y")).length);
+  const narrowest = Math.min(...frames.map(({ width }) => width));
+  const fitHeight = spanY > 0 ? DRAWN_HEIGHT / spanY : BASE;
+  const fitting = (inset: number) => {
+    const free = Math.max(0, room - gap * Math.max(...columns) - 2 * inset);
+    const fitWidth = spanX > 0 ? Math.min(BASE, free / spanX) : BASE;
+    return { fitWidth, scale: Math.max(Math.min(fitWidth, fitHeight), MIN_SCALE * BASE) };
+  };
+  let inset = 0;
+  let { fitWidth, scale } = fitting(inset);
+  for (let pass = 0; pass < 3; pass += 1) {
+    inset = Math.max(0, (LABEL_WIDTH - narrowest * scale) / 2);
+    ({ fitWidth, scale } = fitting(inset));
+  }
+  const sized = frames.map((frame, index) => ({
+    frame, width: frame.width * scale, height: frame.height * scale,
+    x: (frame.x - left) * scale + gap * columns[index], y: (frame.y - top) * scale + LABEL_ROOM * rows[index],
+  }));
+  const placed: PlacedDisplay[] = sized.map(({ frame, x, y, width, height }) => ({
+    display: frame.display, rect: { x: x + inset, y, width, height }, portrait: frame.display.workArea.height > frame.display.workArea.width,
+    bar: width < NUMBERS_BAR ? "numbers" : width < COMPACT_BAR ? "compact" : "full",
+  }));
+  return {
+    placed,
+    scale: scale / BASE,
+    width: Math.max(...placed.map(({ rect }) => rect.x + rect.width)) + inset,
+    height: Math.max(...placed.map(({ rect }) => rect.y + rect.height)) + LABEL_ROOM,
+    scrolls: fitWidth < MIN_SCALE * BASE,
+  };
 }
 
 /** Sample windows for a drawn display: three on a monitor, two on a laptop or a portrait display. Percentages of the area. */
