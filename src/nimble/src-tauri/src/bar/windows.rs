@@ -122,6 +122,10 @@ fn desktop() -> std::sync::MutexGuard<'static, Desktop> {
 
 pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    // The app in front before any bar exists gets the keyboard back if a
+    // bar ever takes it without a panel open.
+    let front = unsafe { GetForegroundWindow() }.0 as isize;
+    LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
     system::start(app);
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
@@ -1070,10 +1074,44 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
     closed
 }
 
+/// The app window that last had the keyboard, outside Nimble's bars.
+static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// A bar only holds the keyboard while a clicked panel is open. If anything
+/// else brings a bar to the front, such as the webview focusing itself as it
+/// loads, the keyboard goes straight back to the app that had it.
+fn keep_app_in_front(front: isize) {
+    if front == 0 {
+        return;
+    }
+    let (is_bar, panel_open) = {
+        let desktop = desktop();
+        let is_bar = desktop
+            .bars
+            .values()
+            .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
+        let panel_open = desktop.bars.values().any(|bar| bar.return_to.is_some());
+        (is_bar, panel_open)
+    };
+    if !is_bar {
+        LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
+    let app = LAST_APP.load(std::sync::atomic::Ordering::Relaxed);
+    if panel_open || app == 0 {
+        return;
+    }
+    crate::foreground::claim();
+    unsafe {
+        let _ = SetForegroundWindow(HWND(app as *mut core::ffi::c_void));
+    }
+}
+
 /// Closes a clicked panel once another window takes the keyboard, the way a
 /// click away from the bar does. The app clicked keeps the keyboard.
 fn close_on_click_away(app: &AppHandle) {
     let front = unsafe { GetForegroundWindow() }.0 as isize;
+    keep_app_in_front(front);
     let away: Vec<String> = {
         let desktop = desktop();
         desktop

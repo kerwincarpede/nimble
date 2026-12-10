@@ -344,16 +344,19 @@ fn bar_reserves_space() -> Result<(), String> {
     }
     let _windows = nimble.open_windows(&system, 1)?;
     system.focus(&title(1))?;
-    expect_lasting_focus(&system, &title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after the bar first shows)"))?;
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     expect_focus(&system, "Workspace bar")?;
     nimble.request(&json!({ "probe": "barClosePanel" }))?;
-    expect_lasting_focus(&system, &title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after Escape closes the panel)"))?;
     // A click beside an open panel reaches the app beneath and closes it.
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     expect_focus(&system, "Workspace bar")?;
     system.click(system.client_fraction(&title(1), 0.05, 0.9)?)?;
-    expect_lasting_focus(&system, &title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after a click beside the panel)"))?;
     wait_until("the panel closes after a click away", || {
         let state = nimble.request(&json!({ "probe": "barState" }))?;
         Ok(state["panels"]
@@ -367,7 +370,8 @@ fn bar_reserves_space() -> Result<(), String> {
     if state["leftover"] != false {
         return Err(format!("A killed Nimble left space reserved: {state}"));
     }
-    expect_lasting_focus(&system, &title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after a restart)"))?;
     system.cover_monitor(&title(1))?;
     let mut last = Value::Null;
     wait_until("the bar steps aside for a fullscreen app", || {
@@ -378,6 +382,7 @@ fn bar_reserves_space() -> Result<(), String> {
     })
     .map_err(|error| format!("{error} Last bar state: {last}"))?;
     expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (with a fullscreen app)"))
 }
 
 #[cfg(target_os = "windows")]
