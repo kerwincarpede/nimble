@@ -240,7 +240,7 @@ Pull requests run `ci.yml`, which links the native app with `tauri build --no-bu
 
 [`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) is an independent workflow that builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries. On Windows, [`check_msi.ps1`](../.github/scripts/check_msi.ps1) then fails the run unless the `.msi` installs `nimble.exe` and `nimble.com`, and not `nimble-cli.exe`.
 
-Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/` and `tests/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
+Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/`, `tests/` and `benches/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
 
 ```sh
 gh workflow run installers.yml --ref my-branch
