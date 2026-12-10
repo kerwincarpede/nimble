@@ -3,13 +3,13 @@ import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { liveWorkspaces, type HookName, type HookResult } from "./api";
 import type { SetupProps } from "./SetupControls";
-import { ago, HOOK_VARIABLES } from "./events";
+import { ago, appIdMeaning, EVENT_EXAMPLE, HOOK_VARIABLES, shellName, variableText } from "./events";
 import type { TilingSettings } from "./tiling";
 
 const EVENTS = [
-  { hook: "workspaceChanged", field: "deskChanged", title: "When the focused Workspace changes", placeholder: "sketchybar --trigger nimble_workspace_change" },
-  { hook: "focusChanged", field: "focusChanged", title: "When another window takes focus", placeholder: "sketchybar --trigger nimble_front_app_change" },
-] as const satisfies { hook: HookName; field: keyof NonNullable<TilingSettings["hooks"]>; title: string; placeholder: string }[];
+  { hook: "workspaceChanged", field: "deskChanged", title: "When the focused Workspace changes", example: "workspace" },
+  { hook: "focusChanged", field: "focusChanged", title: "When another window takes focus", example: "focus" },
+] as const satisfies { hook: HookName; field: keyof NonNullable<TilingSettings["hooks"]>; title: string; example: "workspace" | "focus" }[];
 
 const JUST_SAVED_MS = 10_000;
 
@@ -36,6 +36,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
   result: HookResult | undefined;
   canRun: boolean;
 }) {
+  const { platform } = useHost();
+  const chip = (variable: string) => (platform === "windows" ? `%${variable}%` : `$${variable}`);
   const saved = tiling.hooks?.[field] ?? "";
   const [draft, setDraft] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -74,7 +76,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     const box = input.current;
     const at = box?.selectionStart ?? draft.length;
     const end = box?.selectionEnd ?? at;
-    const text = `"$${variable}"`;
+    const text = variableText(variable, platform);
     setDraft(draft.slice(0, at) + text + draft.slice(end));
     requestAnimationFrame(() => {
       box?.focus();
@@ -116,7 +118,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       <div className="ws-chips" role="group" aria-label="Insert a variable">
         {HOOK_VARIABLES.map((variable) => (
           <button key={variable} type="button" className="ws-chip" disabled={disabled} onMouseDown={(event) => event.preventDefault()}
-            onClick={() => insert(variable)} aria-label={`Insert $${variable}`}>${variable}</button>
+            onClick={() => insert(variable)} aria-label={`Insert ${chip(variable)}`}>{chip(variable)}</button>
         ))}
       </div>
       {last && !last.ok && last.message && <div className="notice bad">
@@ -146,11 +148,11 @@ export default function EventsSetup({ snapshot, disabled, save, saveStatus, open
       </header>
       <p className="ws-muted">
         {runs
-          ? "Run your own command when something changes, for example to update SketchyBar. They run while Nimble manages windows, paused or not."
+          ? `Run your own command when something changes, for example to ${EVENT_EXAMPLE[platform].use}. They run while Nimble manages windows, paused or not.`
           : "Events run where Nimble manages windows. Commands saved here are kept for the computers that do."}
       </p>
       {EVENTS.map((event) => (
-        <HookCard key={event.hook} {...event} tiling={tiling} disabled={disabled} save={save}
+        <HookCard key={event.hook} hook={event.hook} field={event.field} title={event.title} placeholder={EVENT_EXAMPLE[platform][event.example]} tiling={tiling} disabled={disabled} save={save}
           result={snapshot.status.hooks?.[event.hook]} canRun={runs} />
       ))}
       <section className="ws-card" aria-labelledby="ws-actions-title">
@@ -166,7 +168,7 @@ export default function EventsSetup({ snapshot, disabled, save, saveStatus, open
           })}
         </ul>}
       </section>
-      <p className="ws-muted">Commands run with <code>sh -c</code>, one at a time, and stop after 60 seconds. Saving a command runs it once while Nimble manages windows. Nimble makes no network request for them; only your command can.</p>
+      <p className="ws-muted"><code>NIMBLE_FOCUSED_BUNDLE_ID</code> holds {appIdMeaning(platform)} of the focused app. Commands run with <code>{shellName(platform)}</code>, one at a time, and stop after 60 seconds. Saving a command runs it once while Nimble manages windows. Nimble makes no network request for them; only your command can.</p>
     </>
   );
 }

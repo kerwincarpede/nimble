@@ -427,6 +427,14 @@ describe("App rules", () => {
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
   });
 
+  it.each(["windows", "linux"] as const)("keeps macOS-only notes out of the rule legend on %s", async (platform) => {
+    const user = userEvent.setup();
+    backend({ platform });
+    await openRules(user, platform);
+    expect(await screen.findByText("Skips automatic placement.")).toBeInTheDocument();
+    expect(screen.queryByText(/On macOS, you can still send/)).toBeNull();
+  });
+
   it.each([
     ["windows", "Or enter its executable or AUMID", "C:\\Tools\\Whispr.exe"],
     ["linux", "Or enter its desktop ID", "org.whispr.Whispr"],

@@ -36,8 +36,13 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "toggle-fullscreen": "Inside the edge gaps; press again to go back", flatten: "Puts every window back in one row",
   "bar-focus": "Arrows move, Return switches, Esc leaves",
   "toggle-display-awake": "Press again to let the display sleep",
-  "toggle-nimble": "Built in on macOS, and works with management off",
+  "toggle-nimble": "Works with management off",
 };
+
+/** A window command's hint, with what only macOS adds. */
+export function windowHint(command: WindowCommand, platform: Platform): string | undefined {
+  return command === "toggle-nimble" && platform === "macos" ? "Built in on macOS, and works with management off" : WINDOW_HINTS[command];
+}
 
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";

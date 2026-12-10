@@ -13,7 +13,7 @@ import { useRuleNames } from "./useRuleNames";
 import type { ManagementStatus } from "./api";
 import {
   PLACEMENT,
-  RULE_HINTS,
+  ruleHint,
   RULE_NAMES,
   SHORT_RULE_NAMES,
   filterRows,
@@ -101,7 +101,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
               ref={row.kind === option ? currentRule : undefined}
               onChange={() => setChoice(option)} />
             <Icon name={option === "layout" ? "tiles" : option} />
-            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : RULE_HINTS[option]}</small></span>
+            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : ruleHint(option, platform)}</small></span>
           </label>
         ))}
       </fieldset>
@@ -349,7 +349,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
           </p>
           <dl className="ar-legend">
             {(["layout", "float", "exclude"] as const).map((option) => (
-              <div key={option}><dt><Icon name={option === "layout" ? "tiles" : option} />{RULE_NAMES[option]}</dt><dd>{RULE_HINTS[option]}</dd></div>
+              <div key={option}><dt><Icon name={option === "layout" ? "tiles" : option} />{RULE_NAMES[option]}</dt><dd>{ruleHint(option, platform)}</dd></div>
             ))}
           </dl>
         </>

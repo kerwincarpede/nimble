@@ -3,6 +3,7 @@ import { Grip, Icon, type IconName } from "../app/icons";
 import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
+import { shellName } from "./events";
 import { AppPicker } from "../runtime/TargetFields";
 import type { AppId } from "../runtime/types";
 import { actionUrlProblem } from "./actionUrl";
@@ -134,7 +135,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
               setProblem(null);
             }}
           />
-          <small id={`${ids}-cmd-help`} className="ws-muted">Runs with sh -c, one at a time, with a 60-second limit.</small>
+          <small id={`${ids}-cmd-help`} className="ws-muted">Runs with {shellName(platform)}, one at a time, with a 60-second limit.</small>
         </div>
       )}
       {kind === "bench" && (

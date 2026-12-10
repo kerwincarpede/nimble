@@ -1,4 +1,35 @@
+import type { Platform } from "../runtime/types";
+
 export const HOOK_VARIABLES = ["NIMBLE_FOCUSED_WORKSPACE", "NIMBLE_PREVIOUS_WORKSPACE", "NIMBLE_FOCUSED_APP", "NIMBLE_FOCUSED_BUNDLE_ID"];
+
+/** The shell Nimble runs event and action commands with on each system. */
+export function shellName(platform: Platform): string {
+  return platform === "windows" ? "cmd /C" : "sh -c";
+}
+
+/** A variable as the system's shell reads it. */
+export function variableText(variable: string, platform: Platform): string {
+  return platform === "windows" ? `%${variable}%` : `"$${variable}"`;
+}
+
+/** What `NIMBLE_FOCUSED_BUNDLE_ID` holds on each system. */
+export function appIdMeaning(platform: Platform): string {
+  return { macos: "the bundle ID", windows: "the executable or AUMID", linux: "the desktop ID" }[platform];
+}
+
+export const EVENT_EXAMPLE: Record<Platform, { use: string; workspace: string; focus: string }> = {
+  macos: { use: "update SketchyBar", workspace: "sketchybar --trigger nimble_workspace_change", focus: "sketchybar --trigger nimble_front_app_change" },
+  windows: {
+    use: "write the Workspace to a file your status bar reads",
+    workspace: "echo %NIMBLE_FOCUSED_WORKSPACE% > %TEMP%\\nimble-workspace.txt",
+    focus: "echo %NIMBLE_FOCUSED_APP% > %TEMP%\\nimble-app.txt",
+  },
+  linux: {
+    use: "tell your status bar",
+    workspace: "notify-send Nimble \"$NIMBLE_FOCUSED_WORKSPACE\"",
+    focus: "echo \"$NIMBLE_FOCUSED_APP\" > /tmp/nimble-app",
+  },
+};
 
 export function ago(at: number, now: number): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));

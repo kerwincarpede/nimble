@@ -9,7 +9,7 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, WINDOW_NAMES, windowHint, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -366,7 +366,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
               <div key={command} className="ws-step">
                 <span>{WINDOW_NAMES[command]}</span>
                 <ChordButton {...cellProps(cell)} />
-                {WINDOW_HINTS[command] && <small className="ws-muted">{WINDOW_HINTS[command]}</small>}
+                {windowHint(command, platform) && <small className="ws-muted">{windowHint(command, platform)}</small>}
                 {inline(cell)}
               </div>
             );
