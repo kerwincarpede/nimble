@@ -473,8 +473,8 @@ html.highlight-window #root {
 }
 
 .focus-row {
-  display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px 12px;
   min-height: 40px;
@@ -486,13 +486,17 @@ html.highlight-window #root {
   border-top: 1px solid var(--line);
 }
 
+/* The control keeps its natural width and drops below the label when it can't fit beside it. */
 .focus-row > b {
+  flex: 0 0 6.5rem;
   color: var(--ink-2);
   font-weight: 500;
 }
 
 .focus-row > p {
-  grid-column: 2;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding-left: calc(6.5rem + 12px);
   margin: 0 0 4px;
   color: var(--ink-3);
   font-size: 12px;
@@ -501,8 +505,10 @@ html.highlight-window #root {
 
 .focus-control {
   display: flex;
+  flex: 1 0 auto;
   justify-content: flex-end;
   min-width: 0;
+  max-width: 100%;
 }
 
 .focus-control > .seg.full,
@@ -626,20 +632,24 @@ html.highlight-window #root {
 
 .focus-range output {
   flex: none;
-  width: 5ch;
+  min-width: 5ch;
+  white-space: nowrap;
   text-align: right;
   color: var(--ink-2);
 }
 
 @container (max-width: 440px) {
   .focus-row {
-    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     padding-block: 8px;
   }
 
+  .focus-row > b {
+    flex-basis: 100%;
+  }
+
   .focus-row > p {
-    grid-column: 1;
+    padding-left: 0;
   }
 
   .focus-control,
