@@ -1,5 +1,13 @@
 export type Platform = "windows" | "macos" | "linux";
 
+/** What this system's Workspace bar backend supports. */
+export interface BarSupport {
+  /** This system can show the bar. */
+  showsBar: boolean;
+  /** The system keeps the bar's space clear itself. */
+  reservesSpace: boolean;
+}
+
 export const PLATFORMS: Platform[] = ["macos", "windows", "linux"];
 
 export const PLATFORM_NAMES: Record<Platform, string> = {

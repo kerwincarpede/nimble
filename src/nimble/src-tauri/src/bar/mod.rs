@@ -3,7 +3,6 @@ pub(crate) mod bench;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
-#[cfg(any(test, target_os = "macos"))]
 mod front_app;
 pub(crate) mod glass;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -11,23 +10,19 @@ mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod notice;
-#[cfg(any(test, target_os = "macos"))]
 pub(crate) mod overview;
 pub(crate) mod panels;
-#[cfg(any(test, target_os = "macos"))]
 mod park;
-#[cfg(any(test, target_os = "macos"))]
 mod placement;
 pub(crate) mod preset;
-#[cfg(any(test, target_os = "macos"))]
 mod registry;
+mod screens;
 pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
 pub(crate) mod system;
 pub(crate) mod tooltip;
 pub(crate) mod window;
-#[cfg(any(test, target_os = "macos"))]
 mod wing;
 
 use serde::Serialize;
@@ -99,7 +94,7 @@ fn shows_workspaces(widgets: &[settings::WidgetSetting]) -> bool {
         .is_none_or(|widget| widget.enabled)
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Workspace {
@@ -110,7 +105,7 @@ pub(crate) struct Workspace {
     pub windows: usize,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Workspace {
     fn belongs_to(&self, id: &str, primary: bool) -> bool {
         self.display_id
@@ -119,7 +114,7 @@ impl Workspace {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DisplayWorkspace {
@@ -128,7 +123,7 @@ pub(crate) struct DisplayWorkspace {
     pub position: usize,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn rows_for_display(
     rows: &[Workspace],
     id: &str,
@@ -144,7 +139,7 @@ pub(crate) fn rows_for_display(
         .collect()
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DisplayWorkspaces {
@@ -152,7 +147,7 @@ pub(crate) struct DisplayWorkspaces {
     pub rows: Vec<DisplayWorkspace>,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Workspaces {
@@ -164,17 +159,14 @@ pub(crate) struct Workspaces {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Snapshot {
     revision: u64,
+    /// The system the bar runs on, so the page can match its conventions.
+    platform: crate::runtime::action::Platform,
     display: Display,
-    #[cfg(any(target_os = "macos", test))]
     workspaces: DisplayWorkspaces,
-    #[cfg(any(target_os = "macos", test))]
     front_app: Option<front_app::FrontApp>,
-    #[cfg(any(target_os = "macos", test))]
     panel: Option<panels::OpenPanel>,
-    #[cfg(any(target_os = "macos", test))]
     #[serde(skip_serializing_if = "Option::is_none")]
     wing: Option<wing::Presentation>,
-    #[cfg(any(target_os = "macos", test))]
     #[serde(skip_serializing_if = "Option::is_none")]
     bench: Option<bench::BenchProgress>,
 }
@@ -191,8 +183,7 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
 }
 
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
-    #[cfg(target_os = "macos")]
-    macos::prepare(app);
+    registry::prepare(app);
     device::prepare(app);
 }
 
@@ -237,13 +228,23 @@ pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, choose_layout);
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(window::UNSUPPORTED.into())
     }
 }
 
 pub(crate) fn release_keyboard() {
     #[cfg(target_os = "macos")]
     macos::release_keyboard();
+}
+
+/// Why a bar command found no bar: this window has none, or this system
+/// has no bar backend at all.
+fn no_bar() -> String {
+    if window::support().shows_bar {
+        "This window has no Workspace bar.".into()
+    } else {
+        window::UNSUPPORTED.into()
+    }
 }
 
 #[tauri::command]
@@ -255,7 +256,7 @@ pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[tauri::command]
@@ -277,7 +278,7 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "macos"))]
@@ -304,7 +305,7 @@ pub(crate) async fn bar_wing_update(
     width: Option<f64>,
 ) -> Result<(), String> {
     if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
+        return Err(no_bar());
     }
     #[cfg(target_os = "macos")]
     return macos::wing_update(window.app_handle(), window.label(), presentation, width);
@@ -328,7 +329,7 @@ pub(crate) async fn bar_close(window: WebviewWindow) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[tauri::command]
@@ -347,7 +348,7 @@ pub(crate) async fn bar_set_workspace_layout(
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (window, workspace, layout);
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[tauri::command]
@@ -365,13 +366,13 @@ pub(crate) async fn bar_switch_workspace(
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (window, workspace);
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[tauri::command]
 pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> Result<(), String> {
     if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
+        return Err(no_bar());
     }
     #[cfg(target_os = "macos")]
     return macos::expand(
@@ -390,7 +391,7 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
 #[tauri::command]
 pub(crate) async fn bar_notice_expand(window: WebviewWindow, expanded: bool) -> Result<(), String> {
     if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
+        return Err(no_bar());
     }
     #[cfg(target_os = "macos")]
     return macos::expand(
@@ -414,7 +415,7 @@ pub(crate) async fn bar_pointer_position(window: WebviewWindow) -> Result<(f64, 
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[tauri::command]
@@ -451,7 +452,7 @@ fn open_main_at<P: Serialize + Clone>(
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (window, event, payload);
-    Err("This window has no Workspace bar.".into())
+    Err(no_bar())
 }
 
 #[cfg(test)]

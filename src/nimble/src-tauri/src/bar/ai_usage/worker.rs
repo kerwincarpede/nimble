@@ -14,22 +14,7 @@ use super::{AiUsageSettings, Tracked, WIDGET};
 const TICK: Duration = Duration::from_secs(60);
 const CLOCK_HEADROOM: Duration = Duration::from_secs(60 * 60);
 
-#[cfg(target_os = "macos")]
-use crate::bar::macos as bars;
-
-#[cfg(not(target_os = "macos"))]
-mod bars {
-    use super::{AppHandle, Changes};
-    use crate::bar::panels::PanelId;
-
-    pub(super) fn ai_usage_targets(_: &AppHandle, _: Changes) -> Vec<(String, bool)> {
-        Vec::new()
-    }
-
-    pub(super) fn has_detail(_: &AppHandle, _: &str, _: PanelId) -> bool {
-        false
-    }
-}
+use crate::bar::registry as bars;
 
 struct Shared {
     state: Mutex<State>,

@@ -262,7 +262,7 @@ fn update<E>(
         (changes, state.reading.clone())
     };
     if changes.any() {
-        for label in super::super::macos::device_reading_targets(app, &changes) {
+        for label in super::super::registry::device_reading_targets(app, &changes) {
             send(app, &label, &reading);
         }
     }

@@ -12,12 +12,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
 use tauri::Manager;
 
-#[cfg(any(test, target_os = "macos"))]
 pub(super) use state::Changes;
 pub(crate) use state::Usage;
 #[cfg(target_os = "macos")]
 pub(super) use worker::{catch_up_panel, configured, send_current, set_visible, start};
-#[cfg(any(test, target_os = "macos"))]
 pub(super) use worker::{needs_catch_up, shows_widget};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -183,7 +181,7 @@ pub(crate) fn ai_usage(window: tauri::WebviewWindow) -> Result<Usage, String> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window;
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(crate::bar::window::UNSUPPORTED.into())
     }
 }
 
@@ -192,7 +190,7 @@ pub(crate) fn ai_usage_refresh(window: tauri::WebviewWindow) -> Result<(), Strin
     #[cfg(target_os = "macos")]
     {
         let app = window.app_handle().clone();
-        if !super::macos::has_detail(&app, window.label(), super::panels::PanelId::AiUsage) {
+        if !super::registry::has_detail(&app, window.label(), super::panels::PanelId::AiUsage) {
             return Err("Open the AI usage panel to refresh it.".into());
         }
         worker::refresh(&app)
@@ -200,7 +198,7 @@ pub(crate) fn ai_usage_refresh(window: tauri::WebviewWindow) -> Result<(), Strin
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window;
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(crate::bar::window::UNSUPPORTED.into())
     }
 }
 

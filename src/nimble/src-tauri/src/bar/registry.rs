@@ -6,12 +6,68 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::bench::BenchProgress;
 use super::layout::{Layout, Reservation};
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
 use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, system};
+
+/// The bars' shared state, managed on every system. A backend updates it;
+/// the system, device and AI readings read it to decide which bars to
+/// reach, so with no bar showing nothing is sampled or checked.
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) request: AtomicU64,
+    pub(super) registry: Mutex<Registry>,
+}
+
+pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
+    app.manage(State::default());
+}
+
+fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
+    app.try_state::<State>().map_or(none, |state| {
+        read(
+            &state
+                .registry
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()),
+        )
+    })
+}
+
+pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
+    read(app, false, |registry| registry.shows_detail(label, id))
+}
+
+pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.ai_usage_targets(changes)
+    })
+}
+
+pub(super) fn device_reading_targets(app: &AppHandle, changes: &device::Changes) -> Vec<String> {
+    read(app, Vec::new(), |registry| {
+        registry.device_reading_targets(changes)
+    })
+}
+
+pub(super) fn has_system_detail(app: &AppHandle, label: &str) -> bool {
+    read(app, false, |registry| registry.shows_system_detail(label))
+}
+
+pub(super) fn system_reading_targets(
+    app: &AppHandle,
+    changes: system::Changes,
+) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.system_reading_targets(changes)
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Registry {
@@ -124,6 +180,7 @@ impl Registry {
     pub(super) fn snapshot(&self, label: &str, display: &Display) -> Snapshot {
         Snapshot {
             revision: self.revision,
+            platform: crate::runtime::action::Platform::current(),
             display: display.clone(),
             workspaces: super::DisplayWorkspaces {
                 managing: self.workspaces.managing,
@@ -234,6 +291,19 @@ impl Registry {
             .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
             .collect();
         Some((tabs_changed, snapshots))
+    }
+
+    /// The bar that takes the keyboard: the one on the `wanted` display,
+    /// preferring a rail's notch tab, or else any bar that takes input.
+    pub(super) fn keyboard_target(&self, wanted: Option<&str>) -> Option<String> {
+        let interactive = |label: &str| self.panels.get(label).is_some_and(PanelState::interactive);
+        wanted
+            .and_then(|id| keyboard_label(id, interactive))
+            .or_else(|| {
+                self.panels
+                    .iter()
+                    .find_map(|(label, panel)| panel.interactive().then(|| label.clone()))
+            })
     }
 
     pub(super) fn shows_detail(&self, label: &str, id: PanelId) -> bool {
@@ -1073,5 +1143,47 @@ mod tests {
         let labels: Vec<&str> = second_events.iter().map(|(l, _)| l.as_str()).collect();
         assert_eq!(labels, vec!["bar-a-tab"]);
         assert_eq!(second_events[0].1.revision, 3);
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_wanted_display_or_else_any_bar_that_takes_input() {
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", false, 32)]),
+            ..Registry::default()
+        };
+        assert_eq!(
+            registry.keyboard_target(Some("a")).as_deref(),
+            Some("bar-a")
+        );
+        assert_eq!(
+            registry.keyboard_target(Some("b")).as_deref(),
+            Some("bar-a")
+        );
+        assert_eq!(registry.keyboard_target(None).as_deref(), Some("bar-a"));
+        let (tab, mut rail_tab) = panel("a", true, 32);
+        rail_tab.display.layout = Layout::NotchTab.name();
+        registry.panels.insert(format!("{tab}-tab"), rail_tab);
+        assert_eq!(
+            registry.keyboard_target(Some("a")).as_deref(),
+            Some("bar-a-tab")
+        );
+        registry.panels.get_mut("bar-a").unwrap().shown = false;
+        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
+        assert_eq!(registry.keyboard_target(Some("a")), None);
+    }
+
+    #[test]
+    fn the_bar_page_is_told_its_platform() {
+        let (label, bar) = panel("a", true, 32);
+        let registry = Registry::default();
+        let json = serde_json::to_value(registry.snapshot(&label, &bar.display)).unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        };
+        assert_eq!(json["platform"], expected);
     }
 }

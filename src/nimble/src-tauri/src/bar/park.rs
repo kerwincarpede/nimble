@@ -118,6 +118,40 @@ impl Labels {
     }
 }
 
+/// Which bar holds the keyboard and the token that watches for a click
+/// away from it. Only one bar holds it at a time.
+pub(super) struct Monitoring<T> {
+    pub(super) active: Option<(String, T)>,
+}
+
+impl<T> Default for Monitoring<T> {
+    fn default() -> Self {
+        Self { active: None }
+    }
+}
+
+impl<T> Monitoring<T> {
+    pub(super) fn start(&mut self, label: String, token: T) -> Option<T> {
+        self.active.replace((label, token)).map(|(_, old)| old)
+    }
+
+    pub(super) fn stop(&mut self) -> Option<(String, T)> {
+        self.active.take()
+    }
+
+    pub(super) fn stop_for(&mut self, label: &str) -> Option<(String, T)> {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(owner, _)| owner == label)
+        {
+            self.active.take()
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +213,25 @@ mod tests {
         );
         assert_eq!(finished, vec![("bar-c".into(), false)]);
         assert!(pool.remove("bar-c").is_none());
+    }
+
+    #[test]
+    fn only_one_monitor_exists_and_stopping_takes_it_once() {
+        let mut monitoring = Monitoring::<u32>::default();
+        assert_eq!(monitoring.stop(), None);
+        assert_eq!(monitoring.start("bar-a".into(), 1), None);
+        assert_eq!(monitoring.start("bar-b".into(), 2), Some(1));
+        assert_eq!(monitoring.stop(), Some(("bar-b".into(), 2)));
+        assert_eq!(monitoring.stop(), None);
+    }
+
+    #[test]
+    fn hiding_one_bar_keeps_the_monitor_of_the_bar_with_the_keyboard() {
+        let mut monitoring = Monitoring::<u32>::default();
+        assert_eq!(monitoring.stop_for("bar-a"), None);
+        monitoring.start("bar-a".into(), 1);
+        assert_eq!(monitoring.stop_for("bar-b"), None);
+        assert_eq!(monitoring.stop_for("bar-a"), Some(("bar-a".into(), 1)));
+        assert_eq!(monitoring.stop_for("bar-a"), None);
     }
 }

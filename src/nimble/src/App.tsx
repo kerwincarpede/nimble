@@ -2,7 +2,7 @@ import "./App.css";
 import { listen } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { HostContext, type Host } from "./app/platform";
+import { HostContext, showsBar, type Host } from "./app/platform";
 import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
 import Settings from "./app/Settings";
@@ -63,6 +63,7 @@ function App() {
 
   useEffect(() => {
     runtime({ kind: "platform" }).then((platform) => setHost((current) => ({ ...current, platform }))).catch(() => {});
+    runtime({ kind: "barSupport" }).then((bar) => setHost((current) => ({ ...current, bar }))).catch(() => {});
     workspace({ kind: "displays" }).then((displays) => setHost((current) => ({ ...current, wayland: displays.wayland }))).catch(() => {});
   }, []);
 
@@ -101,8 +102,9 @@ function App() {
     });
   }, []);
 
+  const barShown = showsBar(host);
   useEffect(() => {
-    if (host.platform !== "macos") return;
+    if (!barShown) return;
     const stop = listen(BAR_OPEN_WORKSPACES_EVENT, () => {
       setSettings(null);
       go("live-workspaces");
@@ -126,7 +128,7 @@ function App() {
       void stopBenches.then((unlisten) => unlisten()).catch(() => {});
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [go, host.platform]);
+  }, [go, barShown]);
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);
@@ -156,7 +158,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && host.platform !== "macos" ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && !barShown ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

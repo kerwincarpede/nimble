@@ -24,7 +24,7 @@ pub(in crate::bar) struct Interests {
     pub volume: bool,
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Interests {
     pub fn from_display(display: &crate::bar::Display) -> Self {
         if display.layout == crate::bar::layout::Layout::NotchTab.name() {

@@ -37,7 +37,6 @@ pub(super) use desktop::{bar_closed, prepare};
 pub(super) use macos::{prepare, send_current, set_visible};
 #[cfg(test)]
 pub(super) use reading::deliver_current;
-#[cfg(any(test, target_os = "macos"))]
 pub(super) use reading::{Changes, Interests};
 
 pub(crate) const DISPLAY_AWAKE_UNSUPPORTED: &str = "Keeping the display awake requires macOS.";

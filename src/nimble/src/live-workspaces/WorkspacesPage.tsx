@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { showsBar, useHost } from "../app/platform";
 import { useInstalledApps } from "../workspace/apps";
 import PanelRow from "../leader/PanelRow";
 import WorkspaceRail, { type RailEntry } from "./WorkspaceRail";
@@ -71,7 +71,9 @@ export default function WorkspacesPage({ start = null }: {
   /** Opens with App rules, the bar (the bar's request or a saved Bar view) or the focus highlight (a saved Focus view) selected. */
   start?: Start;
 } = {}) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform, wayland } = host;
+  const barShown = showsBar(host);
   const { snapshot, loading, error, accept: show, reload } = useWorkspaceSnapshot();
   const installed = useInstalledApps();
   const [selection, setSelection] = useState<Selection>(() => initialSelection(start));
@@ -123,7 +125,7 @@ export default function WorkspacesPage({ start = null }: {
   // Bar settings kept for unplugged displays change as displays come and go.
   const connectedIds = (snapshot?.status.displays ?? []).map((display) => display.id).sort().join("\n");
   useEffect(() => {
-    if (platform !== "macos") return;
+    if (!barShown) return;
     let gone = false;
     void barSettings().then((settings) => {
       if (gone) return;
@@ -132,7 +134,7 @@ export default function WorkspacesPage({ start = null }: {
       setHidden(hiddenReadings(settings.displays ?? []));
     }).catch(() => {});
     return () => { gone = true; };
-  }, [platform, barRevision, connectedIds]);
+  }, [barShown, barRevision, connectedIds]);
   useEffect(() => {
     // Map parts are kept across reloads; a Workspace or Behaviour entry opens as it does today.
     rememberSelection(selection && "map" in selection ? selection.map : null);

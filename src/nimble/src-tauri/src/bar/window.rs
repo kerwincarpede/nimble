@@ -1,10 +1,15 @@
-//! What this system's bar window backend supports. Settings, the display
-//! map and tiling read it instead of checking the operating system.
+//! The bar window interface: what a system's bar backend supports and the
+//! native window work it carries out. Bar commands and tiling read the
+//! support report instead of checking the operating system.
 
-use super::layout::{self, Reservation};
+use super::layout::{self, Frame, Reservation};
 use crate::tiling::Rect;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What bar commands return on a system without a bar backend.
+pub(crate) const UNSUPPORTED: &str = "The Workspace bar is only available on macOS.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Support {
     /// This system has a backend that can show the bar.
     pub shows_bar: bool,
@@ -46,8 +51,196 @@ pub(super) fn area_for_windows(
     }
 }
 
+/// One display as the backend measures it. Frames use the bottom-left
+/// origin described in `super::placement`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct DisplayArea {
+    pub id: String,
+    pub name: String,
+    pub full: Frame,
+    pub visible: Frame,
+    /// The height of the camera housing, or 0 without one.
+    pub notch_height: f64,
+    /// The widths of the menu bar areas left and right of the housing.
+    pub notch_left: f64,
+    pub notch_right: f64,
+    pub primary: bool,
+    pub full_screen: bool,
+}
+
+/// Where a bar window sits relative to the system's own menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Level {
+    /// Over the menu bar, while the system hides it until the pointer arrives.
+    AboveMenuBar,
+    /// Under the menu bar, so the system's menu bar can show.
+    UnderMenuBar,
+}
+
+/// The native work a bar backend does for each bar window. Shared bar code
+/// decides what each window should do; a backend only carries it out. The
+/// macOS backend wraps AppKit panels, and tests use a fake.
+pub(super) trait BarWindows {
+    type Window;
+
+    /// The connected displays, primary first, and the primary display's
+    /// height, which places every other display.
+    fn displays(&mut self) -> (Vec<DisplayArea>, f64);
+
+    /// Makes a window for `label` that never takes focus when shown.
+    fn create(&mut self, label: &str) -> Option<Self::Window>;
+    /// Shows the window at `frame`, moving it only when it is not already there.
+    fn place(&mut self, window: &mut Self::Window, frame: Frame);
+    /// Hides the window, letting it play its closing motion when `animate`.
+    fn hide(&mut self, window: &mut Self::Window, animate: bool);
+    /// Closes the window for good. Returns false when it cannot be closed now.
+    fn destroy(&mut self, window: &Self::Window) -> bool;
+    /// Raises or lowers the window relative to the system's menu bar.
+    fn set_level(&mut self, window: &Self::Window, level: Level);
+    /// Gives the window the keyboard without activating the app behind it.
+    /// Returns false when the window is gone.
+    fn take_keyboard(&mut self, window: &Self::Window) -> bool;
+    /// Starts or stops reporting pointer moves anywhere on screen, which
+    /// hover panels and a hiding menu bar need.
+    fn watch_pointer(&mut self, watch: bool);
+    /// Watches for a click outside `label`'s window or another app
+    /// activating, either of which hands the keyboard back.
+    fn watch_click_away(&mut self, label: &str);
+    /// Stops watching for `label`. Returns false when another bar holds it.
+    fn stop_click_away(&mut self, label: &str) -> bool;
+    /// Lets clicks pass through the window to what lies beneath it.
+    fn set_click_through(&mut self, window: &Self::Window, through: bool);
+}
+
+#[cfg(any(test, target_os = "macos"))]
+/// The level for a bar: above the menu bar while the system hides the menu
+/// bar, except on the display where the pointer has asked for it, where the
+/// bar and its notch tab step under together.
+pub(super) fn level_for(label: &str, menu_bar_hides: bool, aside: Option<&str>) -> Level {
+    if menu_bar_hides && !super::registry::steps_aside(label, aside) {
+        Level::AboveMenuBar
+    } else {
+        Level::UnderMenuBar
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+/// Puts every window at the level it should have.
+pub(super) fn apply_levels<'a, B: BarWindows>(
+    backend: &mut B,
+    windows: impl IntoIterator<Item = (&'a str, &'a B::Window)>,
+    menu_bar_hides: bool,
+    aside: Option<&str>,
+) where
+    B::Window: 'a,
+{
+    for (label, window) in windows {
+        backend.set_level(window, level_for(label, menu_bar_hides, aside));
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+/// Shows a window at `frame`, or hides it when its bar is not shown.
+pub(super) fn show_or_hide<B: BarWindows>(
+    backend: &mut B,
+    window: &mut B::Window,
+    shown: bool,
+    frame: Frame,
+    animate: bool,
+) {
+    if shown {
+        backend.place(window, frame);
+    } else {
+        backend.hide(window, animate);
+    }
+}
+
+#[cfg(test)]
+pub(super) mod fake {
+    use super::*;
+
+    /// A bar backend that records what it was asked to do.
+    #[derive(Default)]
+    pub(in crate::bar) struct FakeWindows {
+        pub calls: Vec<String>,
+        pub displays: Vec<DisplayArea>,
+        pub refuse_create: bool,
+    }
+
+    #[derive(Debug, PartialEq)]
+    pub(in crate::bar) struct FakeWindow {
+        pub label: String,
+        pub frame: Option<Frame>,
+        pub shown: bool,
+    }
+
+    impl BarWindows for FakeWindows {
+        type Window = FakeWindow;
+
+        fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
+            self.calls.push("displays".into());
+            let top = self.displays.first().map_or(0.0, |area| area.full.height);
+            (self.displays.clone(), top)
+        }
+
+        fn create(&mut self, label: &str) -> Option<FakeWindow> {
+            self.calls.push(format!("create {label}"));
+            (!self.refuse_create).then(|| FakeWindow {
+                label: label.to_owned(),
+                frame: None,
+                shown: false,
+            })
+        }
+
+        fn place(&mut self, window: &mut FakeWindow, frame: Frame) {
+            self.calls.push(format!("place {}", window.label));
+            window.frame = Some(frame);
+            window.shown = true;
+        }
+
+        fn hide(&mut self, window: &mut FakeWindow, animate: bool) {
+            self.calls
+                .push(format!("hide {} animate={animate}", window.label));
+            window.shown = false;
+        }
+
+        fn destroy(&mut self, window: &FakeWindow) -> bool {
+            self.calls.push(format!("destroy {}", window.label));
+            true
+        }
+
+        fn set_level(&mut self, window: &FakeWindow, level: Level) {
+            self.calls.push(format!("level {} {level:?}", window.label));
+        }
+
+        fn take_keyboard(&mut self, window: &FakeWindow) -> bool {
+            self.calls.push(format!("keyboard {}", window.label));
+            true
+        }
+
+        fn watch_pointer(&mut self, watch: bool) {
+            self.calls.push(format!("pointer {watch}"));
+        }
+
+        fn watch_click_away(&mut self, label: &str) {
+            self.calls.push(format!("click-away {label}"));
+        }
+
+        fn stop_click_away(&mut self, label: &str) -> bool {
+            self.calls.push(format!("stop click-away {label}"));
+            true
+        }
+
+        fn set_click_through(&mut self, window: &FakeWindow, through: bool) {
+            self.calls
+                .push(format!("click-through {} {through}", window.label));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::fake::{FakeWindow, FakeWindows};
     use super::*;
 
     const SCREEN: Rect = Rect {
@@ -97,5 +290,93 @@ mod tests {
     fn only_the_macos_backend_shows_the_bar_for_now() {
         assert_eq!(support().shows_bar, cfg!(target_os = "macos"));
         assert!(!support().reserves_space);
+    }
+
+    fn window(label: &str) -> FakeWindow {
+        FakeWindow {
+            label: label.into(),
+            frame: None,
+            shown: false,
+        }
+    }
+
+    #[test]
+    fn bars_sit_above_a_hiding_menu_bar_until_the_pointer_asks_for_it() {
+        assert_eq!(level_for("bar-a", true, None), Level::AboveMenuBar);
+        assert_eq!(level_for("bar-a", false, None), Level::UnderMenuBar);
+        assert_eq!(level_for("bar-a", true, Some("bar-a")), Level::UnderMenuBar);
+        assert_eq!(
+            level_for("bar-a-tab", true, Some("bar-a")),
+            Level::UnderMenuBar
+        );
+        assert_eq!(level_for("bar-b", true, Some("bar-a")), Level::AboveMenuBar);
+    }
+
+    #[test]
+    fn every_window_gets_its_level_from_the_backend() {
+        let mut backend = FakeWindows::default();
+        let (a, tab, b) = (window("bar-a"), window("bar-a-tab"), window("bar-b"));
+        apply_levels(
+            &mut backend,
+            [("bar-a", &a), ("bar-a-tab", &tab), ("bar-b", &b)],
+            true,
+            Some("bar-a"),
+        );
+        assert_eq!(
+            backend.calls,
+            [
+                "level bar-a UnderMenuBar",
+                "level bar-a-tab UnderMenuBar",
+                "level bar-b AboveMenuBar",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shown_bar_is_placed_and_a_hidden_one_is_put_away() {
+        let mut backend = FakeWindows::default();
+        let mut bar = backend.create("bar-a").unwrap();
+        let frame = Frame {
+            x: 0.0,
+            y: 950.0,
+            width: 1512.0,
+            height: layout::BAR_HEIGHT,
+        };
+        show_or_hide(&mut backend, &mut bar, true, frame, true);
+        assert!(bar.shown);
+        assert_eq!(bar.frame, Some(frame));
+        show_or_hide(&mut backend, &mut bar, false, frame, true);
+        assert!(!bar.shown);
+        assert_eq!(
+            backend.calls,
+            ["create bar-a", "place bar-a", "hide bar-a animate=true"]
+        );
+    }
+
+    #[test]
+    fn a_backend_that_cannot_make_a_window_returns_none() {
+        let mut backend = FakeWindows {
+            refuse_create: true,
+            ..FakeWindows::default()
+        };
+        assert!(backend.create("bar-a").is_none());
+    }
+
+    #[test]
+    fn bar_commands_explain_when_this_system_has_no_bar() {
+        assert_eq!(super::super::no_bar() == UNSUPPORTED, !support().shows_bar);
+    }
+
+    #[test]
+    fn the_settings_page_reads_support_in_its_own_field_names() {
+        let json = serde_json::to_value(Support {
+            shows_bar: true,
+            reserves_space: false,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "showsBar": true, "reservesSpace": false })
+        );
     }
 }

@@ -31,19 +31,21 @@ use tauri::{
 
 use super::bench::BenchProgress;
 use super::edge;
-use super::layout::{self, Frame, Geometry, Layout, Reservation};
+use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::overview::Overview;
 use super::panels::{OpenPanel, PanelId};
-use super::park::{Labels, MAX_PARKED, PARK_TTL, ParkedPool};
+use super::park::{Labels, MAX_PARKED, Monitoring, PARK_TTL, ParkedPool};
 use super::placement;
 use super::registry::{
-    PanelState, Registry, commit_detail, display_label_is_bar, has_workspace_tab, keyboard_label,
-    keyboard_sibling, label_for, pass_start, reservations, steps_aside,
+    PanelState, State, commit_detail, display_label_is_bar, keyboard_sibling, label_for,
+    pass_start, reservations,
 };
+use super::screens::{self, Screen};
 use super::settings::BarSettings;
+use super::window::{self, BarWindows, DisplayArea};
 use super::wing::{Fold, Presentation};
-use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
+use super::{Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
 const WING_FOLD: &str = "bar://wing-fold";
@@ -55,12 +57,6 @@ static VISIBLE: AtomicBool = AtomicBool::new(false);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
-
-#[derive(Default)]
-struct State {
-    request: AtomicU64,
-    registry: Mutex<Registry>,
-}
 
 struct ParkReaper {
     deadline: Mutex<Option<Instant>>,
@@ -225,38 +221,6 @@ const UNDER_MENU_BAR: NSWindowLevel = NSMainMenuWindowLevel - 1;
 struct Pointer {
     global: Option<Retained<AnyObject>>,
     local: Option<Retained<AnyObject>>,
-}
-
-struct Monitoring<T> {
-    active: Option<(String, T)>,
-}
-
-impl<T> Default for Monitoring<T> {
-    fn default() -> Self {
-        Self { active: None }
-    }
-}
-
-impl<T> Monitoring<T> {
-    fn start(&mut self, label: String, token: T) -> Option<T> {
-        self.active.replace((label, token)).map(|(_, old)| old)
-    }
-
-    fn stop(&mut self) -> Option<(String, T)> {
-        self.active.take()
-    }
-
-    fn stop_for(&mut self, label: &str) -> Option<(String, T)> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(owner, _)| owner == label)
-        {
-            self.active.take()
-        } else {
-            None
-        }
-    }
 }
 
 struct Held {
@@ -449,10 +413,6 @@ define_class!(
     }
 );
 
-pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
-    app.manage(State::default());
-}
-
 pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     system::start(app);
@@ -561,135 +521,62 @@ fn apply(app: &AppHandle) {
     });
 }
 
-struct Screen {
-    display: Display,
-    name: String,
-    full: NSRect,
-    frame: NSRect,
-    visible: NSRect,
-    wing_limit: Option<Frame>,
-    reservation: Reservation,
-    full_screen: bool,
+fn screens(app: &AppHandle, saved: &BarSettings, ai_configured: bool) -> Vec<Screen> {
+    screens::bars(
+        &mut AppKit { app },
+        saved,
+        ai_configured,
+        super::window_sides,
+    )
 }
 
-fn screens(mtm: MainThreadMarker, saved: &BarSettings, ai_configured: bool) -> Vec<Screen> {
+fn display_areas(mtm: MainThreadMarker) -> (Vec<DisplayArea>, f64) {
     let screens = NSScreen::screens(mtm);
     let Some(primary) = screens.firstObject() else {
-        return Vec::new();
+        return (Vec::new(), 0.0);
     };
     let desktop_top = primary.frame().size.height;
-    let preset = saved.active_preset();
-    let inventory: Vec<_> = screens
+    let areas = screens
         .iter()
         .enumerate()
         .filter_map(|(index, screen)| {
             let id = crate::workspace::display_uuid(crate::workspace::screen_number(&screen)?)?;
-            let name = screen.localizedName().to_string();
-            Some((index, screen, (id, name, false)))
-        })
-        .collect();
-    let connected: Vec<_> = inventory
-        .iter()
-        .map(|(_, _, display)| display.clone())
-        .collect();
-    let mut all: Vec<Screen> = inventory
-        .into_iter()
-        .map(|(index, screen, (id, name, _))| {
-            let full = screen.frame();
-            let visible = screen.visibleFrame();
             let notch_height = if objc2::available!(macos = 12.0) {
                 screen.safeAreaInsets().top
             } else {
                 0.0
             };
-            let (notch_width, notch_offset) = if notch_height > 0.0 {
-                let left = screen.auxiliaryTopLeftArea().size.width;
-                let right = screen.auxiliaryTopRightArea().size.width;
+            let (notch_left, notch_right) = if notch_height > 0.0 {
                 (
-                    (full.size.width - left - right).max(0.0),
-                    (left - right) / 2.0,
+                    screen.auxiliaryTopLeftArea().size.width,
+                    screen.auxiliaryTopRightArea().size.width,
                 )
             } else {
                 (0.0, 0.0)
             };
-            let choice = saved.choice(&id, &connected);
-            let id_for_sides = id.clone();
-            let layout = Layout::resolve(&choice.layout);
-            let Geometry { frame, reservation } = layout::geometry_with_row(
-                layout,
-                to_frame(full),
-                to_frame(visible),
-                notch_height,
-                desktop_top,
-                preset.capsule_row(notch_height > 0.0).ceil(),
-            );
-            let wing_limit = (layout == Layout::CentreWing)
-                .then(|| layout::centre_wing_limit(frame, to_frame(visible), notch_offset));
-            let frame = to_rect(frame);
             let full_screen = super::spaces::is_full_screen(&id);
-            let display = Display {
+            Some(DisplayArea {
                 id,
-                notch_width,
+                name: screen.localizedName().to_string(),
+                full: to_frame(screen.frame()),
+                visible: to_frame(screen.visibleFrame()),
                 notch_height,
-                notch_offset,
-                layout: layout.name(),
-                wing_limit: wing_limit.map(|limit| limit.width),
-                narrow: layout::is_narrow(full.size.width),
-                widgets: settings::with_ai_default(choice.widgets, ai_configured),
-                preset: preset.clone(),
+                notch_left,
+                notch_right,
                 primary: index == 0,
-                window_sides: super::window_sides(&id_for_sides, full.origin.x, full.size.width),
-            };
-            Screen {
-                display,
-                name,
-                full,
-                frame,
-                visible,
-                wing_limit,
-                reservation,
                 full_screen,
-            }
+            })
         })
         .collect();
-    let tabs: Vec<Screen> = all
-        .iter()
-        .filter(|screen| has_workspace_tab(&screen.display))
-        .map(|screen| {
-            let notch_height = screen.display.notch_height;
-            let Geometry { frame, reservation } = layout::geometry_with_row(
-                Layout::NotchTab,
-                to_frame(screen.full),
-                to_frame(screen.visible),
-                notch_height,
-                desktop_top,
-                preset.capsule_row(notch_height > 0.0).ceil(),
-            );
-            Screen {
-                display: Display {
-                    layout: Layout::NotchTab.name(),
-                    wing_limit: None,
-                    ..screen.display.clone()
-                },
-                name: screen.name.clone(),
-                full: screen.full,
-                frame: to_rect(frame),
-                visible: screen.visible,
-                wing_limit: None,
-                reservation,
-                full_screen: screen.full_screen,
-            }
-        })
-        .collect();
-    all.extend(tabs);
-    all
+    (areas, desktop_top)
 }
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     let (sender, receiver) = std::sync::mpsc::channel();
+    let handle = app.clone();
     let sent = app.run_on_main_thread(move || {
-        if let Some(mtm) = MainThreadMarker::new() {
-            let found = screens(mtm, &BarSettings::default(), false)
+        if MainThreadMarker::new().is_some() {
+            let found = screens(&handle, &BarSettings::default(), false)
                 .into_iter()
                 .filter(|screen| screen.display.layout != Layout::NotchTab.name())
                 .map(|screen| {
@@ -720,7 +607,8 @@ pub(super) fn redraw(app: &AppHandle) {
     });
 }
 
-fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
+// The marker proves this runs on the main thread, where AppKit lives.
+fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
     let (enabled, saved, ai_configured, asleep, closed, mut previous, mut parked) = DESKTOP
         .with_borrow_mut(|desktop| {
             (
@@ -734,6 +622,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             )
         });
 
+    let mut backend = AppKit { app };
     let mut next = BTreeMap::new();
     let mut displays = Vec::new();
     let mut empty_tabs = BTreeSet::new();
@@ -747,8 +636,9 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             reservation,
             full_screen,
             ..
-        } in screens(mtm, &saved, ai_configured)
+        } in screens(app, &saved, ai_configured)
         {
+            let (frame, visible) = (to_rect(frame), to_rect(visible));
             let label = label_for(&display);
             if closed.contains(&label) {
                 continue;
@@ -789,7 +679,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             let panel = previous
                 .remove(&label)
                 .or_else(|| parked.remove(&label).inspect(|_| reused = true))
-                .or_else(|| create_panel(app, &label));
+                .or_else(|| backend.create(&label));
             let Some(mut panel) = panel else {
                 remove_panel_state(app, &label);
                 continue;
@@ -808,7 +698,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
                 || panel.wing_limit != wing_limit;
             let detail_closed = (changed || geometry_changed) && forget_detail(app, &label);
             if detail_closed && shown {
-                stop_monitor_for(&label);
+                backend.stop_click_away(&label);
                 give_back(app, &label);
             }
             panel.closed_frame = Some(fitted);
@@ -828,12 +718,12 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
                 } else {
                     resting_frame(&panel, layout).unwrap_or(fitted)
                 };
-                update_panel(&mut panel, target);
+                window::show_or_hide(&mut backend, &mut panel, true, to_frame(target), false);
             } else {
-                hide(app, &mut panel, !asleep);
+                window::show_or_hide(&mut backend, &mut panel, false, to_frame(fitted), !asleep);
             }
             if shown && display_label_is_bar(&label) {
-                displays.push((label.clone(), to_frame(full)));
+                displays.push((label.clone(), full));
             }
             panel_state.notify_after_reconcile(
                 previous_state.as_ref(),
@@ -858,9 +748,9 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             emit_snapshot(app, &label);
         }
         remove_panel_state(app, &label);
-        hide(app, &mut panel, !enabled);
+        backend.hide(&mut panel, !enabled);
         let _ = app.emit_to(&label, PARKED, ());
-        if label.ends_with("-tab") && !empty_tabs.contains(&label) && destroy_panel(&panel) {
+        if label.ends_with("-tab") && !empty_tabs.contains(&label) && backend.destroy(&panel) {
             super::glass::forget(&label);
             LABELS.with_borrow_mut(|labels| labels.forget(&label));
             continue;
@@ -913,7 +803,10 @@ fn refresh_pointer_watch() {
                 .any(|panel| panel.notice_expanded && panel.shown)
         })
     });
-    watch_pointer(POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice);
+    let watch = POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice;
+    if let Some(app) = APP.get() {
+        AppKit { app }.watch_pointer(watch);
+    }
 }
 
 fn watch_pointer(watch: bool) {
@@ -1102,6 +995,10 @@ fn watch_hover_panel(pointer: (f64, f64)) {
 }
 
 fn pass_clicks_below_row(pointer: (f64, f64)) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let mut backend = AppKit { app };
     DESKTOP.with(|desktop| {
         let Ok(desktop) = desktop.try_borrow() else {
             return;
@@ -1119,9 +1016,7 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             let frame = window.frame();
             let pass = room_below_row(panel, frame)
                 .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer));
-            if window.ignoresMouseEvents() != pass {
-                window.setIgnoresMouseEvents(pass);
-            }
+            backend.set_click_through(panel, pass);
         }
     });
 }
@@ -1129,23 +1024,94 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
 fn set_levels() {
     let aside = ASIDE.with_borrow(Clone::clone);
     let above = MENU_BAR_HIDES.get();
+    let Some(app) = APP.get() else {
+        return;
+    };
     DESKTOP.with(|desktop| {
         let Ok(desktop) = desktop.try_borrow() else {
             return;
         };
-        for (label, panel) in &desktop.panels {
-            let level = if above && !steps_aside(label, aside.as_deref()) {
-                ABOVE_MENU_BAR
-            } else {
-                UNDER_MENU_BAR
-            };
-            if let Some(window) = native(&panel.window)
-                && window.level() != level
-            {
-                window.setLevel(level);
-            }
-        }
+        window::apply_levels(
+            &mut AppKit { app },
+            desktop
+                .panels
+                .iter()
+                .map(|(label, panel)| (label.as_str(), panel)),
+            above,
+            aside.as_deref(),
+        );
     });
+}
+
+/// The macOS bar backend: each bar is a non-activating AppKit panel.
+struct AppKit<'a> {
+    app: &'a AppHandle,
+}
+
+impl BarWindows for AppKit<'_> {
+    type Window = Panel;
+
+    fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
+        MainThreadMarker::new().map_or_else(|| (Vec::new(), 0.0), display_areas)
+    }
+
+    fn create(&mut self, label: &str) -> Option<Panel> {
+        create_panel(self.app, label)
+    }
+
+    fn place(&mut self, panel: &mut Panel, frame: Frame) {
+        update_panel(panel, to_rect(frame));
+    }
+
+    fn hide(&mut self, panel: &mut Panel, animate: bool) {
+        hide(self.app, panel, animate);
+    }
+
+    fn destroy(&mut self, panel: &Panel) -> bool {
+        destroy_panel(panel)
+    }
+
+    fn set_level(&mut self, panel: &Panel, level: window::Level) {
+        let level = match level {
+            window::Level::AboveMenuBar => ABOVE_MENU_BAR,
+            window::Level::UnderMenuBar => UNDER_MENU_BAR,
+        };
+        if let Some(window) = native(&panel.window)
+            && window.level() != level
+        {
+            window.setLevel(level);
+        }
+    }
+
+    fn take_keyboard(&mut self, panel: &Panel) -> bool {
+        let Some(window) = native(&panel.window) else {
+            return false;
+        };
+        KEYABLE.store(true, Ordering::Relaxed);
+        window.makeKeyWindow();
+        KEYABLE.store(false, Ordering::Relaxed);
+        true
+    }
+
+    fn watch_pointer(&mut self, watch: bool) {
+        watch_pointer(watch);
+    }
+
+    fn watch_click_away(&mut self, label: &str) {
+        start_monitor(label);
+    }
+
+    fn stop_click_away(&mut self, label: &str) -> bool {
+        stop_monitor_for(label).is_some()
+    }
+
+    fn set_click_through(&mut self, panel: &Panel, through: bool) {
+        if let Some(window) = native(&panel.window)
+            && window.ignoresMouseEvents() != through
+        {
+            window.setIgnoresMouseEvents(through);
+        }
+    }
 }
 
 fn can_destroy(panel: &Panel) -> bool {
@@ -1394,25 +1360,12 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
         let wanted = NSScreen::mainScreen(mtm)
             .and_then(|screen| crate::workspace::screen_number(&screen))
             .and_then(crate::workspace::display_uuid);
-        let target = {
-            let state = handle.state::<State>();
-            let registry = state.registry.lock().unwrap();
-            wanted
-                .and_then(|id| {
-                    keyboard_label(&id, |label| {
-                        registry
-                            .panels
-                            .get(label)
-                            .is_some_and(PanelState::interactive)
-                    })
-                })
-                .or_else(|| {
-                    registry
-                        .panels
-                        .iter()
-                        .find_map(|(label, panel)| panel.interactive().then(|| label.clone()))
-                })?
-        };
+        let target = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .keyboard_target(wanted.as_deref())?;
         take_keyboard(target)
     })?;
     let label = target.ok_or("No Workspace bar is showing.")?;
@@ -1422,12 +1375,14 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 }
 
 fn take_keyboard(target: String) -> Option<String> {
+    let app = APP.get()?;
     DESKTOP.with_borrow(|desktop| {
-        let window = native(&desktop.panels.get(&target)?.window)?;
-        KEYABLE.store(true, Ordering::Relaxed);
-        window.makeKeyWindow();
-        KEYABLE.store(false, Ordering::Relaxed);
-        start_monitor(&target);
+        let panel = desktop.panels.get(&target)?;
+        let mut backend = AppKit { app };
+        if !backend.take_keyboard(panel) {
+            return None;
+        }
+        backend.watch_click_away(&target);
         Some(target)
     })
 }
@@ -1950,49 +1905,6 @@ pub(crate) fn has_visible_panels() -> bool {
     VISIBLE.load(Ordering::Relaxed)
 }
 
-pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .shows_detail(label, id)
-}
-
-pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> Vec<(String, bool)> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .ai_usage_targets(changes)
-}
-
-pub(super) fn device_reading_targets(app: &AppHandle, changes: &device::Changes) -> Vec<String> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .device_reading_targets(changes)
-}
-
-pub(super) fn has_system_detail(app: &AppHandle, label: &str) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .shows_system_detail(label)
-}
-
-pub(super) fn system_reading_targets(
-    app: &AppHandle,
-    changes: system::Changes,
-) -> Vec<(String, bool)> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .system_reading_targets(changes)
-}
-
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -2084,6 +1996,7 @@ pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, ov
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bar::registry::Registry;
     use crate::bar::registry::test_panel as panel;
 
     #[test]
@@ -2181,25 +2094,5 @@ mod tests {
         assert!(frame_stale(None, top, top));
         assert!(frame_stale(Some(top), moved, top));
         assert!(frame_stale(Some(top), top, moved));
-    }
-
-    #[test]
-    fn only_one_monitor_exists_and_stopping_takes_it_once() {
-        let mut monitoring = Monitoring::<u32>::default();
-        assert_eq!(monitoring.stop(), None);
-        assert_eq!(monitoring.start("bar-a".into(), 1), None);
-        assert_eq!(monitoring.start("bar-b".into(), 2), Some(1));
-        assert_eq!(monitoring.stop(), Some(("bar-b".into(), 2)));
-        assert_eq!(monitoring.stop(), None);
-    }
-
-    #[test]
-    fn hiding_one_bar_keeps_the_monitor_of_the_bar_with_the_keyboard() {
-        let mut monitoring = Monitoring::<u32>::default();
-        assert_eq!(monitoring.stop_for("bar-a"), None);
-        monitoring.start("bar-a".into(), 1);
-        assert_eq!(monitoring.stop_for("bar-b"), None);
-        assert_eq!(monitoring.stop_for("bar-a"), Some(("bar-a".into(), 1)));
-        assert_eq!(monitoring.stop_for("bar-a"), None);
     }
 }
