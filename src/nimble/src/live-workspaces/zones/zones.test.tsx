@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { choose } from "../../test/choose";
 import { replaceText } from "../../test/replaceText";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../../app/platform";
@@ -153,7 +154,7 @@ describe("zone editor", () => {
     const snapshot = { ...base, tiling: { layout: "tiles" as const, zoneLayouts: [saved] } };
     const { unmount } = render(<ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onClose={vi.fn()} />);
     const dialog = within(screen.getByRole("dialog"));
-    await user.selectOptions(dialog.getByRole("combobox", { name: "Your layouts" }), saved.id);
+    await choose(user, dialog.getByRole("combobox", { name: "Your layouts" }), saved.name);
     await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
     await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
     await user.click(dialog.getByRole("button", { name: "Display, every display" }));

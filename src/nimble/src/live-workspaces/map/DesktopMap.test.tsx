@@ -207,7 +207,7 @@ describe("MapPane", () => {
     expect(screen.getByRole("heading", { name: "Workspace bar" })).toBeVisible();
     expect(await screen.findByRole("button", { name: "Edit look…" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Readings on DELL…" })).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Bar layout" })).toHaveValue("auto");
+    expect(screen.getByRole("combobox", { name: "Bar layout" })).toHaveTextContent("Default");
     rerender(<MapPane {...base} selection={{ kind: "barPart", part: "numbers", display: "2" }} onSelect={onSelect} />);
     expect(await screen.findByRole("radiogroup", { name: "Current Workspace" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Readings/ })).toBeNull();

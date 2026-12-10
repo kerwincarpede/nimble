@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { choose } from "../test/choose";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -168,16 +169,16 @@ describe("TargetFields", () => {
     const onChange = vi.fn();
     render(<Editable start={{ type: "unavailable" }} onChange={onChange} />);
     const type = screen.getByRole("combobox", { name: "macOS (this computer)" });
+    await user.click(type);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Not set up", "App", "Folder", "Website", "Command"]);
-
-    await user.selectOptions(type, "url");
+    await user.click(screen.getByRole("option", { name: "Website" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "url", url: "" });
     expect(screen.getByText("Enter a full address, such as https://example.com")).toBeInTheDocument();
     await replaceText(user, screen.getByLabelText("Address"), "https://example.com");
     expect(onChange).toHaveBeenLastCalledWith({ type: "url", url: "https://example.com" });
     expect(screen.queryByText("Enter a full address, such as https://example.com")).not.toBeInTheDocument();
 
-    await user.selectOptions(type, "command");
+    await choose(user, type, "Command");
     expect(screen.getByLabelText("Program")).toBeInTheDocument();
     expect(screen.getByText("Enter a command to run.")).toBeInTheDocument();
   });
@@ -188,7 +189,7 @@ describe("TargetFields", () => {
     render(<Editable start={{ type: "url", url: "https://a.example" }} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Add another website" }));
     expect(onChange).toHaveBeenLastCalledWith({ type: "urls", urls: ["https://a.example", ""] });
-    expect(screen.getByRole("combobox", { name: "macOS (this computer)" })).toHaveValue("url");
+    expect(screen.getByRole("combobox", { name: "macOS (this computer)" })).toHaveTextContent("Website");
     expect(screen.getByLabelText("Address 2")).toHaveFocus();
     expect(screen.getByText("Enter a full address for every website, such as https://example.com")).toBeInTheDocument();
     await replaceText(user, screen.getByLabelText("Address 2"), "https://b.example");
@@ -245,11 +246,11 @@ describe("TargetFields", () => {
     const onChange = vi.fn();
     render(<Editable start={{ type: "app", app: { kind: "aumid", id: "Microsoft.WindowsTerminal" } }} platform="windows" onChange={onChange} />);
     const kind = screen.getByRole("combobox", { name: "Identify by" });
-    await user.selectOptions(kind, "exe");
+    await choose(user, kind, "Path to the .exe");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "Microsoft.WindowsTerminal" } });
     await replaceText(user, screen.getByLabelText("Path to the .exe"), "C:\\wt.exe");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\wt.exe" } });
-    await user.selectOptions(kind, "aumid");
+    await choose(user, kind, "App ID");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "aumid", id: "C:\\wt.exe" } });
   });
 

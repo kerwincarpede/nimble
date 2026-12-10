@@ -151,7 +151,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
             <TargetFields
               target={target}
               platform={platform}
-              dropdown
+              chooseFolder
               onChange={(next) => onChange({ ...item, targets: { ...item.targets, [platform]: next } })}
             />
           </div>

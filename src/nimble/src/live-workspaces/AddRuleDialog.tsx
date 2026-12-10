@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import Dialog from "../app/Dialog";
+import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
@@ -150,8 +151,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
           <p className="ar-note"><Icon name="info" />If {picked.label} has windows parked on a hidden Workspace, Nimble brings them back into view first. The rule shows Releasing until they’re back.</p>
         )}
         {error && <p className="msg bad" role="alert">{error}</p>}
-        <details className="ar-means">
-          <summary>What each rule means</summary>
+        <Disclosure className="ar-means" title="What each rule means">
           <table>
             <thead><tr><th scope="col"><span className="ws-announcement">Effect</span></th>
               {(["layout", "float", "exclude"] as const).map((option) => <th key={option} scope="col" className={choice === option ? "on" : undefined}>{RULE_NAMES[option]}</th>)}
@@ -167,7 +167,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
             ))}</tbody>
           </table>
           <p className="ws-muted">{RULE_NAMES.exclude} takes priority over {RULE_NAMES.float} and saved Bench placements.</p>
-        </details>
+        </Disclosure>
       </div>
     </Dialog>
   );

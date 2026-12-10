@@ -413,7 +413,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .msg:empty { display: none; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .path { font-family: var(--mono); font-size: 12px; background: var(--fill); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; overflow-x: auto; white-space: nowrap; max-width: 100%; display: block; }
-details > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 
 .sw { appearance: none; flex: none; width: 32px; height: 18px; border-radius: 9px; border: 0; background: var(--switch-off); position: relative; padding: 0; cursor: pointer; transition: background var(--d2) var(--ease); }
 .sw::before { content: none; }

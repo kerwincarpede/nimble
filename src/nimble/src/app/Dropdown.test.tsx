@@ -82,4 +82,44 @@ describe("Dropdown", () => {
     }
     expect(change).not.toHaveBeenCalled();
   });
+
+  it("groups options under headings and skips disabled ones from the keys, typing and clicks", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(<><label htmlFor="does">Does</label><Dropdown id="does" value="app" onChange={change} options={[
+      { value: "app", label: "Open app", group: "Open" },
+      { value: "folder", label: "Open folder", group: "Open", disabled: true },
+      { value: "url", label: "Open website", group: "Open" },
+      { value: "launch", label: "Launch Bench", group: "Bench", detail: "Opens apps" },
+    ]} /></>);
+    const button = screen.getByRole("combobox", { name: "Does" });
+    await user.click(button);
+    expect([...screen.getByRole("listbox").children].map((row) => row.textContent)).toEqual(["Open", "Open app", "Open folder", "Open website", "Bench", "Launch BenchOpens apps"]);
+    expect(screen.getByRole("option", { name: "Open folder" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Launch Bench, Opens apps" })).toBeInTheDocument();
+    await user.keyboard("{ArrowDown}");
+    expect(active(button)).toBe("Open website");
+    await user.keyboard("{Home}{ArrowUp}");
+    expect(active(button)).toBe("Open app");
+    await user.keyboard("o");
+    expect(active(button)).toBe("Open website");
+    await user.click(screen.getByRole("option", { name: "Open folder" }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(change).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("option", { name: "Launch Bench, Opens apps" }));
+    expect(change).toHaveBeenCalledExactlyOnceWith("launch");
+  });
+
+  it("shows a placeholder until a value matches, and passes on its description, error and autofocus", async () => {
+    const user = userEvent.setup();
+    render(<><p id="help">Pick one</p><Dropdown label="Layout" value="" placeholder="Your layouts…" describedBy="help" invalid autoFocus
+      options={[{ value: "wide", label: "Wide" }]} onChange={vi.fn()} /></>);
+    const button = screen.getByRole("combobox", { name: "Layout" });
+    expect(button).toHaveTextContent("Your layouts…");
+    expect(button).toHaveAccessibleDescription("Pick one");
+    expect(button).toHaveAttribute("aria-invalid", "true");
+    expect(button).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(active(button)).toBe("Wide");
+  });
 });

@@ -77,9 +77,9 @@ function Section({ id, title, summary, open, onToggle, children }: { id: string;
     <section className="focus-section" data-open={open || undefined}>
       <h3>
         <button type="button" id={`${id}-head`} aria-expanded={open} aria-controls={`${id}-body`} onClick={onToggle}>
+          <Icon name="chev" />
           <span>{title}</span>
           {!open && <span className="summary">{summary}</span>}
-          <Icon name="chev" />
         </button>
       </h3>
       {open && (

@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import type { Activation, Profile } from "./api";
 import { itemState, runSummary, settledCount } from "./run";
@@ -55,8 +56,7 @@ export default function RunProgress({ activation, profile, busy, onCancel, onDon
           </>
         )}
       </div>
-      {count > 0 && <details className="bench-run-results">
-        <summary>Step results ({count})</summary>
+      {count > 0 && <Disclosure className="bench-run-results" title={`Step results (${count})`}>
         <ol className="run-list" aria-label={restore ? "Windows" : "Things opening"}>
           {activation.items.map((item) => {
             const state = itemState(item, restore);
@@ -69,7 +69,7 @@ export default function RunProgress({ activation, profile, busy, onCancel, onDon
             );
           })}
         </ol>
-      </details>}
+      </Disclosure>}
       {!running && failed && recoveryLabel && <div className="bench-run-recovery">
         <p>Fix <strong>{recoveryLabel}</strong>, then <strong>{rerun ? "Switch" : "Launch"}</strong>{rerun ? "." : " again."}</p>
         {onRecover && <button type="button" className="link-btn" onClick={() => onRecover(failed.id)}>Show {recoveryLabel}</button>}

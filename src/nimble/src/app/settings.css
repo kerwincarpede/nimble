@@ -42,7 +42,6 @@
 .ai-account-kinds li { display: flex; align-items: center; gap: 12px; }
 .ai-account-kinds .btn { min-width: 148px; justify-content: flex-start; }
 .ai-account-connection { margin-top: 12px; }
-.ai-account-connection summary { cursor: pointer; }
 .ai-account-connection code { overflow-wrap: anywhere; }
 .ai-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ai-account-name { flex: 1 1 280px; min-width: min(280px, 100%); width: 100%; max-width: 360px; }

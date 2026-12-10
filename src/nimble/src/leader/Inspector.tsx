@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
@@ -14,7 +15,7 @@ import { leader as request } from "./api";
 import { useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { targetLabel } from "./targetLabel";
-import { KINDS, convertItem, followsTarget, kindOf, labelOf, namedItem, workspaceLabel, type Kind } from "./keymap";
+import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedItem, workspaceLabel, type Kind } from "./keymap";
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
@@ -271,17 +272,30 @@ interface ItemProps {
   workspaces?: { id?: string; name: string }[];
 }
 
+const KIND_GROUPS: { group: string; kinds: Kind[] }[] = [
+  { group: "Open", kinds: ["app", "folder", "url", "cmd"] },
+  { group: "Bench", kinds: ["launch", "switch", "back", "reapply", "rearrange"] },
+  { group: "Menu", kinds: ["menu"] },
+];
+
+const KIND_OPTIONS: DropdownOption[] = KIND_GROUPS.flatMap(({ group, kinds }) => kinds.map((kind) => ({
+  value: kind,
+  label: KINDS.find((entry) => entry.kind === kind)?.does ?? kind,
+  group,
+  mark: <span className={`dropdown-tile ty-${kind}`}><Icon name={KIND_ICONS[kind]} /></span>,
+})));
+
 function OpensOn({ id, value, workspaces, onChange }: { id: string; value: string | undefined; workspaces: { id?: string; name: string }[]; onChange: (opensOn: string | undefined) => void }) {
   const choices = workspaces.filter((workspace): workspace is { id: string; name: string } => !!workspace.id);
   const unknown = !!value && !choices.some((workspace) => workspace.id === value);
   return (
     <div className="field">
       <label htmlFor={id}>Opens on</label>
-      <select id={id} value={value ?? ""} aria-invalid={unknown || undefined} aria-describedby={unknown ? `${id}-warn` : undefined} onChange={(event) => onChange(event.target.value || undefined)}>
-        <option value="">Focused Workspace</option>
-        {choices.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-        {unknown && <option value={value}>Unknown Workspace ({value})</option>}
-      </select>
+      <Dropdown id={id} value={value ?? ""} invalid={unknown} describedBy={unknown ? `${id}-warn` : undefined} onChange={(next) => onChange(next || undefined)} options={[
+        { value: "", label: "Focused Workspace" },
+        ...choices.map((workspace) => ({ value: workspace.id, label: workspace.name })),
+        ...(unknown && value ? [{ value, label: "Unknown Workspace", detail: value }] : []),
+      ]} />
       {unknown && <div className="chip-note warn" id={`${id}-warn`}><Icon name="warn" /><span>No Workspace has the ID “{value}”. The app opens on the focused Workspace until you choose another.</span></div>}
       <small>When the app isn't running, Nimble switches to this Workspace and opens it there. A running app is shown where it is.</small>
     </div>
@@ -297,6 +311,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
+  const known = item.type === "workspace" && profiles.some(({ id }) => id === item.profileId);
 
   const recordKey = (event: KeyboardEvent) => {
     if (!listening) return;
@@ -335,9 +350,10 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>
-        {renderDoes ? renderDoes(`${ids}-does`) : <select id={`${ids}-does`} value={kind} onChange={(e) => onChange(convertItem(item, e.target.value as Kind, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined))}>
-          {KINDS.map(({ kind: value, does }) => <option key={value} value={value}>{does}</option>)}
-        </select>}
+        {renderDoes ? renderDoes(`${ids}-does`) : <Dropdown id={`${ids}-does`} value={kind} options={KIND_OPTIONS} onChange={(value) => {
+          const next = KINDS.find((entry) => entry.kind === value)?.kind;
+          if (next) onChange(convertItem(item, next, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined));
+        }} />}
       </div>
       {item.type === "action" && (
         <>
@@ -358,16 +374,15 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       {item.type === "workspace" && (
         <div className="field">
           <label htmlFor={`${ids}-ws`}>Bench</label>
-          <select id={`${ids}-ws`} value={profiles.some(({ id }) => id === item.profileId) ? item.profileId : ""} onChange={(e) => {
-            const profile = profiles.find(({ id }) => id === e.target.value);
+          <Dropdown id={`${ids}-ws`} value={known ? item.profileId : ""} placeholder={item.profileId ? "Missing Bench" : "Choose a Bench…"} invalid={!!item.profileId && !known} onChange={(profileId) => {
+            const profile = profiles.find(({ id }) => id === profileId);
             const autoLabel = followsTarget(item);
-            onChange({ ...item, profileId: e.target.value, autoLabel, label: autoLabel ? workspaceLabel(item.mode, profile?.name) : item.label });
-          }}>
-            <option value="">{item.profileId ? "Missing Bench" : "Choose a Bench…"}</option>
-            {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>{item.mode === "restore" && !restorable(profile) ? `${profile.name} (no layout)` : profile.name}</option>
-            ))}
-          </select>
+            onChange({ ...item, profileId, autoLabel, label: autoLabel ? workspaceLabel(item.mode, profile?.name) : item.label });
+          }} options={profiles.map((profile) => ({
+            value: profile.id,
+            label: profile.name,
+            ...(item.mode === "restore" && !restorable(profile) ? { detail: "No layout" } : {}),
+          }))} />
           {item.mode === "switch" && <p className="msg">Opens missing apps and keeps open windows in place.</p>}
           {item.mode === "restore" && <p className="msg">Moves windows that are already open. Nothing new opens.</p>}
           {item.mode === "restore" && platform === "linux" && wayland && <p className="msg">On Wayland this runs the Bench's compositor command.</p>}

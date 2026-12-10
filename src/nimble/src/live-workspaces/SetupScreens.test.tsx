@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -328,7 +329,7 @@ describe("Spacing", () => {
     page();
     await open(user, /^Layout and spacing/);
     expect(screen.queryByRole("img", { name: /Workspace bar space reserved/ })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
+    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
     const preview = screen.getByRole("img", { name: /Built-in with gaps:.*Workspace bar space reserved/ });
     expect(within(preview).getByText("10 left")).toBeVisible();
     expect(within(preview).getByText("10 top")).toBeVisible();
@@ -346,7 +347,7 @@ describe("Spacing", () => {
     page();
     await open(user, /^Layout and spacing/);
     expect(screen.queryByText(/macOS reserves 63 pt below the usable area/)).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
+    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
     const preview = screen.getByRole("img", { name: /Built-in with gaps:.*macOS reserves 63 pt at the bottom/ });
     expect(within(preview).getByText("8 bottom")).toBeVisible();
     expect(preview.querySelector("svg")).toHaveAttribute("viewBox", "0 0 1512 1008");
@@ -406,17 +407,17 @@ describe("Spacing", () => {
     page();
     await open(user, /^Layout and spacing/);
     expect(screen.getByRole("img", { name: /HISENSE with gaps: .*side by side/ })).toBeVisible();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), builtIn.id);
+    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
     expect(screen.getByRole("img", { name: /Built-in with gaps: Accordion, 30 offset, 16 top.*Window 2 in front/ })).toBeVisible();
     const samples = within(screen.getByRole("radiogroup", { name: "Front sample window" }));
     await user.click(samples.getByRole("radio", { name: "Window 3" }));
     expect(samples.getByRole("radio", { name: "Window 3" })).toBeChecked();
     expect(screen.getByRole("img", { name: /Window 3 in front/ })).toBeVisible();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview layout" }), "tiles");
+    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Tiles");
     expect(screen.queryByRole("radiogroup", { name: "Front sample window" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Built-in with gaps: .*side by side/ })).toBeVisible();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview layout" }), "accordion");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), hisense.id);
+    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Accordion");
+    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "HISENSE, Main");
     expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
     expect(saves).toHaveLength(0);
   });
@@ -677,7 +678,7 @@ describe("Layout", () => {
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preview display" }), "B-1");
+    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
     expect(screen.queryByText(/macOS reserves/)).toBeNull();
     expect(screen.queryByText(/Automatically hide and show the Dock/)).toBeNull();
     await user.click(screen.getByRole("radio", { name: /Accordion/ }));
@@ -693,10 +694,10 @@ describe("Layout", () => {
     });
     page("windows");
     await open(user, /^Layout and spacing/);
-    const key = screen.getByLabelText("Hold while dragging");
-    expect(key).toHaveValue("control");
+    const key = screen.getByRole("combobox", { name: "Hold while dragging" });
+    expect(key).toHaveTextContent("Ctrl");
     expect(screen.queryByRole("heading", { name: "Dragging and animation" })).toBeNull();
-    await user.selectOptions(key, "Alt");
+    await choose(user, key, "Alt");
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ zoneDragModifier: "shift", desktopZoneDragModifier: "alt" });
   });

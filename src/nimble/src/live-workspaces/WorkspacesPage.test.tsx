@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,7 +80,7 @@ describe("Workspaces", () => {
     await user.type(name, "  Design  ");
     await user.click(button("Blue"));
     await user.click(button("Auto"));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Display" }), "built-in");
+    await choose(user, screen.getByRole("combobox", { name: "Display" }), "Built-in, Main");
     await user.click(screen.getByRole("checkbox", { name: "No keys for now" }));
     name.focus();
     await user.keyboard("{Enter}");
@@ -134,17 +135,17 @@ describe("Workspaces", () => {
     expect(within(showing).getByText("Mail")).toBeVisible();
     expect(within(showing).getByText("Showing · 2 windows")).toBeVisible();
     await user.click(showing);
-    expect(screen.getByLabelText("Preferred display")).toHaveValue("DELL");
+    expect(screen.getByRole("combobox", { name: "Preferred display" })).toHaveTextContent("DELLNot connected");
     await openWorkspace(user, "Code");
     expect(screen.getByText("HISENSE is disconnected. This Workspace falls back to Built-in.")).toBeVisible();
     await user.click(screen.getByRole("option", { name: /Mail/ }));
-    expect(screen.getByLabelText("Preferred display")).toHaveValue("DELL");
+    expect(screen.getByRole("combobox", { name: "Preferred display" })).toHaveTextContent("DELLNot connected");
     expect(screen.queryByLabelText("On this Mac")).toBeNull();
     expect(screen.getByText("Changes save as you go.")).toBeVisible();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Preferred display" }), "");
+    await choose(user, screen.getByRole("combobox", { name: "Preferred display" }), "Main display");
     expect(screen.getByText("Saving…")).toBeVisible();
     finishEdit();
-    await waitFor(() => expect(screen.getByLabelText("Preferred display")).toHaveValue(""));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Preferred display" })).toHaveTextContent("Main display"));
     expect(edits).toHaveBeenCalledWith({ kind: "display", name: "Mail", display: "" });
   });
 
@@ -180,8 +181,11 @@ describe("Workspaces", () => {
     await user.click(within(screen.getByRole("radiogroup", { name: "Layout for Code" })).getByRole("radio", { name: /^Display default/ }));
     await waitFor(() => expect(edits).toHaveBeenLastCalledWith({ kind: "layout", name: "Code", layout: null }));
     const keys = screen.getByRole("combobox", { name: "Keys" });
-    expect(keys).toHaveValue("1");
-    expect(within(keys).getByRole("option", { name: "No number keys" })).toBeInTheDocument();
+    expect(keys).toHaveTextContent("⌥1 switches⌥⇧1 sends the window");
+    await user.click(keys);
+    const digits = within(screen.getByRole("listbox", { name: "Keys" }));
+    expect(digits.getByRole("option", { name: "No number keys" })).toBeInTheDocument();
+    expect(digits.getByRole("option", { name: "⌥1 switches, ⌥⇧1 sends the window", selected: true })).toBeInTheDocument();
   });
 
   it("selects only the Behaviour row while its page is open", async () => {
@@ -294,7 +298,7 @@ describe("Workspaces", () => {
       await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
     };
     await remove("Code");
-    expect(screen.getByRole("combobox", { name: "Move its windows and Bench targets to" })).toHaveValue("Mail");
+    expect(screen.getByRole("combobox", { name: "Move its windows and Bench targets to" })).toHaveTextContent("Mail");
     await user.click(button("Remove Code"));
     expect(await screen.findByText(/^Removed Code\. Its windows moved to Mail/)).toBeVisible();
     expect(edits).toHaveBeenCalledWith({ kind: "remove", name: "Code", target: "Mail" });
@@ -478,7 +482,7 @@ describe("Workspaces", () => {
 
     await user.click(within(leaveSec).getByRole("button", { name: "Add action" }));
     await user.click(within(leaveSec).getByRole("menuitem", { name: "Switch to a Bench" }));
-    await user.selectOptions(within(leaveSec).getByRole("combobox", { name: "Bench" }), "Morning");
+    await choose(user, within(leaveSec).getByRole("combobox", { name: "Bench" }), "Morning");
     await user.click(within(leaveSec).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "leave", action: { bench: "Morning" },

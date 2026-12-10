@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Grip, Icon, type IconName } from "../app/icons";
+import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
 import { AppPicker } from "../runtime/TargetFields";
@@ -149,18 +150,17 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
       {kind === "bench" && (
         <div className="ws-field">
           <label htmlFor={`${ids}-bench`}>Bench</label>
-          <select
+          <Dropdown
             id={`${ids}-bench`}
+            label="Bench"
             value={bench}
-            aria-describedby={`${ids}-bench-help`}
+            describedBy={`${ids}-bench-help`}
             autoFocus
             disabled={disabled || !bench}
-            onChange={(event) => setBench(event.currentTarget.value)}
-          >
-            {benches.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+            onChange={setBench}
+            placeholder="No Benches yet"
+            options={benches.map((name) => ({ value: name, label: name }))}
+          />
           <small id={`${ids}-bench-help`} className="ws-muted">
             {bench ? "Opens anything missing; leaves open windows where they are." : "Make a Bench first"}
           </small>

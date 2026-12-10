@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNo
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
+import Disclosure from "../app/Disclosure";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
@@ -129,10 +130,9 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
           <span className="label" id={`${ids}-position`}>{placement?.desk ? `If ${workspaceName(placement.desk)} isn't available` : "Position"}</span>
           <div className="bench-presets"><Positions presets={COMMON_POSITIONS} rect={placement?.rect} onChange={position} /></div>
           {!placement && <p className="bench-help">Choose a position to save one.</p>}
-          <details key={`${placement?.id}-${extra}`} open={extra || undefined}>
-            <summary>More positions</summary>
+          <Disclosure key={`${placement?.id}-${extra}`} open={extra} title="More positions">
             <div className="bench-presets"><Positions presets={MORE_POSITIONS} rect={placement?.rect} onChange={position} /></div>
-          </details>
+          </Disclosure>
         </div>
       </>}
       {placement && <ExactPosition key={placement.id} name={item.label} placement={placement} disabled={excluded} onChange={update} onRemove={remove} />}
@@ -278,7 +278,7 @@ export default function BenchDetails({ heading, ...props }: Props) {
               <button key={kind} type="button" className="btn sm" onClick={(event) => kind === "app" ? pick(event) : props.onTarget(kind === "command" ? { type: kind, command: newShellCommand() } : blankTarget(kind, platform))}><Icon name={icon} />{label}</button>
             ))}</div>
           </div>
-          : <TargetFields key={platform} target={target} platform={platform} typeChoice={false} typeLabel={false} dropdown onChange={(next, label) => props.onTarget(next, label)} />}
+          : <TargetFields key={platform} target={target} platform={platform} typeChoice={false} typeLabel={false} chooseFolder onChange={(next, label) => props.onTarget(next, label)} />}
       </section>}
       {canRerunOnSwitch(target) && <section>
         <h3>On Switch</h3>

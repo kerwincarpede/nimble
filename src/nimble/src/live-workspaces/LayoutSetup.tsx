@@ -7,6 +7,7 @@ import { chordsFor, DEFAULT_CYCLE_LAYOUT, defaultCycleActive, type WindowCommand
 import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
+import Dropdown from "../app/Dropdown";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
 import { allDisplays, DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
 
@@ -83,36 +84,30 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
       </section>}
       {macos && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
         <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
-        <label className="ws-zone-drag-key">
-          Hold while dragging
-          <select value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
-            onChange={(event) => {
-              const modifier = event.target.value;
+        <div className="ws-zone-drag-key">
+          <span>Hold while dragging</span>
+          <Dropdown label="Hold while dragging" className="fit" value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
+            onChange={(modifier) => {
               if (modifier === "off" || modifier === "command" || modifier === "shift" || modifier === "control") {
                 void save((current) => ({ ...current, zoneDragModifier: modifier }));
               }
-            }}>
-            <option value="command">Command</option><option value="shift">Shift</option>
-            <option value="control">Control</option><option value="off">Off</option>
-          </select>
-        </label>
+            }}
+            options={[{ value: "command", label: "Command" }, { value: "shift", label: "Shift" }, { value: "control", label: "Control" }, { value: "off", label: "Off" }]} />
+        </div>
         <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
       </section>}
       {!macos && snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
         <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
-        <label className="ws-zone-drag-key">
-          Hold while dragging
-          <select value={tiling.desktopZoneDragModifier ?? "control"} disabled={disabled}
-            onChange={(event) => {
-              const modifier = event.target.value;
+        <div className="ws-zone-drag-key">
+          <span>Hold while dragging</span>
+          <Dropdown label="Hold while dragging" className="fit" value={tiling.desktopZoneDragModifier ?? "control"} disabled={disabled}
+            onChange={(modifier) => {
               if (modifier === "off" || modifier === "control" || modifier === "shift" || modifier === "alt") {
                 void save((current) => ({ ...current, desktopZoneDragModifier: modifier }));
               }
-            }}>
-            <option value="control">Ctrl</option><option value="shift">Shift</option>
-            <option value="alt">Alt</option><option value="off">Off</option>
-          </select>
-        </label>
+            }}
+            options={[{ value: "control", label: "Ctrl" }, { value: "shift", label: "Shift" }, { value: "alt", label: "Alt" }, { value: "off", label: "Off" }]} />
+        </div>
         <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. Windows and Linux share this key; your Mac keeps its own.</p>
       </section>}
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">

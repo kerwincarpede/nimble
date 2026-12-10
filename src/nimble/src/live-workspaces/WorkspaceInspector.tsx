@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { keyLabel } from "../app/keys";
 import { DIGITS, describe } from "./keyBindings";
+import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
 import type { ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, WorkspaceState } from "./api";
@@ -48,21 +49,21 @@ export function DisplayPicker({ label, value, displays, automatic, onChange, dis
   onChange: (display: string) => void;
   disabled?: boolean;
 }) {
-  const defaultOption = <option value="">{automatic}</option>;
   const matched = matchDisplay(value, displays);
+  const options: DropdownOption[] = [
+    { value: "", label: automatic },
+    ...(value && !matched ? [{ value, label: value, detail: "Not connected" }] : []),
+    ...displays.map((display) => ({
+      value: matched === display ? value : displayPreference(display, displays),
+      label: display.name,
+      detail: display.primary ? "Main" : undefined,
+    })),
+  ];
   return (
-    <label className="ws-field">
+    <div className="ws-field">
       <span>{label}</span>
-      <select value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
-        {defaultOption}
-        {value && !matched && <option value={value}>{value} · Not connected</option>}
-        {displays.map((display) => (
-          <option key={display.id} value={matched === display ? value : displayPreference(display, displays)}>
-            {display.name}{display.primary ? " · Main" : ""}
-          </option>
-        ))}
-      </select>
-    </label>
+      <Dropdown label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
+    </div>
   );
 }
 
@@ -170,14 +171,15 @@ export default function WorkspaceInspector({ row, index, total, status, benches,
       <WorkspaceActions row={row} status={status} benches={benches} disabled={disabled} edit={edit} />
       <section className="ws-card">
         <h3>Keys and links</h3>
-        {keyDigit && <label className="ws-field"><span>Keys</span>
-          <select value={keyDigit.value ?? ""} disabled={disabled} onChange={(event) => keyDigit.onChange(event.currentTarget.value || null)}>
-            <option value="">No number keys</option>
-            {DIGITS.filter((digit) => digit === keyDigit.value || keyDigit.free.includes(digit)).map((digit) => (
-              <option key={digit} value={digit}>⌥{digit} switches · ⌥⇧{digit} sends the window</option>
-            ))}
-          </select>
-        </label>}
+        {keyDigit && <div className="ws-field"><span>Keys</span>
+          <Dropdown label="Keys" value={keyDigit.value ?? ""} disabled={disabled} onChange={(digit) => keyDigit.onChange(digit || null)}
+            options={[
+              { value: "", label: "No number keys" },
+              ...DIGITS.filter((digit) => digit === keyDigit.value || keyDigit.free.includes(digit)).map((digit) => ({
+                value: digit, label: `⌥${digit} switches`, detail: `⌥⇧${digit} sends the window`,
+              })),
+            ]} />
+        </div>}
         <WorkspaceLinks row={row} />
         {row.commands.length > 0 && <ul className="ws-links">{row.commands.map((command) => <li key={command}>{command} · Edit by hand</li>)}</ul>}
         {!row.keys.length && !row.benches.length && !row.commands.length && <p className="ws-muted">No keys or links yet</p>}

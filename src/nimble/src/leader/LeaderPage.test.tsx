@@ -8,6 +8,7 @@ import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets } from "../runtime/types";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
+import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import type { Profile } from "../workspace/api";
 import { WorkspacesContext, type Workspaces } from "../workspace/useWorkspaces";
@@ -455,7 +456,7 @@ describe("LeaderPage", () => {
     await user.click(screen.getByRole("menuitem", { name: /^Bench/ }));
     expect(latest()[0].items[3]).toMatchObject({ key: "b", items: [{ type: "workspace", key: "a", profileId: "", mode: "activate" }] });
     expect(here()).toHaveTextContent("New menu");
-    expect(within(inspector()).getByLabelText("Bench")).toHaveValue("");
+    expect(within(inspector()).getByRole("combobox", { name: "Bench" })).toHaveTextContent("Choose a Bench…");
   });
 
   it("says when a menu has no free key", async () => {
@@ -736,7 +737,8 @@ it.each(["windows", "linux"] as const)("shows Hyper configuration on %s when the
     ...status, hyper: { supported: true, enabled: false, active: false, error: null },
   } });
   await user.click(screen.getByRole("button", { name: "Configure Hyper key" }));
-  expect(within(screen.getByRole("dialog", { name: "Configure Hyper key" })).getByRole("option", {
+  await user.click(within(screen.getByRole("dialog", { name: "Configure Hyper key" })).getByRole("combobox", { name: "Hyper Key" }));
+  expect(within(screen.getByRole("listbox")).getByRole("option", {
     name: platform === "windows" ? "Right Win" : "Right Super",
   })).toBeInTheDocument();
 });
@@ -761,7 +763,7 @@ it("opens Hyper settings independently of adding a leader, hides it when unsuppo
   } });
   await user.click(screen.getByRole("button", { name: "Configure Hyper key" }));
   const hyper = screen.getByRole("dialog", { name: "Configure Hyper key" });
-  expect(within(hyper).getByLabelText("Hyper Key")).toBeInTheDocument();
+  expect(within(hyper).getByRole("combobox", { name: "Hyper Key" })).toBeInTheDocument();
   await user.click(within(hyper).getByRole("button", { name: "Cancel" }));
   await user.click(screen.getByRole("button", { name: "Add leader" }));
   expect(within(screen.getByRole("dialog", { name: "Add leader" })).queryByRole("switch", { name: /Hyper/ })).toBeNull();
@@ -1016,11 +1018,11 @@ it("edits the Workspace key from the gear on its row", async () => {
   });
   await user.click(await screen.findByRole("button", { name: "Edit Workspace key" }));
   const dialog = within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
-  const choose = (value: string) => user.selectOptions(dialog.getByLabelText("Workspace key"), value);
-  await choose("Control");
+  const pick = (option: string) => choose(user, dialog.getByRole("combobox", { name: "Workspace key" }), option);
+  await pick("Control (⌃)");
   expect(dialog.getByRole("alert")).toHaveTextContent("Launcher");
   expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
-  await choose("disabled");
+  await pick("Disabled");
   await user.click(dialog.getByRole("button", { name: "Done" }));
   expect(screen.getByRole("button", { name: /Workspace shortcuts/ })).toHaveTextContent("Off");
 });

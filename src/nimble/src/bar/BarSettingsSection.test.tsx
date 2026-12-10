@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { choose } from "../test/choose";
 import { replaceText } from "../test/replaceText";
 import { expect, it, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
@@ -90,7 +91,7 @@ it("adds and removes integrations as accounts and saves the check interval", asy
     cmd: "runtime_request",
     payload: { request: { kind: "setSetting", key: "aiUsage", value: { accounts, intervalMinutes, display: "byProvider" } } },
   });
-  expect(interval).toHaveValue("5");
+  expect(interval).toHaveTextContent("5 minutes");
   expect(within(screen.getByRole("list", { name: "Tracked accounts" })).queryAllByRole("listitem")).toHaveLength(0);
 
   await user.click(screen.getByRole("button", { name: "Add account" }));
@@ -100,7 +101,7 @@ it("adds and removes integrations as accounts and saves the check interval", asy
   await user.click(within(menu).getByRole("button", { name: "GitHub Copilot" }));
   const copilot = { id: "copilot", provider: "copilot" };
   await waitFor(() => expect(calls).toContainEqual(saved([copilot], 5)));
-  await user.selectOptions(interval, "1");
+  await choose(user, interval, "1 minute");
   await waitFor(() => expect(calls).toContainEqual(saved([copilot], 1)));
 
   await user.click(screen.getByRole("button", { name: "Configure GitHub Copilot" }));
@@ -160,7 +161,7 @@ it("keeps Default read-only and edits a user preset live", async () => {
   expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
 
   await user.click(screen.getByRole("button", { name: "Duplicate" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Default copy"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default copy$/));
   expect(calls).toContainEqual({ cmd: "bar_settings", payload: { preset: { save: { name: "Default copy", values }, select: "Default copy" } } });
 
   const editable = screen.getByRole("slider", { name: "Height" });
@@ -193,7 +194,7 @@ it("renames a user preset once, cancels with Escape and deletes back to Default"
   });
   const presetCalls = () => calls.filter(({ cmd, payload }) => cmd === "bar_settings" && (payload as { preset?: unknown }).preset);
   render(<BarSettingsSection />);
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Night"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Night$/));
 
   await user.click(screen.getByRole("button", { name: "Rename" }));
   await replaceText(user, screen.getByRole("textbox", { name: "Preset name" }), "Late");
@@ -206,11 +207,11 @@ it("renames a user preset once, cancels with Escape and deletes back to Default"
   await replaceText(user, name, " Dusk ");
   await user.keyboard("{Enter}");
   await user.tab();
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Dusk"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Dusk$/));
   expect(presetCalls()).toEqual([{ cmd: "bar_settings", payload: { preset: { rename: { from: "Night", to: "Dusk" } } } }]);
 
   await user.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveValue("Default"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default$/));
   expect(presetCalls()).toContainEqual({ cmd: "bar_settings", payload: { preset: { delete: "Dusk" } } });
   expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
 });
@@ -219,7 +220,7 @@ it("shows Default without re-rendering forever when the status lists no presets"
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [] }) });
   render(<BarSettingsSection />);
-  expect(await screen.findByRole("combobox", { name: "Preset" })).toHaveValue("Default");
+  expect(await screen.findByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default$/);
   expect(screen.getByRole("slider", { name: "Height" })).toHaveValue("32");
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth/);
