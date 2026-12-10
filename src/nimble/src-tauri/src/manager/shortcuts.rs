@@ -404,7 +404,11 @@ impl Shortcuts {
             .is_none_or(|(bound_for, _)| bound_for != config);
         if stale {
             let bound = match bindings(config, false) {
-                Ok(all) => all.values().map(|(key, _)| *key).collect(),
+                Ok(all) => all
+                    .values()
+                    .map(|(key, _)| *key)
+                    .filter(|key| !self.system.is_some_and(|system| reserved(system, *key)))
+                    .collect(),
                 Err(_) => match self.portal_bound.take() {
                     Some((_, bound)) => bound,
                     None => self.registered.values().map(|(key, _)| *key).collect(),
@@ -715,7 +719,11 @@ mod tests {
     fn the_portal_binds_once_across_recording_pausing_and_resuming() {
         let (tx, _rx) = mpsc::channel();
         let portal = FakePortal::default();
-        let mut keys = Shortcuts::default();
+        let mut keys = Shortcuts {
+            system: Some(Platform::Linux),
+            ..Default::default()
+        };
+        let tab = parse("Alt+Tab").unwrap().to_string();
         let now = Instant::now();
         let cfg = config();
         assert_eq!(
@@ -742,7 +750,11 @@ mod tests {
         assert_eq!(binds.len(), 5, "only the active keys change: {binds:?}");
         assert!(binds[1].1.is_empty());
         assert_eq!(binds[0].1, binds[2].1);
-        assert_eq!(binds[0].0.len(), bindings(&cfg, false).unwrap().len());
+        assert_eq!(binds[0].0.len(), bindings(&cfg, false).unwrap().len() - 1);
+        assert!(
+            binds.iter().all(|(bound, _)| !bound.contains(&tab)),
+            "a reserved key never reaches the portal"
+        );
 
         let mut changed = cfg.clone();
         changed.direct.remove("Alt+J");
@@ -757,7 +769,10 @@ mod tests {
             keys.sync(&portal, &tx, &changed, Scope::All, now)
                 .unwrap()
                 .as_deref(),
-            Some("Your desktop didn't approve ALT+1.")
+            Some(
+                format!("Skipped {tab}: Your desktop keeps it for itself. Your desktop didn't approve ALT+1.")
+                    .as_str()
+            )
         );
     }
 
