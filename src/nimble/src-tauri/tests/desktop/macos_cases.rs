@@ -375,19 +375,25 @@ fn fixtures_painted(system: &System, image: &Image) -> Result<Result<(), String>
     Ok(Ok(()))
 }
 
-/// Whether the bar's frame shows more than one colour on a coarse grid.
+/// Whether the bar's frame shows anything besides one flat colour. It
+/// scans every point, because a rail layout's top frame is mostly
+/// transparent and holds only the small Workspace pill.
 fn painted(image: &Image, frame: Frame) -> bool {
+    let distance = |a: [u8; 3], b: [u8; 3]| -> u32 {
+        a.iter()
+            .zip(b)
+            .map(|(&one, other)| u32::from(one.abs_diff(other)))
+            .sum()
+    };
     let mut seen = None;
-    for row in 1..8 {
-        for column in 1..16 {
-            let x = frame.x + frame.width * column / 16;
-            let y = frame.y + frame.height * row / 8;
+    for y in frame.y..frame.y + frame.height {
+        for x in frame.x..frame.x + frame.width {
             let Some(colour) = image.pixel(x, y) else {
                 continue;
             };
             match seen {
                 None => seen = Some(colour),
-                Some(first) if first != colour => return true,
+                Some(first) if distance(first, colour) > 60 => return true,
                 Some(_) => {}
             }
         }
