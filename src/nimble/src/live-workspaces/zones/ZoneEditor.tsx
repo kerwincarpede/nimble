@@ -152,7 +152,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
       layout: resolved.zones,
       saved,
       edited: !!own.geometry,
-      gaps,
+      gaps: displayGaps,
     }, (result) => {
       setOverlay(null);
       if (result.kind !== "done") return;

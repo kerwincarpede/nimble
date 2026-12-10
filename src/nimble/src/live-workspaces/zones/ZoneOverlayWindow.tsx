@@ -9,6 +9,7 @@ import { useZoneEdits } from "./useZoneEdits";
 import ZoneCanvas from "./ZoneCanvas";
 import ZoneSelection from "./ZoneSelection";
 import { fromWindows, windowEdges } from "./referenceWindows";
+import { spacedGaps } from "./spacing";
 import "./zones.css";
 
 function OverlayEditor({ state }: { state: ZoneOverlayState }) {
@@ -20,7 +21,7 @@ function OverlayEditor({ state }: { state: ZoneOverlayState }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const portrait = workArea.height > workArea.width;
-  const geometry = zoneGeometry({ id: input.display, name: "", workArea, availableArea }, input.gaps, workArea);
+  const geometry = zoneGeometry({ id: input.display, name: "", workArea, availableArea }, spacedGaps(input.gaps, layout.spacing), workArea);
   const [snap, setSnap] = useState("");
   const edges = windowEdges(state.windows ?? [], geometry.area);
   const zones = portrait ? layout.zones.map(transpose) : layout.zones;

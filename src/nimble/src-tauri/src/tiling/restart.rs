@@ -274,16 +274,7 @@ impl Snapshot {
                         .any(|screen| screen.id == *key && !engine.desks.selected.contains_key(key))
             })
             .collect();
-        let floated_from: BTreeSet<String> = engine
-            .zone_floats
-            .iter()
-            .filter_map(|id| engine.desks.members.get(id).cloned())
-            .collect();
-        for key in floated_from {
-            if engine.current_mode(screens, config, &key) != Mode::Zones {
-                engine.release_zone_floats(&key);
-            }
-        }
+        engine.release_zone_floats_left_behind(screens, config);
         for (key, mut tree) in self.trees {
             let desk = engine.desks.is_desk(&key);
             if !desk

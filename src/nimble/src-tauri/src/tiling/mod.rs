@@ -316,6 +316,7 @@ impl Engine {
         self.placed.remove(&id);
         self.float_overrides.remove(&id);
         self.zone_floats.remove(&id);
+        self.zone_float_origins.remove(&id);
         self.reassigned.remove(&id);
         self.desks.members.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
@@ -390,6 +391,28 @@ impl Engine {
         }
         self.workspace_modes.insert(key.into(), mode);
         self.update_tree_mode(key, mode);
+    }
+
+    fn release_zone_floats_left_behind(&mut self, screens: &[Screen], config: &TilingConfig) {
+        if self.zone_floats.is_empty() {
+            return;
+        }
+        let origins: BTreeSet<String> = self
+            .zone_floats
+            .iter()
+            .filter_map(|id| {
+                self.windows
+                    .get(id)
+                    .and_then(|tracked| tracked.member.clone())
+                    .or_else(|| self.desks.members.get(id).cloned())
+                    .or_else(|| self.zone_float_origins.get(id).cloned())
+            })
+            .collect();
+        for key in origins {
+            if self.current_mode(screens, config, &key) != tree::Mode::Zones {
+                self.release_zone_floats(&key);
+            }
+        }
     }
 
     fn release_zone_floats(&mut self, key: &str) {
@@ -649,6 +672,7 @@ impl Engine {
             self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
         });
         dirty.extend(self.relayout(screens, config));
+        self.release_zone_floats_left_behind(screens, config);
 
         if !self.born_held.is_empty() {
             self.born_held
@@ -670,6 +694,7 @@ impl Engine {
         for id in closed {
             self.floating_frames.remove(&id);
             if self.zone_floats.remove(&id) {
+                self.zone_float_origins.remove(&id);
                 self.float_overrides.remove(&id);
             }
             self.minimums.remove(&id);
@@ -752,6 +777,7 @@ impl Engine {
             {
                 self.floating_frames.insert(id, window.frame);
                 self.zone_floats.remove(&id);
+                self.zone_float_origins.remove(&id);
                 self.float_overrides.remove(&id);
                 dirty.insert(to);
                 self.zone_placement_changed = true;
@@ -4169,6 +4195,33 @@ mod tests {
         let zoned = engine.step(&screens, &windows, &config);
         settle(&mut windows, &zoned);
         assert!(!engine.is_floating(&windows[0], &config));
+    }
+
+    #[test]
+    fn a_window_floated_out_of_its_zone_tiles_again_when_the_settings_leave_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let zones = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &zones);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &zones);
+        windows[0].frame.x += 100;
+        engine.record_drop(1, windows[0].frame, 900, 300);
+        let floated = engine.step(&screens, &windows, &zones);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &zones));
+
+        let tiles = no_gaps();
+        let tiled = engine.step(&screens, &windows, &tiles);
+        settle(&mut windows, &tiled);
+        assert!(!engine.is_floating(&windows[0], &tiles));
+        assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
     }
 
     #[test]

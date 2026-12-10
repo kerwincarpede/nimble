@@ -255,7 +255,9 @@ impl Desks {
                     self.observe_excluded_position(w, screens, previous) && focused == Some(w.id);
             }
         }
-        if focused != self.observed_focus || focus_moved {
+        if !focused.is_some_and(|id| held.contains(&id))
+            && (focused != self.observed_focus || focus_moved)
+        {
             self.observed_focus = focused;
             if let Some((id, desk)) =
                 focused.and_then(|id| self.members.get(&id).cloned().map(|d| (id, d)))
@@ -960,6 +962,7 @@ mod tests {
             &held,
         );
         assert!(!desks.view(&screens).members.contains_key(&9));
+        assert_eq!(desks.focus().0, "1");
         desks.observe_with_mode(
             &[window(9, "Browser", 1100)],
             Some(9),
@@ -968,6 +971,7 @@ mod tests {
             &BTreeSet::new(),
         );
         assert_eq!(desks.view(&screens).members[&9], "7");
+        assert_eq!(desks.focus(), ("7", Some(9)));
     }
 
     #[test]

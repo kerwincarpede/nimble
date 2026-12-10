@@ -360,6 +360,17 @@ describe("edit on a display", () => {
     await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "done", layoutId: "halves", zones: expect.any(Array) } }));
   });
 
+  it("draws each layout with its own spacing", async () => {
+    const user = userEvent.setup();
+    const spaced = { ...HALVES, id: "spaced", name: "Spaced", spacing: { outer: { top: 200 } } };
+    mockCommands({ zone_overlay_state: () => ({ ...state, input: { ...state.input, layout: spaced, saved: [spaced] }, windows: null }), zone_overlay_finish: vi.fn(() => null) });
+    render(<ZoneOverlayWindow />);
+    const height = (button: HTMLElement) => Number(/by (\d+) points/.exec(button.getAttribute("aria-label") ?? "")?.[1]);
+    const before = height(await screen.findByRole("button", { name: /^Zone 1,/ }));
+    await choose(user, screen.getByRole("combobox", { name: "Start from" }), "Halves");
+    expect(height(screen.getByRole("button", { name: /^Zone 1,/ })) - before).toBe(190);
+  });
+
   it("has no reference-window button on other platforms and Escape cancels", async () => {
     const user = userEvent.setup();
     const finish = vi.fn(() => null);

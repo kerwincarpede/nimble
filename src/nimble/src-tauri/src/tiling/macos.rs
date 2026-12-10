@@ -1915,7 +1915,7 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
 
     let apps: HashMap<_, _> = running_apps("")
         .into_iter()
-        .filter(|app| !app.hidden)
+        .filter(|app| !app.hidden && app.pid.unsigned_abs() != std::process::id())
         .map(|app| (i64::from(app.pid), app.name))
         .collect();
     let Some(list) = copy_window_info(
