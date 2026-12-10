@@ -1,12 +1,12 @@
 ---
 title: Workspaces
-description: Group live windows on macOS and Windows, switch between groups, and let Nimble arrange them.
+description: Group live windows on macOS, Windows and Linux with X11, switch between groups, and let Nimble arrange them.
 ---
 
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">A Workspace holds the windows for one job. Switch to it and your other windows wait their turn.</p>
-<p class="only">macOS and Windows</p>
+<p class="only">macOS, Windows and Linux with X11</p>
 
 <Shot name="workspaces" alt="The Workspaces page, with a map of two displays and four Workspaces" />
 
@@ -20,6 +20,8 @@ import Shot from '../../components/Shot.astro';
 Drag a Workspace to another display’s Workspaces on the map to move it. A display with another directly beneath it shows its name and Workspaces above it. Select a Workspace to change its colour, preferred display, layout or number keys. Its action menu also lets you rename or remove it. When you remove a Workspace, Nimble lists what uses it, including app cuts that open on it, and moves them to the Workspace you choose. Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
 
 On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
+
+On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. Workspaces aren't available in a Wayland session.
 
 ## Workspace IDs
 

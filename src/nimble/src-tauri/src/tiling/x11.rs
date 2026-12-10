@@ -1,0 +1,449 @@
+//! Rules for X11 windows that do not need a display connection, so they are
+//! tested on every system.
+
+use super::tree::Rect;
+
+/// `_NET_WM_DESKTOP` for a window shown on every virtual desktop.
+pub(crate) const ALL_DESKTOPS: u32 = u32::MAX;
+
+/// What the window manager reports about a client window when Nimble decides
+/// whether to manage it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    /// `_NET_WM_WINDOW_TYPE` is missing or says normal.
+    pub normal_type: bool,
+    /// `WM_TRANSIENT_FOR` names another window: a dialog.
+    pub transient: bool,
+    pub skip_taskbar: bool,
+    pub fullscreen: bool,
+    /// `_NET_WM_STATE_HIDDEN`: minimised.
+    pub hidden: bool,
+    /// `_NET_WM_DESKTOP`, if set.
+    pub desktop: Option<u32>,
+    pub own_process: bool,
+}
+
+impl Candidate {
+    fn normal_shape(&self) -> bool {
+        self.normal_type && !self.transient && !self.skip_taskbar && !self.own_process
+    }
+
+    /// Whether the window sits on the current virtual desktop. Windows shown
+    /// on every desktop are left alone, since hiding them would hide them
+    /// everywhere.
+    pub(crate) fn on_desktop(&self, current: Option<u32>) -> bool {
+        match (current, self.desktop) {
+            (None, _) | (_, None) => true,
+            (Some(current), Some(desktop)) => desktop == current,
+        }
+    }
+
+    /// A window recovery can still find: a normal window on any virtual
+    /// desktop, minimised or not.
+    pub(crate) fn recoverable(&self) -> bool {
+        self.normal_shape() && self.desktop != Some(ALL_DESKTOPS)
+    }
+
+    /// Lists normal windows on the current desktop that are not minimised,
+    /// and windows Nimble hid while they stay minimised. Windows you
+    /// minimised yourself are skipped.
+    pub(crate) fn listed(&self, current: Option<u32>, hidden_by_nimble: bool) -> bool {
+        self.recoverable()
+            && self.on_desktop(current)
+            && !self.fullscreen
+            && (!self.hidden || hidden_by_nimble)
+    }
+}
+
+/// How long a window Nimble asked to minimise counts as hidden by Nimble
+/// before the window manager reports it minimised.
+pub(crate) const MINIMISE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether a window Nimble hid still counts as hidden by Nimble: it is
+/// minimised, or the window manager has not handled the request yet.
+pub(crate) fn still_hidden(minimised: bool, requested_ago: Option<std::time::Duration>) -> bool {
+    minimised || requested_ago.is_some_and(|ago| ago < MINIMISE_GRACE)
+}
+
+/// How long windows must stop moving or resizing before the manager looks
+/// again, the way a drag's end is reported on Windows.
+pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Coalesces bursts of move and resize events into one wake once they stop.
+#[derive(Debug, Default)]
+pub(crate) struct Quiet {
+    last: Option<std::time::Instant>,
+}
+
+impl Quiet {
+    pub(crate) fn note(&mut self, now: std::time::Instant) {
+        self.last = Some(now);
+    }
+
+    /// How long to wait for the burst to end, or `None` with nothing pending.
+    pub(crate) fn wait(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        self.last
+            .map(|last| (last + QUIET).saturating_duration_since(now))
+    }
+
+    /// Whether the burst has ended; it then counts as handled.
+    pub(crate) fn due(&mut self, now: std::time::Instant) -> bool {
+        let due = self.last.is_some_and(|last| now >= last + QUIET);
+        if due {
+            self.last = None;
+        }
+        due
+    }
+}
+
+/// Window managers that tile on their own; Nimble reports them instead of
+/// fighting them. Each pair is a process name and the name shown.
+const MANAGERS: &[(&str, &str)] = &[
+    ("i3", "i3"),
+    ("bspwm", "bspwm"),
+    ("awesome", "awesome"),
+    ("xmonad", "xmonad"),
+    ("dwm", "dwm"),
+    ("herbstluftwm", "herbstluftwm"),
+    ("qtile", "Qtile"),
+];
+
+/// The tiling window manager among the names given: the EWMH window manager
+/// name and the session's process names.
+pub(crate) fn conflict<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    names.into_iter().find_map(|name| {
+        let name = name.trim().trim_end_matches('\0');
+        let file = name.rsplit('/').next().unwrap_or(name);
+        // xmonad runs as `xmonad-x86_64-linux` once compiled.
+        let stem = file.split('-').next().unwrap_or(file);
+        MANAGERS
+            .iter()
+            .find(|(process, _)| file.eq_ignore_ascii_case(process) || stem == *process)
+            .map(|(_, shown)| (*shown).to_owned())
+    })
+}
+
+/// The process start time from `/proc/<pid>/stat`, in clock ticks after
+/// boot, as the pair recovery stores. The command name may hold spaces and
+/// brackets, so fields are counted after its last `)`.
+pub(crate) fn start_time(stat: &str) -> Option<(u64, u64)> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    // Field 22 overall is the 20th after the command name.
+    let ticks = rest.split_whitespace().nth(19)?.parse().ok()?;
+    Some((ticks, 0))
+}
+
+/// The `_NET_MOVERESIZE_WINDOW` request that puts a window's outer frame,
+/// including its decorations, at `frame`. Static gravity places and sizes
+/// the client itself, the way Bench placement does, so the decorations come
+/// off each side. The source marks the request as coming from a pager-like
+/// tool.
+pub(crate) fn move_resize(frame: Rect, extents: [i32; 4]) -> [u32; 5] {
+    let [left, right, top, bottom] = extents;
+    [
+        10 | (0b1111 << 8) | (2 << 12),
+        (frame.x + left) as u32,
+        (frame.y + top) as u32,
+        (frame.width - left - right).max(1) as u32,
+        (frame.height - top - bottom).max(1) as u32,
+    ]
+}
+
+/// Whether a window reached its frame, allowing for a few pixels of
+/// rounding and for size hints that keep it a little smaller.
+pub(crate) fn reached(frame: Rect, target: Rect) -> bool {
+    frame.x.abs_diff(target.x) <= 2
+        && frame.y.abs_diff(target.y) <= 2
+        && frame.width.abs_diff(target.width) <= 24
+        && frame.height.abs_diff(target.height) <= 24
+        && frame.width <= target.width + 2
+        && frame.height <= target.height + 2
+}
+
+/// Whether a placement has finished: every window reached its frame, or the
+/// window manager moved the windows and they stopped changing, as when size
+/// hints or a minimum size hold a window elsewhere. Windows that closed are
+/// done.
+pub(crate) fn placed(
+    targets: &[(u32, Rect)],
+    before: &[Option<Rect>],
+    last: &[Option<Rect>],
+    now: &[Option<Rect>],
+) -> bool {
+    let reached = targets
+        .iter()
+        .zip(now)
+        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)));
+    reached || (now != before && now == last)
+}
+
+/// The window's outer frame from its client position on the root window,
+/// its client size and its decorations.
+pub(crate) fn outer_frame(client: Rect, extents: [i32; 4]) -> Rect {
+    let [left, right, top, bottom] = extents;
+    Rect {
+        x: client.x - left,
+        y: client.y - top,
+        width: client.width + left + right,
+        height: client.height + top + bottom,
+    }
+}
+
+/// Whether two rectangles share enough area for the zone editor to draw the
+/// window over the display.
+pub(crate) fn overlaps(frame: Rect, area: Rect) -> bool {
+    let width = (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x);
+    let height = (frame.y + frame.height).min(area.y + area.height) - frame.y.max(area.y);
+    width >= 32 && height >= 32
+}
+
+/// A short app name from a desktop entry ID or `WM_CLASS`.
+pub(crate) fn app_name(entry: Option<&str>, class: &str) -> String {
+    match entry {
+        Some(id) => id.rsplit('.').next().unwrap_or(id).to_owned(),
+        None => class.to_owned(),
+    }
+}
+
+/// The app key recovery stores for a window. Windows started without a
+/// desktop entry, such as from a shell, fall back to their `WM_CLASS`, then
+/// their process name, so the key is never empty.
+pub(crate) fn recovery_key(app: Option<String>, class: &str, process: &str, pid: u32) -> String {
+    if let Some(app) = app.filter(|app| !app.is_empty()) {
+        return app;
+    }
+    let process = process.trim();
+    if !class.is_empty() {
+        format!("x11-class:{class}")
+    } else if !process.is_empty() {
+        format!("x11-process:{process}")
+    } else {
+        format!("x11-pid:{pid}")
+    }
+}
+
+/// The class part of a `WM_CLASS` value: instance, then class, each ending
+/// in a zero byte.
+pub(crate) fn wm_class(raw: &[u8]) -> String {
+    let mut parts = raw.split(|byte| *byte == 0);
+    let instance = parts.next().unwrap_or_default();
+    let class = parts
+        .next()
+        .filter(|class| !class.is_empty())
+        .unwrap_or(instance);
+    String::from_utf8_lossy(class).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn normal() -> Candidate {
+        Candidate {
+            normal_type: true,
+            desktop: Some(0),
+            ..Candidate::default()
+        }
+    }
+
+    #[test]
+    fn lists_normal_windows_on_the_current_desktop_only() {
+        assert!(normal().listed(Some(0), false));
+        assert!(!normal().listed(Some(1), false));
+        assert!(normal().listed(None, false));
+        let sticky = Candidate {
+            desktop: Some(ALL_DESKTOPS),
+            ..normal()
+        };
+        assert!(!sticky.listed(Some(0), false));
+        assert!(!sticky.recoverable());
+    }
+
+    #[test]
+    fn skips_docks_dialogs_panels_and_nimble_itself() {
+        for skipped in [
+            Candidate {
+                normal_type: false,
+                ..normal()
+            },
+            Candidate {
+                transient: true,
+                ..normal()
+            },
+            Candidate {
+                skip_taskbar: true,
+                ..normal()
+            },
+            Candidate {
+                own_process: true,
+                ..normal()
+            },
+            Candidate {
+                fullscreen: true,
+                ..normal()
+            },
+        ] {
+            assert!(!skipped.listed(Some(0), false), "{skipped:?}");
+        }
+    }
+
+    #[test]
+    fn leaves_windows_you_minimised_alone_but_keeps_ones_nimble_hid() {
+        let minimised = Candidate {
+            hidden: true,
+            ..normal()
+        };
+        assert!(!minimised.listed(Some(0), false));
+        assert!(minimised.listed(Some(0), true));
+        assert!(minimised.recoverable());
+        let elsewhere = Candidate {
+            desktop: Some(2),
+            ..minimised
+        };
+        assert!(elsewhere.recoverable());
+    }
+
+    #[test]
+    fn a_window_nimble_just_minimised_stays_hidden_until_the_manager_catches_up() {
+        use std::time::Duration;
+        assert!(still_hidden(true, None));
+        assert!(still_hidden(false, Some(Duration::from_millis(50))));
+        assert!(!still_hidden(false, Some(MINIMISE_GRACE)));
+        assert!(!still_hidden(false, None));
+    }
+
+    #[test]
+    fn a_burst_of_moves_wakes_the_manager_once_after_it_stops() {
+        let start = std::time::Instant::now();
+        let mut quiet = Quiet::default();
+        assert_eq!(quiet.wait(start), None);
+        assert!(!quiet.due(start));
+        for step in 0..10 {
+            let now = start + std::time::Duration::from_millis(step * 16);
+            quiet.note(now);
+            assert!(!quiet.due(now));
+        }
+        let last = start + std::time::Duration::from_millis(144);
+        assert_eq!(quiet.wait(last), Some(QUIET));
+        assert!(!quiet.due(last + QUIET / 2));
+        assert!(quiet.due(last + QUIET));
+        assert!(!quiet.due(last + QUIET * 2));
+        assert_eq!(quiet.wait(last + QUIET * 2), None);
+    }
+
+    #[test]
+    fn names_a_tiling_window_manager_from_its_process_or_ewmh_name() {
+        assert_eq!(conflict(["bash", "/usr/bin/i3"]), Some("i3".into()));
+        assert_eq!(conflict(["xmonad-x86_64-linux"]), Some("xmonad".into()));
+        assert_eq!(conflict(["qtile\0"]), Some("Qtile".into()));
+        for name in ["bspwm", "awesome", "dwm", "herbstluftwm"] {
+            assert_eq!(conflict([name]), Some(name.into()));
+        }
+        assert_eq!(conflict(["xfwm4", "openbox", "i3bar", "Mutter"]), None);
+    }
+
+    #[test]
+    fn reads_the_start_time_after_a_command_name_with_spaces() {
+        let stat =
+            "42 (my (odd) app) S 1 42 42 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 98765 1000 10";
+        assert_eq!(start_time(stat), Some((98_765, 0)));
+        assert_eq!(start_time("broken"), None);
+    }
+
+    #[test]
+    fn places_the_outer_frame_and_sizes_the_client() {
+        let frame = Rect {
+            x: 10,
+            y: 20,
+            width: 400,
+            height: 300,
+        };
+        let extents = [2, 2, 30, 2];
+        let message = move_resize(frame, extents);
+        assert_eq!(message[1..], [12, 50, 396, 268]);
+        assert_eq!(message[0] & 0xff, 10);
+        let client = Rect {
+            x: 12,
+            y: 50,
+            width: 396,
+            height: 268,
+        };
+        assert_eq!(outer_frame(client, extents), frame);
+    }
+
+    #[test]
+    fn a_placement_finishes_when_windows_arrive_or_stop_moving() {
+        let target = Rect {
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 400,
+        };
+        let away = Rect { x: 300, ..target };
+        let hinted = Rect {
+            width: 590,
+            height: 395,
+            ..target
+        };
+        let targets = [(1, target)];
+        assert!(placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(hinted)]
+        ));
+        assert!(!placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(away)]
+        ));
+        let held = Rect { x: 40, ..target };
+        assert!(!placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(held)]
+        ));
+        assert!(placed(
+            &targets,
+            &[Some(away)],
+            &[Some(held)],
+            &[Some(held)]
+        ));
+        assert!(placed(&targets, &[Some(away)], &[Some(away)], &[None]));
+    }
+
+    #[test]
+    fn windows_without_a_desktop_entry_still_get_a_recovery_key() {
+        assert_eq!(
+            recovery_key(Some("org.app".into()), "App", "app", 7),
+            "org.app"
+        );
+        assert_eq!(
+            recovery_key(None, "Alacritty", "alacritty\n", 7),
+            "x11-class:Alacritty"
+        );
+        assert_eq!(
+            recovery_key(Some(String::new()), "", "sleepy\n", 7),
+            "x11-process:sleepy"
+        );
+        assert_eq!(recovery_key(None, "", "", 7), "x11-pid:7");
+    }
+
+    #[test]
+    fn names_apps_and_classes_and_checks_overlap() {
+        assert_eq!(app_name(Some("org.gnome.TextEditor"), "x"), "TextEditor");
+        assert_eq!(app_name(None, "XTerm"), "XTerm");
+        assert_eq!(wm_class(b"xterm\0XTerm\0"), "XTerm");
+        assert_eq!(wm_class(b"solo\0"), "solo");
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+        };
+        assert!(overlaps(area, area));
+        assert!(!overlaps(Rect { x: 90, ..area }, area));
+    }
+}

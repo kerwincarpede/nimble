@@ -84,6 +84,8 @@ mod actions;
 #[cfg(windows)]
 mod console;
 mod endpoint;
+#[cfg(feature = "desktop-tests")]
+pub(crate) use endpoint::wait_until_listening;
 #[cfg(any(test, target_os = "macos"))]
 mod focus;
 mod hooks;
@@ -2671,6 +2673,10 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         #[cfg(windows)]
         if support.management {
             crate::tiling::win32_watch::start();
+        }
+        #[cfg(target_os = "linux")]
+        if support.management {
+            crate::tiling::x11_watch::start();
         }
         #[cfg(target_os = "macos")]
         let login_item = crate::background::prepare_login_item(&app);

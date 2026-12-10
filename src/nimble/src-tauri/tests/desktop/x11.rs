@@ -128,6 +128,12 @@ impl System {
             .find(|window| self.title(*window) == title)
     }
 
+    /// How many windows the window manager lists.
+    pub fn window_count(&self) -> usize {
+        self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
+            .len()
+    }
+
     fn require(&self, title: &str) -> Result<Window, String> {
         self.find(title)
             .ok_or_else(|| format!("No window is titled {title}."))
@@ -441,7 +447,31 @@ impl System {
         })
     }
 
-    fn current_desktop(&self) -> Result<u32, String> {
+    /// The virtual desktop a window is on.
+    pub fn desktop_of(&self, title: &str) -> Result<Option<u32>, String> {
+        Ok(self
+            .values(
+                self.require(title)?,
+                self.atoms._NET_WM_DESKTOP,
+                AtomEnum::CARDINAL,
+            )
+            .first()
+            .copied())
+    }
+
+    /// Moves a window to another virtual desktop, the way a pager does.
+    pub fn send_to_desktop(&self, title: &str, index: u32) -> Result<(), String> {
+        self.message(
+            self.require(title)?,
+            self.atoms._NET_WM_DESKTOP,
+            [index, 2, 0, 0, 0],
+        )?;
+        wait_until(&format!("{title} moves to desktop {index}"), || {
+            Ok(self.desktop_of(title)? == Some(index))
+        })
+    }
+
+    pub fn current_desktop(&self) -> Result<u32, String> {
         self.values(
             self.root,
             self.atoms._NET_CURRENT_DESKTOP,

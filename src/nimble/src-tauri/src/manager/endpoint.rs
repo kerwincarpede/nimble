@@ -7,11 +7,11 @@ use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[cfg(unix)]
@@ -23,8 +23,71 @@ mod transport;
 
 use transport::Stream;
 
+/// Whether this process's control endpoint is listening, so a probe can wait
+/// for it before saying the app is ready.
+struct Listening {
+    state: Mutex<Option<Result<(), String>>>,
+    changed: Condvar,
+}
+
+impl Listening {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(None),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn settle(&self, outcome: Result<(), String>) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
+        self.changed.notify_all();
+    }
+
+    #[cfg_attr(not(any(test, feature = "desktop-tests")), allow(dead_code))]
+    fn wait(&self, timeout: Duration) -> Result<(), String> {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(outcome) = state.as_ref() {
+                return outcome.clone();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(format!(
+                    "Nimble's CLI host did not start within {} seconds.",
+                    timeout.as_secs()
+                ));
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+}
+
+static LISTENING: Listening = Listening::new();
+
+/// Waits until the control endpoint accepts connections, or reports why it
+/// could not start. Connections made after this queue until the host serves
+/// them, so a CLI command never finds the host stopped.
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn wait_until_listening(timeout: Duration) -> Result<(), String> {
+    LISTENING.wait(timeout)
+}
+
 pub(super) fn host(manager: Arc<Manager>, before_serving: impl FnOnce()) -> io::Result<()> {
-    let mut listener = transport::Listener::open()?;
+    let mut listener = match transport::Listener::open() {
+        Ok(listener) => listener,
+        Err(error) => {
+            LISTENING.settle(Err(format!("Nimble CLI unavailable: {error}")));
+            return Err(error);
+        }
+    };
+    // The socket is bound and listening, so connections from here on wait in
+    // its queue until the loop below accepts them.
+    LISTENING.settle(Ok(()));
     before_serving();
     thread::spawn(move || {
         let clients = Arc::new(AtomicUsize::new(0));
@@ -295,6 +358,32 @@ mod tests {
         write_json(&mut client, &req).unwrap();
         BufReader::new(client)
     }
+    #[test]
+    fn readiness_waits_until_the_host_listens() {
+        let listening = Arc::new(Listening::new());
+        let host = listening.clone();
+        let started = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            host.settle(Ok(()));
+        });
+        assert_eq!(listening.wait(Duration::from_secs(10)), Ok(()));
+        started.join().unwrap();
+    }
+
+    #[test]
+    fn readiness_reports_a_host_that_could_not_listen_or_never_started() {
+        let failed = Listening::new();
+        failed.settle(Err("Nimble CLI unavailable: busy".into()));
+        assert_eq!(
+            failed.wait(Duration::from_secs(1)),
+            Err("Nimble CLI unavailable: busy".into())
+        );
+        assert_eq!(
+            Listening::new().wait(Duration::from_millis(20)),
+            Err("Nimble's CLI host did not start within 0 seconds.".into())
+        );
+    }
+
     fn response(client: &mut BufReader<Stream>) -> Value {
         let mut line = String::new();
         client.read_line(&mut line).unwrap();

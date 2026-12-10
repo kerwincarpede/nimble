@@ -62,6 +62,7 @@ mod probe {
 
     pub const PROBE_VAR: &str = "NIMBLE_DESKTOP_PROBE";
     pub const PROBE_PREFIX: &str = "probe ";
+    const HOST_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
     pub fn start_probe(app: &AppHandle) {
         if std::env::var_os(PROBE_VAR).is_none() {
@@ -72,7 +73,12 @@ mod probe {
         }
         let app = app.clone();
         std::thread::spawn(move || {
-            say(&json!({ "ok": "ready" }));
+            // The suite runs CLI commands as soon as it reads this, so say
+            // ready only once the CLI host accepts connections.
+            match crate::manager::wait_until_listening(HOST_WAIT) {
+                Ok(()) => say(&json!({ "ok": "ready" })),
+                Err(error) => say(&json!({ "error": error })),
+            }
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 say(&match answer(&app, &line) {
                     Ok(value) => json!({ "ok": value }),

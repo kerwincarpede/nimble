@@ -126,7 +126,9 @@ pub(crate) async fn zone_overlay_open(
         let windows = Some(super::macos::zone_reference_windows(work_area));
         #[cfg(windows)]
         let windows = Some(super::win32_desktop::zone_reference_windows(work_area));
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(target_os = "linux")]
+        let windows = Some(super::x11_desktop::zone_reference_windows(work_area));
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         let windows = None;
         create(
             &app,

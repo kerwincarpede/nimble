@@ -1451,7 +1451,12 @@ pub(crate) fn window_manager_conflict() -> Option<String> {
     apps::windows::window_manager_conflict()
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_os = "linux")]
+pub(crate) fn window_manager_conflict() -> Option<String> {
+    crate::tiling::x11_desktop::window_manager_conflict()
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 pub(crate) fn window_manager_conflict() -> Option<String> {
     None
 }
@@ -1463,8 +1468,14 @@ pub(crate) fn app_of_pid(pid: u32) -> Option<AppId> {
     apps::windows::app_of_pid(pid, &mut vec![0; 32_768])
 }
 
+/// The desktop entry that launched a Linux process.
+#[cfg(target_os = "linux")]
+pub(crate) fn app_of_pid(pid: u32) -> Option<AppId> {
+    apps::linux::desktop_entry_of_pid(pid).map(|id| AppId::DesktopId { id })
+}
+
 /// The key that recovery stores for an app, the same one Bench uses.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn app_key(app: &AppId) -> String {
     apps::identity_key(app)
 }

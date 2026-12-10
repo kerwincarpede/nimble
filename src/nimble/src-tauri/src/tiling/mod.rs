@@ -21,6 +21,12 @@ pub(crate) mod win32;
 mod win32_desktop;
 #[cfg(windows)]
 pub(crate) mod win32_watch;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod x11;
+#[cfg(target_os = "linux")]
+pub(crate) mod x11_desktop;
+#[cfg(target_os = "linux")]
+pub(crate) mod x11_watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1660,6 +1666,10 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     {
         Box::new(win32_desktop::Win32Desktop::new())
     }
+    #[cfg(target_os = "linux")]
+    if x11_desktop::x11_session() {
+        return Box::new(x11_desktop::X11Desktop::new());
+    }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Box::new(Unsupported)
@@ -1671,7 +1681,13 @@ pub fn system_support() -> Support {
     let support = Support::ALL;
     #[cfg(windows)]
     let support = win32_desktop::Win32Desktop::new().support();
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    let support = if x11_desktop::x11_session() {
+        x11_desktop::X11Desktop::new().support()
+    } else {
+        Unsupported.support()
+    };
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     let support = Unsupported.support();
     support.managed()
 }
