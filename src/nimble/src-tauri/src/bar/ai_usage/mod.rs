@@ -15,7 +15,9 @@ use tauri::Manager;
 pub(super) use state::Changes;
 pub(crate) use state::Usage;
 #[cfg(target_os = "macos")]
-pub(super) use worker::{catch_up_panel, configured, send_current, start};
+pub(super) use worker::{catch_up_panel, send_current};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) use worker::{configured, start};
 pub(super) use worker::{needs_catch_up, set_visible, shows_widget};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]

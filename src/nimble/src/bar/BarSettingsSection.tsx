@@ -13,17 +13,22 @@ type DisplayChange = NonNullable<BarSettingsRequest["display"]>;
 
 export function DisplayChoices({ display, disabled, onChange }: { display: BarDisplayStatus; disabled: boolean; onChange: (change: DisplayChange) => void }) {
   const choices = arrangeWidgets(display.widgets);
+  // Layer-shell bars run along the top edge, so Linux offers no rails or notch tab.
+  const linux = useHost().platform === "linux";
+  const layouts = linux ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;
+  const about = linux ? "Capsules by default, along the top of the display."
+    : display.notched ? "Capsules by default, with Workspaces beside the camera." : "Capsules by default, with Workspaces in a notch tab.";
   return (
     <section className="set-group" aria-label={`${display.name} bar`}>
       <div className="set-row">
         <div>
           <b>{display.name}</b>
-          <p>{display.notched ? "Capsules by default, with Workspaces beside the camera." : "Capsules by default, with Workspaces in a notch tab."}</p>
+          <p>{about}</p>
         </div>
         <Segmented<BarDisplayStatus["layout"]>
           label={`${display.name} layout`}
           size="sm"
-          options={BAR_LAYOUTS}
+          options={layouts}
           value={display.layout}
           onChange={(layout) => onChange({ id: display.id, layout })}
         />

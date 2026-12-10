@@ -10,6 +10,8 @@ export interface BarSupport {
   notch?: boolean;
   /** The bar can sit over a menu bar that hides itself. */
   menuBar?: boolean;
+  /** Why this system can't show the bar, when it can't. */
+  unavailable?: string;
 }
 
 export const PLATFORMS: Platform[] = ["macos", "windows", "linux"];

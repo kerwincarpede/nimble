@@ -33,9 +33,11 @@ Keys around a hub. A little more steering wheel, a little less list.
 
 ## Place and look
 
-Set **Where it opens** to a fixed spot or the pointer. **Screen** chooses the main display or the display with the pointer. Adjust **See-through**, **Roundness** and **Motion**. Nimble uses calmer motion when your system asks for reduced motion. On Wayland, your desktop decides where the menu opens.
+Set **Where it opens** to a fixed spot or the pointer. **Screen** chooses the main display or the display with the pointer. Adjust **See-through**, **Roundness** and **Motion**. Nimble uses calmer motion when your system asks for reduced motion. On Wayland, the menu opens in the middle of the active display.
 
 On macOS, Windows and X11 the current app keeps focus while Nimble captures your choice. Choose a cut with the keyboard or click it in the menu.
+
+On Sway, Hyprland and KDE, the menu floats above every window and takes your keys only while it is open. When it closes, the app you were using has focus again. This needs the `gtk-layer-shell` library, which most of these desktops already install. Without it, or on GNOME, the menu opens as an ordinary window and your desktop decides where it goes.
 
 ## Close the menu
 

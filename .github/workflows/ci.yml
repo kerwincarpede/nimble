@@ -226,6 +226,36 @@ jobs:
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
+  # Shows the layer-shell bar, focus highlight and fallback in a headless
+  # Sway session. Sway can't prove Hyprland or KDE; their sub-issues do.
+  sway-tests:
+    if: inputs.release_id == ''
+    name: Desktop tests (Sway)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: desktop-tests
+
+      - name: Install Sway, layer-shell and screen capture
+        run: sudo python3 .github/scripts/install_linux_deps.py sway grim foot wtype dbus libgtk-layer-shell0 libgtk-3-bin
+
+      - name: Test in a headless Sway session
+        working-directory: src/nimble
+        env:
+          NIMBLE_DESKTOP_SESSION: sway
+        run: npm run test:desktop
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-sway
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+
   # GitHub runs at most five macOS jobs at a time per account. Tests and the
   # comparison with main each take one, so neither waits for the other.
   macos:

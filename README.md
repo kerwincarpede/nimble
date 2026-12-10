@@ -86,9 +86,9 @@ On macOS, Windows and Linux with X11, group live windows into Workspaces and swi
 
 [Read about Workspaces →](https://kerwincarpede.github.io/nimble/workspaces/) · [Try the Zones editor →](https://kerwincarpede.github.io/nimble/zones/#try-it-here)
 
-### Workspace bar: your Mac at a glance
+### Workspace bar: your computer at a glance
 
-A bar above your windows switches Workspaces and changes layouts. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
+A bar above your windows switches Workspaces and changes layouts. On Linux it runs along the top of each display on Sway, Hyprland and KDE. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
 
 <p align="center">
   <img src="src/nimble-docs/src/shots/panel-cpu.webp" width="260" alt="The CPU panel, showing every core and the busiest apps">
@@ -113,7 +113,7 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 | Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
 | Focus highlight | ✓ | ✓ | ✓ | — |
 | Live Workspaces, tiling and events | ✓ | ✓ | ✓ | — |
-| Workspace bar | ✓ | ✓ | — | — |
+| Workspace bar | ✓ | ✓ | — | Sway, Hyprland and KDE, with `gtk-layer-shell` |
 | Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
 | Edit zones directly on a display | ✓ | ✓ | ✓ | — |
 

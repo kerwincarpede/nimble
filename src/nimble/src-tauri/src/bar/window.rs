@@ -32,8 +32,18 @@ impl Support {
     };
 }
 
+/// What a layer-shell desktop supports: the compositor keeps the bar's
+/// space clear through its exclusive zone.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) const LAYER_SHELL: Support = Support {
+    shows_bar: true,
+    reserves_space: true,
+    notch: false,
+    menu_bar: false,
+};
+
 /// The backend for this build.
-pub(crate) const fn support() -> Support {
+pub(crate) fn support() -> Support {
     #[cfg(target_os = "macos")]
     return Support {
         shows_bar: true,
@@ -49,8 +59,58 @@ pub(crate) const fn support() -> Support {
         notch: false,
         menu_bar: false,
     };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    return if crate::layer_shell::available().is_ok() {
+        LAYER_SHELL
+    } else {
+        Support::NONE
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     Support::NONE
+}
+
+/// What the settings page reads: the backend's support and, when the bar
+/// can't show, why.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Report {
+    #[serde(flatten)]
+    pub support: Support,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<&'static str>,
+}
+
+/// Linux has layer-shell but no bar window yet; this says so plainly.
+pub(crate) const COMING: &str =
+    "This desktop supports the bar, but Nimble can’t show it on Linux yet.";
+
+/// Picks the reason the bar can't show, from layer-shell's availability.
+pub(crate) fn reason(
+    support: Support,
+    layer_shell: Result<(), crate::layer_shell::Missing>,
+) -> Option<&'static str> {
+    if support.shows_bar {
+        return None;
+    }
+    Some(match layer_shell {
+        Err(crate::layer_shell::Missing::NotLinux) => UNSUPPORTED,
+        Err(missing) => missing.reason(),
+        Ok(()) => COMING,
+    })
+}
+
+/// The support report with its reason, for the settings page.
+pub(crate) fn report() -> Report {
+    let support = support();
+    let layer_shell = if support.shows_bar {
+        Ok(())
+    } else {
+        crate::layer_shell::available()
+    };
+    Report {
+        support,
+        unavailable: reason(support, layer_shell),
+    }
 }
 
 /// The area left for tiled windows once the bar has taken its space.
@@ -392,6 +452,32 @@ mod tests {
     #[test]
     fn bar_commands_explain_when_this_system_has_no_bar() {
         assert_eq!(super::super::no_bar() == UNSUPPORTED, !support().shows_bar);
+    }
+
+    #[test]
+    fn the_report_explains_a_missing_bar_and_says_nothing_when_it_shows() {
+        use crate::layer_shell::Missing;
+        let shown = Support {
+            shows_bar: true,
+            ..Support::NONE
+        };
+        assert_eq!(reason(shown, Err(Missing::Library)), None);
+        assert_eq!(
+            reason(Support::NONE, Err(Missing::NotLinux)),
+            Some(UNSUPPORTED)
+        );
+        assert_eq!(
+            reason(Support::NONE, Err(Missing::Protocol)),
+            Some(Missing::Protocol.reason())
+        );
+        assert_eq!(reason(Support::NONE, Ok(())), Some(COMING));
+        let json = serde_json::to_value(Report {
+            support: Support::NONE,
+            unavailable: Some(COMING),
+        })
+        .unwrap();
+        assert_eq!(json["showsBar"], false);
+        assert_eq!(json["unavailable"], COMING);
     }
 
     #[test]

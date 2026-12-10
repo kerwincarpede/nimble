@@ -531,6 +531,7 @@ export default function WorkspacesPage({ start = null }: {
           <button type="button" className="btn" onClick={() => setMoved(null)}>Dismiss</button>
         </div>
       </div>}
+      {platform === "linux" && host.bar?.unavailable && <p className="sub" role="note">{host.bar.unavailable}</p>}
       <PanelRow panel="workspaces" first={compact ? rail(true) : drawList} folded={rail(false)} compact={compact} second={<div className={`ws-centre${compact && detail ? " sheet" : ""}`}><PanelRow panel="pane" compact={compact} first={
         <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} bar={barShown} selection={asMapSelection(selection)}
           barOn={barOn} paused={!!snapshot.status.paused} onSelect={select} away={away} hiddenReadings={hidden}

@@ -9,6 +9,8 @@ mod front_app;
 pub(crate) mod glass;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod notice;
@@ -30,7 +32,7 @@ mod windows;
 mod wing;
 
 use serde::Serialize;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use tauri::Manager;
 use tauri::{AppHandle, WebviewWindow, Window, WindowEvent};
 
@@ -202,6 +204,11 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
     windows::connected(app)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
+    linux::connected(app)
+}
+
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     registry::prepare(app);
     device::prepare(app);
@@ -214,6 +221,8 @@ pub(crate) fn start(app: &AppHandle) {
     windows::start(app);
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     system::start(app);
+    #[cfg(target_os = "linux")]
+    linux::start(app);
 }
 
 /// Gives back what the bar holds from the system before Nimble exits.
@@ -228,7 +237,13 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
         glass::forget(window.label());
         macos::on_close(window.app_handle(), window.label());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    if matches!(event, WindowEvent::Focused(false))
+        && registry::display_label_is_bar(window.label())
+    {
+        linux::on_focus_lost(window.app_handle(), window.label());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = (window, event);
 }
 
@@ -312,9 +327,38 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
     if let Some(snapshot) = windows::snapshot(window.app_handle(), window.label()) {
         return Ok(snapshot);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    if let Some(snapshot) = linux::snapshot(window.app_handle(), window.label()) {
+        return Ok(snapshot);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = window;
     Err(no_bar())
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || linux::probe_close_panel(&handle))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    linux::probe_state(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+    let (reply, received) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = reply.send(linux::probe_open_panel(&handle, id));
+    })
+    .map_err(|error| error.to_string())?;
+    received
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())?
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]

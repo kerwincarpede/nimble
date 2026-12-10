@@ -889,7 +889,7 @@ describe("Settings › About", () => {
       platform: "linux",
       wayland: true,
       pill: "Linux · Wayland",
-      statement: "Bench launching and shortcut Leader Cuts work on Wayland. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.",
+      statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces aren't available in a Wayland session.",
     },
   ])("says what works on $pill without claiming parity", ({ platform, wayland, pill, statement }) => {
     backend();

@@ -44,8 +44,77 @@ pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub fn convert<R: Runtime>(_overlay: &WebviewWindow<R>) {}
+#[cfg(target_os = "linux")]
+static LAYER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the menu is a Wayland layer surface, which the compositor places.
+pub fn is_layer() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        LAYER.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// On Wayland the menu becomes a layer-shell overlay before it first shows.
+/// Without the library or protocol it stays an ordinary window.
+#[cfg(target_os = "linux")]
+pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
+    use crate::layer_shell::{Role, plan, setup};
+    if crate::layer_shell::available().is_err() {
+        return;
+    }
+    let window = overlay.clone();
+    let _ = overlay.run_on_main_thread(move || {
+        if let Ok(gtk) = window.gtk_window() {
+            let layered = setup(&gtk, plan(Role::Menu), None);
+            LAYER.store(layered, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+const CLICK_AWAY: &str = "leader";
+
+/// Hands the keyboard to the open menu, and back when it closes, so the app
+/// underneath keeps focus.
+pub fn take_keyboard<R: Runtime>(overlay: &WebviewWindow<R>, open: bool) {
+    #[cfg(target_os = "linux")]
+    if is_layer() {
+        use crate::layer_shell::{Role, keyboard_while, set_keyboard};
+        use tauri::Manager;
+        let window = overlay.clone();
+        let app = overlay.app_handle().clone();
+        let _ = overlay.run_on_main_thread(move || {
+            if let Ok(gtk) = window.gtk_window() {
+                set_keyboard(&gtk, keyboard_while(Role::Menu, open));
+                if open {
+                    let menu = crate::layer_shell::plan(Role::Menu);
+                    crate::layer_shell::map_then_settle(&gtk, menu.anchors, menu.exclusive_zone);
+                }
+            }
+            // Clicks outside a layer surface never reach Nimble, so a
+            // transparent surface under the menu catches them.
+            if open {
+                // The Overlay layer keeps it above fullscreen apps; the menu, shown
+                // after it, stacks above it.
+                // One per display, so a click on any display closes it.
+                crate::layer_shell::show_click_away_everywhere(
+                    CLICK_AWAY,
+                    crate::layer_shell::Layer::Overlay,
+                    move || super::dismiss(&app),
+                );
+            } else {
+                crate::layer_shell::hide_click_away_everywhere(CLICK_AWAY);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (overlay, open);
+}
 
 #[cfg(target_os = "windows")]
 pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
@@ -58,6 +127,7 @@ pub fn show_non_activating<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
 }
 
 pub fn hide<R: Runtime>(overlay: &WebviewWindow<R>) {
+    take_keyboard(overlay, false);
     #[cfg(target_os = "windows")]
     windows::hide_non_activating(overlay);
     let _ = overlay.hide();

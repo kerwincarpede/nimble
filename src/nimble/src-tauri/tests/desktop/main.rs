@@ -11,6 +11,8 @@ mod cases;
 mod cases;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod session;
+#[cfg(target_os = "linux")]
+mod sway;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod system;
@@ -110,7 +112,15 @@ mod runner {
         let mut leftovers = Vec::new();
         let mut outcomes = Vec::new();
         let mut stuck = false;
-        for (name, case) in CASES.iter().filter(|(name, _)| name.contains(&filter)) {
+        #[cfg(target_os = "linux")]
+        let cases = if crate::sway::active() {
+            crate::sway::CASES
+        } else {
+            CASES
+        };
+        #[cfg(not(target_os = "linux"))]
+        let cases = CASES;
+        for (name, case) in cases.iter().filter(|(name, _)| name.contains(&filter)) {
             let outcome = if stuck {
                 Outcome {
                     name,

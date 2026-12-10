@@ -261,6 +261,8 @@ struct Inner {
     leader: bool,
     serial: u64,
     running: bool,
+    /// A compositor backend reports frames through `report_frame`.
+    frames: bool,
     native: bool,
     overlays: Vec<(String, Display)>,
     sent: Vec<(String, HighlightState)>,
@@ -712,21 +714,25 @@ fn native_color(settings: &HighlightSettings) -> Option<u32> {
 fn apply<R: Runtime>(app: &AppHandle<R>) {
     let settings =
         HighlightSettings::from_value(app.state::<crate::runtime::RuntimeState>().setting(SETTING));
-    let enabled = settings.enabled && platform::supported();
+    let watcher = platform::supported();
     let was = {
         let mut inner = lock();
+        let enabled = runs(settings.enabled, watcher, inner.frames);
         let was = inner.running;
         inner.settings = settings;
         inner.running = enabled;
-        was
+        (was, enabled)
     };
+    let (was, enabled) = was;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         sync_windows(&handle, enabled);
-        if enabled {
+        if enabled && watcher {
             platform::start(handle.clone());
         } else if was {
-            platform::stop();
+            if watcher {
+                platform::stop();
+            }
             lock().focused = None;
         }
         publish(&handle);
@@ -917,11 +923,66 @@ pub(crate) fn create_panel<R: Runtime>(
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
     crate::leader::panel::convert_click_through(&window);
+    #[cfg(target_os = "linux")]
+    layer_on_wayland(&window, label);
     #[cfg(not(target_os = "windows"))]
     let _ = window.show();
     #[cfg(target_os = "linux")]
     let _ = window.set_ignore_cursor_events(true);
     Some(window)
+}
+
+/// On Wayland an ordinary window can't sit above other apps, so the overlay
+/// becomes a click-through layer surface covering its display, set up before
+/// the first map.
+#[cfg(target_os = "linux")]
+fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
+    if !wayland() {
+        return;
+    }
+    let monitor = overlay_monitor(label);
+    let overlay = window.clone();
+    let layer = move || {
+        if let Ok(gtk) = overlay.gtk_window() {
+            use crate::layer_shell::{Role, plan, setup};
+            setup(&gtk, plan(Role::Highlight), monitor);
+        }
+    };
+    // On the main thread `show` maps the window at once, so the surface must
+    // be set up first, right here; elsewhere both calls queue in order.
+    if gtk::is_initialized_main_thread() {
+        layer();
+    } else {
+        let _ = window.run_on_main_thread(layer);
+    }
+}
+
+/// Which display an overlay covers, from its label: `<prefix><index>`.
+/// Other panels follow the active display.
+fn overlay_monitor(label: &str) -> Option<usize> {
+    label.strip_prefix(LABEL_PREFIX)?.parse().ok()
+}
+
+/// Whether the overlays run: the highlight is on and something reports
+/// frames, either this system's own watcher or a compositor backend.
+const fn runs(enabled: bool, watcher: bool, frames: bool) -> bool {
+    enabled && (watcher || frames)
+}
+
+/// Draws the border and dim around a frame a compositor backend reports,
+/// for Wayland desktops where Nimble can't watch windows itself. `None`
+/// clears the highlight. The first call starts the click-through overlays.
+pub fn report_frame<R: Runtime>(app: &AppHandle<R>, focused: Option<Focused>) {
+    let start = {
+        let mut inner = lock();
+        let start = !inner.frames;
+        inner.frames = true;
+        start
+    };
+    if start {
+        apply(app);
+    }
+    report(app, focused);
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
@@ -1556,6 +1617,21 @@ mod tests {
         ] {
             assert_eq!(native_color(&other), None);
         }
+    }
+
+    #[test]
+    fn overlays_run_for_a_compositor_backend_when_the_system_has_no_watcher() {
+        assert!(runs(true, true, false));
+        assert!(runs(true, false, true));
+        assert!(!runs(true, false, false));
+        assert!(!runs(false, true, true));
+    }
+
+    #[test]
+    fn each_display_overlay_is_pinned_to_its_own_display() {
+        assert_eq!(overlay_monitor(&format!("{LABEL_PREFIX}2")), Some(2));
+        assert_eq!(overlay_monitor(MARK_LABEL), None);
+        assert_eq!(overlay_monitor("zone-overlay-1"), None);
     }
 
     #[test]
