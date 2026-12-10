@@ -24,6 +24,23 @@ pub(super) fn detail_frame(
     rows: usize,
     fit: Option<f64>,
 ) -> (Frame, OpenPanel) {
+    fitted_frame(closed, visible, layout, id, session, rows, fit, false)
+}
+
+/// Like [`detail_frame`], but when `overview_fits` the Overview also takes
+/// the height its page measured, as on Windows, where its cards can need
+/// more room than the fixed height gives them.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fitted_frame(
+    closed: Frame,
+    visible: Frame,
+    layout: Layout,
+    id: PanelId,
+    session: u64,
+    rows: usize,
+    fit: Option<f64>,
+    overview_fits: bool,
+) -> (Frame, OpenPanel) {
     let room = if layout == Layout::Capsules {
         layout::SHADOW_BELOW.min(closed.height)
     } else {
@@ -53,7 +70,8 @@ pub(super) fn detail_frame(
         PanelId::Clock => (312.0, INITIAL_PANEL_HEIGHT),
     };
     let desired_height = match (id, fit) {
-        (PanelId::Overview, _) | (_, None) => desired_height,
+        (_, None) => desired_height,
+        (PanelId::Overview, Some(_)) if !overview_fits => desired_height,
         (_, Some(height)) => height.max(1.0),
     };
     let mut frame = closed;
@@ -124,6 +142,38 @@ mod tests {
 
     fn rect(x: f64, y: f64) -> Frame {
         area(x, y, 1512.0, layout::BAR_HEIGHT)
+    }
+
+    #[test]
+    fn the_overview_takes_its_measured_height_only_where_it_fits() {
+        let visible = area(0.0, 0.0, 1512.0, 900.0);
+        let top = rect(0.0, 900.0);
+        let measured = Some(500.0);
+        let (_, fixed) = detail_frame(
+            top,
+            visible,
+            Layout::Full,
+            PanelId::Overview,
+            1,
+            2,
+            measured,
+        );
+        assert_eq!(fixed.height, 64.0 + 2.0 * 208.0);
+        let (frame, grown) = fitted_frame(
+            top,
+            visible,
+            Layout::Full,
+            PanelId::Overview,
+            1,
+            2,
+            measured,
+            true,
+        );
+        assert_eq!(grown.height, 500.0);
+        assert_eq!(
+            frame.height,
+            top.height + PANEL_GAP + grown.height + SHADOW_MARGIN
+        );
     }
 
     #[test]

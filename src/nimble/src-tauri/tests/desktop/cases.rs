@@ -532,6 +532,15 @@ fn capture_gallery(system: &System, dark: bool) -> Result<(), String> {
             })
             .and_then(|panel| rect_of(&panel["window"]))
             .ok_or_else(|| format!("The {layout} bar has no window: {last}"))?;
+        // No caption, frame or system menu on any bar window.
+        for panel in last["panels"].as_array().into_iter().flatten() {
+            let style = panel["style"].as_i64().unwrap_or(0);
+            if style & 0x00CF_0000 != 0 {
+                return Err(format!(
+                    "A {layout} bar window has caption or frame styles {style:#x}: {panel}"
+                ));
+            }
+        }
         let painted = changed_pixels(&bare, &image, window);
         if painted < PAINTED_PIXELS {
             return Err(format!(

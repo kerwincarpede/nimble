@@ -56,7 +56,9 @@ pub(super) fn strip_for(
     scale: f64,
 ) -> Option<(Edge, i32)> {
     match layout {
-        Layout::NotchTab => None,
+        // The Workspace tab beside a rail sits at the top of the display, so
+        // tiles start below it rather than under it.
+        Layout::NotchTab => Some((Edge::Top, window.bottom - monitor.top)),
         Layout::RailLeft => Some((Edge::Left, window.width())),
         Layout::RailRight => Some((Edge::Right, window.width())),
         _ => {
@@ -72,6 +74,41 @@ pub(super) fn strip_for(
         }
     }
     .filter(|(_, thickness)| *thickness > 0)
+}
+
+/// Narrows the bar row's hit area to the Workspace tab the page drew,
+/// `(left, width, height)` in points, so clicks on the transparent rest of
+/// the tab's window reach the windows beneath.
+pub(super) fn tab_hits(
+    mut rects: Vec<ScreenRect>,
+    (left, width, height): (f64, f64, f64),
+    scale: f64,
+) -> Vec<ScreenRect> {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| (value * scale).round() as i32;
+    if let Some(row) = rects.first_mut() {
+        let drawn = ScreenRect {
+            left: px(left).max(row.left),
+            top: row.top,
+            right: px(left + width).min(row.right),
+            bottom: (row.top + px(height)).min(row.bottom),
+        };
+        *row = drawn;
+    }
+    rects
+}
+
+/// The window style a bar keeps: every caption, frame and system-menu bit
+/// removed, so Windows never draws a title strip over it, and a popup.
+pub(super) const fn bar_style(style: u32) -> u32 {
+    const CHROME: u32 = 0x00C0_0000 // WS_CAPTION
+        | 0x0008_0000 // WS_SYSMENU
+        | 0x0004_0000 // WS_THICKFRAME
+        | 0x0002_0000 // WS_MINIMIZEBOX
+        | 0x0001_0000 // WS_MAXIMIZEBOX
+        | 0x0080_0000 // WS_BORDER
+        | 0x0040_0000; // WS_DLGFRAME
+    (style & !CHROME) | 0x8000_0000 // WS_POPUP
 }
 
 /// The strip a bar on `edge` asks the shell for: `thickness` pixels along
@@ -382,8 +419,46 @@ mod tests {
         );
         assert_eq!(
             strip_for(Layout::NotchTab, window(0, 48), MONITOR, 1.0),
-            None
+            Some((Edge::Top, 48))
         );
+    }
+
+    #[test]
+    fn the_tab_takes_clicks_only_where_it_is_drawn() {
+        let row = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 540,
+            bottom: 46,
+        };
+        assert_eq!(
+            tab_hits(vec![row], (245.0, 48.0, 31.0), 1.0),
+            vec![ScreenRect {
+                left: 245,
+                top: 0,
+                right: 293,
+                bottom: 31,
+            }]
+        );
+        // At 150% the drawn points become more pixels.
+        assert_eq!(tab_hits(vec![row], (10.0, 20.0, 20.0), 1.5)[0].right, 45);
+    }
+
+    #[test]
+    fn bar_windows_carry_no_caption_frame_or_system_menu() {
+        // What Windows gave both bar windows in the test pass.
+        let style = bar_style(0x14cb_0000);
+        for chrome in [
+            0x00C0_0000u32,
+            0x0008_0000,
+            0x0004_0000,
+            0x0002_0000,
+            0x0001_0000,
+        ] {
+            assert_eq!(style & chrome, 0, "{chrome:#x}");
+        }
+        // Visible and clipping siblings stay; it becomes a popup.
+        assert_eq!(style, 0x9400_0000);
     }
 
     #[test]

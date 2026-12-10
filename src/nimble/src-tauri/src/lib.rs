@@ -116,6 +116,7 @@ pub fn run() {
             bar::panels::bar_panel_fit,
             bar::panels::bar_panel_place,
             bar::panels::bar_panel_pin,
+            bar::panels::bar_tab_place,
             bar::bar_close,
             bar::bar_release,
             bar::bar_focus_pass,

@@ -26,10 +26,11 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
+    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MONITORINFOF_PRIMARY,
-    SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -95,6 +96,9 @@ struct Bar {
     /// The frame last applied, and where the page put an open panel's card.
     applied: std::cell::Cell<Option<Frame>>,
     card_start: std::cell::Cell<Option<f64>>,
+    /// Where the page drew the Workspace tab, `(left, width, height)` in
+    /// points, so the rest of the tab's window lets clicks through.
+    tab: std::cell::Cell<Option<(f64, f64, f64)>>,
     /// The parts of the window that take clicks, relative to the window;
     /// empty when the whole window does.
     hits: std::cell::RefCell<Vec<ScreenRect>>,
@@ -489,6 +493,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         Option<ScreenRect>,
         Option<ScreenRect>,
         Vec<ScreenRect>,
+        i64,
     );
     // Lock the desktop before the registry and never the other way round:
     // reconcile and the click-away watch hold the desktop while they update
@@ -505,13 +510,22 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                     .ok()
                     .map(|()| from_rect(rect))
             });
-            (label.clone(), bar.strip, window, bar.hits.borrow().clone())
+            let style = bar.window.hwnd().map_or(0, |raw| unsafe {
+                GetWindowLongPtrW(HWND(raw.0), GWL_STYLE) as i64
+            });
+            (
+                label.clone(),
+                bar.strip,
+                window,
+                bar.hits.borrow().clone(),
+                style,
+            )
         })
         .collect();
     drop(desktop);
     let own: Vec<ScreenRect> = strips
         .iter()
-        .filter_map(|(_, strip, _, _)| *strip)
+        .filter_map(|(_, strip, _, _, _)| *strip)
         .collect();
     let taskbar = top_taskbar();
     let leftover = measured
@@ -523,13 +537,14 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         .panels
         .iter()
         .map(|(label, panel)| {
-            let found = strips.iter().find(|(bar, _, _, _)| bar == label);
-            let strip = found.and_then(|(_, strip, _, _)| *strip);
-            let window = found.and_then(|(_, _, window, _)| *window);
+            let found = strips.iter().find(|(bar, _, _, _, _)| bar == label);
+            let strip = found.and_then(|(_, strip, _, _, _)| *strip);
+            let window = found.and_then(|(_, _, window, _, _)| *window);
+            let style = found.map_or(0, |(_, _, _, _, style)| *style);
             // Where clicks land on the bar, in screen pixels.
             let hits: Vec<[i32; 4]> = found
                 .zip(window)
-                .map(|((_, _, _, hits), window)| {
+                .map(|((_, _, _, hits, _), window)| {
                     hits.iter()
                         .map(|hit| {
                             [
@@ -570,6 +585,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                     .and_then(|detail| detail.overview.as_ref())
                     .map(|overview| overview.displays.len()),
                 "hits": hits,
+                "style": style,
             })
         })
         .collect();
@@ -716,6 +732,20 @@ impl BarWindows for Win32<'_> {
                 GWL_EXSTYLE,
                 style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize,
             );
+            // A bar has no caption, frame or system menu, so a click never
+            // makes Windows draw a title strip over it.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, appbar::bar_style(style) as isize);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
         }
         Some(Bar {
             window,
@@ -737,6 +767,7 @@ impl BarWindows for Win32<'_> {
             notice_expanded: false,
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
+            tab: std::cell::Cell::new(None),
             hits: std::cell::RefCell::new(Vec::new()),
         })
     }
@@ -875,6 +906,10 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         bar.card_start.get(),
         bench,
     );
+    let hits = match (bar.layout, bar.tab.get()) {
+        (Layout::NotchTab, Some(tab)) => hits.map(|rects| appbar::tab_hits(rects, tab, bar.scale)),
+        _ => hits,
+    };
     bar.hits.replace(hits.clone().unwrap_or_default());
     unsafe {
         let _ = SetWindowPos(
@@ -931,6 +966,36 @@ pub(super) fn place_card(
     {
         bar.card_start.set(Some(start));
         resize(bar, frame, &desktop.measured, Some(&open));
+    }
+    Ok(())
+}
+
+/// The page reports where it drew the Workspace tab, so only the tab takes
+/// clicks and the rest of its window lets them through.
+pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
+    if snapshot(app, label).is_none() {
+        return Err("This window has no Workspace bar.".into());
+    }
+    let (left, width, height) = tab;
+    if ![left, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 {
+        return Err("The tab must have a size.".into());
+    }
+    let open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .cloned();
+    let desktop = desktop();
+    if let Some(bar) = desktop.bars.get(label)
+        && bar.tab.get() != Some(tab)
+    {
+        bar.tab.set(Some(tab));
+        if let Some(frame) = bar.applied.get() {
+            resize(bar, frame, &desktop.measured, open.as_ref());
+        }
     }
     Ok(())
 }
@@ -1151,7 +1216,8 @@ pub(super) fn fit_detail(
         let Some((closed, visible)) = bar.closed_frame.zip(bar.visible_frame) else {
             return Ok(());
         };
-        let (frame, detail) = placement::detail_frame(
+        // The Overview grows to its cards here too, keeping the cards it has.
+        let (frame, detail) = placement::fitted_frame(
             closed,
             visible,
             layout,
@@ -1159,7 +1225,12 @@ pub(super) fn fit_detail(
             open.session,
             rows,
             Some(height),
+            true,
         );
+        let detail = OpenPanel {
+            overview: open.overview.clone(),
+            ..detail
+        };
         if detail == open {
             return Ok(());
         }

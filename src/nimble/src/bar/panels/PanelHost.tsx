@@ -83,7 +83,8 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   }, [takesFocus]);
 
   const body = useRef<HTMLDivElement>(null);
-  const fits = panel.id !== "overview";
+  // Every panel reports its height; macOS keeps the Overview at its fixed height.
+  const fits = true;
   useLayoutEffect(() => {
     const host = element.current;
     const content = body.current;
