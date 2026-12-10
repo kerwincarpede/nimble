@@ -70,6 +70,9 @@ use super::{
 };
 
 const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
+const FOCUS_WAIT: Duration = Duration::from_millis(100);
+const FOCUS_SETTLE: Duration = Duration::from_millis(30);
+const FOCUS_POLL_CAP: Duration = Duration::from_millis(10);
 // A window on another virtual desktop is in front before Windows finishes
 // switching to it.
 const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
@@ -232,7 +235,7 @@ impl Desktop {
                 "Windows refused the request to change the application's minimised state.".into(),
             );
         }
-        let observed = crate::leader::wait_for(
+        let observed = crate::backoff::wait_until(
             || {
                 window_pid(window) == selected.pid
                     && unsafe { IsIconic(window).as_bool() } == minimise
@@ -286,15 +289,10 @@ impl Desktop {
                 }
             }
             // Another window can take focus back while the closed menu settles.
-            if crate::leader::wait_for(
-                focused,
-                Duration::from_millis(100),
-                Duration::from_millis(10),
-            ) {
-                std::thread::sleep(Duration::from_millis(45));
-                if focused() {
-                    return Ok(());
-                }
+            if crate::backoff::wait_until(focused, FOCUS_WAIT, FOCUS_POLL_CAP)
+                && crate::backoff::holds(focused, FOCUS_SETTLE, FOCUS_POLL_CAP)
+            {
+                return Ok(());
             }
             if started.elapsed() >= DESKTOP_SWITCH {
                 break;

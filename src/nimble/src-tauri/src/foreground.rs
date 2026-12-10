@@ -1,6 +1,8 @@
 //! Windows lets only the app that received the last input bring a window to the
 //! front. Nimble swallows the leader keys in a hook, which does not count.
 
+use std::time::Duration;
+
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -9,6 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const ATTEMPTS: usize = 5;
+const RETRY: Duration = Duration::from_millis(20);
+const POLL_CAP: Duration = Duration::from_millis(16);
 
 /// The desktop tests show this in their log, where nobody can watch the screen.
 pub(crate) fn trace(message: impl FnOnce() -> String) {
@@ -55,7 +59,7 @@ pub(crate) fn activate(window: HWND) -> bool {
         }
         claim();
         let _ = unsafe { SetForegroundWindow(window) };
-        if is_front(window) {
+        if crate::backoff::wait_until(|| is_front(window), RETRY, POLL_CAP) {
             return true;
         }
         trace(|| {
@@ -65,7 +69,6 @@ pub(crate) fn activate(window: HWND) -> bool {
                 front()
             )
         });
-        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     unsafe { SwitchToThisWindow(window, true) };
     is_front(window)

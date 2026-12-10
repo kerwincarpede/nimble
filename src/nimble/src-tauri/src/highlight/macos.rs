@@ -10,6 +10,7 @@ use std::{
 };
 
 use core_foundation::{
+    array::{CFArray, CFArrayRef},
     base::{CFType, CFTypeID, CFTypeRef, TCFType},
     boolean::CFBoolean,
     string::{CFString, CFStringRef},
@@ -21,7 +22,12 @@ use objc2_app_kit::{NSRunningApplication, NSScreen, NSWindow, NSWorkspace};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::{AppHandle, Runtime, WebviewWindow};
 
-use super::{Focused, Rect, skylight};
+use super::{
+    Focused, Rect,
+    observers::{self, LastWatched, OBSERVER_LIMIT, PidCache, Watch},
+    skylight,
+    wake::{self, Activations, RunLoopWake},
+};
 
 type AxObserverCallback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
 type AxGetWindow = unsafe extern "C" fn(CFTypeRef, *mut u32) -> i32;
@@ -36,7 +42,14 @@ unsafe extern "C" {
         attribute: CFStringRef,
         value: *mut CFTypeRef,
     ) -> i32;
+    fn AXUIElementCopyMultipleAttributeValues(
+        element: CFTypeRef,
+        attributes: CFArrayRef,
+        options: u32,
+        values: *mut CFArrayRef,
+    ) -> i32;
     fn AXValueGetTypeID() -> CFTypeID;
+    fn AXValueGetType(value: CFTypeRef) -> u32;
     fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
     fn AXObserverCreate(pid: i32, callback: AxObserverCallback, observer: *mut CFTypeRef) -> i32;
     fn AXObserverAddNotification(
@@ -54,12 +67,14 @@ unsafe extern "C" {
     fn CFRunLoopGetCurrent() -> *mut c_void;
     fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
     fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-    fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
+    fn CFNullGetTypeID() -> CFTypeID;
 }
 
 const POSITION: u32 = 1;
 const SIZE: u32 = 2;
-const SLICE: f64 = 0.03;
+const AX_ERROR_VALUE: u32 = 5;
+const IDLE_WAIT: Duration = Duration::from_millis(250);
+const REGISTERED: [i32; 4] = [0, -25207, -25208, -25209];
 const DOCK_CHECK: Duration = Duration::from_secs(2);
 const DRAG_QUIET: Duration = Duration::from_millis(150);
 const TIMEOUT: f32 = 0.25;
@@ -73,6 +88,16 @@ const APP_NOTIFICATIONS: [&str; 8] = [
     "AXWindowDeminiaturized",
     "AXApplicationHidden",
     "AXApplicationShown",
+];
+
+const WINDOW_ATTRIBUTES: [&str; 7] = [
+    "AXMinimized",
+    "AXRole",
+    "AXSubrole",
+    "AXPosition",
+    "AXSize",
+    "AXTitle",
+    "AXFullScreen",
 ];
 
 const DOCK_NOTIFICATIONS: [&str; 4] = [
@@ -91,6 +116,11 @@ fn millis() -> u64 {
 
 static RUNNING: AtomicU64 = AtomicU64::new(0);
 static NEXT: Mutex<u64> = Mutex::new(0);
+pub(super) static WAKE: RunLoopWake = RunLoopWake::new();
+
+pub(super) fn wake() {
+    WAKE.wake();
+}
 
 #[derive(Debug, Default, PartialEq)]
 struct Events {
@@ -141,6 +171,7 @@ pub(super) fn start<R: Runtime>(app: AppHandle<R>) {
 pub(super) fn stop() {
     let _next = NEXT.lock().unwrap_or_else(|e| e.into_inner());
     RUNNING.store(0, Ordering::SeqCst);
+    WAKE.wake();
 }
 
 #[derive(Debug, Default)]
@@ -162,6 +193,14 @@ impl Drag {
             false
         })
     }
+
+    fn wait(&self, now: Instant) -> Duration {
+        self.last_move.map_or(IDLE_WAIT, |last| {
+            DRAG_QUIET
+                .saturating_sub(now.saturating_duration_since(last))
+                .min(IDLE_WAIT)
+        })
+    }
 }
 
 struct Observer {
@@ -169,6 +208,9 @@ struct Observer {
     observer: CFType,
     source: CFTypeRef,
     run_loop: CFTypeRef,
+    attached: bool,
+    complete: bool,
+    watched: std::cell::RefCell<LastWatched<CFType>>,
 }
 
 impl Observer {
@@ -180,34 +222,42 @@ impl Observer {
         }
         let observer = unsafe { CFType::wrap_under_create_rule(observer) };
         let element = app_element(pid)?;
+        let mut complete = true;
         for name in notifications {
             let name = CFString::new(name);
-            unsafe {
+            let added = unsafe {
                 AXObserverAddNotification(
                     observer.as_CFTypeRef(),
                     element.as_CFTypeRef(),
                     name.as_concrete_TypeRef(),
                     ptr::null_mut(),
-                );
-            }
+                )
+            };
+            complete &= REGISTERED.contains(&added);
         }
-        let (source, run_loop) = unsafe {
-            let source = AXObserverGetRunLoopSource(observer.as_CFTypeRef());
-            let run_loop = CFRunLoopGetCurrent() as CFTypeRef;
-            if !source.is_null() {
-                CFRunLoopAddSource(run_loop, source, kCFRunLoopDefaultMode);
-            }
-            (source, run_loop)
-        };
+        let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
+        let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
         Some(Self {
             pid,
             observer,
             source,
             run_loop,
+            attached: false,
+            complete,
+            watched: std::cell::RefCell::default(),
         })
     }
 
+    fn attached(pid: i32, notifications: &[&str]) -> Option<Self> {
+        let mut observer = Self::new(pid, notifications)?;
+        observer.attach();
+        Some(observer)
+    }
+
     fn watch_window(&self, window: &CFType) {
+        if !self.watched.borrow_mut().replace(window.clone()) {
+            return;
+        }
         let name = CFString::new("AXUIElementDestroyed");
         unsafe {
             AXObserverAddNotification(
@@ -220,11 +270,29 @@ impl Observer {
     }
 }
 
+impl Watch for Observer {
+    fn attach(&mut self) {
+        if !self.attached && !self.source.is_null() {
+            unsafe { CFRunLoopAddSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
+            self.attached = true;
+        }
+    }
+
+    fn detach(&mut self) {
+        if self.attached {
+            unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
+            self.attached = false;
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.complete
+    }
+}
+
 impl Drop for Observer {
     fn drop(&mut self) {
-        if !self.source.is_null() {
-            unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-        }
+        self.detach();
     }
 }
 
@@ -241,10 +309,18 @@ unsafe extern "C" fn on_notification(
     let _ = EVENTS.try_with(|events| events.borrow_mut().hear(&name));
 }
 
+fn front_observer(pid: i32) -> Option<Observer> {
+    trusted()
+        .then(|| Observer::new(pid, &APP_NOTIFICATIONS))
+        .flatten()
+}
+
 fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || follow_window_server(handle));
-    let mut observer: Option<Observer> = None;
+    let _wake = WAKE.attach();
+    let _activations = Activations::wake(&WAKE);
+    let mut observers: PidCache<Observer> = PidCache::new(OBSERVER_LIMIT);
     let mut dock: Option<Observer> = None;
     let mut dock_checked: Option<Instant> = None;
     let mut overview = false;
@@ -253,23 +329,19 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
     let mut native_seen = NATIVE_MOVE.load(Ordering::SeqCst);
     while RUNNING.load(Ordering::SeqCst) == generation {
         let pid = frontmost_pid();
-        let mut changed = false;
-        if observer.as_ref().map(|o| o.pid) != pid {
-            observer = pid
-                .filter(|_| trusted())
-                .and_then(|pid| Observer::new(pid, &APP_NOTIFICATIONS));
-            changed = true;
-        }
+        let mut changed = observers.activate(pid, front_observer);
         if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
             dock_checked = Some(Instant::now());
+            observers.retain(observers::alive);
+            observers.ensure(front_observer);
             let found = dock_pid();
             if dock.as_ref().map(|o| o.pid) != found {
                 dock = found
                     .filter(|_| trusted())
-                    .and_then(|pid| Observer::new(pid, &DOCK_NOTIFICATIONS));
+                    .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
             }
         }
-        unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, SLICE, 0) };
+        wake::run_until_woken(drag.wait(Instant::now()));
         let mut events = EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
         if let Some(open) = events.overview
             && open != overview
@@ -299,14 +371,9 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
             continue;
         }
         let focused = if layout.is_some() {
-            frontmost_pid().and_then(|pid| {
-                focused_window(
-                    pid,
-                    observer.as_ref().filter(|observer| observer.pid == pid),
-                )
-            })
+            frontmost_pid().and_then(|pid| focused_window(pid, observers.active_for(pid)))
         } else {
-            pid.and_then(|pid| focused_window(pid, observer.as_ref()))
+            pid.and_then(|pid| focused_window(pid, observers.active_for(pid)))
         };
         if let Some(generation) = layout
             && !super::resume_layout(app, generation, focused.clone())
@@ -343,6 +410,7 @@ fn follow_window_server<R: Runtime>(app: AppHandle<R>) {
     skylight::start(move |window, rect| {
         NATIVE_MOVE.store(millis(), Ordering::SeqCst);
         super::moved_natively(&app, u64::from(window), rect);
+        WAKE.wake();
     });
 }
 
@@ -405,12 +473,15 @@ fn frontmost_pid() -> Option<i32> {
     })
 }
 
-fn bundle_id(pid: i32) -> String {
+fn running_app(pid: i32) -> (bool, String) {
     autoreleasepool(|_| {
-        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-            .and_then(|app| app.bundleIdentifier())
-            .map(|id| id.to_string())
-            .unwrap_or_default()
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid).map_or_else(
+            || (false, String::new()),
+            |app| {
+                let id = app.bundleIdentifier().map(|id| id.to_string());
+                (app.isHidden(), id.unwrap_or_default())
+            },
+        )
     })
 }
 
@@ -437,14 +508,8 @@ fn attribute(element: &CFType, name: &str) -> Option<CFType> {
     (result == 0 && !value.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(value) })
 }
 
-fn flag(element: &CFType, name: &str) -> bool {
-    attribute(element, name)
-        .and_then(|value| value.downcast::<CFBoolean>())
-        .is_some_and(bool::from)
-}
-
-fn geometry<T: Default>(element: &CFType, name: &str, kind: u32) -> Option<T> {
-    let value = attribute(element, name)?;
+fn decode_geometry<T: Default>(value: Option<&CFType>, kind: u32) -> Option<T> {
+    let value = value?;
     let mut data = T::default();
     let read = unsafe {
         value.type_of() == AXValueGetTypeID()
@@ -466,47 +531,119 @@ fn window_number(element: &CFType) -> Option<u32> {
     (unsafe { get(element.as_CFTypeRef(), &raw mut number) } == 0 && number != 0).then_some(number)
 }
 
-fn text(element: &CFType, name: &str) -> Option<String> {
-    attribute(element, name)
-        .and_then(|value| value.downcast::<CFString>())
-        .map(|value| value.to_string())
-}
-
 fn markable(role: Option<&str>, subrole: Option<&str>) -> bool {
     role.is_none_or(|role| role == "AXWindow")
         && subrole.is_none_or(|subrole| subrole == "AXStandardWindow")
 }
 
-fn frame(window: &CFType) -> Option<Rect> {
-    let origin: CGPoint = geometry(window, "AXPosition", POSITION)?;
-    let size: CGSize = geometry(window, "AXSize", SIZE)?;
-    window_rect(origin, size)
+#[derive(Debug, Default, PartialEq)]
+struct WindowFacts {
+    minimized: bool,
+    role: Option<String>,
+    subrole: Option<String>,
+    rect: Option<Rect>,
+    title: String,
+    full_screen: bool,
+}
+
+fn batch_item(raw: CFTypeRef) -> Option<CFType> {
+    if raw.is_null() {
+        return None;
+    }
+    let value = unsafe { CFType::wrap_under_get_rule(raw) };
+    let kind = value.type_of();
+    let error = kind == unsafe { AXValueGetTypeID() }
+        && unsafe { AXValueGetType(value.as_CFTypeRef()) } == AX_ERROR_VALUE;
+    (kind != unsafe { CFNullGetTypeID() } && !error).then_some(value)
+}
+
+fn window_facts(values: &[Option<CFType>]) -> WindowFacts {
+    let value = |index: usize| values.get(index).and_then(Option::as_ref);
+    let flag = |index| {
+        value(index)
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .is_some_and(bool::from)
+    };
+    let text = |index| {
+        value(index)
+            .and_then(|value| value.downcast::<CFString>())
+            .map(|value| value.to_string())
+    };
+    let origin: Option<CGPoint> = decode_geometry(value(3), POSITION);
+    let size: Option<CGSize> = decode_geometry(value(4), SIZE);
+    WindowFacts {
+        minimized: flag(0),
+        role: text(1),
+        subrole: text(2),
+        rect: origin
+            .zip(size)
+            .and_then(|(origin, size)| window_rect(origin, size)),
+        title: text(5).unwrap_or_default(),
+        full_screen: flag(6),
+    }
+}
+
+fn read_facts_with(
+    batch: impl FnOnce() -> Option<Vec<Option<CFType>>>,
+    mut single: impl FnMut(&str) -> Option<CFType>,
+) -> WindowFacts {
+    let values = batch()
+        .filter(|values| values.len() == WINDOW_ATTRIBUTES.len())
+        .unwrap_or_else(|| WINDOW_ATTRIBUTES.iter().map(|name| single(name)).collect());
+    window_facts(&values)
+}
+
+fn batch(window: &CFType) -> Option<Vec<Option<CFType>>> {
+    let names = CFArray::from_CFTypes(&WINDOW_ATTRIBUTES.map(CFString::from_static_string));
+    let mut values: CFArrayRef = ptr::null();
+    let result = unsafe {
+        AXUIElementCopyMultipleAttributeValues(
+            window.as_CFTypeRef(),
+            names.as_concrete_TypeRef(),
+            0,
+            &raw mut values,
+        )
+    };
+    if result != 0 || values.is_null() {
+        return None;
+    }
+    let values: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+    Some(
+        values
+            .get_all_values()
+            .into_iter()
+            .map(batch_item)
+            .collect(),
+    )
+}
+
+fn read_facts(window: &CFType) -> WindowFacts {
+    read_facts_with(|| batch(window), |name| attribute(window, name))
 }
 
 fn focused_window(pid: i32, observer: Option<&Observer>) -> Option<Focused> {
-    let element = app_element(pid)?;
-    if flag(&element, "AXHidden") {
+    let (hidden, app) = running_app(pid);
+    if hidden {
         return None;
     }
+    let element = app_element(pid)?;
     let window =
         attribute(&element, "AXFocusedWindow").or_else(|| attribute(&element, "AXMainWindow"))?;
-    if flag(&window, "AXMinimized") {
+    let facts = read_facts(&window);
+    if facts.minimized {
         return None;
     }
     if let Some(observer) = observer {
         observer.watch_window(&window);
     }
-    let role = text(&window, "AXRole");
-    let subrole = text(&window, "AXSubrole");
-    if !markable(role.as_deref(), subrole.as_deref()) {
+    if !markable(facts.role.as_deref(), facts.subrole.as_deref()) {
         return None;
     }
-    let rect = frame(&window)?;
     Some(Focused {
-        rect,
-        app: bundle_id(pid),
-        title: text(&window, "AXTitle").unwrap_or_default(),
-        full_screen: flag(&window, "AXFullScreen"),
+        rect: facts.rect?,
+        app,
+        title: facts.title,
+        full_screen: facts.full_screen,
         pid: pid as u32,
         window: window_number(&window).map_or(0, u64::from),
     })
@@ -524,6 +661,120 @@ fn window_rect(origin: CGPoint, size: CGSize) -> Option<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
+    }
+
+    fn ax_value<T>(kind: u32, data: &T) -> CFType {
+        unsafe { CFType::wrap_under_create_rule(AXValueCreate(kind, (data as *const T).cast())) }
+    }
+
+    fn ax_error(code: i32) -> CFType {
+        ax_value(AX_ERROR_VALUE, &code)
+    }
+
+    fn standard_window() -> Vec<Option<CFType>> {
+        vec![
+            Some(CFBoolean::false_value().as_CFType()),
+            Some(CFString::new("AXWindow").as_CFType()),
+            Some(CFString::new("AXStandardWindow").as_CFType()),
+            Some(ax_value(POSITION, &CGPoint::new(10.0, 20.0))),
+            Some(ax_value(SIZE, &CGSize::new(800.0, 600.0))),
+            Some(CFString::new("Notes").as_CFType()),
+            Some(CFBoolean::true_value().as_CFType()),
+        ]
+    }
+
+    fn standard_facts() -> WindowFacts {
+        WindowFacts {
+            minimized: false,
+            role: Some("AXWindow".into()),
+            subrole: Some("AXStandardWindow".into()),
+            rect: Some(Rect {
+                x: 10.0,
+                y: 20.0,
+                width: 800.0,
+                height: 600.0,
+            }),
+            title: "Notes".into(),
+            full_screen: true,
+        }
+    }
+
+    #[test]
+    fn one_batched_read_describes_the_focused_window() {
+        assert_eq!(window_facts(&standard_window()), standard_facts());
+    }
+
+    #[test]
+    fn batched_errors_and_nulls_read_as_missing_attributes() {
+        let refs: Vec<CFType> = standard_window().into_iter().flatten().collect();
+        let mut raw: Vec<CFTypeRef> = refs.iter().map(CFType::as_CFTypeRef).collect();
+        let error = ax_error(-25205);
+        raw[5] = error.as_CFTypeRef();
+        raw[6] = ptr::null();
+        let missing: Vec<Option<CFType>> = raw.into_iter().map(batch_item).collect();
+        assert!(missing[5].is_none() && missing[6].is_none());
+        assert_eq!(
+            window_facts(&missing),
+            WindowFacts {
+                title: String::new(),
+                full_screen: false,
+                ..standard_facts()
+            }
+        );
+        let minimized = vec![Some(CFBoolean::true_value().as_CFType())];
+        assert!(window_facts(&minimized).minimized);
+        assert_eq!(window_facts(&minimized).rect, None);
+    }
+
+    #[test]
+    fn a_failed_batch_falls_back_to_one_read_per_attribute() {
+        let window = standard_window();
+        let mut asked = Vec::new();
+        let facts = read_facts_with(
+            || None,
+            |name| {
+                asked.push(name.to_owned());
+                let index = WINDOW_ATTRIBUTES.iter().position(|n| *n == name)?;
+                window[index].clone()
+            },
+        );
+        assert_eq!(facts, standard_facts());
+        assert_eq!(asked, WINDOW_ATTRIBUTES);
+        let short = read_facts_with(
+            || Some(vec![None]),
+            |name| {
+                let index = WINDOW_ATTRIBUTES.iter().position(|n| *n == name)?;
+                window[index].clone()
+            },
+        );
+        assert_eq!(short, standard_facts());
+    }
+
+    #[test]
+    fn a_successful_batch_reads_nothing_one_at_a_time() {
+        let facts = read_facts_with(
+            || Some(standard_window()),
+            |name| panic!("read {name} one at a time"),
+        );
+        assert_eq!(facts, standard_facts());
+    }
+
+    #[test]
+    fn a_drag_s_quiet_spell_shortens_the_wait_for_events() {
+        let start = Instant::now();
+        let mut drag = Drag::default();
+        assert_eq!(drag.wait(start), IDLE_WAIT);
+        drag.moved(start);
+        assert_eq!(
+            drag.wait(start + Duration::from_millis(100)),
+            Duration::from_millis(50)
+        );
+        assert_eq!(drag.wait(start + Duration::from_secs(1)), Duration::ZERO);
+    }
 
     #[test]
     fn a_burst_of_moves_is_one_drag_that_ends_after_a_quiet_spell() {

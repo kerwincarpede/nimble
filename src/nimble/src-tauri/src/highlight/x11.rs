@@ -1,5 +1,6 @@
 use std::{
-    env,
+    env, io,
+    os::fd::{AsRawFd, RawFd},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,6 +14,8 @@ use tauri::{AppHandle, Runtime};
 use x11rb::{
     NONE,
     connection::Connection,
+    cookie::Cookie,
+    protocol::xproto::{GetGeometryReply, GetPropertyReply, TranslateCoordinatesReply},
     protocol::{
         Event,
         shape::{ConnectionExt as _, SK, SO},
@@ -45,6 +48,29 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static SHAPE: Mutex<Option<RustConnection>> = Mutex::new(None);
+static COMPOSITE: Mutex<Composite> = Mutex::new(Composite { known: None });
+
+const IDLE_WAIT: Duration = Duration::from_millis(50);
+const COMPOSITE_REFRESH: Duration = Duration::from_secs(2);
+
+#[derive(Debug)]
+struct Composite {
+    known: Option<(bool, Instant)>,
+}
+
+impl Composite {
+    const STALE: Duration = Duration::from_secs(5);
+
+    fn fresh(&self, now: Instant) -> Option<bool> {
+        self.known
+            .filter(|(_, checked)| now.saturating_duration_since(*checked) < Self::STALE)
+            .map(|(composited, _)| composited)
+    }
+
+    fn store(&mut self, composited: bool, now: Instant) {
+        self.known = Some((composited, now));
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -64,19 +90,44 @@ pub(super) fn supported() -> bool {
 }
 
 pub(super) fn composited() -> bool {
+    cached_composite(&COMPOSITE, Instant::now(), query_composited)
+}
+
+fn cached_composite(cache: &Mutex<Composite>, now: Instant, query: impl FnOnce() -> bool) -> bool {
+    if let Some(composited) = lock(cache).fresh(now) {
+        return composited;
+    }
+    let composited = query();
+    lock(cache).store(composited, now);
+    composited
+}
+
+fn query_composited() -> bool {
     let Some(display) = display() else {
         return false;
     };
     let Ok((conn, screen)) = RustConnection::connect(Some(&display)) else {
         return false;
     };
+    compositor_atom(&conn, screen)
+        .is_some_and(|atom| compositor_running(&conn, atom).unwrap_or(false))
+}
+
+fn compositor_atom(conn: &RustConnection, screen: usize) -> Option<Atom> {
     let name = format!("_NET_WM_CM_S{screen}");
     conn.intern_atom(false, name.as_bytes())
+        .ok()?
+        .reply()
         .ok()
-        .and_then(|cookie| cookie.reply().ok())
-        .and_then(|atom| conn.get_selection_owner(atom.atom).ok())
-        .and_then(|cookie| cookie.reply().ok())
-        .is_some_and(|reply| reply.owner != NONE)
+        .map(|reply| reply.atom)
+}
+
+fn compositor_running(conn: &RustConnection, atom: Atom) -> Option<bool> {
+    conn.get_selection_owner(atom)
+        .ok()?
+        .reply()
+        .ok()
+        .map(|reply| reply.owner != NONE)
 }
 
 pub(super) fn start<R: Runtime>(app: AppHandle<R>) {
@@ -94,13 +145,19 @@ pub(super) fn start<R: Runtime>(app: AppHandle<R>) {
         if let Err(error) = track(&app, &display, &stop) {
             eprintln!("The focus highlight stopped following X11 focus: {error}");
         }
-        super::report(&app, None);
-        let mut running = lock(&RUNNING);
-        if running
-            .as_ref()
-            .is_some_and(|flag| Arc::ptr_eq(flag, &stop))
-        {
-            *running = None;
+        let replaced = {
+            let mut running = lock(&RUNNING);
+            match running.as_ref() {
+                Some(flag) if Arc::ptr_eq(flag, &stop) => {
+                    *running = None;
+                    false
+                }
+                Some(_) => true,
+                None => false,
+            }
+        };
+        if !replaced {
+            super::report(&app, None);
         }
     });
 }
@@ -298,6 +355,40 @@ impl Drag {
     pub(crate) fn reset(&mut self) -> Option<bool> {
         self.last.take().map(|_| false)
     }
+
+    fn due_in(&self, now: Instant) -> Option<Duration> {
+        self.last
+            .map(|last| Self::QUIET.saturating_sub(now.saturating_duration_since(last)))
+    }
+}
+
+fn wait_time(drag: Option<Duration>, composite: Duration) -> Duration {
+    [Some(IDLE_WAIT), drag, Some(composite)]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(IDLE_WAIT)
+}
+
+fn poll_millis(wait: Duration) -> i32 {
+    let micros = wait.as_micros();
+    micros.div_ceil(1000).min(i32::MAX as u128) as i32
+}
+
+fn wait_readable(fd: RawFd, wait: Duration) -> Result<()> {
+    let mut target = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let polled = unsafe { libc::poll(&raw mut target, 1, poll_millis(wait)) };
+    if polled < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error.into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn dialog(types: &[u32], dialog: u32) -> bool {
@@ -313,10 +404,69 @@ pub(crate) fn wm_class(value: &[u8]) -> String {
     String::from_utf8_lossy(class).into_owned()
 }
 
+#[derive(Debug, Default)]
+struct WindowFacts {
+    state: Vec<u32>,
+    types: Vec<u32>,
+    size: Option<(u16, u16)>,
+    origin: Option<(i16, i16)>,
+    extents: Vec<u32>,
+    net_name: Vec<u8>,
+    name: Vec<u8>,
+    class: Vec<u8>,
+    pid: Vec<u32>,
+}
+
+fn numbers(cookie: Option<Cookie<'_, RustConnection, GetPropertyReply>>) -> Vec<u32> {
+    cookie
+        .and_then(|cookie| cookie.reply().ok())
+        .and_then(|reply| reply.value32().map(Iterator::collect))
+        .unwrap_or_default()
+}
+
+fn bytes(cookie: Option<Cookie<'_, RustConnection, GetPropertyReply>>) -> Vec<u8> {
+    cookie
+        .and_then(|cookie| cookie.reply().ok())
+        .map_or_else(Vec::new, |reply| reply.value)
+}
+
+fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused> {
+    if facts.state.contains(&atoms._NET_WM_STATE_HIDDEN)
+        || dialog(&facts.types, atoms._NET_WM_WINDOW_TYPE_DIALOG)
+    {
+        return None;
+    }
+    let (width, height) = facts.size?;
+    let (x, y) = facts.origin?;
+    let [left, right, top, bottom] = <[u32; 4]>::try_from(facts.extents)
+        .map(|values| values.map(|value| value.min(4096) as i32))
+        .unwrap_or_default();
+    let name = if facts.net_name.is_empty() {
+        facts.name
+    } else {
+        facts.net_name
+    };
+    Some(Focused {
+        rect: Rect {
+            x: f64::from(i32::from(x) - left),
+            y: f64::from(i32::from(y) - top),
+            width: f64::from(i32::from(width) + left + right),
+            height: f64::from(i32::from(height) + top + bottom),
+        },
+        app: wm_class(&facts.class),
+        title: String::from_utf8_lossy(&name).into_owned(),
+        full_screen: facts.state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
+        pid: facts.pid.first().copied().unwrap_or_default(),
+        window: u64::from(client),
+    })
+}
+
 struct Tracker {
     conn: RustConnection,
     root: Window,
     atoms: Atoms,
+    compositor: Option<Atom>,
+    composite_checked: Instant,
     active: Option<(Window, Window)>,
     last: Option<Option<Focused>>,
     drag: Drag,
@@ -325,7 +475,14 @@ struct Tracker {
 fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Result<()> {
     let (conn, screen) = RustConnection::connect(Some(display))?;
     let root = conn.setup().roots[screen].root;
-    let atoms = Atoms::new(&conn)?.reply()?;
+    let atoms = Atoms::new(&conn)?;
+    let compositor = conn
+        .intern_atom(false, format!("_NET_WM_CM_S{screen}").as_bytes())
+        .ok();
+    let atoms = atoms.reply()?;
+    let compositor = compositor
+        .and_then(|cookie| cookie.reply().ok())
+        .map(|reply| reply.atom);
     conn.change_window_attributes(
         root,
         &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
@@ -335,15 +492,28 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
         conn,
         root,
         atoms,
+        compositor,
+        composite_checked: Instant::now(),
         active: None,
         last: None,
         drag: Drag::default(),
     };
+    tracker.refresh_composite(Instant::now());
     tracker.follow_active(app)?;
+    let fd = tracker.conn.stream().as_raw_fd();
     while !stop.load(Ordering::SeqCst) {
+        let now = Instant::now();
+        if now.saturating_duration_since(tracker.composite_checked) >= COMPOSITE_REFRESH {
+            tracker.refresh_composite(now);
+        }
+        if let Some(dragging) = tracker.drag.tick(now) {
+            super::report_drag(app, dragging);
+        }
         let mut changed = false;
         let mut refocus = false;
+        let mut heard = false;
         while let Some(event) = tracker.conn.poll_for_event()? {
+            heard = true;
             match event {
                 Event::PropertyNotify(event)
                     if event.window == tracker.root
@@ -371,10 +541,14 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
         } else if changed {
             tracker.send(app);
         }
-        if let Some(dragging) = tracker.drag.tick(Instant::now()) {
-            super::report_drag(app, dragging);
+        if heard {
+            continue;
         }
-        thread::sleep(Duration::from_millis(12));
+        tracker.conn.flush()?;
+        let now = Instant::now();
+        let composite = COMPOSITE_REFRESH
+            .saturating_sub(now.saturating_duration_since(tracker.composite_checked));
+        wait_readable(fd, wait_time(tracker.drag.due_in(now), composite))?;
     }
     if tracker.drag.reset().is_some() {
         super::report_drag(app, false);
@@ -384,6 +558,15 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
 }
 
 impl Tracker {
+    fn refresh_composite(&mut self, now: Instant) {
+        self.composite_checked = now;
+        let composited = self
+            .compositor
+            .and_then(|atom| compositor_running(&self.conn, atom))
+            .unwrap_or(false);
+        lock(&COMPOSITE).store(composited, now);
+    }
+
     fn values(&self, window: Window, property: Atom, kind: AtomEnum) -> Vec<u32> {
         self.conn
             .get_property(false, window, property, kind, 0, 1024)
@@ -391,14 +574,6 @@ impl Tracker {
             .and_then(|cookie| cookie.reply().ok())
             .map(|reply| reply.value32().into_iter().flatten().collect())
             .unwrap_or_default()
-    }
-
-    fn text(&self, window: Window, property: Atom, kind: Atom) -> Vec<u8> {
-        self.conn
-            .get_property(false, window, property, kind, 0, 1024)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .map_or_else(Vec::new, |reply| reply.value)
     }
 
     fn frame_of(&self, window: Window) -> Window {
@@ -465,56 +640,40 @@ impl Tracker {
 
     fn focused(&self) -> Option<Focused> {
         let (client, _) = self.active?;
-        let state = self.values(client, self.atoms._NET_WM_STATE, AtomEnum::ATOM);
-        if state.contains(&self.atoms._NET_WM_STATE_HIDDEN) {
-            return None;
+        describe(client, self.facts(client), &self.atoms)
+    }
+
+    fn facts(&self, client: Window) -> WindowFacts {
+        let conn = &self.conn;
+        let property = |property: Atom, kind: Atom| {
+            conn.get_property(false, client, property, kind, 0, 1024)
+                .ok()
+        };
+        let atoms = &self.atoms;
+        let state = property(atoms._NET_WM_STATE, AtomEnum::ATOM.into());
+        let types = property(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM.into());
+        let size = conn.get_geometry(client).ok();
+        let origin = conn.translate_coordinates(client, self.root, 0, 0).ok();
+        let extents = property(atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL.into());
+        let net_name = property(atoms._NET_WM_NAME, atoms.UTF8_STRING);
+        let name = property(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
+        let class = property(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
+        let pid = property(atoms._NET_WM_PID, AtomEnum::CARDINAL.into());
+        WindowFacts {
+            state: numbers(state),
+            types: numbers(types),
+            size: size
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply: GetGeometryReply| (reply.width, reply.height)),
+            origin: origin
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply: TranslateCoordinatesReply| (reply.dst_x, reply.dst_y)),
+            extents: numbers(extents),
+            net_name: bytes(net_name),
+            name: bytes(name),
+            class: bytes(class),
+            pid: numbers(pid),
         }
-        let types = self.values(client, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM);
-        if dialog(&types, self.atoms._NET_WM_WINDOW_TYPE_DIALOG) {
-            return None;
-        }
-        let geometry = self.conn.get_geometry(client).ok()?.reply().ok()?;
-        let origin = self
-            .conn
-            .translate_coordinates(client, self.root, 0, 0)
-            .ok()?
-            .reply()
-            .ok()?;
-        let [left, right, top, bottom] = <[u32; 4]>::try_from(self.values(
-            client,
-            self.atoms._NET_FRAME_EXTENTS,
-            AtomEnum::CARDINAL,
-        ))
-        .map(|values| values.map(|value| value.min(4096) as i32))
-        .unwrap_or_default();
-        let physical = (
-            i32::from(origin.dst_x) - left,
-            i32::from(origin.dst_y) - top,
-            i32::from(geometry.width) + left + right,
-            i32::from(geometry.height) + top + bottom,
-        );
-        let mut name = self.text(client, self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING);
-        if name.is_empty() {
-            name = self.text(client, AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
-        }
-        let class = self.text(client, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-        Some(Focused {
-            rect: Rect {
-                x: f64::from(physical.0),
-                y: f64::from(physical.1),
-                width: f64::from(physical.2),
-                height: f64::from(physical.3),
-            },
-            app: wm_class(&class),
-            title: String::from_utf8_lossy(&name).into_owned(),
-            full_screen: state.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
-            pid: self
-                .values(client, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
-                .first()
-                .copied()
-                .unwrap_or_default(),
-            window: u64::from(client),
-        })
     }
 
     fn send<R: Runtime>(&mut self, app: &AppHandle<R>) {
@@ -642,6 +801,145 @@ mod tests {
         assert_eq!(drag.moved(start + Duration::from_secs(1)), Some(true));
         assert_eq!(drag.reset(), Some(false));
         assert_eq!(drag.reset(), None);
+    }
+
+    #[test]
+    fn publishing_reads_the_compositor_once_until_it_goes_stale() {
+        let cache = Mutex::new(Composite { known: None });
+        let queries = std::cell::Cell::new(0);
+        let query = || {
+            queries.set(queries.get() + 1);
+            true
+        };
+        let start = Instant::now();
+        for frame in 0..120 {
+            let now = start + Duration::from_millis(frame * 16);
+            assert!(cached_composite(&cache, now, query));
+        }
+        assert_eq!(queries.get(), 1);
+        assert!(cached_composite(&cache, start + Composite::STALE, query));
+        assert_eq!(queries.get(), 2);
+    }
+
+    #[test]
+    fn the_tracker_s_compositor_reading_keeps_publishing_off_the_network() {
+        let cache = Mutex::new(Composite { known: None });
+        let start = Instant::now();
+        for tick in 0..10 {
+            let now = start + COMPOSITE_REFRESH * tick;
+            lock(&cache).store(tick % 2 == 0, now);
+            assert_eq!(
+                cached_composite(&cache, now + Duration::from_millis(500), || {
+                    panic!("publish opened a connection")
+                }),
+                tick % 2 == 0
+            );
+        }
+    }
+
+    #[test]
+    fn the_event_wait_wakes_for_a_drag_s_quiet_spell_or_the_stop_check() {
+        let start = Instant::now();
+        let mut drag = Drag::default();
+        assert_eq!(drag.due_in(start), None);
+        assert_eq!(wait_time(None, COMPOSITE_REFRESH), IDLE_WAIT);
+        drag.moved(start);
+        let due = drag.due_in(start + Duration::from_millis(230));
+        assert_eq!(due, Some(Duration::from_millis(20)));
+        assert_eq!(wait_time(due, COMPOSITE_REFRESH), Duration::from_millis(20));
+        assert_eq!(
+            drag.due_in(start + Duration::from_secs(1)),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            wait_time(None, Duration::from_millis(3)),
+            Duration::from_millis(3)
+        );
+    }
+
+    #[test]
+    fn a_wait_shorter_than_a_millisecond_still_sleeps_instead_of_spinning() {
+        assert_eq!(poll_millis(Duration::ZERO), 0);
+        assert_eq!(poll_millis(Duration::from_micros(300)), 1);
+        assert_eq!(poll_millis(Duration::from_millis(50)), 50);
+        assert_eq!(poll_millis(Duration::from_secs(u64::MAX)), i32::MAX);
+    }
+
+    fn atoms() -> Atoms {
+        Atoms {
+            _NET_ACTIVE_WINDOW: 1,
+            _NET_FRAME_EXTENTS: 2,
+            _NET_WM_NAME: 3,
+            _NET_WM_PID: 4,
+            _NET_WM_STATE: 5,
+            _NET_WM_STATE_FULLSCREEN: 6,
+            _NET_WM_STATE_HIDDEN: 7,
+            _NET_WM_WINDOW_TYPE: 8,
+            _NET_WM_WINDOW_TYPE_DIALOG: 9,
+            UTF8_STRING: 10,
+        }
+    }
+
+    fn facts() -> WindowFacts {
+        WindowFacts {
+            state: vec![6],
+            types: vec![],
+            size: Some((800, 600)),
+            origin: Some((100, 50)),
+            extents: vec![2, 3, 30, 4],
+            net_name: b"Notes \xe2\x80\x94 Editor".to_vec(),
+            name: b"legacy".to_vec(),
+            class: b"editor\0Editor\0".to_vec(),
+            pid: vec![4242],
+        }
+    }
+
+    #[test]
+    fn one_round_of_replies_describes_the_focused_window_with_its_frame() {
+        assert_eq!(
+            describe(77, facts(), &atoms()),
+            Some(Focused {
+                rect: rect(98.0, 20.0, 805.0, 634.0),
+                app: "Editor".into(),
+                title: "Notes \u{2014} Editor".into(),
+                full_screen: true,
+                pid: 4242,
+                window: 77,
+            })
+        );
+        let legacy = WindowFacts {
+            net_name: Vec::new(),
+            extents: vec![1, 2],
+            ..facts()
+        };
+        let described = describe(77, legacy, &atoms()).unwrap();
+        assert_eq!(described.title, "legacy");
+        assert_eq!(described.rect, rect(100.0, 50.0, 800.0, 600.0));
+    }
+
+    #[test]
+    fn hidden_dialog_or_vanished_windows_are_not_described() {
+        let atoms = atoms();
+        let hidden = WindowFacts {
+            state: vec![7],
+            ..facts()
+        };
+        assert_eq!(describe(1, hidden, &atoms), None);
+        let dialog = WindowFacts {
+            types: vec![9],
+            ..facts()
+        };
+        assert_eq!(describe(1, dialog, &atoms), None);
+        let gone = WindowFacts {
+            size: None,
+            ..facts()
+        };
+        assert_eq!(describe(1, gone, &atoms), None);
+        let unplaced = WindowFacts {
+            origin: None,
+            ..facts()
+        };
+        assert_eq!(describe(1, unplaced, &atoms), None);
     }
 
     #[test]
