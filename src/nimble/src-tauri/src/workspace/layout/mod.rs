@@ -23,7 +23,7 @@ mod x11;
 #[cfg(target_os = "macos")]
 pub(super) use macos::{Desktop, focused_app, last_app, window_manager_conflict};
 #[cfg(target_os = "windows")]
-pub(super) use windows::Desktop;
+pub(super) use windows::{Desktop, display_dpi};
 #[cfg(target_os = "linux")]
 pub(super) use x11::Desktop;
 

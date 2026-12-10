@@ -96,7 +96,191 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     ("terminal commands", terminal_commands),
+    #[cfg(target_os = "windows")]
+    ("Workspace layouts on Windows", workspace_layouts),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace switching leaves your minimised windows alone",
+        workspace_switching,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "restoring a hidden window shows its Workspace",
+        workspace_restored_window,
+    ),
+    #[cfg(target_os = "windows")]
+    ("a killed Nimble gets every window back", workspace_recovery),
 ];
+
+#[cfg(target_os = "windows")]
+fn require(system: &System, number: usize) -> Result<Frame, String> {
+    system
+        .frame(&title(number))?
+        .ok_or_else(|| format!("{} is gone.", title(number)))
+}
+
+#[cfg(target_os = "windows")]
+fn shown(system: &System, number: usize) -> Result<bool, String> {
+    Ok(system.shown(&title(number))? && !system.minimised(&title(number))?)
+}
+
+/// Two windows side by side, level, and not overlapping.
+#[cfg(target_os = "windows")]
+fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
+    let (first, second) = (require(system, 1)?, require(system, 2)?);
+    let (left, right) = if first.x <= second.x {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let level =
+        left.y.abs_diff(right.y) <= TOLERANCE && left.height.abs_diff(right.height) <= TOLERANCE;
+    Ok((level && left.x + left.width <= right.x).then_some([first, second]))
+}
+
+#[cfg(target_os = "windows")]
+fn workspace_layouts() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows share the display in Tiles", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    let tiles = side_by_side(&system)?.ok_or("The tiles moved.")?;
+    nimble.cli(&["cycle-layout"])?;
+    wait_until(
+        "Accordion stacks the windows with the others' edges showing",
+        || {
+            let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+            let overlap =
+                (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);
+            Ok(overlap > 0 && first.width.abs_diff(tiles[0].width) > TOLERANCE)
+        },
+    )?;
+    nimble.cli(&["cycle-layout"])?;
+    wait_until("Zones put the windows in the first two thirds", || {
+        Ok(side_by_side(&system)?.is_some_and(|zones| {
+            zones
+                .iter()
+                .zip(&tiles)
+                .all(|(zone, tile)| zone.width * 4 < tile.width * 3)
+        }))
+    })?;
+    nimble.cli(&["cycle-layout"])?;
+    wait_until("Tiles come back", || {
+        Ok(side_by_side(&system)?.is_some_and(|now| {
+            now.iter()
+                .zip(&tiles)
+                .all(|(now, before)| now.near(*before, TOLERANCE))
+        }))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn workspace_switching() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 3)?;
+    wait_until("three windows are tiled", || {
+        Ok((1..=3).all(|number| shown(&system, number).unwrap_or(false)))
+    })?;
+    windows.tell("minimise 3")?;
+    wait_until("you minimised window 3", || system.minimised(&title(3)))?;
+    // Another app goes to Workspace 2, where it is in front and holds the
+    // foreground lock when Nimble switches back to Workspace 1.
+    nimble.open_other_app(&system)?;
+    system.focus(OTHER_WINDOW)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("the other app leaves Workspace 1", || {
+        Ok(system.minimised(OTHER_WINDOW)? && side_by_side(&system)?.is_some())
+    })?;
+    let tiled = side_by_side(&system)?.ok_or("Windows 1 and 2 are not tiled.")?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 1's windows are minimised", || {
+        Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    system.focus(OTHER_WINDOW)?;
+    wait_until("the other app is in front on Workspace 2", || {
+        Ok(system.focused()? == OTHER_WINDOW)
+    })?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("switching back restores both tiles", || {
+        Ok(shown(&system, 1)?
+            && shown(&system, 2)?
+            && require(&system, 1)?.near(tiled[0], TOLERANCE)
+            && require(&system, 2)?.near(tiled[1], TOLERANCE))
+    })?;
+    if !system.minimised(&title(3))? {
+        return Err("Switching Workspaces restored the window you minimised.".into());
+    }
+    system.focus(&title(2))?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("the sent window is minimised with Workspace 2", || {
+        Ok(shown(&system, 1)? && system.minimised(&title(2))?)
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 2 shows the sent window", || {
+        Ok(shown(&system, 2)? && system.minimised(&title(1))?)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn workspace_restored_window() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows are tiled", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 1's windows are minimised", || {
+        Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    windows.tell("restore 1")?;
+    wait_until("restoring window 1 shows all of Workspace 1", || {
+        Ok(shown(&system, 1)? && shown(&system, 2)?)
+    })?;
+    let status = nimble.cli(&["status"])?;
+    let current = status["workspaces"]
+        .as_array()
+        .and_then(|all| all.iter().find(|workspace| workspace["active"] == true))
+        .map(|workspace| workspace["name"].clone());
+    if current != Some(json!("1")) {
+        return Err(format!("Workspace 1 is not shown: {status}"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn workspace_recovery() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows are tiled", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    // Kill Nimble while it may still be minimising windows.
+    let home = nimble.force_quit()?;
+    let relaunched = Nimble::start_in(home)?;
+    relaunched.cli(&["enable"])?;
+    wait_until("relaunching Nimble brings both windows back", || {
+        Ok(shown(&system, 1)? && shown(&system, 2)?)
+    })?;
+    relaunched.cli(&["workspace-switch", "2"])?;
+    wait_until("windows hide again", || {
+        Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    let recovered = relaunched.cli(&["bring-all-back"])?;
+    if recovered["ownership"] != "disabled" {
+        return Err(format!(
+            "bring-all-back did not stop managing windows: {recovered}"
+        ));
+    }
+    wait_until("Bring all windows back shows both windows", || {
+        Ok(shown(&system, 1)? && shown(&system, 2)?)
+    })
+}
 
 #[cfg(target_os = "windows")]
 use crate::session::{OPENED_FOLDER, opened_folder};

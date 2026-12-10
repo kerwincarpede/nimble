@@ -552,7 +552,7 @@ function systemSummary(platform: Platform, wayland: boolean): string {
     return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight all work on macOS.";
   }
   if (platform === "windows") {
-    return "Benches, Leader Cuts and the focus highlight work on Windows. Workspaces and the Workspace bar run on macOS.";
+    return "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.";
   }
   if (wayland) {
     return "Bench launching and shortcut Leader Cuts work on Wayland. Window placement, Tap, Hold and Hyper leaders, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.";

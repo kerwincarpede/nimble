@@ -799,7 +799,7 @@ describe("Settings › About", () => {
       platform: "windows",
       wayland: false,
       pill: "Windows",
-      statement: "Benches, Leader Cuts and the focus highlight work on Windows. Workspaces and the Workspace bar run on macOS.",
+      statement: "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.",
     },
     {
       platform: "linux",

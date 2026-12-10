@@ -75,7 +75,7 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. The Zones editor works on Windows and Linux too.
+On macOS and Windows, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. The Zones editor works on Windows and Linux too.
 
 <p align="center">
 <picture>
@@ -112,7 +112,8 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 | Hyper key | ✓ | ✓ | ✓ | — |
 | Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
 | Focus highlight | ✓ | ✓ | ✓ | — |
-| Live Workspaces, tiling, bar and events | ✓ | — | — | — |
+| Live Workspaces, tiling and events | ✓ | ✓ | — | — |
+| Workspace bar | ✓ | — | — | — |
 | Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
 | Edit zones directly on a display | ✓ | ✓ | ✓ | — |
 

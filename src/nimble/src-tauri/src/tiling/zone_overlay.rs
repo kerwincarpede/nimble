@@ -124,7 +124,9 @@ pub(crate) async fn zone_overlay_open(
         let available_area = crate::bar::available_area(&input.display, work_area);
         #[cfg(target_os = "macos")]
         let windows = Some(super::macos::zone_reference_windows(work_area));
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        let windows = Some(super::win32_desktop::zone_reference_windows(work_area));
+        #[cfg(not(any(target_os = "macos", windows)))]
         let windows = None;
         create(
             &app,

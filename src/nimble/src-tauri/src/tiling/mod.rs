@@ -15,6 +15,12 @@ pub mod zones;
 pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
+#[cfg(any(windows, test))]
+pub(crate) mod win32;
+#[cfg(windows)]
+mod win32_desktop;
+#[cfg(windows)]
+pub(crate) mod win32_watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,6 +46,9 @@ pub struct Screen {
     pub built_in: bool,
     #[serde(default)]
     pub app_kit_screen_index: Option<usize>,
+    /// The display's DPI on Windows, where gaps follow each display's scale.
+    #[serde(default)]
+    pub dpi: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1467,6 +1476,11 @@ pub trait Desktop: Send {
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
         None
     }
+    /// Why some windows are left floating, such as administrator windows
+    /// that Windows does not let Nimble move.
+    fn unmanaged_note(&self) -> Option<String> {
+        None
+    }
 
     fn set_overlay(&mut self, _: &str) {}
     fn stale(&self) -> BTreeSet<WindowId> {
@@ -1523,10 +1537,10 @@ pub trait Desktop: Send {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 struct Unsupported;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 impl Desktop for Unsupported {
     fn support(&self) -> Support {
         Support::NONE
@@ -1542,7 +1556,11 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     {
         Box::new(macos::AxDesktop::new(_app.clone()))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Box::new(win32_desktop::Win32Desktop::new())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Box::new(Unsupported)
     }
@@ -1551,7 +1569,9 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
 pub fn system_support() -> Support {
     #[cfg(target_os = "macos")]
     let support = Support::ALL;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let support = win32_desktop::Win32Desktop::new().support();
+    #[cfg(not(any(target_os = "macos", windows)))]
     let support = Unsupported.support();
     support.managed()
 }
@@ -2884,6 +2904,7 @@ mod tests {
             primary,
             built_in: false,
             app_kit_screen_index: None,
+            dpi: None,
         }
     }
 

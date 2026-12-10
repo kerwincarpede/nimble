@@ -1422,6 +1422,14 @@ pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::ma
                 }
                 value
             };
+            #[cfg(windows)]
+            let value = {
+                let mut value = value;
+                if let Some(dpi) = layout::display_dpi(display.work_area) {
+                    value["dpi"] = serde_json::json!(dpi);
+                }
+                value
+            };
             value
         })
         .collect();
@@ -1438,9 +1446,27 @@ pub(crate) fn window_manager_conflict() -> Option<String> {
     layout::window_manager_conflict()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub(crate) fn window_manager_conflict() -> Option<String> {
+    apps::windows::window_manager_conflict()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn window_manager_conflict() -> Option<String> {
     None
+}
+
+/// The app that owns a Windows process, from its packaged app ID or
+/// executable path.
+#[cfg(windows)]
+pub(crate) fn app_of_pid(pid: u32) -> Option<AppId> {
+    apps::windows::app_of_pid(pid, &mut vec![0; 32_768])
+}
+
+/// The key that recovery stores for an app, the same one Bench uses.
+#[cfg(windows)]
+pub(crate) fn app_key(app: &AppId) -> String {
+    apps::identity_key(app)
 }
 
 #[cfg(test)]

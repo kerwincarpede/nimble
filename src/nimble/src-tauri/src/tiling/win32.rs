@@ -1,0 +1,643 @@
+//! Rules for Windows windows that do not need the Win32 API, so they are
+//! tested on every system.
+
+use super::tree::Rect;
+
+/// What Windows reports about a top-level window when Nimble decides whether
+/// to manage it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    pub visible: bool,
+    /// The `DWMWA_CLOAKED` value. Windows on another virtual desktop are
+    /// cloaked by the shell; every other cloak means the app hid itself.
+    pub cloaked: u32,
+    pub on_current_desktop: bool,
+    pub owned: bool,
+    pub tool_window: bool,
+    pub no_activate: bool,
+    pub app_window: bool,
+    pub child: bool,
+    pub titled: bool,
+    pub class: String,
+    pub own_process: bool,
+    /// The window's process runs as administrator while Nimble does not.
+    pub elevated: bool,
+}
+
+const SHELL_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Windows.UI.Core.CoreWindow",
+    "NotifyIconOverflowWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "XamlExplorerHostIslandWindow",
+];
+
+impl Candidate {
+    /// A normal window: visible, on this virtual desktop, not a tool, popup
+    /// or owned dialog, and not part of the shell or Nimble itself.
+    pub(crate) fn normal(&self) -> bool {
+        self.visible && self.cloaked == 0 && self.on_current_desktop && self.normal_shape()
+    }
+
+    /// A window recovery can still find: a normal window that may be
+    /// minimised or on another virtual desktop, where the shell cloaks it. A
+    /// window Nimble hid also stays findable after its app hides it, as apps
+    /// that minimise to the tray do.
+    pub(crate) fn recoverable(&self, hidden_by_nimble: bool) -> bool {
+        let elsewhere = !self.on_current_desktop && self.cloaked & !SHELL_CLOAK == 0;
+        (self.visible || hidden_by_nimble)
+            && (self.cloaked == 0 || elsewhere)
+            && self.normal_shape()
+    }
+
+    fn normal_shape(&self) -> bool {
+        !self.own_process
+            && !self.elevated
+            && !self.child
+            && !self.tool_window
+            && (self.app_window || (!self.owned && !self.no_activate && self.titled))
+            && !SHELL_CLASSES.contains(&self.class.as_str())
+    }
+}
+
+/// What a window scan does with one window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Listing {
+    /// Listed for tiling and Workspaces.
+    Listed,
+    /// A normal window of an administrator app: left floating and named in
+    /// the note.
+    Elevated,
+    Skipped,
+}
+
+/// Lists normal windows that are not minimised, and windows Nimble hid while
+/// they stay minimised, hidden or on another virtual desktop. Windows you
+/// minimised yourself are skipped.
+pub(crate) fn listing(window: &Candidate, iconic: bool, hidden_by_nimble: bool) -> Listing {
+    if window.elevated {
+        let shape = Candidate {
+            elevated: false,
+            ..window.clone()
+        };
+        return if shape.normal() && !iconic {
+            Listing::Elevated
+        } else {
+            Listing::Skipped
+        };
+    }
+    if (window.normal() && !iconic) || (hidden_by_nimble && window.recoverable(true)) {
+        Listing::Listed
+    } else {
+        Listing::Skipped
+    }
+}
+
+/// Whether a window Nimble hid is still out of sight: minimised, or hidden by
+/// its app.
+pub(crate) fn still_hidden(iconic: bool, visible: bool) -> bool {
+    iconic || !visible
+}
+
+/// The windows one scan lists, and the administrator apps it left floating.
+pub(crate) struct Scan<T> {
+    pub listed: Vec<T>,
+    elevated: std::collections::BTreeSet<String>,
+}
+
+impl<T> Default for Scan<T> {
+    fn default() -> Self {
+        Self {
+            listed: Vec::new(),
+            elevated: std::collections::BTreeSet::new(),
+        }
+    }
+}
+
+impl<T> Scan<T> {
+    pub(crate) fn add(
+        &mut self,
+        app: &str,
+        item: T,
+        window: &Candidate,
+        iconic: bool,
+        hidden_by_nimble: bool,
+    ) {
+        match listing(window, iconic, hidden_by_nimble) {
+            Listing::Listed => self.listed.push(item),
+            Listing::Elevated => {
+                self.elevated.insert(app.to_owned());
+            }
+            Listing::Skipped => {}
+        }
+    }
+
+    pub(crate) fn note(&self) -> Option<String> {
+        elevated_note(self.elevated.iter().map(String::as_str))
+    }
+}
+
+/// `DWM_CLOAKED_SHELL`: the shell cloaks windows on other virtual desktops.
+const SHELL_CLOAK: u32 = 0x2;
+
+/// Why some windows stay floating: Windows does not let an app without
+/// administrator rights move or minimise an administrator's windows.
+pub(crate) fn elevated_note<'a>(apps: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let apps: Vec<&str> = apps.into_iter().collect();
+    (!apps.is_empty()).then(|| {
+        format!(
+            "{} runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them.",
+            apps.join(", ")
+        )
+    })
+}
+
+/// The outer rectangle that makes a window's visible frame land on `target`.
+/// Windows 10 and 11 draw invisible resize borders outside the visible frame,
+/// and `SetWindowPos` places the outer rectangle.
+pub(crate) fn outer_for(target: Rect, outer: Rect, visible: Rect) -> Rect {
+    let left = visible.x - outer.x;
+    let top = visible.y - outer.y;
+    let right = (outer.x + outer.width) - (visible.x + visible.width);
+    let bottom = (outer.y + outer.height) - (visible.y + visible.height);
+    Rect {
+        x: target.x - left,
+        y: target.y - top,
+        width: (target.width + left + right).max(1),
+        height: (target.height + top + bottom).max(1),
+    }
+}
+
+/// Tiling window managers that already move every window on Windows.
+const MANAGERS: &[(&str, &str)] = &[
+    ("komorebi.exe", "komorebi"),
+    ("glazewm.exe", "GlazeWM"),
+    ("glazewm-watcher.exe", "GlazeWM"),
+];
+
+/// The name of a tiling window manager among the running process names.
+pub(crate) fn conflict<'a>(processes: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    processes.into_iter().find_map(|process| {
+        let file = process.rsplit(['\\', '/']).next().unwrap_or(process);
+        MANAGERS
+            .iter()
+            .find(|(executable, _)| file.eq_ignore_ascii_case(executable))
+            .map(|(_, name)| (*name).to_owned())
+    })
+}
+
+/// How far a window's outer rectangle reaches past its visible frame on each
+/// side: the invisible resize borders of Windows 10 and 11.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Insets {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Insets {
+    pub(crate) fn between(outer: Rect, visible: Rect) -> Self {
+        Self {
+            left: visible.x - outer.x,
+            top: visible.y - outer.y,
+            right: (outer.x + outer.width) - (visible.x + visible.width),
+            bottom: (outer.y + outer.height) - (visible.y + visible.height),
+        }
+    }
+
+    fn visible(self, outer: Rect) -> Rect {
+        Rect {
+            x: outer.x + self.left,
+            y: outer.y + self.top,
+            width: outer.width - self.left - self.right,
+            height: outer.height - self.top - self.bottom,
+        }
+    }
+}
+
+/// The visible frame a minimised window comes back to. Windows keeps the
+/// restored outer rectangle in workspace coordinates, which start at the
+/// work area rather than the monitor, so a taskbar on the top or left moves
+/// them; the invisible borders are the ones the window had when last shown.
+pub(crate) fn restored_frame(normal: Rect, workspace_offset: (i32, i32), insets: Insets) -> Rect {
+    insets.visible(Rect {
+        x: normal.x + workspace_offset.0,
+        y: normal.y + workspace_offset.1,
+        ..normal
+    })
+}
+
+/// Whether a window covers at least 32 by 32 pixels of an area.
+pub(crate) fn overlaps(frame: Rect, area: Rect) -> bool {
+    let width = (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x);
+    let height = (frame.y + frame.height).min(area.y + area.height) - frame.y.max(area.y);
+    width >= 32 && height >= 32
+}
+
+/// A short app name from an executable path or packaged app ID.
+pub(crate) fn app_name(app: &crate::runtime::action::AppId) -> String {
+    use crate::runtime::action::AppId;
+    match app {
+        AppId::Exe { path } => {
+            let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+            let lower = file.to_ascii_lowercase();
+            lower
+                .strip_suffix(".exe")
+                .map_or(file, |stem| &file[..stem.len()])
+                .to_owned()
+        }
+        AppId::Aumid { id } => id
+            .split_once('!')
+            .map_or(id.as_str(), |(family, _)| family)
+            .split('_')
+            .next()
+            .unwrap_or(id)
+            .to_owned(),
+        AppId::BundleId { id } | AppId::DesktopId { id } => id.clone(),
+    }
+}
+
+/// A Windows `FILETIME` as the `(seconds, nanoseconds)` pair recovery stores
+/// for a process start.
+pub(crate) fn start_time(filetime: u64) -> (u64, u64) {
+    (filetime / 10_000_000, (filetime % 10_000_000) * 100)
+}
+
+const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+const EVENT_SYSTEM_MOVESIZEEND: u32 = 0x000B;
+const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
+const EVENT_SYSTEM_MINIMIZEEND: u32 = 0x0017;
+const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+const EVENT_OBJECT_SHOW: u32 = 0x8002;
+const EVENT_OBJECT_HIDE: u32 = 0x8003;
+const EVENT_OBJECT_CLOAKED: u32 = 0x8017;
+const EVENT_OBJECT_UNCLOAKED: u32 = 0x8018;
+
+/// Whether a WinEvent about a window should wake the manager: a top-level
+/// window opening, closing, hiding, minimising, finishing a move or resize,
+/// or coming to the front. Events about a window's parts are ignored.
+pub(crate) fn wakes(event: u32, whole_window: bool, itself: bool) -> bool {
+    let window_event = matches!(
+        event,
+        EVENT_SYSTEM_FOREGROUND
+            | EVENT_SYSTEM_MOVESIZEEND
+            | EVENT_SYSTEM_MINIMIZESTART
+            | EVENT_SYSTEM_MINIMIZEEND
+    );
+    let object_event = matches!(
+        event,
+        EVENT_OBJECT_DESTROY
+            | EVENT_OBJECT_SHOW
+            | EVENT_OBJECT_HIDE
+            | EVENT_OBJECT_CLOAKED
+            | EVENT_OBJECT_UNCLOAKED
+    );
+    window_event || (object_event && whole_window && itself)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::action::AppId;
+
+    fn window() -> Candidate {
+        Candidate {
+            visible: true,
+            on_current_desktop: true,
+            titled: true,
+            class: "Notepad".into(),
+            ..Candidate::default()
+        }
+    }
+
+    #[test]
+    fn normal_windows_are_visible_titled_unowned_windows_on_this_desktop() {
+        assert!(window().normal());
+        for skipped in [
+            Candidate {
+                visible: false,
+                ..window()
+            },
+            Candidate {
+                tool_window: true,
+                ..window()
+            },
+            Candidate {
+                owned: true,
+                ..window()
+            },
+            Candidate {
+                titled: false,
+                ..window()
+            },
+            Candidate {
+                no_activate: true,
+                ..window()
+            },
+            Candidate {
+                child: true,
+                ..window()
+            },
+            Candidate {
+                own_process: true,
+                ..window()
+            },
+            Candidate {
+                cloaked: 2,
+                ..window()
+            },
+            Candidate {
+                on_current_desktop: false,
+                ..window()
+            },
+            Candidate {
+                class: "Shell_TrayWnd".into(),
+                ..window()
+            },
+        ] {
+            assert!(!skipped.normal(), "{skipped:?}");
+        }
+    }
+
+    #[test]
+    fn an_owned_window_that_asks_for_a_taskbar_button_is_normal() {
+        let owned = Candidate {
+            owned: true,
+            app_window: true,
+            ..window()
+        };
+        assert!(owned.normal());
+        assert!(
+            !Candidate {
+                tool_window: true,
+                ..owned
+            }
+            .normal()
+        );
+    }
+
+    #[test]
+    fn a_window_on_another_virtual_desktop_is_left_alone_but_can_be_recovered() {
+        let elsewhere = Candidate {
+            on_current_desktop: false,
+            cloaked: SHELL_CLOAK,
+            ..window()
+        };
+        assert!(!elsewhere.normal());
+        assert!(elsewhere.recoverable(false));
+        assert!(window().recoverable(false));
+        assert!(
+            !Candidate {
+                cloaked: 1,
+                ..elsewhere.clone()
+            }
+            .recoverable(false),
+            "an app's own cloak is not another desktop"
+        );
+        assert!(
+            !Candidate {
+                on_current_desktop: true,
+                ..elsewhere.clone()
+            }
+            .recoverable(false)
+        );
+        assert!(
+            !Candidate {
+                visible: false,
+                ..window()
+            }
+            .recoverable(false)
+        );
+        assert!(
+            !Candidate {
+                tool_window: true,
+                ..elsewhere
+            }
+            .recoverable(false)
+        );
+    }
+
+    #[test]
+    fn administrator_windows_are_neither_tiled_nor_hidden() {
+        let elevated = Candidate {
+            elevated: true,
+            ..window()
+        };
+        assert!(!elevated.normal());
+        assert!(!elevated.recoverable(false));
+        assert_eq!(elevated_note([]), None);
+        assert_eq!(
+            elevated_note(["Taskmgr"]).as_deref(),
+            Some(
+                "Taskmgr runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them."
+            )
+        );
+    }
+
+    #[test]
+    fn an_administrator_window_reaches_the_note_but_not_the_layout() {
+        let elevated = Candidate {
+            elevated: true,
+            ..window()
+        };
+        assert_eq!(listing(&elevated, false, false), Listing::Elevated);
+        assert_eq!(listing(&elevated, true, false), Listing::Skipped);
+        assert_eq!(
+            listing(
+                &Candidate {
+                    tool_window: true,
+                    ..elevated
+                },
+                false,
+                false
+            ),
+            Listing::Skipped
+        );
+        let mut scan = Scan::default();
+        scan.add(
+            "Taskmgr",
+            "Taskmgr",
+            &Candidate {
+                elevated: true,
+                ..window()
+            },
+            false,
+            false,
+        );
+        scan.add("Notepad", "Notepad", &window(), false, false);
+        assert_eq!(scan.listed, ["Notepad"]);
+        assert_eq!(
+            scan.note().as_deref(),
+            Some(
+                "Taskmgr runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them."
+            )
+        );
+    }
+
+    #[test]
+    fn a_window_nimble_hid_stays_listed_when_its_app_hides_it() {
+        let tray = Candidate {
+            visible: false,
+            ..window()
+        };
+        assert!(tray.recoverable(true));
+        assert!(!tray.recoverable(false));
+        assert_eq!(listing(&tray, true, true), Listing::Listed);
+        assert_eq!(listing(&tray, false, true), Listing::Listed);
+        assert_eq!(listing(&tray, false, false), Listing::Skipped);
+        assert!(still_hidden(true, true));
+        assert!(still_hidden(false, false));
+        assert!(!still_hidden(false, true));
+        assert_eq!(listing(&window(), true, false), Listing::Skipped);
+        assert_eq!(listing(&window(), true, true), Listing::Listed);
+        assert_eq!(listing(&window(), false, false), Listing::Listed);
+    }
+
+    #[test]
+    fn a_minimised_window_reports_the_frame_it_will_come_back_to() {
+        let outer = Rect {
+            x: 93,
+            y: 100,
+            width: 814,
+            height: 607,
+        };
+        let visible = Rect {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        };
+        let insets = Insets::between(outer, visible);
+        assert_eq!(
+            insets,
+            Insets {
+                left: 7,
+                top: 0,
+                right: 7,
+                bottom: 7
+            }
+        );
+        // The same window minimised: Windows reports its restored outer
+        // rectangle in workspace coordinates, here under a 48-pixel taskbar
+        // at the top of the display.
+        let normal = Rect { y: 52, ..outer };
+        assert_eq!(restored_frame(normal, (0, 48), insets), visible);
+        assert_eq!(restored_frame(outer, (0, 0), Insets::default()), outer);
+        // Moving to a frame and reading it back agree.
+        let target = Rect {
+            x: 8,
+            y: 8,
+            width: 400,
+            height: 300,
+        };
+        let placed = outer_for(target, outer, visible);
+        assert_eq!(insets.visible(placed), target);
+    }
+
+    #[test]
+    fn invisible_borders_are_added_around_the_target_frame() {
+        let outer = Rect {
+            x: 93,
+            y: 100,
+            width: 814,
+            height: 607,
+        };
+        let visible = Rect {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        };
+        let target = Rect {
+            x: 10,
+            y: 10,
+            width: 400,
+            height: 300,
+        };
+        assert_eq!(
+            outer_for(target, outer, visible),
+            Rect {
+                x: 3,
+                y: 10,
+                width: 414,
+                height: 307,
+            }
+        );
+        assert_eq!(outer_for(target, visible, visible), target);
+    }
+
+    #[test]
+    fn komorebi_and_glazewm_are_reported_as_conflicts() {
+        assert_eq!(conflict(["explorer.exe", "notepad.exe"]), None);
+        assert_eq!(
+            conflict(["explorer.exe", "KOMOREBI.EXE"]),
+            Some("komorebi".into())
+        );
+        assert_eq!(
+            conflict([r"C:\Program Files\glzr.io\GlazeWM\glazewm.exe"]),
+            Some("GlazeWM".into())
+        );
+        assert_eq!(conflict(["komorebic.exe", "komorebi-bar.exe"]), None);
+    }
+
+    #[test]
+    fn app_names_come_from_the_executable_or_package() {
+        assert_eq!(
+            app_name(&AppId::Exe {
+                path: r"C:\Windows\System32\Notepad.EXE".into()
+            }),
+            "Notepad"
+        );
+        assert_eq!(
+            app_name(&AppId::Aumid {
+                id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()
+            }),
+            "Microsoft.WindowsCalculator"
+        );
+    }
+
+    #[test]
+    fn only_whole_window_events_wake_the_manager() {
+        assert!(wakes(EVENT_SYSTEM_FOREGROUND, false, false));
+        assert!(wakes(EVENT_SYSTEM_MOVESIZEEND, true, true));
+        assert!(wakes(EVENT_SYSTEM_MINIMIZESTART, true, true));
+        assert!(wakes(EVENT_OBJECT_SHOW, true, true));
+        assert!(wakes(EVENT_OBJECT_DESTROY, true, true));
+        assert!(wakes(EVENT_OBJECT_UNCLOAKED, true, true));
+        assert!(!wakes(EVENT_OBJECT_SHOW, false, true));
+        assert!(!wakes(EVENT_OBJECT_HIDE, true, false));
+        assert!(!wakes(0x800B, true, true));
+    }
+
+    #[test]
+    fn reference_windows_must_cover_part_of_the_display() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        let frame = |x, y| Rect {
+            x,
+            y,
+            width: 400,
+            height: 300,
+        };
+        assert!(overlaps(frame(100, 100), area));
+        assert!(overlaps(frame(1520 + 368, 100), area));
+        assert!(!overlaps(frame(1920 - 31, 100), area));
+        assert!(!overlaps(frame(2000, 100), area));
+    }
+
+    #[test]
+    fn process_start_times_keep_their_precision() {
+        assert_eq!(
+            start_time(133_000_000_001_234_567),
+            (13_300_000_000, 123_456_700)
+        );
+    }
+}
