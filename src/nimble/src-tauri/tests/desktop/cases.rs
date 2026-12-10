@@ -311,6 +311,10 @@ fn focus_highlight() -> Result<(), String> {
     for (focused, other) in [(1, 2), (2, 1)] {
         system.focus(&title(focused))?;
         wait_until(&format!("only {} is highlighted", title(focused)), || {
+            // A test window that opened last can take focus back late.
+            if system.focused()? != title(focused) {
+                system.focus(&title(focused))?;
+            }
             Ok(highlighted(&system, frame(&system, focused)?)?
                 && !highlighted(&system, frame(&system, other)?)?)
         })?;
@@ -1123,7 +1127,11 @@ fn leader_app_desktop() -> Result<(), String> {
                 || {
                     let on_target = system.is_on_current_desktop(&target)?;
                     let on_original = system.is_on_current_desktop(OTHER_WINDOW)?;
-                    if on_target && !on_original && system.focused()? == target {
+                    if on_target
+                        && !on_original
+                        && !system.cloaked(&target)?
+                        && system.focused()? == target
+                    {
                         return Ok(true);
                     }
                     Err(format!(
@@ -1134,6 +1142,9 @@ fn leader_app_desktop() -> Result<(), String> {
                     ))
                 },
             )?;
+            // Nimble keeps asking for focus until the switch settles, so the next
+            // jump waits for that before it leaves this desktop.
+            expect_lasting_focus(&system, &target)?;
             expect_no_launch(&system)?;
         }
         Ok(())

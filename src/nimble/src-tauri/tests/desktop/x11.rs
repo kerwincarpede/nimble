@@ -180,6 +180,11 @@ impl System {
             && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT))
     }
 
+    // X11 does not cloak windows on other desktops.
+    pub fn cloaked(&self, title: &str) -> Result<bool, String> {
+        self.require(title).map(|_| false)
+    }
+
     pub fn shown(&self, title: &str) -> Result<bool, String> {
         let Some(window) = self.find(title) else {
             return Ok(false);

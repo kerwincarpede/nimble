@@ -125,7 +125,7 @@ impl System {
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
     }
 
-    pub fn window_state(&self, title: &str) -> Result<String, String> {
+    fn cloak(&self, title: &str) -> Result<u32, String> {
         let mut cloaked = 0u32;
         unsafe {
             DwmGetWindowAttribute(
@@ -136,8 +136,18 @@ impl System {
             )
         }
         .map_err(text)?;
+        Ok(cloaked)
+    }
+
+    // Windows cloaks a window while it switches virtual desktops.
+    pub fn cloaked(&self, title: &str) -> Result<bool, String> {
+        Ok(self.cloak(title)? != 0)
+    }
+
+    pub fn window_state(&self, title: &str) -> Result<String, String> {
         Ok(format!(
-            "{title} cloaked: {cloaked}, minimised: {}, maximised: {}.",
+            "{title} cloaked: {}, minimised: {}, maximised: {}.",
+            self.cloak(title)?,
             self.minimised(title)?,
             self.maximised(title)?
         ))
