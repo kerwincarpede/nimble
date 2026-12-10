@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import MapActions from "./MapActions";
@@ -27,22 +27,50 @@ it("offers actions for the selected display, Workspace or bar instead of repeati
   expect(nav.queryByRole("button", { name: "Workspace bar" })).toBeNull();
 });
 
-it("fits its cards without scrolling and remembers when it is hidden", async () => {
+it("remembers the action panel height and supports pointer, keyboard and reset", async () => {
   const user = userEvent.setup();
   const props = { macos: true, barOn: true, onSelect: vi.fn(), selection: { kind: "desktop" } as const };
-  const { unmount } = render(<MapActions {...props} />);
-  const toggle = screen.getByRole("button", { name: "Next actions" });
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByRole("button", { name: "Focus highlight" })).toBeVisible();
-  expect(screen.queryByRole("separator")).toBeNull();
-  await user.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByRole("button", { name: "Focus highlight" })).toBeNull();
+  const { unmount } = render(<div><MapActions {...props} /></div>);
+  const split = screen.getByRole("separator", { name: "Resize action panel" });
+  expect(split).toHaveAttribute("aria-valuenow", "29");
+  Object.defineProperty(split.parentElement, "clientHeight", { value: 1000 });
+  split.setPointerCapture = () => {};
+  fireEvent.pointerDown(split, { button: 0, pointerId: 3, clientY: 700 });
+  fireEvent.pointerMove(split, { pointerId: 3, clientY: 600 });
+  expect(split).toHaveAttribute("aria-valuenow", "39");
+  fireEvent.lostPointerCapture(split);
+  split.focus();
+  await user.keyboard("{Home}");
+  await user.keyboard("{ArrowUp}");
+  expect(split).toHaveAttribute("aria-valuenow", "17");
   unmount();
   render(<MapActions {...props} />);
-  const restored = screen.getByRole("button", { name: "Next actions" });
-  expect(restored).toHaveAttribute("aria-expanded", "false");
-  await user.click(restored);
-  expect(screen.getByRole("button", { name: "Focus highlight" })).toBeVisible();
+  const restored = screen.getByRole("separator");
+  expect(restored).toHaveAttribute("aria-valuenow", "17");
+  restored.focus();
+  await user.keyboard("{End}");
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  expect(restored).toHaveAttribute("aria-valuenow", "45");
+  await user.dblClick(restored);
+  expect(restored).toHaveAttribute("aria-valuenow", "29");
 });
 
+it("never gets shorter than its cards, so it doesn't scroll", () => {
+  const observed: Element[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly report: () => void) {}
+    observe(element: Element) { observed.push(element); this.report(); }
+    disconnect() {}
+  });
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ height: 150 } as DOMRect);
+  try {
+    render(<MapActions macos barOn onSelect={vi.fn()} selection={{ kind: "desktop" }} />);
+    const panel = screen.getByRole("navigation", { name: "Next actions" });
+    expect(observed).toHaveLength(1);
+    expect(panel).toHaveStyle({ minHeight: "158px", flexBasis: "29%" });
+    expect(screen.getByRole("separator", { name: "Resize action panel" })).toBeVisible();
+  } finally {
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

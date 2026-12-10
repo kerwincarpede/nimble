@@ -344,7 +344,7 @@ describe("Workspaces", () => {
       const rail = within(await screen.findByRole("navigation", { name: "Workspaces and Behaviour" }));
       expect(screen.queryByRole("listbox")).toBeNull();
       expect(screen.queryByRole("separator", { name: "Resize pane" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Next actions" })).toBeVisible();
+      expect(screen.getByRole("separator", { name: "Resize action panel" })).toBeVisible();
       expect(screen.getAllByRole("heading", { name: "Your desktop" })[0]).toBeVisible();
       await user.click(rail.getByRole("button", { name: "Code" }));
       expect(button("Back to the map")).toHaveFocus();
