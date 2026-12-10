@@ -26,7 +26,9 @@ pub(crate) mod window;
 mod wing;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
+#[cfg(target_os = "macos")]
+use tauri::Manager;
+use tauri::{AppHandle, WebviewWindow, Window, WindowEvent};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

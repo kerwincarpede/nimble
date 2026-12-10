@@ -251,7 +251,8 @@ fn capture_bar_gallery(
     Ok(())
 }
 
-/// Saves `layout` for `display` and waits for the bar to take it.
+/// Saves `layout` for `display`, with the AI usage widget on so its panel can
+/// open without a configured account, and waits for the bar to take it.
 fn show_bar_layout(
     nimble: &mut Nimble,
     home: &Path,
@@ -268,7 +269,9 @@ fn show_bar_layout(
         .to_owned();
     fs::write(
         &settings,
-        format!("{kept}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\n"),
+        format!(
+            "{kept}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\nwidgets = [{{ id = \"ai\", enabled = true }}]\n"
+        ),
     )
     .map_err(|error| error.to_string())?;
     wait_stable(&format!("the bar switches to the {layout} layout"), || {

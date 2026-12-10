@@ -46,6 +46,7 @@ pub(crate) const fn support() -> Support {
 }
 
 /// The area left for tiled windows once the bar has taken its space.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn area_for_windows(
     visible: Rect,
     reservation: Option<&Reservation>,
@@ -78,6 +79,7 @@ pub(super) struct DisplayArea {
 
 /// Where a bar window sits relative to the system's own menu bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) enum Level {
     /// Over the menu bar, while the system hides it until the pointer arrives.
     AboveMenuBar,
@@ -87,7 +89,9 @@ pub(super) enum Level {
 
 /// The native work a bar backend does for each bar window. Shared bar code
 /// decides what each window should do; a backend only carries it out. The
-/// macOS backend wraps AppKit panels, and tests use a fake.
+/// macOS backend wraps AppKit panels, and tests use a fake. Systems without a
+/// backend yet compile the interface without calling it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) trait BarWindows {
     type Window;
 
