@@ -47,6 +47,7 @@ struct Bar {
     /// The bar's own frame and its display's visible area, which place panels.
     closed: Frame,
     visible: Frame,
+    full: Frame,
 }
 
 thread_local! {
@@ -95,6 +96,59 @@ pub(super) fn exclusive_height(reservation: Reservation, frame: Frame) -> i32 {
         .max(0)
 }
 
+/// Layer-shell bars run along the top edge, so a rail saved on a Mac (or by
+/// hand) shows as capsules here instead of reserving a whole side.
+pub(super) fn top_only(saved: &BarSettings) -> BarSettings {
+    let mut saved = saved.clone();
+    for display in saved.displays.values_mut() {
+        if Layout::parse(&display.layout).is_some_and(Layout::is_rail) {
+            display.layout = Layout::Capsules.name().into();
+        }
+    }
+    saved
+}
+
+/// What to do with a display's bar surface.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Surface {
+    Keep,
+    /// The display moved in GDK's list; point the surface at its new index.
+    Move,
+    Create,
+}
+
+pub(super) fn surface_for(existing: Option<usize>, monitor: usize) -> Surface {
+    match existing {
+        Some(index) if index == monitor => Surface::Keep,
+        Some(_) => Surface::Move,
+        None => Surface::Create,
+    }
+}
+
+/// `frame` in surface pixels: from the top-left of `full`, its display.
+pub(super) fn local(full: Frame, frame: Frame) -> (i32, i32, i32, i32) {
+    let top = full.y + full.height;
+    (
+        (frame.x - full.x).round() as i32,
+        (top - frame.y - frame.height).round() as i32,
+        frame.width.round() as i32,
+        frame.height.round() as i32,
+    )
+}
+
+/// Where the bar takes clicks: the bar itself and any open panel. The rest of
+/// the full-width surface lets clicks through to the windows beneath.
+pub(super) fn input_rects(
+    full: Frame,
+    closed: Frame,
+    panel: Option<Frame>,
+) -> Vec<(i32, i32, i32, i32)> {
+    std::iter::once(closed)
+        .chain(panel)
+        .map(|frame| local(full, frame))
+        .collect()
+}
+
 fn monitors(app: &AppHandle) -> Vec<Monitor> {
     app.available_monitors()
         .unwrap_or_default()
@@ -122,7 +176,7 @@ fn monitors(app: &AppHandle) -> Vec<Monitor> {
 fn screens(app: &AppHandle, saved: &BarSettings, ai_configured: bool) -> Vec<(usize, Screen)> {
     let found = monitors(app);
     let (areas, top) = display_areas(&found);
-    screens::plan(areas, top, saved, ai_configured, |_, _, _| None)
+    screens::plan(areas, top, &top_only(saved), ai_configured, |_, _, _| None)
         .into_iter()
         .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
         .filter_map(|screen| {
@@ -199,7 +253,7 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
     let mut next = BTreeMap::new();
     for (monitor, screen) in wanted {
         let label = label_for(&screen.display);
-        let (frame, visible) = (screen.frame, screen.visible);
+        let (frame, visible, full) = (screen.frame, screen.visible, screen.full);
         let height = exclusive_height(screen.reservation, screen.frame);
         let size = LogicalSize::new(screen.full.width, screen.frame.height.max(1.0));
         let state = PanelState {
@@ -217,27 +271,34 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
                 .as_ref()
                 != Some(&state)
         };
-        // A bar moved to another display is made again, since its output is
-        // fixed when the surface is first shown.
-        let bar = previous
-            .remove(&label)
-            .filter(|bar| bar.monitor == monitor)
-            .or_else(|| {
-                create(app, &label, monitor, height).map(|window| Bar {
-                    window,
-                    monitor,
-                    height,
-                    closed: frame,
-                    visible,
-                })
-            });
+        let existing = previous.remove(&label);
+        let bar = match surface_for(existing.as_ref().map(|bar| bar.monitor), monitor) {
+            Surface::Keep => existing,
+            Surface::Move => existing.map(|mut bar| {
+                // The label stays with the display, so the surface follows it.
+                if let Ok(gtk) = bar.window.gtk_window() {
+                    crate::layer_shell::set_monitor(&gtk, Some(monitor));
+                }
+                bar.monitor = monitor;
+                bar
+            }),
+            Surface::Create => create(app, &label, monitor, height).map(|window| Bar {
+                window,
+                monitor,
+                height,
+                closed: frame,
+                visible,
+                full,
+            }),
+        };
         let Some(mut bar) = bar else {
             forget(app, &label);
             continue;
         };
-        let moved = bar.closed != frame || bar.visible != visible;
+        let moved = bar.closed != frame || bar.visible != visible || bar.full != full;
         bar.closed = frame;
         bar.visible = visible;
+        bar.full = full;
         if changed || moved {
             close_panel(app, &label);
         }
@@ -250,6 +311,10 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
         }
         if !bar.window.is_visible().unwrap_or(false) {
             let _ = bar.window.show();
+        }
+        // After showing: GTK keeps the input shape once the surface exists.
+        if let Ok(gtk) = bar.window.gtk_window() {
+            crate::layer_shell::set_input_region(&gtk, &input_rects(full, frame, None));
         }
         if changed {
             emit_snapshot(app, &label);
@@ -360,32 +425,40 @@ pub(super) fn open_panel(
             rows,
         )
     };
-    let (window, frame, detail) = BARS
+    let (window, full, closed, visible, monitor) = BARS
         .with_borrow(|bars| {
             let bar = bars.get(label)?;
-            let (frame, detail) =
-                placement::detail_frame(bar.closed, bar.visible, layout, id, session, rows, None);
-            Some((bar.window.clone(), frame, detail))
+            Some((
+                bar.window.clone(),
+                bar.full,
+                bar.closed,
+                bar.visible,
+                bar.monitor,
+            ))
         })
         .ok_or("This window has no visible Workspace bar.")?;
+    let (panel, detail) = placement::detail_frame(closed, visible, layout, id, session, rows, None);
+    let (_, top, _, height) = local(full, panel);
     let _ = window.set_size(LogicalSize::new(
-        window_width(&window),
-        (frame.y + frame.height).max(frame.height),
+        full.width,
+        f64::from(top + height).max(closed.height),
     ));
-    // Device readings reach the bar through the shared reading channel.
+    if let Ok(gtk) = window.gtk_window() {
+        crate::layer_shell::set_input_region(&gtk, &input_rects(full, closed, Some(panel)));
+        // Above the click-away surface, which shares the Top layer.
+        crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Overlay);
+    }
     commit_detail(&state.registry, label, detail, |_| {});
     if !hover {
         take_keyboard(app, label, true);
     }
+    let handle = app.clone();
+    let owner = label.to_owned();
+    crate::layer_shell::show_click_away(label, Some(monitor), move || {
+        close_panel(&handle, &owner);
+    });
     emit_snapshot(app, label);
     Ok(())
-}
-
-fn window_width(window: &WebviewWindow) -> f64 {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    window
-        .inner_size()
-        .map_or(0.0, |size| size.to_logical::<f64>(scale).width)
 }
 
 /// Closes the open panel, shrinks the bar back and hands the keyboard back.
@@ -399,12 +472,17 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     if !closed {
         return false;
     }
+    crate::layer_shell::hide_click_away(label);
     let resting = BARS.with_borrow(|bars| {
         bars.get(label)
-            .map(|bar| (bar.window.clone(), bar.closed.height))
+            .map(|bar| (bar.window.clone(), bar.full, bar.closed))
     });
-    if let Some((window, height)) = resting {
-        let _ = window.set_size(LogicalSize::new(window_width(&window), height.max(1.0)));
+    if let Some((window, full, closed)) = resting {
+        let _ = window.set_size(LogicalSize::new(full.width, closed.height.max(1.0)));
+        if let Ok(gtk) = window.gtk_window() {
+            crate::layer_shell::set_input_region(&gtk, &input_rects(full, closed, None));
+            crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Top);
+        }
     }
     take_keyboard(app, label, false);
     emit_snapshot(app, label);
@@ -494,6 +572,69 @@ mod tests {
         };
         assert_eq!(exclusive_height(reserved, frame), 40);
         assert_eq!(exclusive_height(Reservation::default(), frame), 32);
+    }
+
+    #[test]
+    fn a_bar_follows_its_display_to_a_new_index_instead_of_being_lost() {
+        assert_eq!(surface_for(Some(1), 1), Surface::Keep);
+        assert_eq!(surface_for(Some(1), 0), Surface::Move);
+        assert_eq!(surface_for(None, 0), Surface::Create);
+    }
+
+    #[test]
+    fn rails_saved_elsewhere_become_capsules_along_the_top() {
+        let mut saved = BarSettings::default();
+        for (id, layout) in [("DP-1", "rail-left"), ("DP-2", "full")] {
+            saved.displays.insert(
+                id.into(),
+                settings::DisplaySettings {
+                    layout: layout.into(),
+                    ..settings::DisplaySettings::default()
+                },
+            );
+        }
+        let top = top_only(&saved);
+        assert_eq!(top.displays["DP-1"].layout, Layout::Capsules.name());
+        assert_eq!(top.displays["DP-2"].layout, "full");
+        let (areas, desktop) = display_areas(&[monitor("DP-1", 0.0, 0.0)]);
+        let bars = screens::plan(
+            areas,
+            desktop,
+            &BarSettings {
+                enabled: true,
+                ..top
+            },
+            false,
+            |_, _, _| None,
+        );
+        assert!(bars.iter().all(|screen| screen.frame.height < 200.0));
+    }
+
+    #[test]
+    fn the_bar_takes_clicks_only_on_itself_and_its_open_panel() {
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let bar = Frame {
+            x: 600.0,
+            y: 1040.0,
+            width: 720.0,
+            height: 40.0,
+        };
+        let panel = Frame {
+            x: 900.0,
+            y: 640.0,
+            width: 320.0,
+            height: 400.0,
+        };
+        assert_eq!(input_rects(full, bar, None), vec![(600, 0, 720, 40)]);
+        assert_eq!(
+            input_rects(full, bar, Some(panel)),
+            vec![(600, 0, 720, 40), (900, 40, 320, 400)]
+        );
     }
 
     #[test]

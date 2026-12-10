@@ -84,15 +84,16 @@ async function swayDesktop() {
     `exec sh -c 'echo "$WAYLAND_DISPLAY $SWAYSOCK" > "${ready}"'`,
     '',
   ].join('\n'));
-  const env = { ...isolated, DBUS_SESSION_BUS_ADDRESS: bus, WLR_BACKENDS: 'headless', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' };
-  const sway = start('sway', ['--config', config], { env });
+  const headless = { WLR_BACKENDS: 'headless', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' };
+  const sway = start('sway', ['--config', config], { env: { ...isolated, ...headless, DBUS_SESSION_BUS_ADDRESS: bus } });
   const deadline = Date.now() + 20000;
   while (!existsSync(ready) || !readFileSync(ready, 'utf8').trim()) {
     if (Date.now() > deadline) throw new Error('Sway did not start within 20 seconds.');
     await Promise.race([new Promise((resolve) => setTimeout(resolve, 100)), sway.failed]);
   }
   const [wayland, socket] = readFileSync(ready, 'utf8').trim().split(' ');
-  return { ...env, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
+  // Cargo and rustup need the real home; Nimble gets its own from the suite.
+  return { ...real, XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
 }
 
 function stop() {

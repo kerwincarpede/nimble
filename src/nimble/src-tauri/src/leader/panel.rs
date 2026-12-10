@@ -76,16 +76,30 @@ pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
     });
 }
 
+#[cfg(target_os = "linux")]
+const CLICK_AWAY: &str = "leader";
+
 /// Hands the keyboard to the open menu, and back when it closes, so the app
 /// underneath keeps focus.
 pub fn take_keyboard<R: Runtime>(overlay: &WebviewWindow<R>, open: bool) {
     #[cfg(target_os = "linux")]
     if is_layer() {
         use crate::layer_shell::{Role, keyboard_while, set_keyboard};
+        use tauri::Manager;
         let window = overlay.clone();
+        let app = overlay.app_handle().clone();
         let _ = overlay.run_on_main_thread(move || {
             if let Ok(gtk) = window.gtk_window() {
                 set_keyboard(&gtk, keyboard_while(Role::Menu, open));
+            }
+            // Clicks outside a layer surface never reach Nimble, so a
+            // transparent surface under the menu catches them.
+            if open {
+                crate::layer_shell::show_click_away(CLICK_AWAY, None, move || {
+                    super::dismiss(&app);
+                });
+            } else {
+                crate::layer_shell::hide_click_away(CLICK_AWAY);
             }
         });
     }

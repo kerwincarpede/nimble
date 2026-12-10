@@ -933,8 +933,8 @@ pub(crate) fn create_panel<R: Runtime>(
 }
 
 /// On Wayland an ordinary window can't sit above other apps, so the overlay
-/// becomes a click-through layer surface covering the active display. It runs
-/// on the main thread, queued before `show`, so it lands before the first map.
+/// becomes a click-through layer surface covering its display, set up before
+/// the first map.
 #[cfg(target_os = "linux")]
 fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
     if !wayland() {
@@ -942,12 +942,19 @@ fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
     }
     let monitor = overlay_monitor(label);
     let overlay = window.clone();
-    let _ = window.run_on_main_thread(move || {
+    let layer = move || {
         if let Ok(gtk) = overlay.gtk_window() {
             use crate::layer_shell::{Role, plan, setup};
             setup(&gtk, plan(Role::Highlight), monitor);
         }
-    });
+    };
+    // On the main thread `show` maps the window at once, so the surface must
+    // be set up first, right here; elsewhere both calls queue in order.
+    if gtk::is_initialized_main_thread() {
+        layer();
+    } else {
+        let _ = window.run_on_main_thread(layer);
+    }
 }
 
 /// Which display an overlay covers, from its label: `<prefix><index>`.

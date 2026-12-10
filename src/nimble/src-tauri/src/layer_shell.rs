@@ -20,8 +20,6 @@ pub enum Keyboard {
     None = 0,
     /// The surface takes every key while it is mapped.
     Exclusive = 1,
-    /// The surface takes keys only after the user clicks it.
-    OnDemand = 2,
 }
 
 /// The screen edges a surface is pinned to.
@@ -123,7 +121,9 @@ pub const fn plan(role: Role) -> Plan {
 pub const fn keyboard_while(role: Role, open: bool) -> Keyboard {
     match (role, open) {
         (Role::Menu, true) => Keyboard::Exclusive,
-        (Role::Bar { .. }, true) => Keyboard::OnDemand,
+        // A clicked panel takes keys at once so Escape works; a click-away
+        // surface below it closes it, and closing hands the keys back.
+        (Role::Bar { .. }, true) => Keyboard::Exclusive,
         _ => plan(role).keyboard,
     }
 }
@@ -202,7 +202,10 @@ pub fn available() -> Result<(), Missing> {
 }
 
 #[cfg(target_os = "linux")]
-pub use native::{set_exclusive_zone, set_keyboard, setup};
+pub use native::{
+    hide_click_away, set_exclusive_zone, set_input_region, set_keyboard, set_layer, set_monitor,
+    setup, show_click_away,
+};
 
 #[cfg(target_os = "linux")]
 mod native {
@@ -331,6 +334,78 @@ mod native {
         }
     }
 
+    /// Moves a surface to another display; the library remaps it.
+    pub fn set_monitor(window: &gtk::ApplicationWindow, monitor: Option<usize>) {
+        if let Some(library) = library() {
+            unsafe { (library.set_monitor)(raw(window), gdk_monitor(monitor)) };
+        }
+    }
+
+    pub fn set_layer(window: &gtk::ApplicationWindow, layer: super::Layer) {
+        if let Some(library) = library() {
+            unsafe { (library.set_layer)(raw(window), layer as c_int) };
+        }
+    }
+
+    /// Limits where a surface takes clicks to `rects` (x, y, width, height in
+    /// surface pixels). Clicks anywhere else reach the windows beneath.
+    pub fn set_input_region(window: &gtk::ApplicationWindow, rects: &[(i32, i32, i32, i32)]) {
+        use gtk::cairo::{RectangleInt, Region};
+        let region = Region::create();
+        for &(x, y, width, height) in rects {
+            let _ = region.union_rectangle(&RectangleInt::new(x, y, width, height));
+        }
+        window.input_shape_combine_region(Some(&region));
+    }
+
+    thread_local! {
+        static CLICK_AWAY: std::cell::RefCell<std::collections::BTreeMap<String, gtk::Window>> =
+            const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    }
+
+    /// Shows a transparent full-display surface under `key`'s menu or panel.
+    /// Clicks outside a layer surface never reach Nimble, so this surface
+    /// catches them and runs `clicked`. Runs on the main thread.
+    pub fn show_click_away(key: &str, monitor: Option<usize>, clicked: impl Fn() + 'static) {
+        use gtk::prelude::{GtkWindowExt, WidgetExtManual};
+        hide_click_away(key);
+        let Some(library) = library() else {
+            return;
+        };
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.set_decorated(false);
+        window.set_app_paintable(true);
+        if let Some(visual) = WidgetExt::screen(&window).and_then(|screen| screen.rgba_visual()) {
+            window.set_visual(Some(&visual));
+        }
+        let plan = super::plan(super::Role::ClickAway);
+        let pointer: Window = window.as_ptr();
+        let namespace = std::ffi::CString::new(plan.namespace).unwrap_or_default();
+        unsafe {
+            (library.init_for_window)(pointer);
+            (library.set_namespace)(pointer, namespace.as_ptr());
+            (library.set_layer)(pointer, plan.layer as c_int);
+            for edge in 0..4 {
+                (library.set_anchor)(pointer, edge, 1);
+            }
+            (library.set_exclusive_zone)(pointer, plan.exclusive_zone);
+            (library.set_monitor)(pointer, gdk_monitor(monitor));
+        }
+        window.add_events(gtk::gdk::EventMask::BUTTON_PRESS_MASK);
+        window.connect_button_press_event(move |_, _| {
+            clicked();
+            gtk::glib::Propagation::Stop
+        });
+        window.show_all();
+        CLICK_AWAY.with_borrow_mut(|all| all.insert(key.to_owned(), window));
+    }
+
+    pub fn hide_click_away(key: &str) {
+        if let Some(window) = CLICK_AWAY.with_borrow_mut(|all| all.remove(key)) {
+            unsafe { gtk::prelude::WidgetExtManual::destroy(&window) };
+        }
+    }
+
     pub fn set_keyboard(window: &gtk::ApplicationWindow, keyboard: Keyboard) {
         let Some(library) = library() else {
             return;
@@ -384,12 +459,12 @@ mod tests {
     }
 
     #[test]
-    fn bar_panels_take_keys_on_demand_while_open() {
+    fn bar_panels_take_keys_only_while_open() {
         let bar = Role::Bar {
             edge: Edge::Top,
             height: 32,
         };
-        assert_eq!(keyboard_while(bar, true), Keyboard::OnDemand);
+        assert_eq!(keyboard_while(bar, true), Keyboard::Exclusive);
         assert_eq!(keyboard_while(bar, false), Keyboard::None);
     }
 
