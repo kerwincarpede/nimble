@@ -432,3 +432,15 @@
   border: 0;
   border-top: 1px solid var(--line-2);
 }
+
+/* The black sleeve under the Workspaces, in capsules and in the tab beside a
+   rail, is black whatever the bar or app theme, so its text keeps the light
+   ink. A glass or split sleeve follows the bar's own ink. */
+.bar-capsules:not([data-sleeve="glass"], [data-sleeve="split"]) .bar-centre {
+  --ink: #ecedef;
+  --ink-2: #a0a4ad;
+  --ink-3: #80858f;
+  --bar-ink: var(--ink);
+  --bar-ink-muted: var(--ink-3);
+  color: var(--bar-ink);
+}

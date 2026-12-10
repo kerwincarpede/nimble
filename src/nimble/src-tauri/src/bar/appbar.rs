@@ -1,0 +1,823 @@
+//! The geometry a Windows bar needs from the shell's app bar interface.
+//!
+//! Windows places app bars in screen pixels with the origin at the top left
+//! of the primary display. A bar asks for a strip along the top of its
+//! monitor, the shell answers with the strip it may have (moved below any
+//! taskbar or other app bar already on that edge), and the bar then sets its
+//! own height inside that answer. The shell takes the strip out of the work
+//! area itself, so tiling reads the space as already reserved.
+//!
+//! These rules are kept free of Win32 calls so every system can test them;
+//! the Windows backend feeds them what `SHAppBarMessage` and
+//! `MonitorFromWindow` report.
+
+#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+
+use super::layout::{BENCH_MIN_WIDTH, Layout, SHADOW_BELOW};
+use super::panels::OpenPanel;
+use super::placement::SHADOW_MARGIN;
+
+/// A rectangle in screen pixels, top-left origin, right and bottom exclusive,
+/// matching Win32's `RECT`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ScreenRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl ScreenRect {
+    pub(super) const fn width(self) -> i32 {
+        self.right - self.left
+    }
+
+    pub(super) const fn height(self) -> i32 {
+        self.bottom - self.top
+    }
+}
+
+/// The monitor edge a bar's strip sits on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Edge {
+    Top,
+    Left,
+    Right,
+}
+
+/// The edge and thickness in pixels a bar in `layout` reserves, given its
+/// window rectangle on `monitor`. Rails take their side; top layouts take
+/// their row, without the shadow room the Capsules window keeps below it;
+/// the notch tab reserves nothing.
+pub(super) fn strip_for(
+    layout: Layout,
+    window: ScreenRect,
+    monitor: ScreenRect,
+    scale: f64,
+) -> Option<(Edge, i32)> {
+    match layout {
+        // The Workspace tab beside a rail sits at the top of the display, so
+        // tiles start below it rather than under it.
+        Layout::NotchTab => Some((Edge::Top, window.bottom - monitor.top)),
+        Layout::RailLeft => Some((Edge::Left, window.width())),
+        Layout::RailRight => Some((Edge::Right, window.width())),
+        _ => {
+            let room = if layout == Layout::Capsules {
+                // A shadow is a few dozen pixels, far inside i32.
+                #[allow(clippy::cast_possible_truncation)]
+                let room = (SHADOW_BELOW * scale).round() as i32;
+                room.min(window.height())
+            } else {
+                0
+            };
+            Some((Edge::Top, window.bottom - room - monitor.top))
+        }
+    }
+    .filter(|(_, thickness)| *thickness > 0)
+}
+
+/// Whether `point`, relative to a bar window, lands on a part of the bar
+/// that takes clicks.
+pub(super) fn inside_hits((x, y): (i32, i32), hits: &[ScreenRect]) -> bool {
+    hits.iter()
+        .any(|hit| x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom)
+}
+
+/// Narrows the bar row's hit area to the Workspace tab the page drew,
+/// `(left, width, height)` in points, so clicks on the transparent rest of
+/// the tab's window reach the windows beneath.
+pub(super) fn tab_hits(
+    mut rects: Vec<ScreenRect>,
+    (left, width, height): (f64, f64, f64),
+    scale: f64,
+) -> Vec<ScreenRect> {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| (value * scale).round() as i32;
+    if let Some(row) = rects.first_mut() {
+        let drawn = ScreenRect {
+            left: px(left).max(row.left),
+            top: row.top,
+            right: px(left + width).min(row.right),
+            bottom: (row.top + px(height)).min(row.bottom),
+        };
+        *row = drawn;
+    }
+    rects
+}
+
+/// The window style a bar keeps: every caption, frame and system-menu bit
+/// removed, so Windows never draws a title strip over it, and a popup.
+pub(super) const fn bar_style(style: u32) -> u32 {
+    const CHROME: u32 = 0x00C0_0000 // WS_CAPTION
+        | 0x0008_0000 // WS_SYSMENU
+        | 0x0004_0000 // WS_THICKFRAME
+        | 0x0002_0000 // WS_MINIMIZEBOX
+        | 0x0001_0000 // WS_MAXIMIZEBOX
+        | 0x0080_0000 // WS_BORDER
+        | 0x0040_0000; // WS_DLGFRAME
+    (style & !CHROME) | 0x8000_0000 // WS_POPUP
+}
+
+/// The strip a bar on `edge` asks the shell for: `thickness` pixels along
+/// that edge of its monitor.
+pub(super) const fn request_edge(monitor: ScreenRect, edge: Edge, thickness: i32) -> ScreenRect {
+    match edge {
+        Edge::Top => request(monitor, thickness),
+        Edge::Left => ScreenRect {
+            right: monitor.left + thickness,
+            ..monitor
+        },
+        Edge::Right => ScreenRect {
+            left: monitor.right - thickness,
+            ..monitor
+        },
+    }
+}
+
+/// The final strip on `edge` once the shell has answered, kept inside the
+/// monitor at the bar's own thickness.
+pub(super) fn settle_edge(
+    monitor: ScreenRect,
+    edge: Edge,
+    answer: ScreenRect,
+    thickness: i32,
+) -> ScreenRect {
+    let top = answer.top.clamp(monitor.top, monitor.bottom);
+    let bottom = answer.bottom.clamp(top, monitor.bottom);
+    match edge {
+        Edge::Top => settle(monitor, answer, thickness),
+        Edge::Left => {
+            let left = answer.left.clamp(monitor.left, monitor.right);
+            ScreenRect {
+                left,
+                top,
+                right: (left + thickness).min(monitor.right),
+                bottom,
+            }
+        }
+        Edge::Right => {
+            let right = answer.right.clamp(monitor.left, monitor.right);
+            ScreenRect {
+                left: (right - thickness).max(monitor.left),
+                top,
+                right,
+                bottom,
+            }
+        }
+    }
+}
+
+/// How far the shell moved a strip from the window's own edge, which moves
+/// the bar's window the same way. A window already placed past another app
+/// bar is not moved a second time.
+pub(super) const fn shift(window: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
+    match edge {
+        Edge::Top => (0, strip.top - window.top),
+        Edge::Left => (strip.left - window.left, 0),
+        Edge::Right => (strip.right - window.right, 0),
+    }
+}
+
+/// The parts of a bar window that take clicks, relative to the window:
+/// the bar row or rail, an open panel's card with its shadow, and Bench
+/// progress while it shows. Everything else, such as the Capsules shadow
+/// room, the space beside a card or below a layout notice, lets clicks reach
+/// the windows beneath, as macOS does. `closed` is the size of the window
+/// with nothing open. `None` means the whole window takes clicks.
+pub(super) fn hit_rects(
+    layout: Layout,
+    window: ScreenRect,
+    closed: ScreenRect,
+    scale: f64,
+    panel: Option<&OpenPanel>,
+    card_start: Option<f64>,
+    bench: bool,
+) -> Option<Vec<ScreenRect>> {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| (value * scale).round() as i32;
+    let (width, height) = (window.width(), window.height());
+    let rect = |left: i32, top: i32, right: i32, bottom: i32| ScreenRect {
+        left: left.clamp(0, width),
+        top: top.clamp(0, height),
+        right: right.clamp(0, width),
+        bottom: bottom.clamp(0, height),
+    };
+    // The page places the card under its widget and reports where; until
+    // then the card may sit anywhere from its inset to its last start.
+    let span = |panel: &OpenPanel| {
+        card_start.map_or((panel.inset, panel.last_start), |start| (start, start))
+    };
+    if layout.is_rail() {
+        let panel = panel?;
+        let rail = closed.width().min(width);
+        let (first, last) = span(panel);
+        let (top, bottom) = (
+            px(first) - px(SHADOW_MARGIN),
+            px(last + panel.height) + px(SHADOW_MARGIN),
+        );
+        return Some(if layout == Layout::RailLeft {
+            vec![rect(0, 0, rail, height), rect(rail, top, width, bottom)]
+        } else {
+            vec![
+                rect(width - rail, 0, width, height),
+                rect(0, top, width - rail, bottom),
+            ]
+        });
+    }
+    let room = if layout == Layout::Capsules {
+        px(SHADOW_BELOW).min(closed.height())
+    } else {
+        0
+    };
+    let row = (closed.height() - room).clamp(0, height);
+    let mut rects = vec![rect(0, 0, width, row)];
+    if let Some(panel) = panel {
+        let (first, last) = span(panel);
+        rects.push(rect(
+            px(first) - px(SHADOW_MARGIN),
+            row,
+            px(last + panel.width) + px(SHADOW_MARGIN),
+            height,
+        ));
+    } else if bench {
+        let band = px(BENCH_MIN_WIDTH + 2.0 * SHADOW_MARGIN).min(width);
+        let left = (width - band) / 2;
+        rects.push(rect(left, row, left + band, height));
+    }
+    Some(rects)
+}
+
+/// The strip a bar asks the shell for: the full width of its monitor, at the
+/// top, `pixels` tall.
+pub(super) const fn request(monitor: ScreenRect, pixels: i32) -> ScreenRect {
+    ScreenRect {
+        left: monitor.left,
+        top: monitor.top,
+        right: monitor.right,
+        bottom: monitor.top + pixels,
+    }
+}
+
+/// The bar's final strip once the shell has answered a request. The shell
+/// may move the top edge down below a taskbar or another app bar; the bar
+/// keeps its own height from there and stays inside the monitor.
+pub(super) fn settle(monitor: ScreenRect, answer: ScreenRect, pixels: i32) -> ScreenRect {
+    let top = answer.top.clamp(monitor.top, monitor.bottom);
+    let bottom = (top + pixels).min(monitor.bottom);
+    ScreenRect {
+        left: answer.left.max(monitor.left),
+        top,
+        right: answer.right.min(monitor.right),
+        bottom,
+    }
+}
+
+/// The work area as it would be without Nimble's own strips, which the
+/// shell has already taken from it. A bar placed against the plain work area
+/// would sit below its own strip and push itself down on every pass.
+pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRect]) -> ScreenRect {
+    let mut area = work;
+    loop {
+        let before = area;
+        for strip in own {
+            let across = strip.left < monitor.right && strip.right > monitor.left;
+            let down = strip.top < monitor.bottom && strip.bottom > monitor.top;
+            if across && strip.top < area.top && strip.bottom == area.top {
+                area.top = strip.top.max(monitor.top);
+            }
+            if down && strip.left < area.left && strip.right == area.left {
+                area.left = strip.left.max(monitor.left);
+            }
+            if down && strip.right > area.right && strip.left == area.right {
+                area.right = strip.right.min(monitor.right);
+            }
+        }
+        if area == before {
+            return area;
+        }
+    }
+}
+
+/// Windows the shell draws itself: the desktop, taskbars, the taskbar's
+/// thumbnail previews, Start, Task View and the notification area.
+const SHELL_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "TaskListThumbnailWnd",
+    "XamlExplorerHostIslandWindow",
+    "Windows.UI.Core.CoreWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "NotifyIconOverflowWindow",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
+];
+
+/// Whether the front window is part of the shell rather than an app: one of
+/// the shell's own classes, or a tool window such as a taskbar preview,
+/// which never has a taskbar button and so is never a fullscreen app.
+pub(super) fn is_shell_window(class: &str, tool_window: bool) -> bool {
+    tool_window || SHELL_CLASSES.contains(&class)
+}
+
+/// Whether the front window fills its monitor the way fullscreen games,
+/// videos and presentations do, so the bar steps out of the way. The desktop
+/// and the shell's own windows also cover the monitor but are never
+/// fullscreen apps.
+pub(super) fn is_fullscreen(window: ScreenRect, monitor: ScreenRect, shell_window: bool) -> bool {
+    !shell_window
+        && window.left <= monitor.left
+        && window.top <= monitor.top
+        && window.right >= monitor.right
+        && window.bottom >= monitor.bottom
+}
+
+/// Whether the work area still has a strip taken from the top that no
+/// running bar asked for: what Explorer can keep after Nimble is killed,
+/// until another app bar changes. `bars` are the strips this Nimble holds.
+///
+/// Pass `taskbar` only when the taskbar sits at the top and reserves space;
+/// an auto-hide taskbar reserves none, so it is passed as `None`. The band
+/// between the monitor top and the work area top counts as explained only
+/// when the strips cover all of it together; overlapping strips count once.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn leftover_reservation(
+    monitor: ScreenRect,
+    work: ScreenRect,
+    taskbar: Option<ScreenRect>,
+    bars: &[ScreenRect],
+) -> bool {
+    if work.top <= monitor.top {
+        return false;
+    }
+    let mut spans: Vec<(i32, i32)> = taskbar
+        .into_iter()
+        .chain(bars.iter().copied())
+        .map(|strip| (strip.top.max(monitor.top), strip.bottom.min(work.top)))
+        .filter(|(top, bottom)| top < bottom)
+        .collect();
+    spans.sort_unstable();
+    let mut covered = monitor.top;
+    for (top, bottom) in spans {
+        if top > covered {
+            return true;
+        }
+        covered = covered.max(bottom);
+    }
+    covered < work.top
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MONITOR: ScreenRect = ScreenRect {
+        left: 0,
+        top: 0,
+        right: 2560,
+        bottom: 1440,
+    };
+
+    const SECOND: ScreenRect = ScreenRect {
+        left: 2560,
+        top: -200,
+        right: 4480,
+        bottom: 880,
+    };
+
+    fn window(top: i32, bottom: i32) -> ScreenRect {
+        ScreenRect {
+            top,
+            bottom,
+            ..MONITOR
+        }
+    }
+
+    #[test]
+    fn each_layout_reserves_only_its_own_edge() {
+        assert_eq!(
+            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5),
+            Some((Edge::Top, 48))
+        );
+        // The Capsules window keeps 24pt of shadow room below its row.
+        assert_eq!(
+            strip_for(Layout::Capsules, window(0, 102), MONITOR, 1.5),
+            Some((Edge::Top, 66))
+        );
+        let rail = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 72,
+            bottom: 1440,
+        };
+        assert_eq!(
+            strip_for(Layout::RailLeft, rail, MONITOR, 1.5),
+            Some((Edge::Left, 72))
+        );
+        let right = ScreenRect {
+            left: 2488,
+            right: 2560,
+            ..rail
+        };
+        assert_eq!(
+            strip_for(Layout::RailRight, right, MONITOR, 1.5),
+            Some((Edge::Right, 72))
+        );
+        assert_eq!(
+            strip_for(Layout::NotchTab, window(0, 48), MONITOR, 1.0),
+            Some((Edge::Top, 48))
+        );
+    }
+
+    #[test]
+    fn a_press_counts_as_away_only_outside_the_bar_s_hit_areas() {
+        let hits = [
+            ScreenRect {
+                left: 0,
+                top: 0,
+                right: 1024,
+                bottom: 32,
+            },
+            ScreenRect {
+                left: 700,
+                top: 32,
+                right: 1024,
+                bottom: 340,
+            },
+        ];
+        assert!(inside_hits((10, 10), &hits));
+        assert!(inside_hits((800, 200), &hits));
+        assert!(!inside_hits((100, 200), &hits));
+        assert!(!inside_hits((1024, 10), &hits));
+        assert!(!inside_hits((10, 10), &[]));
+    }
+
+    #[test]
+    fn the_tab_takes_clicks_only_where_it_is_drawn() {
+        let row = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 540,
+            bottom: 46,
+        };
+        assert_eq!(
+            tab_hits(vec![row], (245.0, 48.0, 31.0), 1.0),
+            vec![ScreenRect {
+                left: 245,
+                top: 0,
+                right: 293,
+                bottom: 31,
+            }]
+        );
+        // At 150% the drawn points become more pixels.
+        assert_eq!(tab_hits(vec![row], (10.0, 20.0, 20.0), 1.5)[0].right, 45);
+    }
+
+    #[test]
+    fn bar_windows_carry_no_caption_frame_or_system_menu() {
+        // What Windows gave both bar windows in the test pass.
+        let style = bar_style(0x14cb_0000);
+        for chrome in [
+            0x00C0_0000u32,
+            0x0008_0000,
+            0x0004_0000,
+            0x0002_0000,
+            0x0001_0000,
+        ] {
+            assert_eq!(style & chrome, 0, "{chrome:#x}");
+        }
+        // Visible and clipping siblings stay; it becomes a popup.
+        assert_eq!(style, 0x9400_0000);
+    }
+
+    #[test]
+    fn a_rail_asks_for_its_side_and_never_the_top() {
+        let left = request_edge(MONITOR, Edge::Left, 72);
+        assert_eq!((left.left, left.right, left.height()), (0, 72, 1440));
+        let answer = ScreenRect { left: 60, ..left };
+        let strip = settle_edge(MONITOR, Edge::Left, answer, 72);
+        assert_eq!((strip.left, strip.right), (60, 132));
+        assert_eq!(shift(MONITOR, Edge::Left, strip), (60, 0));
+        let right = settle_edge(
+            MONITOR,
+            Edge::Right,
+            request_edge(MONITOR, Edge::Right, 72),
+            72,
+        );
+        assert_eq!((right.left, right.right), (2488, 2560));
+        assert_eq!(shift(MONITOR, Edge::Right, right), (0, 0));
+    }
+
+    fn open(inset: f64, width: f64, height: f64) -> OpenPanel {
+        OpenPanel {
+            id: super::super::panels::PanelId::Clock,
+            session: 1,
+            width,
+            height,
+            inset,
+            last_start: 0.0,
+            overview: None,
+        }
+    }
+
+    #[test]
+    fn clicks_beside_a_panel_and_in_the_shadow_room_pass_through() {
+        let bar = window(0, 102);
+        assert_eq!(
+            hit_rects(Layout::Capsules, bar, bar, 1.5, None, None, false),
+            Some(vec![window(0, 66)])
+        );
+        let full = window(0, 48);
+        assert_eq!(
+            hit_rects(Layout::Full, full, full, 1.5, None, None, false),
+            Some(vec![full])
+        );
+        // A 312pt Clock card 300pt tall under a 32pt row at 100%.
+        let closed = window(0, 32);
+        let grown = window(0, 32 + 300 + 6 + 24);
+        let clock = open(10.0, 312.0, 300.0);
+        let rects = hit_rects(
+            Layout::Full,
+            grown,
+            closed,
+            1.0,
+            Some(&clock),
+            Some(2000.0),
+            false,
+        )
+        .unwrap();
+        assert_eq!(rects[0], closed);
+        assert_eq!(
+            rects[1],
+            ScreenRect {
+                left: 1976,
+                top: 32,
+                right: 2336,
+                bottom: 362,
+            }
+        );
+        let unplaced =
+            hit_rects(Layout::Full, grown, closed, 1.0, Some(&clock), None, false).unwrap();
+        assert_eq!((unplaced[1].left, unplaced[1].right), (0, 312 + 24));
+    }
+
+    #[test]
+    fn bench_progress_takes_clicks_only_in_the_centre_and_a_notice_below_the_row_none() {
+        let closed = window(0, 32);
+        let grown = window(0, 124);
+        let bench = hit_rects(Layout::Full, grown, closed, 1.0, None, None, true).unwrap();
+        assert_eq!(bench[0], closed);
+        assert_eq!(
+            bench[1],
+            ScreenRect {
+                left: (2560 - 516) / 2,
+                top: 32,
+                right: (2560 - 516) / 2 + 516,
+                bottom: 124,
+            }
+        );
+        assert_eq!(
+            hit_rects(Layout::Full, grown, closed, 1.0, None, None, false),
+            Some(vec![closed])
+        );
+    }
+
+    #[test]
+    fn a_rail_takes_clicks_on_the_rail_and_card_only() {
+        let rail = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 48,
+            bottom: 1440,
+        };
+        assert_eq!(
+            hit_rects(Layout::RailLeft, rail, rail, 1.0, None, None, false),
+            None
+        );
+        let grown = ScreenRect {
+            right: 48 + 6 + 312 + 24,
+            ..rail
+        };
+        let clock = open(0.0, 312.0, 300.0);
+        let left = hit_rects(
+            Layout::RailLeft,
+            grown,
+            rail,
+            1.0,
+            Some(&clock),
+            Some(400.0),
+            false,
+        )
+        .unwrap();
+        assert_eq!(left[0], rail);
+        assert_eq!(
+            left[1],
+            ScreenRect {
+                left: 48,
+                top: 376,
+                right: 390,
+                bottom: 724,
+            }
+        );
+        let right = hit_rects(
+            Layout::RailRight,
+            grown,
+            rail,
+            1.0,
+            Some(&clock),
+            Some(400.0),
+            false,
+        )
+        .unwrap();
+        assert_eq!((right[0].left, right[0].right), (342, 390));
+        assert_eq!((right[1].left, right[1].right), (0, 342));
+    }
+
+    #[test]
+    fn placing_a_rail_again_with_its_own_strip_in_place_requests_the_same_strip() {
+        let place = |work: ScreenRect, own: &[ScreenRect]| {
+            let visible = without_own(MONITOR, work, own);
+            let window = ScreenRect {
+                left: visible.left,
+                right: visible.left + 48,
+                ..MONITOR
+            };
+            let (edge, thickness) = strip_for(Layout::RailLeft, window, MONITOR, 1.0).unwrap();
+            settle_edge(
+                MONITOR,
+                edge,
+                request_edge(MONITOR, edge, thickness),
+                thickness,
+            )
+        };
+        let first = place(MONITOR, &[]);
+        assert_eq!((first.left, first.right), (0, 48));
+        let narrowed = ScreenRect {
+            left: 48,
+            ..MONITOR
+        };
+        assert_eq!(place(narrowed, &[first]), first);
+        let right = request_edge(MONITOR, Edge::Right, 48);
+        let both = ScreenRect {
+            left: 48,
+            right: 2512,
+            ..MONITOR
+        };
+        assert_eq!(without_own(MONITOR, both, &[first, right]), MONITOR);
+    }
+
+    #[test]
+    fn a_bar_asks_for_the_top_of_its_own_monitor() {
+        assert_eq!(
+            request(SECOND, 48),
+            ScreenRect {
+                left: 2560,
+                top: -200,
+                right: 4480,
+                bottom: -152,
+            }
+        );
+        assert_eq!(request(MONITOR, 32).width(), 2560);
+    }
+
+    #[test]
+    fn a_bar_sits_below_a_taskbar_already_at_the_top() {
+        let answer = ScreenRect {
+            top: 48,
+            ..request(MONITOR, 32)
+        };
+        let strip = settle(MONITOR, answer, 32);
+        assert_eq!(strip.top, 48);
+        assert_eq!(strip.height(), 32);
+        assert_eq!(strip.width(), 2560);
+    }
+
+    #[test]
+    fn a_shell_answer_never_moves_the_bar_off_its_monitor() {
+        let answer = ScreenRect {
+            left: -10,
+            top: -50,
+            right: 9000,
+            bottom: 0,
+        };
+        let strip = settle(MONITOR, answer, 32);
+        assert_eq!(
+            strip,
+            ScreenRect {
+                left: 0,
+                top: 0,
+                right: 2560,
+                bottom: 32,
+            }
+        );
+        let low = settle(
+            MONITOR,
+            ScreenRect {
+                top: 1430,
+                ..MONITOR
+            },
+            32,
+        );
+        assert_eq!(low.bottom, 1440);
+    }
+
+    #[test]
+    fn nimbles_own_strip_is_given_back_before_placing_its_bar() {
+        let taskbar_and_bar = ScreenRect { top: 80, ..MONITOR };
+        let bar = ScreenRect {
+            top: 48,
+            bottom: 80,
+            ..MONITOR
+        };
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[bar]).top, 48);
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[]).top, 80);
+        let elsewhere = request(SECOND, 32);
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[elsewhere]).top, 80);
+    }
+
+    #[test]
+    fn only_an_app_covering_the_whole_monitor_is_fullscreen() {
+        assert!(is_fullscreen(MONITOR, MONITOR, false));
+        let borderless = ScreenRect {
+            left: -8,
+            top: -8,
+            right: 2568,
+            bottom: 1448,
+        };
+        assert!(is_fullscreen(borderless, MONITOR, false));
+        let maximised = ScreenRect {
+            top: 32,
+            bottom: 1392,
+            ..MONITOR
+        };
+        assert!(!is_fullscreen(maximised, MONITOR, false));
+        assert!(!is_fullscreen(MONITOR, MONITOR, true));
+        assert!(!is_fullscreen(MONITOR, SECOND, false));
+    }
+
+    #[test]
+    fn taskbar_previews_and_shell_windows_are_not_fullscreen_apps() {
+        for class in [
+            "Progman",
+            "Shell_TrayWnd",
+            "TaskListThumbnailWnd",
+            "XamlExplorerHostIslandWindow",
+        ] {
+            assert!(is_shell_window(class, false), "{class}");
+        }
+        // A tool window, such as a thumbnail preview of any class.
+        assert!(is_shell_window("Preview", true));
+        assert!(!is_shell_window("Notepad", false));
+        assert!(!is_shell_window("Chrome_WidgetWin_1", false));
+    }
+
+    #[test]
+    fn space_held_by_a_killed_bar_counts_as_left_over() {
+        let work = ScreenRect { top: 32, ..MONITOR };
+        assert!(leftover_reservation(MONITOR, work, None, &[]));
+        assert!(!leftover_reservation(
+            MONITOR,
+            work,
+            None,
+            &[request(MONITOR, 32)]
+        ));
+    }
+
+    #[test]
+    fn a_top_taskbar_and_running_bars_explain_their_space() {
+        let taskbar = request(MONITOR, 48);
+        let bar = ScreenRect {
+            top: 48,
+            bottom: 80,
+            ..MONITOR
+        };
+        let work = ScreenRect { top: 80, ..MONITOR };
+        assert!(!leftover_reservation(MONITOR, work, Some(taskbar), &[bar]));
+        assert!(leftover_reservation(MONITOR, work, Some(taskbar), &[]));
+        assert!(!leftover_reservation(MONITOR, MONITOR, None, &[]));
+    }
+
+    #[test]
+    fn an_auto_hide_taskbar_does_not_hide_space_a_killed_bar_left() {
+        let work = ScreenRect { top: 32, ..MONITOR };
+        assert!(leftover_reservation(MONITOR, work, None, &[]));
+        let bar = request(MONITOR, 32);
+        let overlapping = request(MONITOR, 20);
+        let deeper = ScreenRect { top: 64, ..MONITOR };
+        assert!(leftover_reservation(
+            MONITOR,
+            deeper,
+            Some(bar),
+            &[overlapping]
+        ));
+        let gap = ScreenRect {
+            top: 40,
+            bottom: 64,
+            ..MONITOR
+        };
+        assert!(leftover_reservation(MONITOR, deeper, Some(bar), &[gap]));
+        let joined = ScreenRect { top: 32, ..gap };
+        assert!(!leftover_reservation(MONITOR, deeper, Some(bar), &[joined]));
+    }
+}

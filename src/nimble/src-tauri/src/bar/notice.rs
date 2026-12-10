@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::tiling::{LayoutChange, tree::Mode};
 
 const MIN_STAY_MS: u32 = 500;
@@ -44,7 +44,7 @@ impl LayoutNoticeSettings {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LayoutNotice {
@@ -55,7 +55,7 @@ pub(super) struct LayoutNotice {
     stay_ms: u32,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 impl LayoutNotice {
     pub(super) fn new(change: LayoutChange, settings: &LayoutNoticeSettings) -> Option<Self> {
         settings.enabled.then(|| Self {
@@ -93,7 +93,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn a_change_is_announced_only_while_the_notice_is_on() {
         let change = LayoutChange {

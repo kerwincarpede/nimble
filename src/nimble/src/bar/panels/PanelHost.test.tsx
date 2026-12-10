@@ -65,3 +65,23 @@ it("stays where it opened when the bar points at the next reading, so the next p
   rerender(view(next));
   expect(dialog.style.getPropertyValue("--panel-start")).toBe("420px");
 });
+
+it("tells the window where the card sits under its widget", async () => {
+  const calls = mockCommands({
+    ai_usage: () => usage({ providers: [provider()] }),
+    bar_panel_fit: () => null,
+    bar_panel_place: () => null,
+  });
+  render(
+    <div className="workspace-bar">
+      <AiUsageReadings>
+        <PanelHost panel={panel} displayId="local" layout="capsules" trigger={null} onSwitch={() => {}} />
+      </AiUsageReadings>
+    </div>,
+  );
+  await screen.findByRole("region", { name: "Claude" });
+  await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_panel_place"));
+  const place = calls.find(({ cmd }) => cmd === "bar_panel_place");
+  expect(place?.payload).toMatchObject({ session: 1 });
+  expect((place?.payload as { start: number }).start).toBeGreaterThanOrEqual(panel.inset);
+});

@@ -181,7 +181,7 @@ impl BarSettings {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
     use tauri::Manager;
     let runtime = app.state::<crate::runtime::RuntimeState>();
@@ -201,6 +201,12 @@ pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
         }
     }
     settings
+}
+
+/// Windows has no menu bar to hide.
+#[cfg(target_os = "windows")]
+pub(super) const fn menu_bar_auto_hide() -> bool {
+    false
 }
 
 #[cfg(target_os = "macos")]
@@ -247,11 +253,14 @@ pub(crate) async fn bar_settings(
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         use tauri::Manager;
         let app = window.app_handle().clone();
         tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(not(target_os = "macos"))]
+            let _ = open_menu_bar_settings;
+            #[cfg(target_os = "macos")]
             if open_menu_bar_settings == Some(true) {
                 use crate::runtime::executor::{Launcher, SystemLauncher};
                 let pane = if objc2::available!(macos = 13.0) {
@@ -296,7 +305,10 @@ pub(crate) async fn bar_settings(
                 crate::runtime::announce_change(&app, &revision);
             }
             let saved = load(&app);
+            #[cfg(target_os = "macos")]
             let ai_configured = super::ai_usage::configured(&app);
+            #[cfg(not(target_os = "macos"))]
+            let ai_configured = false;
             let ids: Vec<&str> = connected
                 .iter()
                 .filter_map(|(id, _, _)| saved.saved_key(id, &connected))
@@ -328,7 +340,7 @@ pub(crate) async fn bar_settings(
         .await
         .map_err(|error| error.to_string())?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (
             enabled,

@@ -1,6 +1,6 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { Suspense, lazy, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { barPanelFit, type BarLayout, type BarPanel, type BarPanelId } from "../api";
+import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPanelId } from "../api";
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
@@ -48,9 +48,10 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     const offset = rail ? anchor.top - bounds.top : centre - width / 2;
     const start = Math.max(inset, Math.min(lastStart, offset));
     host.style.setProperty("--panel-start", `${start}px`);
+    void barPanelPlace(session, start).catch(() => {});
     const pivot = rail ? anchor.top + anchor.height / 2 - bounds.top : centre;
     host.style.setProperty("--panel-pivot", `${Math.max(0, Math.min(rail ? height : width, pivot - start))}px`);
-  }, [trigger, layout, width, height, inset, lastStart]);
+  }, [trigger, layout, width, height, inset, lastStart, session]);
 
   const takesFocus = !keepsFocus.has(panel.id);
   useLayoutEffect(() => {
@@ -82,7 +83,8 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   }, [takesFocus]);
 
   const body = useRef<HTMLDivElement>(null);
-  const fits = panel.id !== "overview";
+  // Every panel reports its height; macOS keeps the Overview at its fixed height.
+  const fits = true;
   useLayoutEffect(() => {
     const host = element.current;
     const content = body.current;

@@ -113,7 +113,7 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 | Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
 | Focus highlight | ✓ | ✓ | ✓ | — |
 | Live Workspaces, tiling and events | ✓ | ✓ | — | — |
-| Workspace bar | ✓ | — | — | — |
+| Workspace bar | ✓ | ✓ | — | — |
 | Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
 | Edit zones directly on a display | ✓ | ✓ | ✓ | — |
 

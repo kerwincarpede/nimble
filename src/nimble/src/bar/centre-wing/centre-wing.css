@@ -78,3 +78,14 @@
   .centre-wing-half { transition: none; }
   .centre-wing[inert] { visibility: hidden; }
 }
+
+/* The wing is drawn black, so its text keeps the light ink whatever the
+   app theme. */
+.centre-wing {
+  --ink: #ecedef;
+  --ink-2: #a0a4ad;
+  --ink-3: #80858f;
+  --bar-ink: var(--ink);
+  --bar-ink-muted: var(--ink-3);
+  color: var(--bar-ink);
+}

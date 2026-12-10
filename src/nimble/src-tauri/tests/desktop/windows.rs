@@ -105,6 +105,131 @@ impl System {
         }))
     }
 
+    /// Makes the window cover its whole monitor without a frame, the way a
+    /// fullscreen game or video does.
+    pub fn cover_monitor(&self, title: &str) -> Result<(), String> {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongPtrW, HWND_TOP, SWP_FRAMECHANGED, SWP_SHOWWINDOW,
+            SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_THICKFRAME,
+        };
+        let window = self.require(title)?;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+                return Err(format!("Windows did not report the monitor under {title}."));
+            }
+            let style = GetWindowLongPtrW(window, GWL_STYLE);
+            SetWindowLongPtrW(
+                window,
+                GWL_STYLE,
+                style & !((WS_CAPTION.0 | WS_THICKFRAME.0) as isize),
+            );
+            let bounds = info.rcMonitor;
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            )
+            .map_err(text)?;
+        }
+        self.focus(title)
+    }
+
+    /// Switches apps between light and dark, returning whether they were
+    /// dark before, and tells running apps the colours changed.
+    pub fn set_dark(&self, dark: bool) -> Result<bool, String> {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::System::Registry::{
+            HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+        };
+        let key = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        let name = HSTRING::from("AppsUseLightTheme");
+        let mut light: u32 = 1;
+        let mut size = size_of::<u32>() as u32;
+        let _ = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut light).cast()),
+                Some(&raw mut size),
+            )
+        };
+        let next: u32 = u32::from(!dark);
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                REG_DWORD.0,
+                Some((&raw const next).cast()),
+                size_of::<u32>() as u32,
+            )
+        }
+        .ok()
+        .map_err(text)?;
+        let area = HSTRING::from("ImmersiveColorSet");
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(area.as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                2000,
+                None,
+            );
+        }
+        Ok(light == 0)
+    }
+
+    /// Makes the window fill its monitor's work area, below any bar.
+    pub fn fill_work_area(&self, title: &str) -> Result<(), String> {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_SHOWWINDOW, SetWindowPos};
+        let window = self.require(title)?;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+                return Err(format!("Windows did not report the monitor under {title}."));
+            }
+            let work = info.rcWork;
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                work.left,
+                work.top,
+                work.right - work.left,
+                work.bottom - work.top,
+                SWP_SHOWWINDOW,
+            )
+            .map_err(text)?;
+        }
+        self.focus(title)
+    }
+
     pub fn minimised(&self, title: &str) -> Result<bool, String> {
         Ok(unsafe { IsIconic(self.require(title)?) }.as_bool())
     }
@@ -205,6 +330,45 @@ impl System {
             (x * f64::from(rect.right)) as i32,
             (y * f64::from(rect.bottom)) as i32,
         )
+    }
+
+    /// Opens a console window whose title contains `name` and waits for it to
+    /// show. Windows may prefix the title (as for an administrator) or host the
+    /// console differently, so this matches any visible top-level window whose
+    /// title contains `name` and keeps the exact title it found. Returns `None`
+    /// when no console window appears, as on GitHub's Windows runner, which
+    /// shows none.
+    pub fn open_console(&self, name: &str) -> Result<Option<Console>, String> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x10;
+        let child = std::process::Command::new("cmd.exe")
+            .args(["/k", "title", name])
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let mut console = Console {
+            child,
+            title: String::new(),
+        };
+        let mut titles = Vec::new();
+        let shown = wait_until(&format!("the console {name} shows"), || {
+            titles = visible_titles()?;
+            if let Some(title) = titles.iter().find(|title| title.contains(name)) {
+                console.title.clone_from(title);
+                return Ok(true);
+            }
+            Ok(false)
+        });
+        if shown.is_err() {
+            eprintln!("No console window {name} appeared. Visible windows: {titles:?}");
+            return Ok(None);
+        }
+        Ok(Some(console))
+    }
+
+    /// Moves the pointer without clicking, as a person resting on a widget.
+    pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        unsafe { SetCursorPos(x, y) }.map_err(text)
     }
 
     pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
@@ -513,5 +677,37 @@ fn keyboard(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
                 ..KEYBDINPUT::default()
             },
         },
+    }
+}
+
+/// Titles of the visible, titled top-level windows, front to back.
+fn visible_titles() -> Result<Vec<String>, String> {
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> windows::core::BOOL {
+        let titles = unsafe { &mut *(data.0 as *mut Vec<String>) };
+        if unsafe { IsWindowVisible(window) }.as_bool() {
+            let mut title = [0u16; 512];
+            let length = unsafe { GetWindowTextW(window, &mut title) };
+            if length > 0 {
+                titles.push(String::from_utf16_lossy(&title[..length as usize]));
+            }
+        }
+        true.into()
+    }
+    let mut titles = Vec::new();
+    unsafe { EnumWindows(Some(collect), LPARAM(&raw mut titles as isize)) }.map_err(text)?;
+    Ok(titles)
+}
+
+/// A console window the case opened, closed when dropped.
+pub struct Console {
+    child: std::process::Child,
+    pub title: String,
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }

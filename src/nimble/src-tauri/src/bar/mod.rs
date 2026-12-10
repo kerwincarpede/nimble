@@ -1,4 +1,6 @@
 pub(crate) mod ai_usage;
+#[cfg(any(test, target_os = "windows"))]
+mod appbar;
 pub(crate) mod bench;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
@@ -23,10 +25,12 @@ mod spaces;
 pub(crate) mod system;
 pub(crate) mod tooltip;
 pub(crate) mod window;
+#[cfg(target_os = "windows")]
+mod windows;
 mod wing;
 
 use serde::Serialize;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tauri::Manager;
 use tauri::{AppHandle, WebviewWindow, Window, WindowEvent};
 
@@ -179,12 +183,23 @@ pub(crate) use macos::{
     showing_bench_progress,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) use registry::has_visible_panels;
+
+#[cfg(target_os = "windows")]
+pub(crate) use windows::{
+    announce_layout, open_sessions, publish, publish_bench, publish_overview,
+    showing_bench_progress,
+};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
     macos::connected(app)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
+    windows::connected(app)
 }
 
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -195,8 +210,16 @@ pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 pub(crate) fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     macos::start(app);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    windows::start(app);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     system::start(app);
+}
+
+/// Gives back what the bar holds from the system before Nimble exits.
+pub(crate) fn shutdown() {
+    #[cfg(target_os = "windows")]
+    windows::release_all();
 }
 
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -212,7 +235,13 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
 pub(crate) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
     #[cfg(target_os = "macos")]
     return window::area_for_windows(visible, macos::reservation(id).as_ref(), window::support());
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return window::area_for_windows(
+        visible,
+        windows::reservation(id).as_ref(),
+        window::support(),
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = id;
         visible
@@ -279,9 +308,40 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
     if let Some(snapshot) = macos::snapshot(window.app_handle(), window.label()) {
         return Ok(snapshot);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if let Some(snapshot) = windows::snapshot(window.app_handle(), window.label()) {
+        return Ok(snapshot);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
     Err(no_bar())
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    windows::probe_panels(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    windows::probe_expand(app, expanded)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+    let label = windows::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    windows::open_detail(app, &label, id, false)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_primary_label(app: &AppHandle) -> Option<String> {
+    windows::primary_label(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let label = windows::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    windows::close_detail_command(app, &label)
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "macos"))]
@@ -330,7 +390,15 @@ pub(crate) async fn bar_close(window: WebviewWindow) -> Result<(), String> {
             .run_on_main_thread(move || macos::close(&app, &label))
             .map_err(|error| error.to_string());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if windows::snapshot(window.app_handle(), window.label()).is_some() {
+        let app = window.app_handle().clone();
+        let label = window.label().to_owned();
+        return tauri::async_runtime::spawn_blocking(move || windows::close(&app, &label))
+            .await
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
     Err(no_bar())
 }
@@ -349,7 +417,15 @@ pub(crate) async fn bar_set_workspace_layout(
         .await
         .map_err(|error| error.to_string())?;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if windows::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::set_bar_workspace_layout(&workspace, layout)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = (window, workspace, layout);
     Err(no_bar())
 }
@@ -367,7 +443,15 @@ pub(crate) async fn bar_switch_workspace(
         .await
         .map_err(|error| error.to_string())?;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if windows::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::editor::switch_workspace(&workspace)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = (window, workspace);
     Err(no_bar())
 }
@@ -384,7 +468,9 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
         macos::Expansion::Bench,
         expanded,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return windows::expand(window.app_handle(), window.label(), true, expanded);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = expanded;
         Ok(())
@@ -403,7 +489,9 @@ pub(crate) async fn bar_notice_expand(window: WebviewWindow, expanded: bool) -> 
         macos::Expansion::Notice,
         expanded,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return windows::expand(window.app_handle(), window.label(), false, expanded);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = expanded;
         Ok(())
@@ -453,7 +541,16 @@ fn open_main_at<P: Serialize + Clone>(
             .emit_to(crate::background::MAIN, event, payload)
             .map_err(|error| error.to_string());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    if windows::snapshot(window.app_handle(), window.label()).is_some() {
+        use tauri::Emitter;
+        let app = window.app_handle();
+        crate::background::reopen(app);
+        return app
+            .emit_to(crate::background::MAIN, event, payload)
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = (window, event, payload);
     Err(no_bar())
 }

@@ -548,7 +548,22 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
+        Self::managed(false)
+    }
+
+    /// Starts Nimble managing two Workspaces with the Workspace bar on.
+    pub fn start_managed_with_bar() -> Result<Self, String> {
+        Self::managed(true)
+    }
+
+    fn managed(bar: bool) -> Result<Self, String> {
         let home = new_home()?;
+        if bar {
+            let settings = home.join(".config").join("nimble").join("settings.toml");
+            let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+            fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+                .map_err(|error| error.to_string())?;
+        }
         fs::write(
             home.join(".config").join("nimble").join("tiling.toml"),
             WORKSPACES,
@@ -673,7 +688,42 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
+        Self::start_home(new_home()?)
+    }
+
+    /// Starts Nimble with the Workspace bar turned on.
+    #[cfg(target_os = "windows")]
+    pub fn start_with_bar() -> Result<Self, String> {
         let home = new_home()?;
+        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+            .map_err(|error| error.to_string())?;
+        Self::start_home(home)
+    }
+
+    /// The settings file this Nimble reads.
+    #[cfg(target_os = "windows")]
+    pub fn settings_path(&self) -> PathBuf {
+        self.home
+            .join(".config")
+            .join("nimble")
+            .join("settings.toml")
+    }
+
+    /// Kills this Nimble without letting it clean up, as a crash would.
+    #[cfg(target_os = "windows")]
+    pub fn kill(self) {
+        let mut open = lock(&OPEN);
+        if let Some(index) = open.iter().position(|(_, child)| child.id() == self.pid) {
+            let (_, mut child) = open.remove(index);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn start_home(home: PathBuf) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command

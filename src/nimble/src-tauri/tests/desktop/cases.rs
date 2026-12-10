@@ -110,6 +110,20 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     ("a killed Nimble gets every window back", workspace_recovery),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar gallery in light", bar_gallery_light),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar gallery in dark", bar_gallery_dark),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar shows the Overview and keeps tiles still for fullscreen",
+        bar_with_managed_workspaces,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
+        bar_reserves_space,
+    ),
 ];
 
 #[cfg(target_os = "windows")]
@@ -280,6 +294,484 @@ fn workspace_recovery() -> Result<(), String> {
     wait_until("Bring all windows back shows both windows", || {
         Ok(shown(&system, 1)? && shown(&system, 2)?)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn shown_bars(nimble: &mut Nimble) -> Result<Value, String> {
+    let mut state = Value::Null;
+    wait_until("the Workspace bar shows and its space is reserved", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        let panels = state["panels"].as_array().cloned().unwrap_or_default();
+        Ok(!panels.is_empty()
+            && panels
+                .iter()
+                .all(|panel| panel["shown"] == true && panel["reserved"] == true))
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    Ok(state)
+}
+
+#[cfg(target_os = "windows")]
+fn primary_window_height(nimble: &mut Nimble) -> Result<i64, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let panels = state["panels"].as_array().cloned().unwrap_or_default();
+    let panel = panels
+        .iter()
+        .find(|panel| panel["primary"] == true)
+        .or_else(|| panels.first())
+        .ok_or_else(|| format!("No bar is open: {state}"))?;
+    let window = &panel["window"];
+    match (window[1].as_i64(), window[3].as_i64()) {
+        (Some(top), Some(bottom)) => Ok(bottom - top),
+        _ => Err(format!("The bar has no window: {state}")),
+    }
+}
+
+/// A point inside the primary bar's grown window, below its row and outside
+/// every part that takes clicks, once the open card has its hit area.
+#[cfg(target_os = "windows")]
+fn point_beside_card(nimble: &mut Nimble) -> Result<(i32, i32), String> {
+    let mut state = Value::Null;
+    let mut found = None;
+    wait_until("the open panel has its own hit area", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        let panels = state["panels"].as_array().cloned().unwrap_or_default();
+        let Some(panel) = panels
+            .iter()
+            .find(|panel| panel["primary"] == true && !panel["panel"].is_null())
+        else {
+            return Ok(false);
+        };
+        let rect = |value: &Value| -> Option<[i32; 4]> {
+            let numbers: Vec<i32> = value
+                .as_array()?
+                .iter()
+                .filter_map(|n| n.as_i64().and_then(|n| i32::try_from(n).ok()))
+                .collect();
+            numbers.try_into().ok()
+        };
+        let Some(window) = rect(&panel["window"]) else {
+            return Ok(false);
+        };
+        let hits: Vec<[i32; 4]> = panel["hits"]
+            .as_array()
+            .map(|hits| hits.iter().filter_map(rect).collect())
+            .unwrap_or_default();
+        if hits.len() < 2 {
+            return Ok(false);
+        }
+        let inside = |x: i32, y: i32| {
+            hits.iter().any(|[left, top, right, bottom]| {
+                x >= *left && x < *right && y >= *top && y < *bottom
+            })
+        };
+        let y = hits[0][3] + 12;
+        found = (window[0] + 8..window[2] - 8)
+            .step_by(16)
+            .find(|x| !inside(*x, y))
+            .map(|x| (x, y));
+        Ok(found.is_some())
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    found.ok_or_else(|| format!("No point beside the card: {state}"))
+}
+
+/// The open panel in the primary bar, if any.
+#[cfg(target_os = "windows")]
+fn open_panel(nimble: &mut Nimble) -> Result<Value, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    Ok(state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
+        .map_or(Value::Null, |panel| panel["panel"].clone()))
+}
+
+/// Resting the pointer on the clock opens its panel; clicking it then pins
+/// the panel, which takes the keyboard, closes on Escape and hands the
+/// keyboard back, as a panel opened by a click does.
+#[cfg(target_os = "windows")]
+fn expect_clicked_clock(system: &System, nimble: &mut Nimble, front: &str) -> Result<(), String> {
+    system.focus(front)?;
+    expect_lasting_focus(system, front)
+        .map_err(|error| format!("{error} (before clicking the clock)"))?;
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let window = state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
+        .and_then(|panel| rect_of(&panel["window"]))
+        .ok_or_else(|| format!("No primary bar: {state}"))?;
+    let at = nimble.request(&json!({ "probe": "barClockPoint" }))?;
+    let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else {
+        return Err(format!("The bar shows no clock: {at}"));
+    };
+    let [left, top, right, bottom] = window;
+    let point = (
+        left + (x * f64::from(right - left)) as i32,
+        top + (y * f64::from(bottom - top)) as i32,
+    );
+    system.point_at(point)?;
+    wait_until("resting on the clock opens its panel", || {
+        Ok(open_panel(nimble)? == "clock")
+    })?;
+    system.click(point)?;
+    expect_focus(system, "Workspace bar")
+        .map_err(|error| format!("{error} (after clicking the clock at {point:?})"))?;
+    if open_panel(nimble)? != "clock" {
+        return Err("Clicking the clock closed its panel instead of pinning it.".into());
+    }
+    system.tap("Escape")?;
+    wait_until("Escape closes the clicked Clock panel", || {
+        Ok(open_panel(nimble)?.is_null())
+    })?;
+    // Move the pointer off the bar so it cannot open the panel again.
+    system.point_at((left + 8, bottom + 200))?;
+    expect_lasting_focus(system, front)
+        .map_err(|error| format!("{error} (after Escape closes the clicked Clock panel)"))
+}
+
+/// Nimble's main window, which the desktop tests otherwise keep hidden.
+#[cfg(target_os = "windows")]
+const MAIN_WINDOW: &str = "Nimble";
+
+/// With Nimble's own main window in front, a click on the bar can bring the
+/// bar forward before its panel opens. A clicked panel must still take the
+/// keyboard, close on Escape or a click away, and leave the main window
+/// with the keyboard rather than staying stuck open.
+#[cfg(target_os = "windows")]
+fn expect_panels_over_main_window(system: &System, nimble: &mut Nimble) -> Result<(), String> {
+    system.fill_work_area(MAIN_WINDOW)?;
+    expect_lasting_focus(system, MAIN_WINDOW)
+        .map_err(|error| format!("{error} (after showing the main window)"))?;
+    expect_clicked_clock(system, nimble, MAIN_WINDOW)?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(system, "Workspace bar")
+        .map_err(|error| format!("{error} (after opening the Clock panel)"))?;
+    let point = point_beside_card(nimble)?;
+    system.click(point)?;
+    wait_until("the panel closes after a click away", || {
+        Ok(open_panel(nimble)?.is_null())
+    })?;
+    expect_lasting_focus(system, MAIN_WINDOW)
+        .map_err(|error| format!("{error} (after a click beside the panel at {point:?})"))
+}
+
+/// Bench progress grows the bar window and puts it back afterwards.
+#[cfg(target_os = "windows")]
+fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
+    let resting = primary_window_height(nimble)?;
+    nimble.request(&json!({ "probe": "barExpand", "expanded": true }))?;
+    let mut grown = resting;
+    wait_until("the bar grows for Bench progress", || {
+        grown = primary_window_height(nimble)?;
+        Ok(grown > resting)
+    })?;
+    nimble.request(&json!({ "probe": "barExpand", "expanded": false }))?;
+    wait_until("the bar returns to its row after Bench progress", || {
+        Ok(primary_window_height(nimble)? == resting)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn bar_gallery_light() -> Result<(), String> {
+    bar_gallery(false)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_gallery_dark() -> Result<(), String> {
+    bar_gallery(true)
+}
+
+/// Saves `bar-<appearance>-<layout>.png` for each bar layout and
+/// `panel-<appearance>-clock.png` into the report folder.
+#[cfg(target_os = "windows")]
+fn bar_gallery(dark: bool) -> Result<(), String> {
+    let system = System::open()?;
+    let was_dark = system.set_dark(dark)?;
+    let result = capture_gallery(&system, dark);
+    let restored = system.set_dark(was_dark).map(|_| ());
+    result.and(restored)
+}
+
+#[cfg(target_os = "windows")]
+fn capture_gallery(system: &System, dark: bool) -> Result<(), String> {
+    let appearance = if dark { "dark" } else { "light" };
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .ok_or("No repository root.")?
+        .join(".playwright-mcp")
+        .join("desktop-tests");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let save = |name: String| -> Result<crate::session::Image, String> {
+        let image = system.capture()?;
+        let output = std::fs::File::create(folder.join(format!("{name}.png")))
+            .map_err(|error| error.to_string())?;
+        let mut encoder = png::Encoder::new(output, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&image.rgb))
+            .map_err(|error| error.to_string())?;
+        Ok(image)
+    };
+    // The desktop with no bar, to tell a painted bar from an empty window.
+    let bare = system.capture()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut nimble)?;
+    let display = state["panels"]
+        .as_array()
+        .and_then(|panels| {
+            panels
+                .iter()
+                .find(|panel| panel["primary"] == true)
+                .or_else(|| panels.first())
+        })
+        .and_then(|panel| panel["displayId"].as_str())
+        .ok_or_else(|| format!("No bar to photograph: {state}"))?
+        .to_owned();
+    let settings = nimble.settings_path();
+    for layout in ["capsules", "centre-wing", "full", "rail-left", "rail-right"] {
+        let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        let next = nimble_lib::test_build::bar_layout_settings(&current, &display, layout)?;
+        std::fs::write(&settings, next).map_err(|error| error.to_string())?;
+        let mut last = Value::Null;
+        wait_until(&format!("the bar shows the {layout} layout"), || {
+            last = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(last["panels"].as_array().is_some_and(|panels| {
+                panels.iter().any(|panel| {
+                    panel["displayId"] == display.as_str()
+                        && panel["layout"] == layout
+                        && panel["shown"] == true
+                })
+            }))
+        })
+        .map_err(|error| format!("{error} Last bar state: {last}"))?;
+        // Let the page paint the new layout before the capture.
+        std::thread::sleep(Duration::from_millis(800));
+        let image = save(format!("bar-{appearance}-{layout}"))?;
+        let window = last["panels"]
+            .as_array()
+            .and_then(|panels| {
+                panels
+                    .iter()
+                    .find(|panel| panel["displayId"] == display.as_str())
+            })
+            .and_then(|panel| rect_of(&panel["window"]))
+            .ok_or_else(|| format!("The {layout} bar has no window: {last}"))?;
+        // No caption, frame or system menu on any bar window.
+        for panel in last["panels"].as_array().into_iter().flatten() {
+            let style = panel["style"].as_i64().unwrap_or(0);
+            if style & 0x00CF_0000 != 0 {
+                return Err(format!(
+                    "A {layout} bar window has caption or frame styles {style:#x}: {panel}"
+                ));
+            }
+        }
+        let painted = changed_pixels(&bare, &image, window);
+        if painted < PAINTED_PIXELS {
+            return Err(format!(
+                "The {layout} bar painted nothing: {painted} pixels in {window:?} differ from the bare desktop."
+            ));
+        }
+        if layout == "capsules" {
+            nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+            std::thread::sleep(Duration::from_millis(800));
+            save(format!("panel-{appearance}-clock"))?;
+            nimble.request(&json!({ "probe": "barClosePanel" }))?;
+        }
+    }
+    Ok(())
+}
+
+/// Fewer changed pixels than this in a bar's window means it drew nothing:
+/// a painted bar has at least a few widgets' worth of text and fill.
+#[cfg(target_os = "windows")]
+const PAINTED_PIXELS: usize = 200;
+
+#[cfg(target_os = "windows")]
+fn rect_of(value: &Value) -> Option<[i32; 4]> {
+    let numbers: Vec<i32> = value
+        .as_array()?
+        .iter()
+        .filter_map(|n| n.as_i64().and_then(|n| i32::try_from(n).ok()))
+        .collect();
+    numbers.try_into().ok()
+}
+
+/// How many pixels inside `[left, top, right, bottom]` differ clearly
+/// between two captures of the same screen.
+#[cfg(target_os = "windows")]
+fn changed_pixels(
+    before: &crate::session::Image,
+    after: &crate::session::Image,
+    [left, top, right, bottom]: [i32; 4],
+) -> usize {
+    if before.width != after.width || before.height != after.height {
+        return usize::MAX;
+    }
+    let width = i32::try_from(after.width).unwrap_or(i32::MAX);
+    let height = i32::try_from(after.height).unwrap_or(i32::MAX);
+    let mut changed = 0;
+    for y in top.max(0)..bottom.min(height) {
+        for x in left.max(0)..right.min(width) {
+            let at = (y as usize * after.width as usize + x as usize) * 3;
+            let difference: i32 = (0..3)
+                .map(|channel| {
+                    (i32::from(before.rgb[at + channel]) - i32::from(after.rgb[at + channel])).abs()
+                })
+                .sum();
+            if difference > 24 {
+                changed += 1;
+            }
+        }
+    }
+    changed
+}
+
+/// Both windows' tiles once they have stayed side by side and unchanged for
+/// a second, in the order Test window 1, Test window 2.
+#[cfg(target_os = "windows")]
+fn settled_tiles(system: &System) -> Result<[Frame; 2], String> {
+    let mut last: Option<([Frame; 2], std::time::Instant)> = None;
+    let mut settled = None;
+    wait_until("the tiles hold still", || {
+        let Some(now) = side_by_side(system)? else {
+            last = None;
+            return Ok(false);
+        };
+        match last {
+            Some((before, since))
+                if before
+                    .iter()
+                    .zip(&now)
+                    .all(|(before, now)| before.near(*now, 0)) =>
+            {
+                if since.elapsed() >= Duration::from_secs(1) {
+                    settled = Some(now);
+                    return Ok(true);
+                }
+            }
+            _ => last = Some((now, std::time::Instant::now())),
+        }
+        Ok(false)
+    })?;
+    settled.ok_or_else(|| "The tiles did not settle.".into())
+}
+
+#[cfg(target_os = "windows")]
+fn bar_with_managed_workspaces() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows share the display in Tiles", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
+    let mut state = Value::Null;
+    wait_until("the Overview gets its Workspace cards", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"].as_array().is_some_and(|panels| {
+            panels
+                .iter()
+                .any(|panel| panel["panel"] == "overview" && panel["overview"].as_u64() > Some(0))
+        }))
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    // Tiles settle with the bar's strip reserved; a fullscreen app must not
+    // hand that strip back and move them. A new window can line up beside
+    // the other before the manager has tiled it, so wait until the tiles
+    // hold still for a second before taking the frame to compare.
+    let tiled = settled_tiles(&system)?[1];
+    system.cover_monitor(&title(1))?;
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(2) {
+        let now = require(&system, 2)?;
+        if !now.near(tiled, TOLERANCE) {
+            return Err(format!(
+                "{} moved from {tiled:?} to {now:?} while a fullscreen app covered the display.",
+                title(2)
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn bar_reserves_space() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut nimble)?;
+    if state["leftover"] != false {
+        return Err(format!("Space is reserved that no bar holds: {state}"));
+    }
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after the bar first shows)"))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after Escape closes the panel)"))?;
+    // A click inside the grown bar window, beside the open card, reaches
+    // the app beneath and closes the panel.
+    // The bar watches the foreground to close a panel once another window
+    // takes the keyboard, so open it only once the app holds focus.
+    system.fill_work_area(&title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after filling the work area)"))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    let point = point_beside_card(&mut nimble)?;
+    system.click(point)?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after a click beside the panel at {point:?})"))?;
+    wait_until("the panel closes after a click away", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"]
+            .as_array()
+            .is_some_and(|panels| panels.iter().all(|panel| panel["panel"].is_null())))
+    })?;
+    expect_clicked_clock(&system, &mut nimble, &title(1))?;
+    // A console in front is where Windows most often refused the bar the
+    // keyboard.
+    if let Some(console) = system.open_console("Nimble bar console")? {
+        let result = expect_clicked_clock(&system, &mut nimble, &console.title)
+            .map_err(|error| format!("{error} (over a console window)"));
+        drop(console);
+        result?;
+    } else {
+        eprintln!("Skipped the Clock panel over a console: this desktop shows no console window.");
+    }
+    nimble.request(&json!({ "probe": "mainWindow", "shown": true }))?;
+    let result = expect_panels_over_main_window(&system, &mut nimble)
+        .map_err(|error| format!("{error} (over Nimble's main window)"));
+    nimble.request(&json!({ "probe": "mainWindow", "shown": false }))?;
+    result?;
+    system.focus(&title(1))?;
+    expect_bench_room(&mut nimble)?;
+    nimble.kill();
+    let mut restarted = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut restarted)?;
+    if state["leftover"] != false {
+        return Err(format!("A killed Nimble left space reserved: {state}"));
+    }
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after a restart)"))?;
+    system.cover_monitor(&title(1))?;
+    let mut last = Value::Null;
+    wait_until("the bar steps aside for a fullscreen app", || {
+        last = restarted.request(&json!({ "probe": "barState" }))?;
+        Ok(last["panels"]
+            .as_array()
+            .is_some_and(|panels| panels.iter().any(|panel| panel["shown"] == false)))
+    })
+    .map_err(|error| format!("{error} Last bar state: {last}"))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (with a fullscreen app)"))
 }
 
 #[cfg(target_os = "windows")]

@@ -159,6 +159,21 @@ export function barPanelFit(session: number, height: number): Promise<void> {
   return invoke("bar_panel_fit", { session, height });
 }
 
+/** Tells the bar window where the panel card sits, so Windows can let clicks beside it through. */
+export function barPanelPlace(session: number, start: number): Promise<void> {
+  return invoke("bar_panel_place", { session, start });
+}
+
+/** Tells the Workspace tab's window where the tab is drawn, so Windows lets clicks beside it through. */
+export function barTabPlace(left: number, width: number, height: number): Promise<void> {
+  return invoke("bar_tab_place", { left, width, height });
+}
+
+/** Pins the panel the pointer opened, after a click on its widget. */
+export function barPanelPin(): Promise<void> {
+  return invoke("bar_panel_pin");
+}
+
 export const BAR_STATE_EVENT = "bar://state-changed";
 
 export const BAR_WING_FOLD_EVENT = "bar://wing-fold";

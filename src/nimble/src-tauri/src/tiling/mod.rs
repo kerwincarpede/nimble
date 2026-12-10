@@ -215,6 +215,11 @@ pub struct Engine {
     button: bool,
     born_held: BTreeSet<WindowId>,
     gliding: BTreeSet<WindowId>,
+    /// Windows that fill their whole monitor without a frame, as fullscreen
+    /// games, videos and presentations do. They keep their place in the tree
+    /// but are never moved or read as a hand resize until they leave. A
+    /// window sitting on the tile the engine gave it never counts.
+    covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
 }
@@ -582,6 +587,15 @@ impl Engine {
         config: &TilingConfig,
     ) -> Vec<Move> {
         let released = std::mem::replace(&mut self.held, self.button) && !self.button;
+        // A frame the tiler placed is its own tile, even when it fills the
+        // monitor, so only a window that left its tile counts as covering.
+        self.covering.retain(|id| {
+            let target = self.windows.get(id).and_then(|tracked| tracked.target);
+            !observed.iter().any(|window| {
+                window.id == *id
+                    && target.is_some_and(|target| window.frame.near(target, TOLERANCE))
+            })
+        });
         if screens.is_empty() {
             self.focus_display = None;
             return Vec::new();
@@ -761,6 +775,10 @@ impl Engine {
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
+            if self.covering.contains(&id) && current.is_none() && !floating {
+                // A window that opens filling its monitor joins once it leaves.
+                continue;
+            }
             if current.is_some() || floating {
                 self.flush_joins(screens, config, &mut joins, &mut dirty);
             }
@@ -942,6 +960,12 @@ impl Engine {
                 dirty.insert(key);
                 continue;
             };
+            if self.covering.contains(&id) {
+                // Read back as unsettled so it tiles back, not as a resize.
+                tracked.settled = false;
+                tracked.retries = 0;
+                continue;
+            }
             if self.gliding.contains(&id) {
                 tracked.settled = false;
                 continue;
@@ -1162,13 +1186,16 @@ impl Engine {
                     tracked.settled = false;
                     tracked.retries = 0;
                     tracked.learned = false;
-                    self.placed.insert(id);
-                    moves.push(Move { id, frame });
+                    if !self.covering.contains(&id) {
+                        self.placed.insert(id);
+                        moves.push(Move { id, frame });
+                    }
                 }
             }
         }
         again.retain(|m: &Move| {
             !self.parked.contains(&m.id)
+                && !self.covering.contains(&m.id)
                 && !moves.iter().any(|n| n.id == m.id)
                 && self.windows.get(&m.id).and_then(|t| t.target) == Some(m.frame)
         });
@@ -1592,6 +1619,11 @@ pub trait Desktop: Send {
     fn gliding(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
+    /// Windows filling their whole monitor without a frame, from the last
+    /// `windows` scan.
+    fn covering(&self) -> BTreeSet<WindowId> {
+        BTreeSet::new()
+    }
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         Vec::new()
     }
@@ -1781,7 +1813,7 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     pub(crate) fn overview_tiles(
         &self,
         desk: &str,
@@ -2110,6 +2142,7 @@ impl Tiler {
     ) {
         self.engine.focus = self.focused();
         self.engine.gliding = self.desktop.gliding();
+        self.engine.covering = self.desktop.covering();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, &windows, config);
         self.desktop.apply(&moves);
@@ -2456,6 +2489,7 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Vec<Move> {
         self.engine.gliding = self.desktop.gliding();
+        self.engine.covering = self.desktop.covering();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, observed, config);
         self.apply_moves(&moves, &config.animation);
@@ -2948,6 +2982,7 @@ impl Tiler {
                 self.engine.focus = self.desktop.focused().ok();
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
+                self.engine.covering = self.desktop.covering();
                 self.engine.finished = self.desktop.finished_glides();
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, &config.animation);
@@ -6463,6 +6498,87 @@ mod tests {
                 frame: rect(0, 0, 1000, 500)
             }]
         );
+    }
+
+    #[test]
+    fn a_window_covering_its_monitor_stays_untiled_and_keeps_its_neighbour_still() {
+        // A bar strip 46 pixels deep sits above the work area, as on Windows.
+        let screens = vec![screen("A", "Built-in", rect(0, 46, 1000, 600), true)];
+        let windows = vec![
+            window(1, "Game", rect(10, 60, 300, 300)),
+            window(2, "Editor", rect(20, 60, 300, 300)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (moves, tiles) = scenario.step();
+        assert!(moves.is_empty());
+        // The game goes fullscreen: no frame, the whole monitor.
+        let monitor = rect(0, 0, 1000, 646);
+        scenario.windows[0].frame = monitor;
+        scenario.engine.covering = [1].into();
+        for _ in 0..3 {
+            let (moves, frames) = scenario.step();
+            assert!(
+                moves.is_empty(),
+                "tiles moved for a fullscreen window: {moves:?}"
+            );
+            assert_eq!(frames[&1], monitor);
+            assert_eq!(frames[&2], tiles[&2]);
+        }
+        // Back in a window, the game returns to its tile once its frame
+        // holds still, as after any move the manager did not make.
+        scenario.windows[0].frame = rect(100, 100, 640, 480);
+        scenario.engine.covering.clear();
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames, tiles);
+        let (moves, _) = scenario.step();
+        assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn a_frameless_window_the_tiler_sized_to_the_whole_display_still_shares_it() {
+        // No taskbar or bar on this display, so its tile is the whole monitor.
+        let area = rect(0, 0, 1000, 600);
+        let screens = vec![screen("A", "Built-in", area, true)];
+        let windows = vec![window(1, "Player", rect(10, 10, 300, 300))];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], area);
+        // The platform sees a frameless window filling its monitor, but the
+        // tiler put it there.
+        scenario.engine.covering = [1].into();
+        scenario
+            .windows
+            .push(window(2, "Editor", rect(20, 20, 300, 300)));
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], rect(0, 0, 500, 600));
+        assert_eq!(frames[&2], rect(500, 0, 500, 600));
+    }
+
+    #[test]
+    fn a_window_that_opens_covering_its_monitor_is_not_tiled_until_it_leaves() {
+        let screens = vec![screen("A", "Built-in", rect(0, 46, 1000, 600), true)];
+        let windows = vec![window(2, "Editor", rect(20, 60, 300, 300))];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, alone) = scenario.step();
+        assert_eq!(alone[&2], rect(0, 46, 1000, 600));
+        let monitor = rect(0, 0, 1000, 646);
+        scenario.windows.push(window(1, "Game", monitor));
+        scenario.engine.covering = [1].into();
+        for _ in 0..2 {
+            let (moves, frames) = scenario.step();
+            assert!(moves.is_empty(), "{moves:?}");
+            assert_eq!(frames[&1], monitor);
+        }
+        scenario.windows[1].frame = rect(100, 100, 640, 480);
+        scenario.engine.covering.clear();
+        let (moves, _) = scenario.step();
+        assert!(moves.iter().any(|m| m.id == 1), "{moves:?}");
+        assert!(moves.iter().any(|m| m.id == 2), "{moves:?}");
     }
 
     #[test]

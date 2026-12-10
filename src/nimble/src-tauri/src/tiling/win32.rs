@@ -231,6 +231,18 @@ pub(crate) fn restored_frame(normal: Rect, workspace_offset: (i32, i32), insets:
     })
 }
 
+/// Whether a shown window fills its whole monitor without a title bar, the
+/// way fullscreen games, videos and presentations do. A maximised window
+/// keeps its title bar and is tiled as usual.
+pub(crate) fn covers_monitor(titled_frame: bool, iconic: bool, outer: Rect, monitor: Rect) -> bool {
+    !titled_frame
+        && !iconic
+        && outer.x <= monitor.x
+        && outer.y <= monitor.y
+        && outer.x + outer.width >= monitor.x + monitor.width
+        && outer.y + outer.height >= monitor.y + monitor.height
+}
+
 /// Whether a window covers at least 32 by 32 pixels of an area.
 pub(crate) fn overlaps(frame: Rect, area: Rect) -> bool {
     let width = (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x);
@@ -611,6 +623,33 @@ mod tests {
         assert!(!wakes(EVENT_OBJECT_SHOW, false, true));
         assert!(!wakes(EVENT_OBJECT_HIDE, true, false));
         assert!(!wakes(0x800B, true, true));
+    }
+
+    #[test]
+    fn only_a_shown_window_without_a_title_bar_filling_its_monitor_covers_it() {
+        let monitor = Rect {
+            x: 0,
+            y: 0,
+            width: 1024,
+            height: 768,
+        };
+        assert!(covers_monitor(false, false, monitor, monitor));
+        let beyond = Rect {
+            x: -8,
+            y: -8,
+            width: 1040,
+            height: 784,
+        };
+        assert!(covers_monitor(false, false, beyond, monitor));
+        // A maximised window keeps its title bar.
+        assert!(!covers_monitor(true, false, beyond, monitor));
+        assert!(!covers_monitor(false, true, monitor, monitor));
+        let work_area = Rect {
+            y: 46,
+            height: 722,
+            ..monitor
+        };
+        assert!(!covers_monitor(false, false, work_area, monitor));
     }
 
     #[test]
