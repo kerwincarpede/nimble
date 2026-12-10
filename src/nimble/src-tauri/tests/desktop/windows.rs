@@ -146,6 +146,37 @@ impl System {
         self.focus(title)
     }
 
+    /// Makes the window fill its monitor's work area, below any bar.
+    pub fn fill_work_area(&self, title: &str) -> Result<(), String> {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_SHOWWINDOW, SetWindowPos};
+        let window = self.require(title)?;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+                return Err(format!("Windows did not report the monitor under {title}."));
+            }
+            let work = info.rcWork;
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                work.left,
+                work.top,
+                work.right - work.left,
+                work.bottom - work.top,
+                SWP_SHOWWINDOW,
+            )
+            .map_err(text)?;
+        }
+        self.focus(title)
+    }
+
     pub fn minimised(&self, title: &str) -> Result<bool, String> {
         Ok(unsafe { IsIconic(self.require(title)?) }.as_bool())
     }

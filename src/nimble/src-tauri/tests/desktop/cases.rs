@@ -318,6 +318,55 @@ fn primary_window_height(nimble: &mut Nimble) -> Result<i64, String> {
     }
 }
 
+/// A point inside the primary bar's grown window, below its row and outside
+/// every part that takes clicks, once the open card has its hit area.
+#[cfg(target_os = "windows")]
+fn point_beside_card(nimble: &mut Nimble) -> Result<(i32, i32), String> {
+    let mut state = Value::Null;
+    let mut found = None;
+    wait_until("the open panel has its own hit area", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        let panels = state["panels"].as_array().cloned().unwrap_or_default();
+        let Some(panel) = panels
+            .iter()
+            .find(|panel| panel["primary"] == true && !panel["panel"].is_null())
+        else {
+            return Ok(false);
+        };
+        let rect = |value: &Value| -> Option<[i32; 4]> {
+            let numbers: Vec<i32> = value
+                .as_array()?
+                .iter()
+                .filter_map(|n| n.as_i64().and_then(|n| i32::try_from(n).ok()))
+                .collect();
+            numbers.try_into().ok()
+        };
+        let Some(window) = rect(&panel["window"]) else {
+            return Ok(false);
+        };
+        let hits: Vec<[i32; 4]> = panel["hits"]
+            .as_array()
+            .map(|hits| hits.iter().filter_map(rect).collect())
+            .unwrap_or_default();
+        if hits.len() < 2 {
+            return Ok(false);
+        }
+        let inside = |x: i32, y: i32| {
+            hits.iter().any(|[left, top, right, bottom]| {
+                x >= *left && x < *right && y >= *top && y < *bottom
+            })
+        };
+        let y = hits[0][3] + 12;
+        found = (window[0] + 8..window[2] - 8)
+            .step_by(16)
+            .find(|x| !inside(*x, y))
+            .map(|x| (x, y));
+        Ok(found.is_some())
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    found.ok_or_else(|| format!("No point beside the card: {state}"))
+}
+
 /// Bench progress grows the bar window and puts it back afterwards.
 #[cfg(target_os = "windows")]
 fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
@@ -351,12 +400,15 @@ fn bar_reserves_space() -> Result<(), String> {
     nimble.request(&json!({ "probe": "barClosePanel" }))?;
     expect_lasting_focus(&system, &title(1))
         .map_err(|error| format!("{error} (after Escape closes the panel)"))?;
-    // A click beside an open panel reaches the app beneath and closes it.
+    // A click inside the grown bar window, beside the open card, reaches
+    // the app beneath and closes the panel.
+    system.fill_work_area(&title(1))?;
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     expect_focus(&system, "Workspace bar")?;
-    system.click(system.client_fraction(&title(1), 0.05, 0.9)?)?;
+    let point = point_beside_card(&mut nimble)?;
+    system.click(point)?;
     expect_lasting_focus(&system, &title(1))
-        .map_err(|error| format!("{error} (after a click beside the panel)"))?;
+        .map_err(|error| format!("{error} (after a click beside the panel at {point:?})"))?;
     wait_until("the panel closes after a click away", || {
         let state = nimble.request(&json!({ "probe": "barState" }))?;
         Ok(state["panels"]

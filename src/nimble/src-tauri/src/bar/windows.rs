@@ -94,6 +94,9 @@ struct Bar {
     /// The frame last applied, and where the page put an open panel's card.
     applied: std::cell::Cell<Option<Frame>>,
     card_start: std::cell::Cell<Option<f64>>,
+    /// The parts of the window that take clicks, relative to the window;
+    /// empty when the whole window does.
+    hits: std::cell::RefCell<Vec<ScreenRect>>,
 }
 
 struct Desktop {
@@ -440,7 +443,13 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
 #[cfg(feature = "desktop-tests")]
 pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
     let measured = monitors();
-    let strips: Vec<(String, Option<ScreenRect>, Option<ScreenRect>)> = desktop()
+    type Probed = (
+        String,
+        Option<ScreenRect>,
+        Option<ScreenRect>,
+        Vec<ScreenRect>,
+    );
+    let strips: Vec<Probed> = desktop()
         .bars
         .iter()
         .map(|(label, bar)| {
@@ -450,10 +459,13 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                     .ok()
                     .map(|()| from_rect(rect))
             });
-            (label.clone(), bar.strip, window)
+            (label.clone(), bar.strip, window, bar.hits.borrow().clone())
         })
         .collect();
-    let own: Vec<ScreenRect> = strips.iter().filter_map(|(_, strip, _)| *strip).collect();
+    let own: Vec<ScreenRect> = strips
+        .iter()
+        .filter_map(|(_, strip, _, _)| *strip)
+        .collect();
     let taskbar = top_taskbar();
     let leftover = measured
         .iter()
@@ -464,9 +476,25 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         .panels
         .iter()
         .map(|(label, panel)| {
-            let found = strips.iter().find(|(bar, _, _)| bar == label);
-            let strip = found.and_then(|(_, strip, _)| *strip);
-            let window = found.and_then(|(_, _, window)| *window);
+            let found = strips.iter().find(|(bar, _, _, _)| bar == label);
+            let strip = found.and_then(|(_, strip, _, _)| *strip);
+            let window = found.and_then(|(_, _, window, _)| *window);
+            // Where clicks land on the bar, in screen pixels.
+            let hits: Vec<[i32; 4]> = found
+                .zip(window)
+                .map(|((_, _, _, hits), window)| {
+                    hits.iter()
+                        .map(|hit| {
+                            [
+                                window.left + hit.left,
+                                window.top + hit.top,
+                                window.left + hit.right,
+                                window.top + hit.bottom,
+                            ]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             // The shell keeps the strip out of its monitor's work area.
             let reserved = strip.is_some_and(|strip| {
                 measured.iter().any(|monitor| {
@@ -489,6 +517,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "strip": strip.map(|strip| [strip.left, strip.top, strip.right, strip.bottom]),
                 "window": window.map(|rect| [rect.left, rect.top, rect.right, rect.bottom]),
                 "panel": registry.details.get(label).map(|detail| detail.id),
+                "hits": hits,
             })
         })
         .collect();
@@ -655,6 +684,7 @@ impl BarWindows for Win32<'_> {
             notice_expanded: false,
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
+            hits: std::cell::RefCell::new(Vec::new()),
         })
     }
 
@@ -758,7 +788,7 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     let hwnd = HWND(raw.0);
     let wanted = to_screen(frame, bar.scale, desktop_height(measured));
     let (dx, dy) = match (bar.edge, bar.strip) {
-        (Some(edge), Some(strip)) => appbar::shift(bar.monitor, edge, strip),
+        (Some(edge), Some(strip)) => appbar::shift(wanted, edge, strip),
         _ => (0, 0),
     };
     let window = ScreenRect {
@@ -767,7 +797,16 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         right: wanted.width(),
         bottom: wanted.height(),
     };
-    let expanded = panel.is_none() && (bar.bench_expanded || bar.notice_expanded);
+    let bench = panel.is_none() && bar.bench_expanded;
+    let closed = bar.closed_frame.map_or(window, |closed| {
+        let closed = to_screen(closed, bar.scale, desktop_height(measured));
+        ScreenRect {
+            left: 0,
+            top: 0,
+            right: closed.width(),
+            bottom: closed.height(),
+        }
+    });
     bar.applied.set(Some(frame));
     if panel.is_none() {
         bar.card_start.set(None);
@@ -775,11 +814,13 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     let hits = appbar::hit_rects(
         bar.layout,
         window,
+        closed,
         bar.scale,
         panel,
         bar.card_start.get(),
-        expanded,
+        bench,
     );
+    bar.hits.replace(hits.clone().unwrap_or_default());
     unsafe {
         let _ = SetWindowPos(
             hwnd,

@@ -13,9 +13,9 @@
 
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
-use super::layout::{Layout, SHADOW_BELOW};
+use super::layout::{BENCH_MIN_WIDTH, Layout, SHADOW_BELOW};
 use super::panels::OpenPanel;
-use super::placement::{PANEL_GAP, SHADOW_MARGIN};
+use super::placement::SHADOW_MARGIN;
 
 /// A rectangle in screen pixels, top-left origin, right and bottom exclusive,
 /// matching Win32's `RECT`.
@@ -57,8 +57,8 @@ pub(super) fn strip_for(
 ) -> Option<(Edge, i32)> {
     match layout {
         Layout::NotchTab => None,
-        Layout::RailLeft => Some((Edge::Left, window.right - monitor.left)),
-        Layout::RailRight => Some((Edge::Right, monitor.right - window.left)),
+        Layout::RailLeft => Some((Edge::Left, window.width())),
+        Layout::RailRight => Some((Edge::Right, window.width())),
         _ => {
             let room = if layout == Layout::Capsules {
                 // A shadow is a few dozen pixels, far inside i32.
@@ -123,58 +123,82 @@ pub(super) fn settle_edge(
     }
 }
 
-/// How far the shell moved a strip from where the bar asked for it, which
-/// moves the bar's window the same way.
-pub(super) const fn shift(monitor: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
+/// How far the shell moved a strip from the window's own edge, which moves
+/// the bar's window the same way. A window already placed past another app
+/// bar is not moved a second time.
+pub(super) const fn shift(window: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
     match edge {
-        Edge::Top => (0, strip.top - monitor.top),
-        Edge::Left => (strip.left - monitor.left, 0),
-        Edge::Right => (strip.right - monitor.right, 0),
+        Edge::Top => (0, strip.top - window.top),
+        Edge::Left => (strip.left - window.left, 0),
+        Edge::Right => (strip.right - window.right, 0),
     }
 }
 
 /// The parts of a bar window that take clicks, relative to the window:
-/// the bar row, and an open panel's card with its shadow. Everything else,
-/// such as the Capsules shadow room or the space beside a card, lets clicks
-/// reach the windows beneath. `None` means the whole window takes clicks.
+/// the bar row or rail, an open panel's card with its shadow, and Bench
+/// progress while it shows. Everything else, such as the Capsules shadow
+/// room, the space beside a card or below a layout notice, lets clicks reach
+/// the windows beneath, as macOS does. `closed` is the size of the window
+/// with nothing open. `None` means the whole window takes clicks.
 pub(super) fn hit_rects(
     layout: Layout,
     window: ScreenRect,
+    closed: ScreenRect,
     scale: f64,
     panel: Option<&OpenPanel>,
     card_start: Option<f64>,
-    expanded: bool,
+    bench: bool,
 ) -> Option<Vec<ScreenRect>> {
-    if expanded || layout.is_rail() {
-        return None;
-    }
     #[allow(clippy::cast_possible_truncation)]
     let px = |value: f64| (value * scale).round() as i32;
     let (width, height) = (window.width(), window.height());
-    let row_height = match panel {
-        Some(panel) => height - px(panel.height + PANEL_GAP + SHADOW_MARGIN),
-        None if layout == Layout::Capsules => height - px(SHADOW_BELOW).min(height),
-        None => height,
-    }
-    .clamp(0, height);
-    let mut rects = vec![ScreenRect {
-        left: 0,
-        top: 0,
-        right: width,
-        bottom: row_height,
-    }];
-    if let Some(panel) = panel {
-        // The page places the card under its widget and reports where; until
-        // then the card may sit anywhere from its inset to its last start.
-        let (first, last) =
-            card_start.map_or((panel.inset, panel.last_start), |start| (start, start));
-        let left = (px(first) - px(SHADOW_MARGIN)).max(0);
-        rects.push(ScreenRect {
-            left,
-            top: row_height,
-            right: (px(last + panel.width) + px(SHADOW_MARGIN)).min(width),
-            bottom: height,
+    let rect = |left: i32, top: i32, right: i32, bottom: i32| ScreenRect {
+        left: left.clamp(0, width),
+        top: top.clamp(0, height),
+        right: right.clamp(0, width),
+        bottom: bottom.clamp(0, height),
+    };
+    // The page places the card under its widget and reports where; until
+    // then the card may sit anywhere from its inset to its last start.
+    let span = |panel: &OpenPanel| {
+        card_start.map_or((panel.inset, panel.last_start), |start| (start, start))
+    };
+    if layout.is_rail() {
+        let panel = panel?;
+        let rail = closed.width().min(width);
+        let (first, last) = span(panel);
+        let (top, bottom) = (
+            px(first) - px(SHADOW_MARGIN),
+            px(last + panel.height) + px(SHADOW_MARGIN),
+        );
+        return Some(if layout == Layout::RailLeft {
+            vec![rect(0, 0, rail, height), rect(rail, top, width, bottom)]
+        } else {
+            vec![
+                rect(width - rail, 0, width, height),
+                rect(0, top, width - rail, bottom),
+            ]
         });
+    }
+    let room = if layout == Layout::Capsules {
+        px(SHADOW_BELOW).min(closed.height())
+    } else {
+        0
+    };
+    let row = (closed.height() - room).clamp(0, height);
+    let mut rects = vec![rect(0, 0, width, row)];
+    if let Some(panel) = panel {
+        let (first, last) = span(panel);
+        rects.push(rect(
+            px(first) - px(SHADOW_MARGIN),
+            row,
+            px(last + panel.width) + px(SHADOW_MARGIN),
+            height,
+        ));
+    } else if bench {
+        let band = px(BENCH_MIN_WIDTH + 2.0 * SHADOW_MARGIN).min(width);
+        let left = (width - band) / 2;
+        rects.push(rect(left, row, left + band, height));
     }
     Some(rects)
 }
@@ -208,17 +232,25 @@ pub(super) fn settle(monitor: ScreenRect, answer: ScreenRect, pixels: i32) -> Sc
 /// shell has already taken from it. A bar placed against the plain work area
 /// would sit below its own strip and push itself down on every pass.
 pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRect]) -> ScreenRect {
-    let mut top = work.top;
+    let mut area = work;
     loop {
-        let Some(strip) = own.iter().find(|strip| {
-            strip.top < top
-                && strip.bottom == top
-                && strip.left < monitor.right
-                && strip.right > monitor.left
-        }) else {
-            return ScreenRect { top, ..work };
-        };
-        top = strip.top.max(monitor.top);
+        let before = area;
+        for strip in own {
+            let across = strip.left < monitor.right && strip.right > monitor.left;
+            let down = strip.top < monitor.bottom && strip.bottom > monitor.top;
+            if across && strip.top < area.top && strip.bottom == area.top {
+                area.top = strip.top.max(monitor.top);
+            }
+            if down && strip.left < area.left && strip.right == area.left {
+                area.left = strip.left.max(monitor.left);
+            }
+            if down && strip.right > area.right && strip.left == area.right {
+                area.right = strip.right.min(monitor.right);
+            }
+        }
+        if area == before {
+            return area;
+        }
     }
 }
 
@@ -365,25 +397,29 @@ mod tests {
     fn clicks_beside_a_panel_and_in_the_shadow_room_pass_through() {
         let bar = window(0, 102);
         assert_eq!(
-            hit_rects(Layout::Capsules, bar, 1.5, None, None, false),
+            hit_rects(Layout::Capsules, bar, bar, 1.5, None, None, false),
             Some(vec![window(0, 66)])
         );
+        let full = window(0, 48);
         assert_eq!(
-            hit_rects(Layout::Full, window(0, 48), 1.5, None, None, false),
-            Some(vec![window(0, 48)])
+            hit_rects(Layout::Full, full, full, 1.5, None, None, false),
+            Some(vec![full])
         );
         // A 312pt Clock card 300pt tall under a 32pt row at 100%.
+        let closed = window(0, 32);
         let grown = window(0, 32 + 300 + 6 + 24);
+        let clock = open(10.0, 312.0, 300.0);
         let rects = hit_rects(
             Layout::Full,
             grown,
+            closed,
             1.0,
-            Some(&open(10.0, 312.0, 300.0)),
+            Some(&clock),
             Some(2000.0),
             false,
         )
         .unwrap();
-        assert_eq!(rects[0], window(0, 32));
+        assert_eq!(rects[0], closed);
         assert_eq!(
             rects[1],
             ScreenRect {
@@ -393,21 +429,114 @@ mod tests {
                 bottom: 362,
             }
         );
-        let unplaced = hit_rects(
-            Layout::Full,
+        let unplaced =
+            hit_rects(Layout::Full, grown, closed, 1.0, Some(&clock), None, false).unwrap();
+        assert_eq!((unplaced[1].left, unplaced[1].right), (0, 312 + 24));
+    }
+
+    #[test]
+    fn bench_progress_takes_clicks_only_in_the_centre_and_a_notice_below_the_row_none() {
+        let closed = window(0, 32);
+        let grown = window(0, 124);
+        let bench = hit_rects(Layout::Full, grown, closed, 1.0, None, None, true).unwrap();
+        assert_eq!(bench[0], closed);
+        assert_eq!(
+            bench[1],
+            ScreenRect {
+                left: (2560 - 516) / 2,
+                top: 32,
+                right: (2560 - 516) / 2 + 516,
+                bottom: 124,
+            }
+        );
+        assert_eq!(
+            hit_rects(Layout::Full, grown, closed, 1.0, None, None, false),
+            Some(vec![closed])
+        );
+    }
+
+    #[test]
+    fn a_rail_takes_clicks_on_the_rail_and_card_only() {
+        let rail = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 48,
+            bottom: 1440,
+        };
+        assert_eq!(
+            hit_rects(Layout::RailLeft, rail, rail, 1.0, None, None, false),
+            None
+        );
+        let grown = ScreenRect {
+            right: 48 + 6 + 312 + 24,
+            ..rail
+        };
+        let clock = open(0.0, 312.0, 300.0);
+        let left = hit_rects(
+            Layout::RailLeft,
             grown,
+            rail,
             1.0,
-            Some(&open(10.0, 312.0, 300.0)),
-            None,
+            Some(&clock),
+            Some(400.0),
             false,
         )
         .unwrap();
-        assert_eq!((unplaced[1].left, unplaced[1].right), (0, 312 + 24));
-        assert_eq!(hit_rects(Layout::Full, grown, 1.0, None, None, true), None);
+        assert_eq!(left[0], rail);
         assert_eq!(
-            hit_rects(Layout::RailLeft, grown, 1.0, None, None, false),
-            None
+            left[1],
+            ScreenRect {
+                left: 48,
+                top: 376,
+                right: 390,
+                bottom: 724,
+            }
         );
+        let right = hit_rects(
+            Layout::RailRight,
+            grown,
+            rail,
+            1.0,
+            Some(&clock),
+            Some(400.0),
+            false,
+        )
+        .unwrap();
+        assert_eq!((right[0].left, right[0].right), (342, 390));
+        assert_eq!((right[1].left, right[1].right), (0, 342));
+    }
+
+    #[test]
+    fn placing_a_rail_again_with_its_own_strip_in_place_requests_the_same_strip() {
+        let place = |work: ScreenRect, own: &[ScreenRect]| {
+            let visible = without_own(MONITOR, work, own);
+            let window = ScreenRect {
+                left: visible.left,
+                right: visible.left + 48,
+                ..MONITOR
+            };
+            let (edge, thickness) = strip_for(Layout::RailLeft, window, MONITOR, 1.0).unwrap();
+            settle_edge(
+                MONITOR,
+                edge,
+                request_edge(MONITOR, edge, thickness),
+                thickness,
+            )
+        };
+        let first = place(MONITOR, &[]);
+        assert_eq!((first.left, first.right), (0, 48));
+        let narrowed = ScreenRect {
+            left: 48,
+            ..MONITOR
+        };
+        assert_eq!(place(narrowed, &[first]), first);
+        let right = request_edge(MONITOR, Edge::Right, 48);
+        let both = ScreenRect {
+            left: 48,
+            right: 2512,
+            ..MONITOR
+        };
+        assert_eq!(without_own(MONITOR, both, &[first, right]), MONITOR);
     }
 
     #[test]
