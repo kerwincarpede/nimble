@@ -297,6 +297,9 @@ mod tests {
             self.windows.lock().unwrap().retain(|w| w.id != id);
             Ok(())
         }
+        fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
+            self.set_minimised(id, true)
+        }
         fn process_start(&self, pid: i32) -> Option<u64> {
             self.starts.get(&pid).copied()
         }

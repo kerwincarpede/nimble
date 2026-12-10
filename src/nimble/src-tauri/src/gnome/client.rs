@@ -149,6 +149,12 @@ impl Shell {
         self.call("SetMinimised", &(id, minimised))
     }
 
+    /// Minimises a window for the user, as a Leader Cut does, without
+    /// marking it as hidden by Nimble.
+    pub fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
+        self.call("HideForUser", &(id,))
+    }
+
     pub fn close(&self, id: WindowId) -> Result<(), String> {
         self.call("Close", &(id,))
     }
@@ -219,6 +225,8 @@ pub trait Extension: Send + Sync {
     fn focus(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
     fn close(&self, id: WindowId) -> Result<(), String>;
+    /// Minimises a window for the user without marking it hidden by Nimble.
+    fn hide_for_user(&self, id: WindowId) -> Result<(), String>;
     /// The start time of a process, which tells a recovered window from a
     /// new one that reused its process id.
     fn process_start(&self, pid: i32) -> Option<u64> {
@@ -250,6 +258,9 @@ impl Extension for Shell {
     }
     fn close(&self, id: WindowId) -> Result<(), String> {
         Shell::close(self, id)
+    }
+    fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
+        Shell::hide_for_user(self, id)
     }
 }
 

@@ -196,7 +196,7 @@ impl Desktop {
             return Err("The application window closed or changed.".into());
         }
         if minimise {
-            self.shell.set_minimised(selected.id, true)?;
+            self.shell.hide_for_user(selected.id)?;
         } else {
             self.shell.set_minimised(selected.id, false)?;
             self.shell.focus(selected.id)?;
@@ -378,20 +378,47 @@ mod tests {
             let mut windows = self.windows.lock().unwrap();
             if let Some(window) = windows.iter_mut().find(|w| w.id == id) {
                 window.minimised = false;
+                window.hidden_by_nimble = false;
             }
             Ok(())
         }
+        // Like the extension: Workspace hiding marks the window as hidden by
+        // Nimble, a Leader Cut hide does not.
         fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
             let mut windows = self.windows.lock().unwrap();
-            windows
-                .iter_mut()
-                .find(|w| w.id == id)
-                .ok_or("gone")?
-                .minimised = minimised;
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            window.minimised = minimised;
+            window.hidden_by_nimble = minimised;
+            Ok(())
+        }
+        fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
+            let mut windows = self.windows.lock().unwrap();
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            window.minimised = true;
+            window.hidden_by_nimble = false;
             Ok(())
         }
         fn close(&self, _: WindowId) -> Result<(), String> {
             Ok(())
+        }
+    }
+
+    impl Fake {
+        /// The app shows its window again, as activating it does.
+        fn app_shows(&self, id: WindowId) {
+            let mut windows = self.windows.lock().unwrap();
+            let window = windows.iter_mut().find(|w| w.id == id).unwrap();
+            window.minimised = false;
+            // The extension drops the mark when a window is unminimised.
+            window.hidden_by_nimble = false;
+        }
+
+        fn hidden_by_nimble(&self, id: WindowId) -> bool {
+            self.windows
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|w| w.id == id && w.hidden_by_nimble)
         }
     }
 
@@ -461,6 +488,29 @@ mod tests {
                 .as_deref(),
             Some("nautilus")
         );
+    }
+
+    #[test]
+    fn a_bench_places_a_window_a_leader_cut_hid_once_the_app_shows_it() {
+        let (fake, desktop) = desktop(vec![window(1, "org.gnome.Calculator", true)]);
+        let calculator = app("org.gnome.Calculator");
+        let selected = desktop.leader_windows(&calculator).unwrap()[0];
+        desktop.set_leader_minimised(selected, true).unwrap();
+        // The Leader Cut hide is the user's, not a hidden Workspace window.
+        assert!(!fake.hidden_by_nimble(1));
+        fake.app_shows(1);
+        let windows = desktop.windows(&calculator).unwrap();
+        assert_eq!(windows.len(), 1);
+        let target = Rect {
+            x: 0,
+            y: 32,
+            width: 500,
+            height: 768,
+        };
+        desktop
+            .place(&windows[0].handle, &calculator, target)
+            .unwrap();
+        assert_eq!(desktop.windows(&calculator).unwrap()[0].frame, target);
     }
 
     #[test]

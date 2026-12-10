@@ -49,6 +49,7 @@ const XML = `<node>
       <arg type="t" name="id" direction="in"/>
       <arg type="b" name="minimised" direction="in"/>
     </method>
+    <method name="HideForUser"><arg type="t" name="id" direction="in"/></method>
     <method name="Close"><arg type="t" name="id" direction="in"/></method>
     <method name="PlaceSurface">
       <arg type="s" name="title" direction="in"/>
@@ -258,7 +259,13 @@ export default class NimbleExtension extends Extension {
         const ids = [
             win.connect('position-changed', changed),
             win.connect('size-changed', changed),
-            win.connect('notify::minimized', changed),
+            win.connect('notify::minimized', () => {
+                // Shown again by the app or the user: no longer Nimble's to
+                // restore, and visible to Benches again.
+                if (!win.minimized)
+                    this._minimisedByNimble?.delete(win.get_id());
+                changed();
+            }),
             win.connect('notify::title', changed),
             win.connect('workspace-changed', changed),
             win.connect('unmanaged', () => {
@@ -483,6 +490,19 @@ export default class NimbleExtension extends Extension {
                 win.unminimize();
                 this._minimisedByNimble.delete(win.get_id());
             }
+        });
+    }
+
+    // A Leader Cut hiding an app for the user. The window is the user's
+    // choice from then on: it is not marked as hidden by Nimble, so turning
+    // the extension off leaves it minimised and Benches still see it once
+    // the app shows it again.
+    HideForUserAsync([id], invocation) {
+        this._run(invocation, () => {
+            const win = this._require(id);
+            this._minimisedByNimble.delete(win.get_id());
+            if (!win.minimized)
+                win.minimize();
         });
     }
 
