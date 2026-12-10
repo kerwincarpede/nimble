@@ -12,6 +12,7 @@ import { textSizeStep } from "./app/textSize";
 import UpdateDialog from "./app/UpdateDialog";
 import { useTextSize } from "./app/useTextSize";
 import { useUpdates } from "./app/useUpdates";
+import ConflictNotice from "./live-workspaces/ConflictNotice";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
@@ -135,6 +136,8 @@ function App() {
     setRulesRequest((n) => n + 1);
   }, [go]);
 
+  const showWorkspaces = useCallback(() => go("live-workspaces"), [go]);
+
   const showLeader = useCallback((next: LeaderFocus) => {
     setFocus(next);
     setFocusCount((n) => n + 1);
@@ -149,6 +152,7 @@ function App() {
           <OpenAppRulesContext.Provider value={openAppRules}>
           <div className={`app${leaders.dirty || workspaceLayerDraft[0] ? " dirty" : ""}`}>
             <ToastProvider>
+              <ConflictNotice show={showWorkspaces} />
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>

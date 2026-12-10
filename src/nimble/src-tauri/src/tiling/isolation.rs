@@ -179,14 +179,24 @@ fn read(path: &Path) -> Result<Journal, String> {
 }
 
 fn save(path: &Path, journal: &Journal) -> Result<(), String> {
+    write_journal(path, journal, true)
+}
+
+fn save_switch(path: &Path, journal: &Journal) -> Result<(), String> {
+    write_journal(path, journal, !journal.pending.is_empty())
+}
+
+fn write_journal(path: &Path, journal: &Journal, sync_folder: bool) -> Result<(), String> {
     let bytes = serde_json::to_vec(&(1, journal)).map_err(|error| error.to_string())?;
     crate::runtime::config::write_atomic(path, &bytes).map_err(|error| error.to_string())?;
     #[cfg(unix)]
-    if let Some(folder) = path.parent() {
+    if sync_folder && let Some(folder) = path.parent() {
         std::fs::File::open(folder)
             .and_then(|directory| directory.sync_all())
             .map_err(|error| error.to_string())?;
     }
+    #[cfg(not(unix))]
+    let _ = sync_folder;
     Ok(())
 }
 
@@ -430,15 +440,25 @@ fn move_verified(
     frame: Rect,
     topology: &Topology,
 ) -> Result<Rect, String> {
+    let resolved = desktop
+        .resolve_isolation(&change.identity)?
+        .ok_or("The window closed during the desk change.")?;
+    move_from(desktop, change, frame, topology, resolved)
+}
+
+fn move_from(
+    desktop: &mut dyn Desktop,
+    change: &Transition,
+    frame: Rect,
+    topology: &Topology,
+    (id, current): (WindowId, Rect),
+) -> Result<Rect, String> {
     let accepts = |actual: Rect| {
         actual == frame
             || topology.iter().any(|&display| {
                 in_corner(frame, display, topology) && in_corner(actual, display, topology)
             })
     };
-    let (id, current) = desktop
-        .resolve_isolation(&change.identity)?
-        .ok_or("The window closed during the desk change.")?;
     if accepts(current) {
         return Ok(current);
     }
@@ -821,7 +841,7 @@ impl Isolation {
         desktop: &mut dyn Desktop,
         request: Switch<'_>,
     ) -> Result<(), String> {
-        self.switch_with_store(desktop, request, save)
+        self.switch_with_store(desktop, request, save_switch)
     }
 
     fn switch_with_store(
@@ -1017,18 +1037,22 @@ impl Isolation {
             };
         let result = (|| {
             for change in &mut changes {
-                if desktop
+                let resolved = desktop
                     .resolve_isolation(&change.identity)?
-                    .map(|(_, frame)| frame)
-                    != Some(change.before)
-                {
-                    return Err("A desk window changed before it could be moved.".into());
-                }
+                    .filter(|&(_, frame)| frame == change.before)
+                    .ok_or("A desk window changed before it could be moved.")?;
                 attempted += 1;
-                change.after =
-                    change_verified(desktop, change, change.after, change.visibility, &topology)?;
+                change.after = if change.visibility == Visibility::Unchanged {
+                    move_from(desktop, change, change.after, &topology, resolved)?
+                } else {
+                    change_verified(desktop, change, change.after, change.visibility, &topology)?
+                };
             }
-            verify_frames(desktop, &changes, |change| change.after)?;
+            let read_back = match changes.last() {
+                Some(last) if last.visibility == Visibility::Unchanged => changes.len() - 1,
+                _ => changes.len(),
+            };
+            verify_frames(desktop, &changes[..read_back], |change| change.after)?;
             if desktop.isolation_topology()? != topology {
                 return Err("The display arrangement changed during the desk move.".into());
             }
@@ -1551,6 +1575,7 @@ mod tests {
         mirrored: bool,
         minimised: Option<BTreeSet<WindowId>>,
         refuse_minimise: Option<WindowId>,
+        lookups: BTreeMap<WindowId, usize>,
     }
 
     impl Desktop for Fake {
@@ -1653,6 +1678,7 @@ mod tests {
                 self.topology = topology;
             }
             let id = u64::from(key.number);
+            *self.lookups.entry(id).or_default() += 1;
             if self.permission_lost {
                 return Err(IdentityError::Read(
                     "Accessibility permission required.".into(),
@@ -1806,6 +1832,24 @@ mod tests {
         assert_eq!(fake.frames[&1], windows[0].frame);
         assert_eq!(fake.frames[&2], windows[1].frame);
         assert!(!isolation.has_entries());
+    }
+
+    #[test]
+    fn each_moved_window_is_looked_up_once_before_and_once_after_its_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        let (mut fake, windows, screens) = window_setup();
+        let mut view = view();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(isolation.parked_ids(), [1, 2].into());
+        assert_eq!(fake.lookups, [(1, 4), (2, 3)].into());
+
+        fake.lookups.clear();
+        view.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(fake.frames[&1], windows[0].frame);
+        assert_eq!(fake.frames[&2], windows[1].frame);
+        assert_eq!(fake.lookups, [(1, 4), (2, 3)].into());
     }
 
     #[test]

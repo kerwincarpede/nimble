@@ -80,6 +80,15 @@ const REHOME_ATTEMPTS: u8 = 3;
 
 const HISTORY: usize = 16;
 
+pub(super) type Summary = Vec<(
+    String,
+    Option<String>,
+    Option<usize>,
+    bool,
+    bool,
+    Option<WindowId>,
+)>;
+
 impl Desks {
     pub fn color_of(&self, id: WindowId) -> Option<String> {
         let desk = self.members.get(&id)?;
@@ -89,6 +98,10 @@ impl Desks {
 
     pub fn focus(&self) -> (&str, Option<WindowId>) {
         (self.current(), self.observed_focus)
+    }
+
+    pub fn member(&self, id: WindowId) -> Option<&str> {
+        self.members.get(&id).map(String::as_str)
     }
 
     pub fn belongs_to_other_desk(&self, id: WindowId) -> bool {
@@ -444,6 +457,25 @@ impl Desks {
         self.members.retain(|_, name| config.index(name).is_some());
         super::desk_config::remember_live_ids(&config.named);
         self.config = config;
+    }
+
+    pub(super) fn summary(&self, screens: &[Screen]) -> Summary {
+        let current = self.current();
+        self.config
+            .named
+            .iter()
+            .map(|d| {
+                let screen = d.screen(screens);
+                (
+                    d.name.clone(),
+                    screen.map(|s| s.id.clone()),
+                    screen.and_then(|s| s.app_kit_screen_index),
+                    screen.is_some_and(|s| self.active_on(&s.id, screens) == Some(&d.name)),
+                    current == d.name,
+                    self.last.get(&d.name).and_then(|h| h.first()).copied(),
+                )
+            })
+            .collect()
     }
 
     pub fn snapshot(&self, screens: &[Screen]) -> Value {

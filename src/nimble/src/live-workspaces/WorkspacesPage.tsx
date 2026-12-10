@@ -17,6 +17,7 @@ import { bindDigit, chordsFor, freeDigits, switchDigit, unbindDigit, windowCells
 import KeysSetup from "./KeysSetup";
 import LayoutSetup from "./LayoutSetup";
 import ManagementStrip from "./ManagementStrip";
+import { conflictNotice } from "./managementState";
 import type { SetupProps } from "./SetupControls";
 import SpacingSetup from "./SpacingSetup";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
@@ -276,6 +277,12 @@ export default function WorkspacesPage({ start = null }: {
     try {
       accept(await liveWorkspaces({ kind: "manage", action }));
     } catch (error) {
+      if (action === "enable" && String(error) === "conflict") {
+        const status = await liveWorkspaces({ kind: "status" }).catch(() => null);
+        toast(conflictNotice(status?.conflict ?? ""), "warn");
+        void reload();
+        return;
+      }
       setFailure({ message: String(error), kind: "management" });
     }
   }, false);
@@ -465,7 +472,7 @@ export default function WorkspacesPage({ start = null }: {
   return (
     <div className="ws-page">
       <ManagementStrip status={snapshot.status} empty={!rows.length} busy={saving} manage={(action) => void manage(action)}
-        refresh={() => void reload()} openCode={() => void openTiling()} openKeys={() => showSetup("keys")}
+        openCode={() => void openTiling()} openKeys={() => showSetup("keys")}
         showGuide={() => { setGuideHidden(false); setHideGuide(false); setSelection({ map: { kind: "guide" } }); setDetail(true); }} />
       {(snapshot.problem || error || (failure && !dialogue)) && <div role="alert" className="notice bad">
         <Icon name="warn" />

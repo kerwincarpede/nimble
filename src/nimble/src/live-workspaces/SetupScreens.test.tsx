@@ -3,6 +3,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
+import { ToastProvider } from "../app/toasts";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
 import WorkspacesPage from "./WorkspacesPage";
@@ -781,10 +782,13 @@ describe("Management strip", () => {
     expect(screen.getByRole("button", { name: "Turn on" })).toBeDisabled();
     off.unmount();
 
-    backend({ status: { ownership: "conflict", conflict: "AeroSpace" } });
-    const conflict = page();
-    expect(await screen.findByText("AeroSpace is managing windows")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+    const stillRunning = backend({ status: { ownership: "disabled", enabled: false, conflict: "AeroSpace" }, manageError: "conflict" });
+    const conflict = render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    expect(await screen.findByText("AeroSpace is running")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText("Window management is off because AeroSpace is running.")).toBeVisible();
+    expect(screen.queryByText("conflict")).toBeNull();
+    expect(stillRunning.calls.some((call) => JSON.stringify(call.payload).includes('"action":"enable"'))).toBe(true);
     conflict.unmount();
 
     backend({ status: { workspaceMode: "focus", workspaceFallbackReason: "A window on an inactive Workspace came back into view." } });

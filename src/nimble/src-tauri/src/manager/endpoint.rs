@@ -112,7 +112,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         command => crate::tiling::actions::desk_verb(command).map(|verb| {
             crate::bar::release_keyboard();
             let result = manager.desk_command(verb, req.target.as_deref(), req.no_wrap);
-            manager.refresh();
+            manager.refresh_after_command();
             result
         }),
     };
@@ -259,7 +259,6 @@ mod tests {
         Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: json!([]),
         }))
@@ -497,12 +496,17 @@ mod tests {
             manager().state.lock().unwrap().observation.clone(),
         ));
         let observed = environment.clone();
-        let manager = Arc::new(Manager::new(move || observed.lock().unwrap().clone()));
+        let running = Arc::new(std::sync::Mutex::new(None::<String>));
+        let check = running.clone();
+        let manager = Arc::new(
+            Manager::new(move || observed.lock().unwrap().clone())
+                .with_conflict_check(move || check.lock().unwrap().clone()),
+        );
         assert_eq!(
             response(&mut request(manager.clone(), 2, "enable"))["error"],
             "incompatibleVersion"
         );
-        environment.lock().unwrap().conflict = Some("yabai".into());
+        *running.lock().unwrap() = Some("yabai".into());
         let denied = response(&mut request(manager.clone(), 1, "enable"));
         assert_eq!(denied["error"], "conflict");
         assert_eq!(denied["enabled"], false);
@@ -551,7 +555,6 @@ mod tests {
         let manager = Arc::new(Manager::new(move || Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: observed.lock().unwrap().clone(),
         }));
@@ -634,7 +637,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: Some("app.frontmost".into()),
             displays: displays(),
         }));
@@ -727,7 +729,6 @@ mod tests {
             || Observation {
                 supported: true,
                 permission: true,
-                conflict: None,
                 focused: None,
                 displays: displays(),
             },
@@ -757,6 +758,67 @@ mod tests {
             updated["revision"],
             initial["revision"].as_u64().unwrap() + 1
         );
+    }
+
+    #[test]
+    fn a_cli_switch_reads_settings_once_and_reports_the_app_focused_after_it() {
+        use crate::tiling::{Desktop, Move, Observed, Rect, Tiler, WindowId};
+        struct TwoApps(Arc<AtomicUsize>);
+        impl Desktop for TwoApps {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok((1..=2)
+                    .map(|id| Observed {
+                        app_ids: Vec::new(),
+                        id,
+                        app_name: format!("App {id}"),
+                        bundle_id: Some(format!("app.{id}")),
+                        frame: Rect {
+                            x: 20,
+                            y: 20,
+                            width: 100,
+                            height: 50,
+                        },
+                    })
+                    .collect())
+            }
+            fn apply(&mut self, _: &[Move]) {}
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(self.0.load(Ordering::SeqCst) as WindowId)
+            }
+            fn focus(&self, id: WindowId) -> Result<(), String> {
+                self.0.store(id as usize, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+        let focused = Arc::new(AtomicUsize::new(1));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed_focus = focused.clone();
+        let counted = reads.clone();
+        let manager = Arc::new(Manager::with_config(
+            move || Observation {
+                supported: true,
+                permission: true,
+                focused: Some(format!("app.{}", observed_focus.load(Ordering::SeqCst))),
+                displays: displays(),
+            },
+            move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(super::super::desks::Config::legacy())
+            },
+            Box::new(TwoApps(focused.clone())),
+        ));
+        *manager.tiler.lock().unwrap() = Tiler::new(Box::new(TwoApps(focused.clone())));
+        let command =
+            |name, target| response(&mut target_request(manager.clone(), 1, name, target));
+        command("enable", None);
+        command("desk-send", Some("2"));
+        assert_eq!(focused.load(Ordering::SeqCst), 2);
+        reads.store(0, Ordering::SeqCst);
+        let switched = command("desk-switch", Some("2"));
+        assert!(switched.get("error").is_none());
+        assert_eq!(focused.load(Ordering::SeqCst), 1);
+        assert_eq!(switched["focusedApp"], "app.1");
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -795,7 +857,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: Some("app.editor".into()),
             displays: displays(),
         }));
@@ -828,7 +889,6 @@ mod tests {
             Manager::new(|| Observation {
                 supported: false,
                 permission: false,
-                conflict: None,
                 focused: None,
                 displays: json!([]),
             })
@@ -919,7 +979,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: displays(),
         }));

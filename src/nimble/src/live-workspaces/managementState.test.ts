@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ManagementStatus } from "./api";
 import { ago } from "./events";
-import { stripState } from "./managementState";
+import { conflictNotice, stripState } from "./managementState";
 
 const base: ManagementStatus = { ownership: "manager", enabled: true, permission: true, displays: [], tiledWindows: 4, workspaceMode: "focus" };
 
@@ -10,7 +10,8 @@ describe("the management strip", () => {
     const cases: [Partial<ManagementStatus>, string, string | undefined][] = [
       [{ ownership: "disabled", enabled: false }, "Window management is off", "enable"],
       [{ ownership: "permissionRequired", permission: false }, "Needs Accessibility access", "permissions"],
-      [{ ownership: "conflict", conflict: "AeroSpace" }, "AeroSpace is managing windows", "check"],
+      [{ ownership: "disabled", enabled: false, conflict: "AeroSpace" }, "AeroSpace is running", "enable"],
+      [{ ownership: "disabled", enabled: false, conflict: "Cannot determine whether yabai is running" }, "Another window manager may be running", "enable"],
       [{ ownership: "workspaceRecipe" }, "A Bench is placing windows", undefined],
       [{ paused: true }, "Paused", "resume"],
       [{ workspaceMode: "recoveryPending" }, "Waiting for windows to come back", "recover"],
@@ -24,6 +25,13 @@ describe("the management strip", () => {
       expect(state.primary, heading).toBe(primary);
       expect(state.reason, heading).not.toBe("");
     }
+  });
+
+  it("names the other window manager only when Nimble found it", () => {
+    expect(conflictNotice("yabai")).toBe("Window management is off because yabai is running.");
+    expect(conflictNotice("Cannot determine whether yabai is running")).toBe("Window management is off because another window manager may be running.");
+    expect(stripState({ ...base, ownership: "disabled", enabled: false, conflict: "yabai" }, false).reason)
+      .toBe("Nimble keeps window management off so the two don’t move the same windows. Quit yabai, then turn window management on.");
   });
 
   it("says why a display tiles as one group and how many windows are hidden", () => {

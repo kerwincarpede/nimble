@@ -1,7 +1,11 @@
 use std::{
-    ffi::c_void,
+    ffi::{c_char, c_void},
     ptr,
-    sync::mpsc,
+    sync::{
+        Mutex, Once, PoisonError,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -56,6 +60,10 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGDisplayCreateUUIDFromDisplayID(id: u32) -> CFUUIDRef;
+    fn CGDisplayRegisterReconfigurationCallback(
+        callback: extern "C" fn(u32, u32, *mut c_void),
+        user_info: *mut c_void,
+    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -74,6 +82,31 @@ const UNSUPPORTED_GEOMETRY: &str = "macOS returned unsupported window geometry."
 
 const ACCESSIBILITY: &str =
     "Allow Nimble in System Settings → Privacy & Security → Accessibility, then try again.";
+
+const DISPLAY_REUSE: Duration = Duration::from_secs(3);
+
+static DISPLAY_CHANGES: AtomicU64 = AtomicU64::new(0);
+static WATCH_DISPLAYS: Once = Once::new();
+
+struct Sampled {
+    changes: u64,
+    at: Instant,
+    displays: Vec<Display>,
+}
+
+static DISPLAYS: Mutex<Option<Sampled>> = Mutex::new(None);
+
+extern "C" fn displays_changed(_: u32, _: u32, _: *mut c_void) {
+    DISPLAY_CHANGES.fetch_add(1, Ordering::SeqCst);
+}
+
+fn reusable(sampled: Option<&Sampled>, changes: u64, now: Instant) -> Option<Vec<Display>> {
+    sampled
+        .filter(|sampled| {
+            sampled.changes == changes && now.saturating_duration_since(sampled.at) < DISPLAY_REUSE
+        })
+        .map(|sampled| sampled.displays.clone())
+}
 
 pub(in crate::workspace) struct Desktop(AppHandle);
 
@@ -134,10 +167,35 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
+        let changes = DISPLAY_CHANGES.load(Ordering::SeqCst);
+        if let Some(displays) = reusable(
+            DISPLAYS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref(),
+            changes,
+            Instant::now(),
+        ) {
+            return Ok(displays);
+        }
+        let at = Instant::now();
+        let displays = self.read_displays()?;
+        *DISPLAYS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Sampled {
+            changes,
+            at,
+            displays: displays.clone(),
+        });
+        Ok(displays)
+    }
+
+    fn read_displays(&self) -> Result<Vec<Display>, String> {
         let reclaim_bottom_dock = auto_hiding_bottom_dock();
         let (send, receive) = mpsc::sync_channel(1);
         self.0
             .run_on_main_thread(move || {
+                WATCH_DISPLAYS.call_once(|| unsafe {
+                    CGDisplayRegisterReconfigurationCallback(displays_changed, ptr::null_mut());
+                });
                 let _ = send.send(displays_on_main(reclaim_bottom_dock));
             })
             .map_err(|error| format!("Could not ask AppKit for display work areas. {error}"))?;
@@ -608,32 +666,79 @@ impl WindowAccess for Desktop {
     }
 }
 
-pub(in crate::workspace) fn manager_apps() -> (Option<String>, Option<String>) {
+pub(in crate::workspace) fn focused_app() -> Option<String> {
     autoreleasepool(|_| {
-        let workspace = NSWorkspace::sharedWorkspace();
-        let focused = workspace
+        NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .and_then(|app| app.bundleIdentifier())
-            .map(|id| id.to_string());
-        let aerospace = workspace.runningApplications().iter().any(|app| {
-            app.bundleIdentifier()
-                .is_some_and(|id| id.to_string() == "bobko.aerospace")
-        });
-        let conflict = if aerospace {
-            Some("AeroSpace".into())
-        } else {
-            let uid = unsafe { libc::geteuid() }.to_string();
-            match std::process::Command::new("/usr/bin/pgrep")
-                .args(["-u", &uid, "-x", "yabai"])
-                .output()
-            {
-                Ok(result) if result.status.success() => Some("yabai".into()),
-                Ok(result) if result.status.code() == Some(1) => None,
-                _ => Some("Cannot determine whether yabai is running".into()),
-            }
-        };
-        (focused, conflict)
+            .map(|id| id.to_string())
     })
+}
+
+pub(in crate::workspace) fn window_manager_conflict() -> Option<String> {
+    let aerospace = autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .any(|app| {
+                app.bundleIdentifier()
+                    .is_some_and(|id| id.to_string() == "bobko.aerospace")
+            })
+    });
+    if aerospace {
+        return Some("AeroSpace".into());
+    }
+    match yabai_running() {
+        Some(true) => Some("yabai".into()),
+        Some(false) => None,
+        None => Some("Cannot determine whether yabai is running".into()),
+    }
+}
+
+fn yabai_running() -> Option<bool> {
+    let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
+    if count <= 0 {
+        return None;
+    }
+    let mut pids: Vec<libc::pid_t> = vec![0; count as usize + 64];
+    let bytes = i32::try_from(pids.len() * std::mem::size_of::<libc::pid_t>()).ok()?;
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if count <= 0 {
+        return None;
+    }
+    let uid = unsafe { libc::geteuid() };
+    Some(
+        pids.iter()
+            .take(count as usize)
+            .any(|&pid| pid > 0 && process_named(pid, uid, "yabai")),
+    )
+}
+
+fn process_named(pid: libc::pid_t, uid: libc::uid_t, name: &str) -> bool {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if read != size {
+        return false;
+    }
+    let info = unsafe { info.assume_init() };
+    info.pbi_uid == uid && command_is(&info.pbi_comm, name)
+}
+
+fn command_is(command: &[c_char], name: &str) -> bool {
+    let command = command
+        .iter()
+        .take_while(|&&byte| byte != 0)
+        .map(|&byte| byte as u8);
+    command.eq(name.bytes())
 }
 
 pub(super) fn app_identity(app: &AppId) -> super::WindowIdentity {
@@ -729,6 +834,40 @@ mod tests {
         let (safe, inset) = display_work_area(1329.0, full, visible, true, 4.0);
         assert_eq!(inset, 4);
         assert_eq!(safe, Rect::from_edges(-2048, 98, 0, 1385));
+    }
+
+    #[test]
+    fn display_reads_are_reused_until_macos_reports_a_change_or_they_age() {
+        let now = Instant::now();
+        let sampled = Sampled {
+            changes: 4,
+            at: now,
+            displays: Vec::new(),
+        };
+        assert_eq!(reusable(Some(&sampled), 4, now), Some(Vec::new()));
+        assert_eq!(reusable(Some(&sampled), 5, now), None);
+        assert_eq!(reusable(Some(&sampled), 4, now + DISPLAY_REUSE), None);
+        assert_eq!(reusable(None, 4, now), None);
+    }
+
+    #[test]
+    fn the_yabai_check_reads_processes_without_starting_one() {
+        let name = |text: &str| {
+            let mut command: [c_char; 16] = [0; 16];
+            for (slot, byte) in command.iter_mut().zip(text.bytes()) {
+                *slot = byte as c_char;
+            }
+            command
+        };
+        assert!(command_is(&name("yabai"), "yabai"));
+        assert!(!command_is(&name("yabai-helper"), "yabai"));
+        assert!(!command_is(&name("yaba"), "yabai"));
+        assert!(yabai_running().is_some());
+        assert!(!process_named(
+            std::process::id() as libc::pid_t,
+            unsafe { libc::geteuid() },
+            "yabai"
+        ));
     }
 
     #[test]
