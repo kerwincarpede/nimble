@@ -632,7 +632,7 @@ impl System {
         out.join("; ")
     }
 
-    fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
         post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
         std::thread::sleep(Duration::from_millis(150));
         post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;

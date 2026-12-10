@@ -1732,7 +1732,7 @@ fn convert(window: &NSWindow) -> bool {
     unsafe {
         objc2::ffi::object_setClass(std::ptr::from_ref(object).cast_mut(), BarPanel::class())
     };
-    window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    crate::leader::panel::keep_app_inactive(window);
     window.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
             | NSWindowCollectionBehavior::Transient
