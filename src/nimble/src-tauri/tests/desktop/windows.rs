@@ -317,6 +317,33 @@ impl System {
         )
     }
 
+    /// Opens a console window titled `name` (or with Windows' administrator
+    /// prefix) and waits for it to show.
+    pub fn open_console(&self, name: &str) -> Result<Console, String> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x10;
+        let child = std::process::Command::new("cmd.exe")
+            .args(["/k", "title", name])
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let mut console = Console {
+            child,
+            title: String::new(),
+        };
+        let titles = [name.to_owned(), format!("Administrator: {name}")];
+        wait_until(&format!("the console {name} shows"), || {
+            match titles.iter().find(|title| self.shown(title)) {
+                Some(title) => {
+                    console.title.clone_from(title);
+                    Ok(true)
+                }
+                None => Err(format!("{:?} has focus.", self.focused()?)),
+            }
+        })?;
+        Ok(console)
+    }
+
     /// Moves the pointer without clicking, as a person resting on a widget.
     pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }.map_err(text)
@@ -628,5 +655,18 @@ fn keyboard(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
                 ..KEYBDINPUT::default()
             },
         },
+    }
+}
+
+/// A console window the case opened, closed when dropped.
+pub struct Console {
+    child: std::process::Child,
+    pub title: String,
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }

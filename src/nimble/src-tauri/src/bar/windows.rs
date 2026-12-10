@@ -87,6 +87,12 @@ struct Bar {
     visible_frame: Option<Frame>,
     /// The app window that had the keyboard before a panel took it.
     return_to: Option<isize>,
+    /// A clicked panel is open but Windows refused it the keyboard, so the
+    /// watch closes it on a click outside the bar or on Escape instead.
+    unfocused: bool,
+    /// Whether the watch has cleared key presses older than the panel, so
+    /// the click that opened it never counts as a click away.
+    armed: std::cell::Cell<bool>,
     layout: Layout,
     /// The edge the strip sits on, while the bar holds one.
     edge: Option<Edge>,
@@ -761,6 +767,8 @@ impl BarWindows for Win32<'_> {
             closed_frame: None,
             visible_frame: None,
             return_to: None,
+            unfocused: false,
+            armed: std::cell::Cell::new(false),
             layout: Layout::Full,
             edge: None,
             bench_expanded: false,
@@ -826,11 +834,13 @@ impl BarWindows for Win32<'_> {
             return false;
         };
         let hwnd = HWND(raw.0);
-        crate::foreground::claim();
+        // The shared route retries while Nimble holds the last input and
+        // checks the bar really came to the front, which a console or
+        // another process in front can refuse.
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE.0 as isize));
-            let focused = SetForegroundWindow(hwnd).as_bool();
+            let focused = crate::foreground::activate(hwnd);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
             focused
         }
@@ -1116,21 +1126,7 @@ pub(super) fn open_detail(
         let (frame, detail) =
             placement::detail_frame(closed, visible, layout, id, session, rows, None);
         if !hover {
-            let front = unsafe { GetForegroundWindow() };
-            let own = bar.window.hwnd().map(|own| own.0 as isize).unwrap_or(0);
-            if !front.is_invalid() && front.0 as isize != own {
-                bar.return_to = Some(front.0 as isize);
-            }
-            let measured_ref: &[Monitor] = &measured;
-            let mut backend = Win32 {
-                app,
-                measured: measured_ref,
-                own: Vec::new(),
-            };
-            if !backend.take_keyboard(bar) {
-                bar.return_to = None;
-                return Err("The Workspace bar could not take the keyboard.".into());
-            }
+            hold_keyboard(app, bar, &measured);
         }
         resize(bar, frame, &measured, Some(&detail));
         detail
@@ -1162,25 +1158,40 @@ pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
         .bars
         .get_mut(label)
         .ok_or("This window has no Workspace bar.")?;
-    if bar.return_to.is_some() {
+    if bar.return_to.is_some() || bar.unfocused {
         return Ok(());
     }
+    hold_keyboard(app, bar, &measured);
+    Ok(())
+}
+
+/// Gives a clicked panel the keyboard and remembers the app to hand it back
+/// to. When Windows refuses the bar the foreground, the panel stays open and
+/// the watch closes it on a click outside the bar or on Escape instead, so
+/// it is never stuck open. The Overview and the Clock both come this way.
+fn hold_keyboard(app: &AppHandle, bar: &mut Bar, measured: &[Monitor]) {
     let front = unsafe { GetForegroundWindow() };
     let own = bar.window.hwnd().map(|own| own.0 as isize).unwrap_or(0);
-    if !front.is_invalid() && front.0 as isize != own {
-        bar.return_to = Some(front.0 as isize);
-    }
-    let measured: &[Monitor] = &measured;
+    let previous = (!front.is_invalid() && front.0 as isize != own).then_some(front.0 as isize);
+    bar.return_to = previous;
     let mut backend = Win32 {
         app,
         measured,
         own: Vec::new(),
     };
-    if !backend.take_keyboard(bar) {
+    if backend.take_keyboard(bar) {
+        bar.unfocused = false;
+    } else {
+        crate::foreground::trace(|| {
+            format!(
+                "the bar could not take the keyboard from {}",
+                crate::foreground::front()
+            )
+        });
         bar.return_to = None;
-        return Err("The Workspace bar could not take the keyboard.".into());
+        bar.unfocused = true;
+        bar.armed.set(false);
     }
-    Ok(())
 }
 
 /// Fits the open panel to the height its page measured.
@@ -1271,6 +1282,7 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
         .unwrap()
         .details
         .close(label);
+    bar.unfocused = false;
     if let Some(window) = bar.return_to.take()
         && give_back
     {
@@ -1350,8 +1362,13 @@ fn close_on_click_away(app: &AppHandle) {
         desktop
             .bars
             .iter_mut()
-            .filter(|(_, bar)| bar.return_to.is_some())
-            .filter(|(_, bar)| bar.window.hwnd().is_ok_and(|own| own.0 as isize != front))
+            .filter(|(_, bar)| {
+                if bar.unfocused {
+                    return pressed_away(bar);
+                }
+                bar.return_to.is_some()
+                    && bar.window.hwnd().is_ok_and(|own| own.0 as isize != front)
+            })
             .map(|(label, bar)| {
                 bar.return_to = None;
                 if close_open_panel(app, label, bar, false)
@@ -1366,6 +1383,44 @@ fn close_on_click_away(app: &AppHandle) {
     for label in away {
         emit_snapshot(app, &label);
     }
+}
+
+/// For a panel open without the keyboard: whether Escape or a mouse button
+/// went down since the last look, with the pointer outside the parts of the
+/// bar that take clicks.
+fn pressed_away(bar: &Bar) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    // The high bit is down now; the low bit is down since the last call.
+    let pressed = |key: u16| ((unsafe { GetAsyncKeyState(i32::from(key)) } as u16) & 0x8001) != 0;
+    if !bar.armed.replace(true) {
+        for key in [VK_ESCAPE, VK_LBUTTON, VK_RBUTTON] {
+            let _ = pressed(key.0);
+        }
+        return false;
+    }
+    if pressed(VK_ESCAPE.0) {
+        return true;
+    }
+    if !(pressed(VK_LBUTTON.0) | pressed(VK_RBUTTON.0)) {
+        return false;
+    }
+    let Ok(raw) = bar.window.hwnd() else {
+        return false;
+    };
+    let mut window = RECT::default();
+    let mut point = windows::Win32::Foundation::POINT::default();
+    if unsafe { GetWindowRect(HWND(raw.0), &raw mut window) }.is_err()
+        || unsafe { GetCursorPos(&raw mut point) }.is_err()
+    {
+        return false;
+    }
+    !appbar::inside_hits(
+        (point.x - window.left, point.y - window.top),
+        &bar.hits.borrow(),
+    )
 }
 
 /// Registers `hwnd` as an app bar on `monitor` when `new`, then asks for a

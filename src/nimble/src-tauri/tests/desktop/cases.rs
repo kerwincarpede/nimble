@@ -390,9 +390,9 @@ fn open_panel(nimble: &mut Nimble) -> Result<Value, String> {
 /// the panel, which takes the keyboard, closes on Escape and hands the
 /// keyboard back, as a panel opened by a click does.
 #[cfg(target_os = "windows")]
-fn expect_clicked_clock(system: &System, nimble: &mut Nimble) -> Result<(), String> {
-    system.focus(&title(1))?;
-    expect_lasting_focus(system, &title(1))
+fn expect_clicked_clock(system: &System, nimble: &mut Nimble, front: &str) -> Result<(), String> {
+    system.focus(front)?;
+    expect_lasting_focus(system, front)
         .map_err(|error| format!("{error} (before clicking the clock)"))?;
     let state = nimble.request(&json!({ "probe": "barState" }))?;
     let window = state["panels"]
@@ -425,7 +425,7 @@ fn expect_clicked_clock(system: &System, nimble: &mut Nimble) -> Result<(), Stri
     })?;
     // Move the pointer off the bar so it cannot open the panel again.
     system.point_at((left + 8, bottom + 200))?;
-    expect_lasting_focus(system, &title(1))
+    expect_lasting_focus(system, front)
         .map_err(|error| format!("{error} (after Escape closes the clicked Clock panel)"))
 }
 
@@ -709,7 +709,15 @@ fn bar_reserves_space() -> Result<(), String> {
             .as_array()
             .is_some_and(|panels| panels.iter().all(|panel| panel["panel"].is_null())))
     })?;
-    expect_clicked_clock(&system, &mut nimble)?;
+    expect_clicked_clock(&system, &mut nimble, &title(1))?;
+    // A console in front is where Windows most often refused the bar the
+    // keyboard.
+    let console = system.open_console("Nimble bar console")?;
+    let result = expect_clicked_clock(&system, &mut nimble, &console.title)
+        .map_err(|error| format!("{error} (over a console window)"));
+    drop(console);
+    result?;
+    system.focus(&title(1))?;
     expect_bench_room(&mut nimble)?;
     nimble.kill();
     let mut restarted = Nimble::start_with_bar()?;

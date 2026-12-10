@@ -76,6 +76,13 @@ pub(super) fn strip_for(
     .filter(|(_, thickness)| *thickness > 0)
 }
 
+/// Whether `point`, relative to a bar window, lands on a part of the bar
+/// that takes clicks.
+pub(super) fn inside_hits((x, y): (i32, i32), hits: &[ScreenRect]) -> bool {
+    hits.iter()
+        .any(|hit| x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom)
+}
+
 /// Narrows the bar row's hit area to the Workspace tab the page drew,
 /// `(left, width, height)` in points, so clicks on the transparent rest of
 /// the tab's window reach the windows beneath.
@@ -421,6 +428,29 @@ mod tests {
             strip_for(Layout::NotchTab, window(0, 48), MONITOR, 1.0),
             Some((Edge::Top, 48))
         );
+    }
+
+    #[test]
+    fn a_press_counts_as_away_only_outside_the_bar_s_hit_areas() {
+        let hits = [
+            ScreenRect {
+                left: 0,
+                top: 0,
+                right: 1024,
+                bottom: 32,
+            },
+            ScreenRect {
+                left: 700,
+                top: 32,
+                right: 1024,
+                bottom: 340,
+            },
+        ];
+        assert!(inside_hits((10, 10), &hits));
+        assert!(inside_hits((800, 200), &hits));
+        assert!(!inside_hits((100, 200), &hits));
+        assert!(!inside_hits((1024, 10), &hits));
+        assert!(!inside_hits((10, 10), &[]));
     }
 
     #[test]
