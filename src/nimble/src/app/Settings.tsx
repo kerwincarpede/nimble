@@ -632,7 +632,7 @@ function systemSummary(platform: Platform, wayland: boolean): string {
     return "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.";
   }
   if (wayland) {
-    return "Bench launching and shortcut Leader Cuts work on Wayland. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.";
+    return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces aren't available in a Wayland session.";
   }
   return "Benches, Leader Cuts, Workspaces and the focus highlight work on X11. The Workspace bar runs on macOS.";
 }
