@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
+import Dropdown from "../app/Dropdown";
 import { useHost } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { accordionPreview, SAMPLE_WINDOWS, type SampleWindow } from "./accordionPreview";
@@ -128,23 +129,20 @@ export default function SpacingSetup({ snapshot, disabled, save, saveStatus }: S
       <section className="ws-card ws-preview-card" aria-labelledby={previewId}>
         <div className="ws-field">
           <span id={previewId}>Preview</span>
-          <select aria-label="Preview display" value={shown?.id ?? ""} onChange={(event) => setChosen(event.currentTarget.value)} disabled={!displays.length}>
-            {displays.map((display) => <option key={display.id} value={display.id}>{display.name}{display.primary ? " · Main" : ""}</option>)}
-            {!displays.length && <option value="">No displays reported</option>}
-          </select>
+          <Dropdown label="Preview display" value={shown?.id ?? ""} onChange={setChosen} disabled={!displays.length} placeholder="No displays reported"
+            options={displays.map((display) => ({ value: display.id, label: display.name, detail: display.primary ? "Main" : undefined }))} />
         </div>
-        <label className="ws-field">
+        <div className="ws-field">
           <span>Preview layout</span>
-          <select value={previewMode} onChange={(event) => {
-            const value = event.currentTarget.value;
+          <Dropdown label="Preview layout" value={previewMode} onChange={(value) => {
             setPreviewMode(value === "tiles" || value === "accordion" || value === "zones" ? value : "default");
-          }}>
-            <option value="default">Display default · {layoutTitle(defaultLayout)}</option>
-            <option value="tiles">Tiles</option>
-            <option value="accordion">Accordion</option>
-            <option value="zones">Zones</option>
-          </select>
-        </label>
+          }} options={[
+            { value: "default", label: "Display default", detail: layoutTitle(defaultLayout) },
+            { value: "tiles", label: "Tiles" },
+            { value: "accordion", label: "Accordion" },
+            { value: "zones", label: "Zones" },
+          ]} />
+        </div>
         <SpacingPreview display={shown} gaps={gaps} layout={layout} offset={offset} front={front} platform={platform}
           zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, known).zones} />
         {layout === "accordion" && <div className="ws-field">

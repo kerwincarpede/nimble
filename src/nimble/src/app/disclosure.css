@@ -1,0 +1,15 @@
+.disclosure { min-width: 0; }
+.disclosure > summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% + 4px); min-height: 26px; margin-left: -4px; padding: 0 8px 0 4px; border-radius: 6px; list-style: none; color: var(--ink-2); font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; transition: background var(--d1), color var(--d1); }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary:hover { background: var(--fill); color: var(--ink); }
+.disclosure > summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disclosure > summary > .i { flex: none; width: 12px; height: 12px; color: var(--ink-3); transition: transform var(--d2) var(--ease); }
+.disclosure[open] > summary > .i { transform: rotate(90deg); }
+.disclosure > summary > small { flex: none; color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.disclosure-body { display: grid; gap: 8px; min-width: 0; margin: 6px 0 2px 5px; padding: 2px 0 2px 12px; border-left: 1px solid var(--line-2); animation: disclosure-in var(--d2) var(--ease); }
+.disclosure-body > :is(p, ol, ul, table) { margin: 0; }
+@keyframes disclosure-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .disclosure > summary, .disclosure > summary > .i { transition: none; }
+  .disclosure-body { animation: none; }
+}

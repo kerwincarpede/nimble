@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Dialog from "../app/Dialog";
+import Disclosure from "../app/Disclosure";
+import Dropdown from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
 import { runtime } from "../runtime/api";
@@ -114,14 +116,13 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
             </div>
           )}
         </section>
-        <details className="ai-account-connection">
-          <summary>Connection details</summary>
+        <Disclosure className="ai-account-connection" title="Connection details">
           <p>{connection(account)}</p>
           {account.profile && <p>Profile: <code>{account.profile}</code></p>}
           {account.provider === "codex" && account.profile && !attention && (
             <button type="button" className="btn sm" onClick={onReconnect}>Reconnect</button>
           )}
-        </details>
+        </Disclosure>
       </div>
     </Dialog>
   );
@@ -191,9 +192,8 @@ export function AiUsageChoices() {
           <b><label htmlFor="ai-usage-interval">Check interval</label></b>
           <p>Nimble checks the accounts you add while the AI usage widget is visible.</p>
         </div>
-        <select id="ai-usage-interval" value={intervalMinutes} onChange={(event) => save({ intervalMinutes: Number(event.currentTarget.value) })}>
-          {AI_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{minutes} {minutes === 1 ? "minute" : "minutes"}</option>)}
-        </select>
+        <Dropdown id="ai-usage-interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
+          options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </div>
       <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {

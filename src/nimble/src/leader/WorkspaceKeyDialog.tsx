@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import Dialog from "../app/Dialog";
+import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import { modifierLabel } from "../app/keys";
 import type { WorkspaceModifier } from "../live-workspaces/tiling";
@@ -65,10 +66,10 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
           <div className="hyper-row">
             <div className="hyper-row-head">
               <label htmlFor={`${ids}-key`} className="hyper-title">Workspace key</label>
-              <select id={`${ids}-key`} className="hyper-select" data-autofocus value={choice} onChange={(event) => setChoice(event.target.value as typeof choice)}>
-                <option value="disabled">Disabled</option>
-                {WORKSPACE_MODIFIERS.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
-              </select>
+              <Dropdown id={`${ids}-key`} className="hyper-select" autoFocus value={choice} options={[
+                { value: "disabled", label: "Disabled" },
+                ...WORKSPACE_MODIFIERS.map(({ value, name }) => ({ value, label: name })),
+              ]} onChange={(value) => setChoice(WORKSPACE_MODIFIERS.find((entry) => entry.value === value)?.value ?? "disabled")} />
             </div>
             <p className="hyper-help">
               {enabled

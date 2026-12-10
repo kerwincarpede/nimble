@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
+import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import { useHost } from "../app/platform";
@@ -133,13 +134,14 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
           <label><input type="checkbox" checked={!digit} onChange={(event) => setDigit(event.currentTarget.checked ? null : free[0] ?? null)} /> No keys for now</label>
         </fieldset>}
         {kind === "create" && (step === null || step === 1) && <>
-          {names.length > 0 && <label className="ws-field"><span>Place it</span>
-            <select value={position} onChange={(event) => setPosition(Number(event.currentTarget.value))} disabled={saving}>
-              <option value={names.length}>At the end</option>
-              <option value={0}>At the start</option>
-              {names.slice(0, -1).map((name, index) => <option key={name} value={index + 1}>After {name}</option>)}
-            </select>
-          </label>}
+          {names.length > 0 && <div className="ws-field"><span>Place it</span>
+            <Dropdown label="Place it" value={String(position)} disabled={saving} onChange={(value) => setPosition(Number(value))}
+              options={[
+                { value: String(names.length), label: "At the end" },
+                { value: "0", label: "At the start" },
+                ...names.slice(0, -1).map((name, index) => ({ value: String(index + 1), label: `After ${name}` })),
+              ]} />
+          </div>}
         </>}
         {kind === "rename" && confirm && row && <>
           <h3>{row.name} → {trimmed}</h3>
@@ -156,11 +158,10 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         </>}
         {kind === "remove" && row && <>
           <h3>Remove {row.name}?</h3>
-          {names.length > 1 ? <label className="ws-field"><span>Move its windows and Bench targets to</span>
-            <select value={target} data-autofocus onChange={(event) => setTarget(event.currentTarget.value)} disabled={saving}>
-              {names.filter((name) => name !== row.name).map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </label> : <p>Windows stay on their displays. With management on, each display tiles as one group.</p>}
+          {names.length > 1 ? <div className="ws-field"><span>Move its windows and Bench targets to</span>
+            <Dropdown label="Move its windows and Bench targets to" value={target} autoFocus disabled={saving} onChange={setTarget}
+              options={names.filter((name) => name !== row.name).map((name) => ({ value: name, label: name }))} />
+          </div> : <p>Windows stay on their displays. With management on, each display tiles as one group.</p>}
           <ol className="ws-links">
             <li>{saving ? "Recovering parked windows before removal…" : "Parked windows come back first."}</li>
             <li>{target ? `Windows and Bench targets move to ${target}.` : "Bench targets are cleared."} Its keys and display are removed.</li>

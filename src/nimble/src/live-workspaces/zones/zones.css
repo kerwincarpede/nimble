@@ -66,7 +66,7 @@
 .zone-preset:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .zone-preset .zone-thumbnail { width: 43px; }
 .zone-preset .zone-thumbnail.portrait { width: 17px; }
-.zone-start select, .zone-stage-head select { width: auto; max-width: 100%; min-height: 27px; padding: 2px 5px; font-size: 12px; }
+.zone-start .dropdown, .zone-stage-head .dropdown { width: auto; max-width: 100%; }
 .zone-stage-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; width: 100%; gap: 8px 12px; padding-bottom: 12px; }
 .zone-display-name, .zone-shown-on, .zone-use { display: inline-flex; align-items: center; gap: 7px; }
 .zone-display-name { flex-wrap: wrap; }
@@ -154,7 +154,7 @@
 .zone-overlay-toolbar.bottom { top: auto; bottom: 10px; }
 .zone-overlay-title, .zone-start-compact, .zone-overlay-tint { display: inline-flex; align-items: center; gap: 6px; }
 .zone-overlay-title { padding: 0 3px; }
-.zone-overlay-toolbar select { min-height: 28px; max-width: min(220px, 40vw); padding: 3px 6px; }
+.zone-overlay-toolbar .dropdown { max-width: min(220px, 40vw); }
 .zone-overlay-tint { color: var(--ink-2); }
 .zone-overlay-tint input { width: 64px; }
 .zone-toolbar-flip .i { transform: rotate(90deg); }

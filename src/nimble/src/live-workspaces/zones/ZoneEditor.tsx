@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import Dialog from "../../app/Dialog";
 import { Switch } from "../../app/controls";
+import Dropdown from "../../app/Dropdown";
 import { Icon } from "../../app/icons";
 import { useHost } from "../../app/platform";
 import { displayState } from "../presentation";
@@ -215,16 +216,15 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
         <div className="zone-stage">
           <div className="zone-stage-head">
             <span className="zone-display-name"><Icon name="display" />
-              {level.display ? <strong>{display?.name ?? level.display}</strong> : <label className="zone-shown-on">
+              {level.display ? <strong>{display?.name ?? level.display}</strong> : <span className="zone-shown-on">
                 <span>Shown on</span>
-                <select value={shown ?? ""} disabled={!connected.length} onChange={(event) => {
-                  setPreviewId(event.currentTarget.value);
-                  edits.clear();
-                }}>
-                  {!connected.length && <option value="">Display preview</option>}
-                  {connected.map((screen) => <option key={screen.id} value={screen.id}>{screen.name}</option>)}
-                </select>
-              </label>}
+                <Dropdown label="Shown on" className="sm" value={shown ?? ""} disabled={!connected.length} placeholder="Display preview"
+                  onChange={(id) => {
+                    setPreviewId(id);
+                    edits.clear();
+                  }}
+                  options={connected.map((screen) => ({ value: screen.id, label: screen.name }))} />
+              </span>}
               <small>{geometry.screen.width} × {geometry.screen.height} pt</small>
             </span>
             <div className="zone-use">

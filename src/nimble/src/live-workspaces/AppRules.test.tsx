@@ -285,7 +285,7 @@ describe("App rules", () => {
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
     await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
     await replaceText(user, screen.getByRole("textbox", { name: "ID or name" }), "com.jetbrains.rider");
-    expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveValue("bundleId");
+    expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveTextContent("Bundle ID");
     await user.click(screen.getByRole("button", { name: "Choose" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("group", { name: "Rule for Rider" })).toBeInTheDocument();
@@ -450,7 +450,7 @@ describe("App rules", () => {
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
     await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its desktop entry ID or window class" }));
     await replaceText(user, screen.getByRole("textbox", { name: "ID or name" }), "jetbrains-rider");
-    expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveValue("wmClass");
+    expect(screen.getByRole("combobox", { name: "Saved as" })).toHaveTextContent("Window class");
     await user.click(screen.getByRole("button", { name: "Choose" }));
     const rule = await screen.findByRole("dialog", { name: "Rule for jetbrains-rider" });
     await user.click(within(rule).getByRole("radio", { name: /Float/ }));

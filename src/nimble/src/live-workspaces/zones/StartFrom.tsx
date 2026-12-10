@@ -1,4 +1,5 @@
 import { useId } from "react";
+import Dropdown from "../../app/Dropdown";
 import { PRESETS, type ZoneLayout } from "./presets";
 import ZoneThumbnail from "./ZoneThumbnail";
 
@@ -11,13 +12,11 @@ export default function StartFrom({ current, edited, saved, portrait, onChoose, 
   compact?: boolean;
 }) {
   const id = useId();
-  return compact ? <label className="zone-start-compact">
+  return compact ? <div className="zone-start-compact">
     <span className="zone-caption">Start from</span>
-    <select aria-label="Start from" value={edited ? "" : current} onChange={(event) => onChoose(event.currentTarget.value)}>
-      {edited && <option value="" disabled>Current edits</option>}
-      {[...PRESETS, ...saved].map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
-    </select>
-  </label> : <div className="zone-start">
+    <Dropdown label="Start from" className="sm" value={edited ? "" : current} onChange={onChoose} placeholder="Current edits"
+      options={[...PRESETS, ...saved].map((layout) => ({ value: layout.id, label: layout.name }))} />
+  </div> : <div className="zone-start">
     <span className="zone-caption">Start from</span>
     <div className="zone-presets" role="radiogroup" aria-label="Start from">
       {PRESETS.map((layout) => <label key={layout.id} className="zone-preset">
@@ -26,10 +25,8 @@ export default function StartFrom({ current, edited, saved, portrait, onChoose, 
         <span>{layout.name}</span>
       </label>)}
     </div>
-    {saved.length > 0 && <select aria-label="Your layouts" value={!edited && saved.some(({ id }) => id === current) ? current : ""}
-      onChange={(event) => { if (event.currentTarget.value) onChoose(event.currentTarget.value); }}>
-      <option value="" disabled>Your layouts…</option>
-      {saved.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
-    </select>}
+    {saved.length > 0 && <Dropdown label="Your layouts" className="sm" placeholder="Your layouts…"
+      value={!edited && saved.some(({ id }) => id === current) ? current : ""} onChange={onChoose}
+      options={saved.map((layout) => ({ value: layout.id, label: layout.name }))} />}
   </div>;
 }

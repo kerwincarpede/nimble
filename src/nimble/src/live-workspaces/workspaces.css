@@ -66,13 +66,13 @@
 .ws-card-head > .ws-field { width: auto; }
 .ws-field { width: 100%; display: grid; gap: 5px; }
 .ws-field > :is(span, label):first-child, .ws-colours legend { font-weight: 600; color: var(--ink-2); }
-.ws-field :is(input, select) { width: min(100%, 350px); padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.ws-field input { width: min(100%, 350px); padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
 .ws-field [role="alert"] { color: var(--bad); }
 .ws-colours { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .ws-colours legend { margin-bottom: 8px; }
 .ws-custom { display: flex; gap: 5px; align-items: center; color: var(--ink-2); }
 .dlg.ws-dialogue { width: min(480px, 100%); height: auto; max-height: calc(100% - min(12vh, 96px)); align-self: start; margin-top: min(12vh, 96px); }
-.ws-form .ws-field :is(input, select) { width: 100%; }
+.ws-form .ws-field input { width: 100%; }
 .ws-form .ws-display-cards { align-self: stretch; }
 .ws-form { padding: 4px 20px 16px; }
 .ws-links { margin: 0; padding-inline-start: 1.2em; }
@@ -178,8 +178,7 @@
 .ar-last { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--accent-edge); border-radius: 10px; background: var(--accent-soft); }
 .ar-add > .link-btn { justify-self: start; width: fit-content; }
 .ar-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--info-soft); }
-.ar-means summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
-.ar-means table { width: 100%; margin: 10px 0 8px; border-collapse: collapse; font-size: .94em; }
+.ar-means table { width: 100%; margin: 0; border-collapse: collapse; font-size: .94em; }
 .ar-means :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .ar-means td { white-space: nowrap; }
 .ar-means td .i { margin-inline-end: 4px; vertical-align: -2px; }
@@ -201,3 +200,5 @@
 }
 .ws-auto-note { flex-basis: 100%; }
 .ws-suggest { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
+.ws-field .dropdown { width: min(100%, 350px); }
+.ws-form .ws-field .dropdown { width: 100%; }

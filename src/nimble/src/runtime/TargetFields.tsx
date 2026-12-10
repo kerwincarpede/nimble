@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
@@ -202,11 +203,11 @@ interface FieldsProps {
   typeChoice?: boolean;
   platformLabel?: string;
   browseHere?: boolean;
-  dropdown?: boolean;
+  chooseFolder?: boolean;
   typeLabel?: boolean;
 }
 
-export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, dropdown = false, typeLabel = true }: FieldsProps) {
+export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
   const problem = targetProblem(target, platform);
@@ -223,11 +224,8 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
       {typeChoice && (
         <div className="field">
           <label htmlFor={`${ids}-type`}>{label}</label>
-          {dropdown ? <Dropdown id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} options={TYPE_CHOICES.map((type) => ({ value: type, label: TYPE_NAMES[type] }))}
+          <Dropdown id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} options={TYPE_CHOICES.map((type) => ({ value: type, label: TYPE_NAMES[type] }))}
             onChange={(type) => onChange(blankTarget(type as Target["type"], platform))} />
-          : <select id={`${ids}-type`} value={target.type === "urls" ? "url" : target.type} onChange={(e) => onChange(blankTarget(e.target.value as Target["type"], platform))}>
-            {TYPE_CHOICES.map((type) => <option key={type} value={type}>{TYPE_NAMES[type]}</option>)}
-          </select>}
         </div>
       )}
       {target.type === "app" && (
@@ -235,10 +233,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           {APP_ID_KINDS[platform].length > 1 && (
             <div className="field">
               <label htmlFor={`${ids}-kind`}>Identify by</label>
-              {dropdown ? <Dropdown id={`${ids}-kind`} value={target.app.kind} options={APP_ID_KINDS[platform].map((kind) => ({ value: kind, label: APP_KIND_NAMES[kind] }))} onChange={setAppKind} />
-              : <select id={`${ids}-kind`} value={target.app.kind} onChange={(e) => setAppKind(e.target.value)}>
-                {APP_ID_KINDS[platform].map((kind) => <option key={kind} value={kind}>{APP_KIND_NAMES[kind]}</option>)}
-              </select>}
+              <Dropdown id={`${ids}-kind`} value={target.app.kind} options={APP_ID_KINDS[platform].map((kind) => ({ value: kind, label: APP_KIND_NAMES[kind] }))} onChange={setAppKind} />
             </div>
           )}
           <div className="field">
@@ -279,7 +274,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
       {(target.type === "url" || target.type === "urls") && (
         <LinksField links={linksOf(target)} invalid={!!problem} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
       )}
-      {target.type === "command" && <CommandFields command={target.command} chooseFolder={dropdown} onChange={(command) => onChange({ type: "command", command })} />}
+      {target.type === "command" && <CommandFields command={target.command} chooseFolder={chooseFolder} onChange={(command) => onChange({ type: "command", command })} />}
       {problem && <p className="msg bad wide">{problem}</p>}
       {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
       {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
@@ -392,8 +387,7 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
         {chooseFolder ? <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} onChange={(cwd) => onChange({ ...command, cwd: cwd || null })} />
         : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
       </div>
-      <details className="wide advanced">
-        <summary>Advanced</summary>
+      <Disclosure className="wide advanced" title="Advanced">
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
@@ -415,7 +409,7 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           {command.mode === "argv" && <p className="faint small wide">This command runs a program with its arguments, without a shell.</p>}
         </div>
-      </details>
+      </Disclosure>
     </>
   );
 }

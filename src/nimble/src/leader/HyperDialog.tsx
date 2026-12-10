@@ -5,6 +5,7 @@ import HyperMark from "../app/HyperMark";
 import { useHost } from "../app/platform";
 import { useOpenSettings } from "../app/openSettings";
 import Dialog from "../app/Dialog";
+import Dropdown from "../app/Dropdown";
 import { leader } from "./api";
 import {
   HYPER_KEYS,
@@ -16,7 +17,7 @@ import {
   hyperModifiersLabel,
   hyperTakesKey,
 } from "./hyperOptions";
-import type { HyperConfig, HyperKey, HyperQuickPress, HyperStatus, Leader } from "./types";
+import type { HyperConfig, HyperStatus, Leader } from "./types";
 
 export default function HyperDialog({ hyper, nativeInput, leaders = [], onClose }: {
   hyper: HyperStatus;
@@ -89,24 +90,20 @@ export default function HyperDialog({ hyper, nativeInput, leaders = [], onClose 
                   />
                 )}
               </label>
-              <select
+              <Dropdown
                 id={`${ids}-key`}
                 className="hyper-select"
                 disabled={applying}
                 value={selectValue}
-                onChange={(e) => {
-                  if (e.target.value === "disabled") {
-                    update({ enabled: false });
-                  } else {
-                    update({ enabled: true, key: e.target.value as HyperKey });
-                  }
+                options={[
+                  { value: "disabled", label: "Disabled" },
+                  ...HYPER_KEYS.map(({ value }) => ({ value, label: hyperKeyLabel(value, platform) })),
+                ]}
+                onChange={(value) => {
+                  const key = HYPER_KEYS.find((entry) => entry.value === value)?.value;
+                  update(key ? { enabled: true, key } : { enabled: false });
                 }}
-              >
-                <option value="disabled">Disabled</option>
-                {HYPER_KEYS.map(({ value }) => (
-                  <option key={value} value={value}>{hyperKeyLabel(value, platform)}</option>
-                ))}
-              </select>
+              />
             </div>
             <p className="hyper-help">
               {draft.enabled
@@ -120,17 +117,17 @@ export default function HyperDialog({ hyper, nativeInput, leaders = [], onClose 
               <div className="hyper-row">
                 <div className="hyper-row-head">
                   <label htmlFor={`${ids}-quick`} className="hyper-title">Quick Press</label>
-                  <select
+                  <Dropdown
                     id={`${ids}-quick`}
                     className="hyper-select"
                     disabled={applying}
                     value={draft.quickPress}
-                    onChange={(e) => update({ quickPress: e.target.value as HyperQuickPress })}
-                  >
-                    {HYPER_QUICK_PRESS_OPTIONS.map(({ value, label }) => (
-                      <option key={value} value={value}>{platform === "macos" ? label : label.replace(/ \(.+\)$/, "")}</option>
-                    ))}
-                  </select>
+                    options={HYPER_QUICK_PRESS_OPTIONS.map(({ value, label }) => ({ value, label: platform === "macos" ? label : label.replace(/ \(.+\)$/, "") }))}
+                    onChange={(value) => {
+                      const quickPress = HYPER_QUICK_PRESS_OPTIONS.find((entry) => entry.value === value)?.value;
+                      if (quickPress) update({ quickPress });
+                    }}
+                  />
                 </div>
                 <p className="hyper-help">
                   Select an action to perform when {keyText} is pressed without any other keys.

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Segmented } from "../app/controls";
+import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import { keyLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
@@ -257,10 +258,10 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       {desk?.workspace && (
         <div className="field">
           <label htmlFor={`${ids}-workspace`}>Workspace</label>
-          <select id={`${ids}-workspace`} value={desk.workspace} onChange={(event) => editor.setShortcut(chord, deskCommand(settings, desk.verb, event.target.value, value))}>
-            {!known && <option value={desk.workspace}>{desk.workspace} (missing)</option>}
-            {names.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          <Dropdown id={`${ids}-workspace`} value={desk.workspace} invalid={!known} onChange={(name) => editor.setShortcut(chord, deskCommand(settings, desk.verb, name, value))} options={[
+            ...(known ? [] : [{ value: desk.workspace, label: desk.workspace, detail: "Missing" }]),
+            ...names.map((name) => ({ value: name, label: name })),
+          ]} />
         </div>
       )}
       {typeof value !== "string" && (

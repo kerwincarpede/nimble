@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
+import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import HyperDialog from "./HyperDialog";
 import { newLeader, type HyperConfig, type HyperStatus, type Leader } from "./types";
@@ -50,15 +51,17 @@ function open(
   return { requests, onClose };
 }
 
+const hyperKey = () => screen.getByRole("combobox", { name: "Hyper Key" });
+
 describe("HyperDialog", () => {
   it("changes nothing when cancelled after selecting a Hyper key", async () => {
     const user = userEvent.setup();
     const { requests, onClose } = open(() => off);
-    const keySelect = screen.getByLabelText("Hyper Key");
-    expect(keySelect).toHaveValue("disabled");
-    await user.selectOptions(keySelect, "capsLock");
-    expect(keySelect).toHaveValue("capsLock");
-    expect(screen.getByLabelText("Quick Press")).toHaveValue("none");
+    const keySelect = screen.getByRole("combobox", { name: "Hyper Key" });
+    expect(keySelect).toHaveTextContent("Disabled");
+    await choose(user, keySelect, "Caps Lock (⇪)");
+    expect(keySelect).toHaveTextContent("Caps Lock (⇪)");
+    expect(screen.getByRole("combobox", { name: "Quick Press" })).toHaveTextContent("Does Nothing");
     expect(screen.getByRole("switch", { name: "Include Shift (⇧)" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("switch", { name: "Secure Input Compatibility" })).toHaveAttribute("aria-checked", "false");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -69,15 +72,15 @@ describe("HyperDialog", () => {
   it("applies key, Quick Press, Include Shift and Secure Input Compatibility on Done and closes", async () => {
     const user = userEvent.setup();
     const { requests, onClose } = open((config) => ({ ...off, ...config, active: config.enabled }));
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "capsLock");
+    await choose(user, hyperKey(), "Caps Lock (⇪)");
     expect(screen.getByText(/use Hyper \(⌃⌥⇧⌘\)/)).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Quick Press"), "escape");
+    await choose(user, screen.getByRole("combobox", { name: "Quick Press" }), "Escape (⎋)");
     await user.click(screen.getByRole("switch", { name: "Include Shift (⇧)" }));
     expect(screen.getByText(/use Hyper \(⌃⌥⌘\)/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("switch", { name: "Secure Input Compatibility" }));
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "rightOption");
+    await choose(user, hyperKey(), "Right Option (⌥)");
     expect(screen.getByText(/when Right Option \(⌥\) is pressed without any other keys/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Done" }));
@@ -107,9 +110,9 @@ describe("HyperDialog", () => {
     const user = userEvent.setup();
     const active: HyperStatus = { ...off, enabled: true, active: true };
     const { requests, onClose } = open((config) => ({ ...off, ...config, active: config.enabled }), { initial: active });
-    expect(screen.getByLabelText("Hyper Key")).toHaveValue("capsLock");
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "disabled");
-    expect(screen.queryByLabelText("Quick Press")).not.toBeInTheDocument();
+    expect(hyperKey()).toHaveTextContent("Caps Lock (⇪)");
+    await choose(user, hyperKey(), "Disabled");
+    expect(screen.queryByRole("combobox", { name: "Quick Press" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(requests).toEqual([
@@ -135,10 +138,10 @@ describe("HyperDialog", () => {
     const user = userEvent.setup();
     const refused: HyperStatus = { ...off, enabled: true, error: "macOS did not apply the Hyper key remap." };
     const { onClose } = open(() => refused);
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "capsLock");
+    await choose(user, hyperKey(), "Caps Lock (⇪)");
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("macOS did not apply the Hyper key remap.");
-    expect(screen.getByLabelText("Hyper Key")).toHaveValue("capsLock");
+    expect(hyperKey()).toHaveTextContent("Caps Lock (⇪)");
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalled();
@@ -147,7 +150,7 @@ describe("HyperDialog", () => {
   it("keeps the choice with a permission note when capture is missing", async () => {
     const user = userEvent.setup();
     const { onClose } = open((config) => ({ ...off, ...config, active: false }), { nativeInput: false });
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "capsLock");
+    await choose(user, hyperKey(), "Caps Lock (⇪)");
     expect(screen.getByRole("button", { name: "Allow Accessibility and Input Monitoring" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -156,9 +159,11 @@ describe("HyperDialog", () => {
   it("shows Windows key names and Office shortcuts only while Shift is included", async () => {
     const user = userEvent.setup();
     open(() => off, { platform: "windows" });
+    await user.click(hyperKey());
     expect(screen.getByRole("option", { name: "Right Win" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Left Ctrl" })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "rightCommand");
+    await user.click(screen.getByRole("option", { name: "Right Win" }));
+    expect(hyperKey()).toHaveTextContent("Right Win");
     expect(screen.getByText(/Ctrl\+Alt\+Shift\+Win/)).toBeInTheDocument();
     expect(screen.getByText(/Office, including W, T, O, P, D, L, X, Y and N/)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Secure Input Compatibility" })).not.toBeInTheDocument();
@@ -171,12 +176,13 @@ describe("HyperDialog", () => {
     const user = userEvent.setup();
     const leader = newLeader("Apps", { key: "AltRight", mode: "tap" });
     open(() => off, { platform: "linux", leaders: [leader] });
+    await user.click(hyperKey());
     expect(screen.getByRole("option", { name: "Right Super" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Right Alt" })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "rightOption");
+    await user.click(screen.getByRole("option", { name: "Right Alt" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Apps uses a key Hyper needs.");
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "capsLock");
+    await choose(user, hyperKey(), "Caps Lock");
     expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
     expect(screen.queryByRole("switch", { name: "Secure Input Compatibility" })).not.toBeInTheDocument();
   });
@@ -186,7 +192,7 @@ describe("HyperDialog", () => {
     const { onClose } = open(() => {
       throw new Error("Could not save");
     });
-    await user.selectOptions(screen.getByLabelText("Hyper Key"), "capsLock");
+    await choose(user, hyperKey(), "Caps Lock (⇪)");
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();

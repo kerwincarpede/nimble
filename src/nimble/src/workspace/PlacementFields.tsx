@@ -1,4 +1,5 @@
 import { useId } from "react";
+import Disclosure from "../app/Disclosure";
 import type { Placement, RelativeRect } from "./api";
 import { LAYOUT_PRESETS, presetOf, updateRectField } from "./layouts";
 
@@ -38,8 +39,7 @@ export function ExactPosition({ placement, name, disabled = false, onChange, onR
 }) {
   const id = useId();
   return (
-    <details className="exact-box">
-      <summary>Exact position for {name}</summary>
+    <Disclosure className="exact-box" title={`Exact position for ${name}`}>
       <div className="exact">
         {(["x", "y", "width", "height"] as const).map((field) => (
           <div className="field" key={field}>
@@ -58,6 +58,6 @@ export function ExactPosition({ placement, name, disabled = false, onChange, onR
           <button type="button" className="btn sm" onClick={onRemove}>Remove from this layout</button>
         </div>
       </div>
-    </details>
+    </Disclosure>
   );
 }

@@ -7,6 +7,7 @@ import { HostContext, useHost } from "../app/platform";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
+import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { resetSettings } from "../runtime/settingStore";
@@ -116,10 +117,10 @@ describe("Workspace shortcuts in Leader Cuts", () => {
       return within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
     };
     let dialog = await edit();
-    await user.selectOptions(dialog.getByLabelText("Workspace key"), "Control");
+    await choose(user, dialog.getByRole("combobox", { name: "Workspace key" }), "Control (⌃)");
     await user.click(dialog.getByRole("button", { name: "Done" }));
     dialog = await edit();
-    await user.selectOptions(dialog.getByLabelText("Workspace key"), "disabled");
+    await choose(user, dialog.getByRole("combobox", { name: "Workspace key" }), "Disabled");
     await user.click(dialog.getByRole("button", { name: "Done" }));
     expect(screen.getByText(/The Workspace key is off/)).toBeVisible();
     await save(user);
@@ -142,7 +143,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(screen.getByRole("radio", { name: /⇧/ }));
     expect(lit()).toEqual(["⇧", "⇧", "⌥", "⌥"]);
     await user.click(button("Workspace key"));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Workspace key" }), "disabled");
+    await choose(user, screen.getByRole("combobox", { name: "Workspace key" }), "Disabled");
     await user.click(button("Done"));
     expect(lit()).toEqual([]);
   });
@@ -154,7 +155,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(key(/^4, Switch to Mail/));
     await does(user, "Workspaces", "Send window");
     expect(key(/^4, Send window to Mail$/)).toBeVisible();
-    await user.selectOptions(inspector().getByLabelText("Workspace"), "Mail");
+    await choose(user, inspector().getByRole("combobox", { name: "Workspace" }), "Mail");
     await does(user, "Focus and move", "Focus left");
     expect(key(/^4, Focus left/)).toBeVisible();
     await does(user, "Benches", "Previous Bench");

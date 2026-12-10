@@ -53,7 +53,7 @@ describe("New Workspace", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByText("Step 2 of 3 · Display and place")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Main display/ })).toHaveFocus();
-    expect(screen.getByLabelText("Place it")).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "Place it" })).toHaveTextContent("At the end");
     await user.click(screen.getByRole("radio", { name: /DELL/ }));
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Design");
@@ -94,7 +94,7 @@ describe("New Workspace", () => {
   it("opens with a shelf's display, and Cancel creates nothing", async () => {
     const user = userEvent.setup();
     const { onSave, onClose } = open({ kind: "create", display: "D" });
-    expect(screen.getByLabelText("Display")).toHaveValue("DELL");
+    expect(screen.getByRole("combobox", { name: "Display" })).toHaveTextContent("DELL");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();

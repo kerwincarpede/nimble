@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import Dropdown from "../app/Dropdown";
 import type { AppRule } from "../workspace/api";
 import type { Platform } from "../runtime/types";
 import { MANUAL_KINDS, guessField, manualRule, type ManualField } from "./ruleModel";
@@ -30,12 +31,11 @@ export default function ManualId({ platform, label, onAdd, action }: {
           onChange={(event) => setText(event.currentTarget.value)}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); submit(); } }} />
       </label>
-      <label className="ws-field">
+      <div className="ws-field">
         <span>Saved as</span>
-        <select value={chosen} onChange={(event) => setField(event.currentTarget.value as ManualField)}>
-          {kinds.map((kind) => <option key={kind.field} value={kind.field}>{kind.name}</option>)}
-        </select>
-      </label>
+        <Dropdown label="Saved as" value={chosen} onChange={(value) => setField(kinds.find((kind) => kind.field === value)?.field ?? null)}
+          options={kinds.map((kind) => ({ value: kind.field, label: kind.name }))} />
+      </div>
       <button type="button" className="btn" disabled={!text.trim()} onClick={submit}>{action}</button>
     </div>
   );

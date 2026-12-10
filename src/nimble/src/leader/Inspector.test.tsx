@@ -6,6 +6,7 @@ import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets, type Permissions } from "../runtime/types";
+import { choose } from "../test/choose";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
@@ -507,9 +508,10 @@ describe("ItemSettings", () => {
     mockCommands({ workspace_request: () => [] });
     const { onChange } = showItem({ item: ghostty, path: ["t"], workspaces: spaces }, mac);
     const opensOn = screen.getByRole("combobox", { name: "Opens on" });
-    expect(opensOn).toHaveValue("");
-    expect(within(opensOn).getAllByRole("option").map((option) => option.textContent)).toEqual(["Focused Workspace", "Code", "Dev tools"]);
-    await user.selectOptions(opensOn, "Dev tools");
+    expect(opensOn).toHaveTextContent("Focused Workspace");
+    await user.click(opensOn);
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Focused Workspace", "Code", "Dev tools"]);
+    await user.click(screen.getByRole("option", { name: "Dev tools" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...ghostty, opensOn: "dev-tools" });
   });
 
@@ -518,7 +520,7 @@ describe("ItemSettings", () => {
     forgetInstalledApps();
     mockCommands({ workspace_request: () => [] });
     const { onChange } = showItem({ item: { ...ghostty, opensOn: "code" }, path: ["t"], workspaces: spaces }, mac);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Opens on" }), "Focused Workspace");
+    await choose(user, screen.getByRole("combobox", { name: "Opens on" }), "Focused Workspace");
     expect(onChange).toHaveBeenLastCalledWith(ghostty);
   });
 
@@ -528,6 +530,7 @@ describe("ItemSettings", () => {
     showItem({ item: { ...ghostty, opensOn: "gone" }, path: ["t"], workspaces: spaces }, mac);
     const opensOn = screen.getByRole("combobox", { name: "Opens on" });
     expect(opensOn).toHaveAttribute("aria-invalid", "true");
+    expect(opensOn).toHaveTextContent("Unknown Workspacegone");
     expect(opensOn).toHaveAccessibleDescription(/No Workspace has the ID “gone”. The app opens on the focused Workspace/);
   });
 
@@ -572,7 +575,7 @@ describe("ItemSettings", () => {
     expect(onChange).not.toHaveBeenCalled();
     await replaceText(user, screen.getByLabelText("Address on Linux (this computer)"), "https://next.example/?secret");
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ autoLabel: follows, action: { label: expected } });
-    await user.selectOptions(screen.getByLabelText("Does"), "menu");
+    await choose(user, screen.getByRole("combobox", { name: "Does" }), "Open menu");
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ autoLabel: follows, label: follows ? "New menu" : label });
   });
 
@@ -655,7 +658,7 @@ describe("ItemSettings", () => {
     const { onChange } = showItem({
       item: { ...slack, action: { ...slack.action, targets: { ...unavailableTargets(), macos: { type: "url", url: "https://slack.com" } } } },
     });
-    expect(screen.getByLabelText("Does")).toHaveValue("url");
+    expect(screen.getByRole("combobox", { name: "Does" })).toHaveTextContent("Open website");
     await replaceText(user, screen.getByLabelText("Address on Linux (this computer)"), "https://chat.example");
     expect(onChange.mock.lastCall?.[0].action.targets).toMatchObject({
       macos: { type: "url", url: "https://slack.com" },
@@ -666,10 +669,26 @@ describe("ItemSettings", () => {
   it("converts the item when Does changes", async () => {
     const user = userEvent.setup();
     const { onChange } = showItem();
-    const does = screen.getByLabelText("Does");
-    expect(does).toHaveValue("url");
-    await user.selectOptions(does, "menu");
+    const does = screen.getByRole("combobox", { name: "Does" });
+    expect(does).toHaveTextContent("Open website");
+    await choose(user, does, "Open menu");
     expect(onChange).toHaveBeenLastCalledWith({ type: "submenu", key: "a", autoLabel: false, label: "Slack", items: [] });
+  });
+
+  it("groups what an item does into Open, Bench and Menu", async () => {
+    const user = userEvent.setup();
+    showItem();
+    await user.click(screen.getByRole("combobox", { name: "Does" }));
+    const list = screen.getByRole("listbox");
+    expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Open app", "Open folder", "Open website", "Run command",
+      "Launch Bench", "Switch Bench", "Previous Bench", "Reapply Bench", "Rearrange windows",
+      "Open menu",
+    ]);
+    expect(within(list).getByText("Open")).toBeInTheDocument();
+    expect(within(list).getByText("Bench")).toBeInTheDocument();
+    expect(within(list).getByText("Menu")).toBeInTheDocument();
+    expect(within(list).getByRole("option", { name: "Open website" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("renames an auto-labelled workspace item when Does switches between launch and rearrange", async () => {
@@ -677,7 +696,7 @@ describe("ItemSettings", () => {
     const launchWrite: MenuItem = { type: "workspace", key: "w", autoLabel: true, label: "Launch Writing", profileId: "write", mode: "activate" };
     const rearrangeWrite: MenuItem = { ...launchWrite, mode: "restore", label: "Rearrange Writing" };
     const { onChange, rerender } = showItem({ item: launchWrite, path: ["w"] });
-    await user.selectOptions(screen.getByLabelText("Does"), "rearrange");
+    await choose(user, screen.getByRole("combobox", { name: "Does" }), "Rearrange windows");
     expect(onChange).toHaveBeenLastCalledWith(rearrangeWrite);
 
     rerender(
@@ -685,7 +704,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={rearrangeWrite} path={["w"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={onChange} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    await user.selectOptions(screen.getByLabelText("Does"), "launch");
+    await choose(user, screen.getByRole("combobox", { name: "Does" }), "Launch Bench");
     expect(onChange).toHaveBeenLastCalledWith(launchWrite);
 
     const unassigned: MenuItem = { ...desk, autoLabel: true };
@@ -694,7 +713,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={unassigned} path={["d"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={onChange} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    await user.selectOptions(screen.getByLabelText("Does"), "rearrange");
+    await choose(user, screen.getByRole("combobox", { name: "Does" }), "Rearrange windows");
     expect(onChange).toHaveBeenLastCalledWith({ ...unassigned, mode: "restore", label: "Rearrange windows" });
 
     const custom: MenuItem = { ...launchWrite, autoLabel: false, label: "Focus" };
@@ -703,7 +722,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={custom} path={["w"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={onChange} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    await user.selectOptions(screen.getByLabelText("Does"), "rearrange");
+    await choose(user, screen.getByRole("combobox", { name: "Does" }), "Rearrange windows");
     expect(onChange).toHaveBeenLastCalledWith({ ...custom, mode: "restore" });
   });
 
@@ -724,17 +743,17 @@ describe("ItemSettings", () => {
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ autoLabel: true, action: { label: "chat.example" } });
 
     show({ ...desk, autoLabel: false, label: "" });
-    await user.selectOptions(screen.getByLabelText("Bench"), "write");
+    await choose(user, screen.getByRole("combobox", { name: "Bench" }), "Writing");
     expect(onChange).toHaveBeenLastCalledWith({ ...desk, autoLabel: true, profileId: "write", label: "Launch Writing" });
   });
 
   it("chooses a bench and names the item after it", async () => {
     const user = userEvent.setup();
     const { onChange, rerender } = showItem({ item: desk, path: ["d"] });
-    const select = screen.getByLabelText("Bench");
-    expect(select).toHaveValue("");
-    expect(within(select).getByRole("option", { name: "Choose a Bench…" })).toBeInTheDocument();
-    await user.selectOptions(select, "write");
+    const bench = screen.getByRole("combobox", { name: "Bench" });
+    expect(bench).toHaveTextContent("Choose a Bench…");
+    expect(bench).not.toHaveAttribute("aria-invalid");
+    await choose(user, bench, "Writing");
     expect(onChange).toHaveBeenLastCalledWith({ ...desk, autoLabel: true, profileId: "write", label: "Launch Writing" });
 
     const named: MenuItem = { ...desk, label: "Focus", profileId: "desk" };
@@ -743,7 +762,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={named} path={["d"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={onChange} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    await user.selectOptions(screen.getByLabelText("Bench"), "write");
+    await choose(user, screen.getByRole("combobox", { name: "Bench" }), "Writing");
     expect(onChange).toHaveBeenLastCalledWith({ ...named, autoLabel: false, profileId: "write" });
     await replaceText(user, screen.getByLabelText("Label"), "Deep work");
     expect(onChange).toHaveBeenLastCalledWith({ ...named, autoLabel: false, label: "Deep work" });
@@ -753,7 +772,7 @@ describe("ItemSettings", () => {
     const switchItem: MenuItem = { type: "workspace", autoLabel: true, key: "s", label: "Switch Desk", profileId: "desk", mode: "switch" };
     const { rerender } = showItem({ item: switchItem, path: ["s"] });
     expect(screen.getByText("Opens missing apps and keeps open windows in place.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Bench")).toHaveValue("desk");
+    expect(screen.getByRole("combobox", { name: "Bench" })).toHaveTextContent("Desk");
 
     const back: MenuItem = { type: "bench", autoLabel: true, key: "p", label: "Previous Bench", run: "back" };
     rerender(
@@ -761,7 +780,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={back} path={["p"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={vi.fn()} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    expect(screen.queryByLabelText("Bench")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Bench" })).not.toBeInTheDocument();
     expect(screen.getByText(/switches back/i)).toBeInTheDocument();
 
     const reapply: MenuItem = { type: "bench", autoLabel: true, key: "y", label: "Reapply Bench", run: "reapply" };
@@ -770,7 +789,7 @@ describe("ItemSettings", () => {
         <ItemSettings item={reapply} path={["y"]} leader={owner} siblings={owner.items} profiles={profiles} onChange={vi.fn()} onDelete={() => {}} onOpen={() => {}} />
       </HostContext.Provider>,
     );
-    expect(screen.queryByLabelText("Bench")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Bench" })).not.toBeInTheDocument();
     expect(screen.getByText(/current Bench/i)).toBeInTheDocument();
   });
 
@@ -778,19 +797,22 @@ describe("ItemSettings", () => {
     const user = userEvent.setup();
     const item: MenuItem = { type: "workspace", autoLabel: true, key: "r", label: "Rearrange Desk", profileId: "desk", mode: "restore" };
     const { onChange } = showItem({ item, path: ["r"] }, { platform: "linux", wayland: true });
-    expect(screen.getByRole("option", { name: "Desk (no layout)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Writing" })).toBeInTheDocument();
     expect(screen.getByText("Moves windows that are already open. Nothing new opens.")).toBeInTheDocument();
     expect(screen.getByText("On Wayland this runs the Bench's compositor command.")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Bench"), "write");
+    const bench = screen.getByRole("combobox", { name: "Bench" });
+    expect(bench).toHaveTextContent("DeskNo layout");
+    await user.click(bench);
+    expect(screen.getByRole("option", { name: "Desk, No layout" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Writing" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...item, profileId: "write", label: "Rearrange Writing" });
   });
 
   it("says when a bench is missing or none exist", () => {
     const lost: MenuItem = { ...desk, profileId: "gone" };
     showItem({ item: lost, path: ["d"], profiles: [] });
-    expect(screen.getByLabelText("Bench")).toHaveValue("");
-    expect(screen.getByRole("option", { name: "Missing Bench" })).toBeInTheDocument();
+    const bench = screen.getByRole("combobox", { name: "Bench" });
+    expect(bench).toHaveTextContent("Missing Bench");
+    expect(bench).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("Make a Bench first, then choose it here.")).toBeInTheDocument();
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Dialog from "../../app/Dialog";
 import { Segmented, Switch } from "../../app/controls";
+import Dropdown from "../../app/Dropdown";
 import { useToast } from "../../app/toast";
 import { barSettings, type BarDisplayStatus, type LayoutNoticeSettings, type LayoutNoticeStyle } from "../../bar/api";
 import BarSettingsSection, { DisplayChoices } from "../../bar/BarSettingsSection";
@@ -69,11 +70,10 @@ export function BarControls({ barOn, onChanged, place, displayId = null, toggle 
       </section>
       {barOn && look && <section className="ws-card" aria-labelledby="ws-bar-look">
         <h3 id="ws-bar-look">Look</h3>
-        <label className="ws-field"><span>Look</span>
-          <select value={look.name} disabled={busy} onChange={(event) => void save({ preset: { select: event.currentTarget.value } })}>
-            {(status?.presets?.length ? status.presets : [{ name: look.name }]).map((preset) => <option key={preset.name}>{preset.name}</option>)}
-          </select>
-        </label>
+        <div className="ws-field"><span>Look</span>
+          <Dropdown label="Look" value={look.name} disabled={busy} onChange={(name) => void save({ preset: { select: name } })}
+            options={(status?.presets?.length ? status.presets : [{ name: look.name }]).map((preset) => ({ value: preset.name, label: preset.name }))} />
+        </div>
         <div className="ws-field"><span>Theme</span>
           <Segmented<PresetTheme> label="Theme" size="sm" value={look.values.theme}
             options={[{ value: "glass", label: "Glass", disabled: look.readOnly ? "Read-only look" : undefined }, { value: "black", label: "Black", disabled: look.readOnly ? "Read-only look" : undefined }]}
@@ -136,11 +136,14 @@ function LayoutNoticeControls({ value, busy, onChange }: {
 
 function BarLayoutField({ display, busy, onChange }: { display: BarDisplayStatus; busy: boolean; onChange: (layout: BarDisplayStatus["layout"]) => void }) {
   return (
-    <label className="ws-field"><span>Bar layout</span>
-      <select value={display.layout} disabled={busy} onChange={(event) => onChange(event.currentTarget.value as BarDisplayStatus["layout"])}>
-        {BAR_LAYOUTS.map((layout) => <option key={layout.value} value={layout.value}>{layout.label}</option>)}
-      </select>
-    </label>
+    <div className="ws-field"><span>Bar layout</span>
+      <Dropdown label="Bar layout" value={display.layout} disabled={busy}
+        onChange={(value) => {
+          const layout = BAR_LAYOUTS.find((entry) => entry.value === value);
+          if (layout) onChange(layout.value);
+        }}
+        options={BAR_LAYOUTS.map((layout) => ({ value: layout.value, label: layout.label }))} />
+    </div>
   );
 }
 

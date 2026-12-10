@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
+import Dropdown from "../app/Dropdown";
 import type { BarPresetChange, BarPresetEntry } from "./api";
 import { DEFAULT_PRESET, DEFAULT_PRESET_NAME, PRESET_SECTIONS, copyName, presetValues, storedPreset, type PresetField, type PresetValues } from "./preset";
 
@@ -116,9 +117,8 @@ export default function BarPresetEditor({ active, presets, disabled, onChange }:
         </div>
         <div className="row-actions">
           {renaming === null ? (
-            <select id="bar-preset" value={current.name} disabled={disabled} onChange={(event) => onChange({ select: event.currentTarget.value })}>
-              {entries.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
-            </select>
+            <Dropdown id="bar-preset" className="fit" value={current.name} disabled={disabled} onChange={(name) => onChange({ select: name })}
+              options={entries.map((entry) => ({ value: entry.name, label: entry.name }))} />
           ) : (
             <input aria-label="Preset name" value={renaming} autoFocus maxLength={40}
               onChange={(event) => setRenaming(event.currentTarget.value)}

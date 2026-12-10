@@ -154,7 +154,7 @@ html.highlight-window #root {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 8px;
-  padding: 4px 12px 10px;
+  padding: 2px 0 10px;
 }
 
 .focus-preset {
@@ -423,10 +423,10 @@ html.highlight-window #root {
 .focus-section h3 button {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 38px;
-  padding: 0 12px 0 14px;
+  min-height: 40px;
+  padding: 0 14px 0 12px;
   border: 0;
   border-radius: 9px;
   background: none;
@@ -455,23 +455,21 @@ html.highlight-window #root {
   flex: none;
   width: 14px;
   height: 14px;
-  margin-left: auto;
   color: var(--ink-3);
-  transform: rotate(90deg);
   transition: transform var(--d2) var(--ease);
 }
 
 .focus-section[data-open] h3 .i {
-  transform: rotate(-90deg);
+  color: var(--ink-2);
+  transform: rotate(90deg);
 }
 
 .focus-section[data-open] h3 button {
   border-radius: 9px 9px 0 0;
 }
 
-.focus-section [role="region"] > .focus-row:first-child,
-.focus-section [role="region"] > .focus-toggle:first-child {
-  border-top: 1px solid var(--line);
+.focus-section [role="region"] {
+  padding: 0 14px 8px 34px;
 }
 
 .focus-row {
@@ -480,7 +478,7 @@ html.highlight-window #root {
   align-items: center;
   gap: 2px 12px;
   min-height: 40px;
-  padding: 4px 12px 4px 14px;
+  padding: 4px 0;
   box-sizing: border-box;
 }
 
@@ -489,7 +487,8 @@ html.highlight-window #root {
 }
 
 .focus-row > b {
-  font-weight: 600;
+  color: var(--ink-2);
+  font-weight: 500;
 }
 
 .focus-row > p {
@@ -516,7 +515,7 @@ html.highlight-window #root {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 9px 14px;
+  padding: 9px 0;
 }
 
 .focus-toggle + .focus-toggle {
@@ -524,7 +523,8 @@ html.highlight-window #root {
 }
 
 .focus-toggle b {
-  font-weight: 600;
+  color: var(--ink-2);
+  font-weight: 500;
 }
 
 .focus-toggle p {
@@ -551,7 +551,7 @@ html.highlight-window #root {
 
 .focus-note {
   margin: 0;
-  padding: 0 14px 12px;
+  padding: 0 0 6px;
   color: var(--ink-3);
   font-size: 12.5px;
 }
