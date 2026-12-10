@@ -21,11 +21,22 @@ Start a bug fix with a failing behavioural test that reproduces the problem. Use
 
 From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests before running the full checks. See the [testing standards](docs/standards/testing.md).
 
-When changing the tiling engine, config loading, the desktop map or the Workspace bar, save benchmarks before and after the change and paste the comparison table in the PR. Follow the [performance checks](docs/development.md#performance-checks).
+## Performance
+
+Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so they must never get slower by accident. When a change touches the tiling engine, window or focus actions, Workspace switching, the focus highlight, the Workspace bar, the desktop map or config loading:
+
+1. Before editing, run `./build.sh perf save before` from the repository root. If you have already changed the code, use the committed baseline instead: `./build.sh perf check` compares with it.
+2. After the change, run `./build.sh perf save after`, then `./build.sh perf compare before after --fail`.
+3. Paste `src/nimble/.agent-check/report.md` in the PR.
+4. A benchmark marked **slower** blocks the merge. Make it fast again, or explain in the PR why the cost is worth it and get the user's agreement.
+5. When the PR changes performance on purpose or adds a benchmark, run `./build.sh perf baseline` and commit `src/nimble/benchmarks/baselines/<platform>.json` with it.
+6. A new hot path gets a benchmark: Rust in `src/nimble/src-tauri/benches/performance.rs`, frontend in `src/nimble/benchmarks/`.
+
+See the [performance checks](docs/development.md#performance-checks).
 
 ## Checks
 
-Run these before you push. CI runs the same ones:
+Run these before you push; `./build.sh check` runs them all from the repository root and prints a summary. CI runs the same ones:
 
 ```sh
 npm ci                                   # repository root
@@ -46,7 +57,7 @@ For changes to window, highlight or leader code on Linux or Windows, also run `n
 
 `.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, the desktop tests on Ubuntu 24.04 and Windows, and links the app without bundling on three runners for every pull request. GitHub runs at most five macOS jobs at a time per account, so run one CI probe at a time, name its workflow `Probe`, give it `timeout-minutes: 20`, and cancel it once it has answered the question. `warm-caches.yml` saves the caches pull requests read on each push to `main`.
 
-`.github/workflows/installers.yml` is the separate installer check. Pull requests do not run it automatically. Run it on your branch whenever a change touches packaging inputs (`src-tauri/` outside `src/` and `tests/`, a binary in `src-tauri/src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers:
+`.github/workflows/installers.yml` is the separate installer check. Pull requests do not run it automatically. Run it on your branch whenever a change touches packaging inputs (`src-tauri/` outside `src/`, `tests/` and `benches/`, a binary in `src-tauri/src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers:
 
 ```sh
 gh workflow run installers.yml --ref <branch>

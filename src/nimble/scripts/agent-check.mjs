@@ -138,17 +138,14 @@ function changed() {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
-    const [command, flag, ...names] = process.argv.slice(2);
+    const [command, flag] = process.argv.slice(2);
     if (command === 'changed' && flag === undefined) {
       process.exitCode = changed();
-    } else if (command === 'perf' && flag === '--save' && names.length === 1) {
-      const { savePerformance } = await import('./agent-check-perf.mjs');
-      savePerformance(names[0]);
-    } else if (command === 'perf' && flag === '--compare' && names.length === 2) {
-      const { comparePerformance } = await import('./agent-check-perf.mjs');
-      comparePerformance(names[0], names[1]);
+    } else if (command === 'perf') {
+      const { perfCommand } = await import('./agent-check-perf.mjs');
+      process.exitCode = await perfCommand(process.argv.slice(3));
     } else {
-      throw new Error('Usage: node scripts/agent-check.mjs changed | perf --save <name> | perf --compare <before> <after>');
+      throw new Error('Usage: node scripts/agent-check.mjs changed | perf [run | check | save <name> | compare <before> <after> | baseline | list | help]');
     }
   } catch (error) {
     console.error(error.message);

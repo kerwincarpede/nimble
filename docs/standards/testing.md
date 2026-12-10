@@ -20,4 +20,4 @@ Check the pass, fail and skip summary at the end. Use the [full checks](../devel
 
 ## Performance
 
-Save benchmarks before and after changes to the tiling engine, config loading, the desktop map or the Workspace bar. Paste the comparison table in the PR. See the [performance checks](../development.md#performance-checks).
+Save benchmarks before and after changes to the tiling engine, window or focus actions, Workspace switching, the focus highlight, the Workspace bar, the desktop map or config loading, and compare them with `./build.sh perf compare before after --fail`. Paste the report in the PR. Give a new hot path its own benchmark, and check in its first measurement with the platform baseline. See the [performance checks](../development.md#performance-checks).

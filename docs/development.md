@@ -7,6 +7,7 @@ Nimble is built with Rust and [Tauri 2](https://tauri.app/), with a React + Type
 | Path | Contents |
 | --- | --- |
 | `package.json` | npm workspace root over `src/*`; holds the one lockfile |
+| `build.sh` | One entry point to set up, run, build, check and benchmark Nimble; `./build.sh help` lists the actions |
 | `src/nimble/` | The Tauri project |
 | `src/nimble/src/` | Frontend: React + TypeScript + Vite. `app/` holds what the window shares, such as the typed commands in `api.ts` |
 | `src/nimble/src-tauri/` | Backend: Rust |
@@ -34,9 +35,10 @@ Nimble is built with Rust and [Tauri 2](https://tauri.app/), with a React + Type
 ## Run
 
 ```sh
-cd src/nimble
-npm run tauri dev
+./build.sh dev
 ```
+
+`./build.sh dev` runs `npm run tauri dev` in `src/nimble/`, after installing the npm dependencies if they are missing.
 
 This starts Vite on port 1420 and opens the Nimble window. Frontend changes reload at once; Rust changes rebuild and restart the app.
 
@@ -64,12 +66,7 @@ In PowerShell, set the variable first with `$env:NIMBLE_AI_USAGE_PROVIDER = "cla
 
 ### Installers
 
-To build an installer for your platform:
-
-```sh
-cd src/nimble
-npm run tauri build
-```
+To build an installer for your platform, run `./build.sh build`, which runs `npm run tauri build` in `src/nimble/`.
 
 ## Dependencies
 
@@ -91,7 +88,9 @@ All are called from Rust, so the page needs no plugin permissions; the overlay w
 
 ## Checks
 
-Run these before you push. CI runs the same checks. From the repository root, install dependencies and test the CI scripts.
+Run these before you push. CI runs the same checks. `./build.sh check` runs them all from the repository root, carries on past a failure and prints a pass or fail summary at the end. `./build.sh lint` and `./build.sh test` run parts of them; `./build.sh help` lists every action, and several run in order, such as `./build.sh lint test`.
+
+To run them one at a time, start from the repository root: install dependencies and test the CI scripts.
 
 ```sh
 npm ci
@@ -123,19 +122,49 @@ On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the 
 
 ### Performance checks
 
-When changing the tiling engine, config loading, the desktop map or the Workspace bar, run these commands from `src/nimble/` on the same machine. Save `pre` before the change, save `post` after it and paste the comparison table in the PR.
+Benchmarks cover what people do many times a minute. Run them from the repository root:
+
+| Area | Benchmarks |
+| --- | --- |
+| Window management | Tiling 10, 50 and 200 windows; moving focus and moving a window right and back among 10 and 50 tiled windows; switching between two Workspaces of 10 and 50 windows each and back |
+| Focus highlight | The highlight window following 12 focus changes |
+| Workspace bar | Opening the bar with 200 windows; the bar showing a Workspace switch and back |
+| Desktop map | Drawing the map with 200 windows |
+| Configuration | Loading a configuration folder with tiling rules, Workspaces and Bench recipes |
+
+The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book/) in `src/nimble/src-tauri/benches/performance.rs` with a fake desktop, so they time Nimble's own work and not the system's window moves. A Workspace switch there covers the new desk view and the retile; hiding and showing windows is platform code that the [desktop tests](#desktop-tests) time on macOS. The frontend benchmarks use Vitest in jsdom, in `src/nimble/benchmarks/`. The first run builds the optimised Rust benchmarks, which takes a few minutes.
 
 ```sh
-node scripts/agent-check.mjs perf --save pre
-node scripts/agent-check.mjs perf --save post
-node scripts/agent-check.mjs perf --compare pre post
+./build.sh perf                         # run, save as latest, compare with the baseline
+./build.sh perf check                   # the same, exiting with an error when anything is slower
+./build.sh perf save before             # save a run under a name
+./build.sh perf compare before after    # compare two saved runs; add --fail to exit with an error when anything is slower
+./build.sh perf baseline                # record this platform's baseline in the repository
+./build.sh perf list                    # list the saved runs
 ```
 
-Criterion measures an initial tiling step with 10, 50 and 200 windows and repeated loads of a temporary config folder with tiling rules, Workspaces and Bench recipes. Vitest measures rendering the desktop map and Workspace bar with 200 windows in jsdom. The first save builds the optimised Rust benchmark.
+A run goes through each suite three times, one round after another, and keeps the middle of the three medians, so one busy or quiet moment on the machine cannot decide the result. A benchmark's noise is the larger of the spread between rounds and its usual variation within a round. Each run is saved in `src/nimble/.agent-check/` as `snapshot-latest.json`, and the run before it becomes `snapshot-previous.json`. A run records each benchmark's median latency, its noise and each round's median, with the commit, the time and the machine. A comparison prints a table grouped by area. When it compares with the baseline it also shows the change since the previous run. It writes the same comparison as Markdown to `.agent-check/report.md` for the PR, and as JSON beside it.
 
-Each save stores median latency in milliseconds in `.agent-check/snapshot-<name>.json`. The comparison writes `.agent-check/compare-<before>.<after>.json` and prints the before and after medians, percentage change and noise verdict for each benchmark. A positive change means slower. A change is beyond noise when it exceeds the sum of the runs' measured variation. Criterion uses the median's confidence interval and Vitest uses median absolute deviation. The verdict is advisory and the comparison succeeds regardless of its results.
+A change counts as **slower** or **faster** when it is beyond the sum of both runs' measured noise and at least 10% (set another limit with `--threshold <percent>`). Within a round, Criterion measures noise with the median's confidence interval, and Vitest with the median absolute deviation. Smaller changes are **the same**. Other options: `--only rust` or `--only frontend` runs half the benchmarks, `--rounds <count>` sets how many rounds to run, `--quick` runs one round for a first look, `--against <run>` compares `perf` and `perf check` with a saved run instead of the baseline, `--markdown` prints the report instead of the table and `--verbose` shows the full Cargo, Criterion and Vitest output. Run `./build.sh perf help` for the full list.
 
-Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.toml --bench performance` or just the frontend benchmarks with `npm exec vitest -- bench --run`. Benchmark runs are separate from the normal test and coverage commands.
+#### Baselines
+
+`src/nimble/benchmarks/baselines/` holds one committed run per platform, such as `macos-arm64.json`. `./build.sh perf` and `./build.sh perf check` compare with the baseline for the platform they run on, and with the previous run when there is none. Timings depend on the machine, so the comparison warns when the baseline was recorded on a different processor. Record a new baseline with `./build.sh perf baseline` in a PR that changes performance on purpose or adds a benchmark, and commit the file with the change. `./build.sh perf baseline --from after` records a saved run instead of running again.
+
+#### Before and after a change
+
+Compare runs from the same machine, made one after the other, so the code is the only difference:
+
+```sh
+./build.sh perf save before             # on the code before the change
+# make the change
+./build.sh perf save after
+./build.sh perf compare before after --fail
+```
+
+Paste `src/nimble/.agent-check/report.md` in the PR. Close other busy apps while the benchmarks run, and run again when a result looks wrong.
+
+Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.toml --bench performance` or just the frontend benchmarks with `npm exec vitest -- bench --run` from `src/nimble/`. Benchmark runs are separate from the normal test and coverage commands.
 
 ### Desktop tests
 
@@ -211,7 +240,7 @@ Pull requests run `ci.yml`, which links the native app with `tauri build --no-bu
 
 [`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) is an independent workflow that builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries. On Windows, [`check_msi.ps1`](../.github/scripts/check_msi.ps1) then fails the run unless the `.msi` installs `nimble.exe` and `nimble.com`, and not `nimble-cli.exe`.
 
-Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/` and `tests/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
+Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/`, `tests/` and `benches/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
 
 ```sh
 gh workflow run installers.yml --ref my-branch
