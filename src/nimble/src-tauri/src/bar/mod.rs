@@ -14,12 +14,19 @@ pub(crate) mod notice;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod overview;
 pub(crate) mod panels;
+#[cfg(any(test, target_os = "macos"))]
+mod park;
+#[cfg(any(test, target_os = "macos"))]
+mod placement;
 pub(crate) mod preset;
+#[cfg(any(test, target_os = "macos"))]
+mod registry;
 pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
 pub(crate) mod system;
 pub(crate) mod tooltip;
+pub(crate) mod window;
 #[cfg(any(test, target_os = "macos"))]
 mod wing;
 
@@ -137,7 +144,7 @@ pub(crate) fn rows_for_display(
         .collect()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DisplayWorkspaces {
@@ -145,7 +152,7 @@ pub(crate) struct DisplayWorkspaces {
     pub rows: Vec<DisplayWorkspace>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Workspaces {
@@ -158,16 +165,16 @@ pub(crate) struct Workspaces {
 pub(crate) struct Snapshot {
     revision: u64,
     display: Display,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     workspaces: DisplayWorkspaces,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     front_app: Option<front_app::FrontApp>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     panel: Option<panels::OpenPanel>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     #[serde(skip_serializing_if = "Option::is_none")]
     wing: Option<wing::Presentation>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     #[serde(skip_serializing_if = "Option::is_none")]
     bench: Option<bench::BenchProgress>,
 }
@@ -210,12 +217,12 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
 
 pub(crate) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
     #[cfg(target_os = "macos")]
-    if let Some(reservation) = macos::reservation(id) {
-        return layout::reserve(visible, &reservation);
-    }
+    return window::area_for_windows(visible, macos::reservation(id).as_ref(), window::support());
     #[cfg(not(target_os = "macos"))]
-    let _ = id;
-    visible
+    {
+        let _ = id;
+        visible
+    }
 }
 
 #[cfg(target_os = "macos")]

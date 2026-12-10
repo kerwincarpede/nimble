@@ -22,7 +22,7 @@ use super::{
     clock,
     history::{BatteryHistory, BatterySample},
     power,
-    reading::{self, Changes, Refresh},
+    reading::{self, Changes, Refresh, deliver_current},
     reading_types::{Audio, Battery, Clock, DisplayAwake, Snapshot},
 };
 
@@ -221,14 +221,6 @@ pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
         || current(app),
         |label, reading| send(app, label, reading),
     );
-}
-
-pub(in crate::bar) fn deliver_current(
-    label: &str,
-    read: impl FnOnce() -> Snapshot,
-    send: impl FnOnce(&str, &Snapshot),
-) {
-    send(label, &read());
 }
 
 fn send(app: &AppHandle, label: &str, reading: &Snapshot) {

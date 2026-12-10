@@ -24,7 +24,7 @@ pub(in crate::bar) struct Interests {
     pub volume: bool,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(test, target_os = "macos"))]
 impl Interests {
     pub fn from_display(display: &crate::bar::Display) -> Self {
         if display.layout == crate::bar::layout::Layout::NotchTab.name() {
@@ -61,7 +61,7 @@ pub(in crate::bar) struct Changes {
 }
 
 impl Changes {
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(test)]
     pub fn battery_only() -> Self {
         Self {
             battery: true,
@@ -89,6 +89,15 @@ impl Changes {
             || (interests.battery && self.battery)
             || (interests.volume && self.volume)
     }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+pub(in crate::bar) fn deliver_current(
+    label: &str,
+    read: impl FnOnce() -> Snapshot,
+    send: impl FnOnce(&str, &Snapshot),
+) {
+    send(label, &read());
 }
 
 fn clock_summary(clock: &Clock) -> (&str, i64, i32) {
