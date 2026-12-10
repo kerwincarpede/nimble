@@ -1220,7 +1220,6 @@ pub(crate) fn focus_cut_app(
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn check_apps(apps: &[AppId]) -> Vec<bool> {
     apps::check(apps)
 }

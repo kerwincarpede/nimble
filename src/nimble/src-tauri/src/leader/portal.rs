@@ -129,6 +129,41 @@ pub fn workspace_keys<R: Runtime>(app: &AppHandle<R>, keys: &[(u32, String)]) {
     rebind(app);
 }
 
+static WORKSPACE_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+
+/// Workspace keys the portal didn't bind, or why it couldn't, for the
+/// Workspace shortcut error.
+pub(crate) fn workspace_problem() -> Option<String> {
+    super::lock(&WORKSPACE_PROBLEM).clone()
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn note_workspace_result(bound: Result<&[String], &str>) {
+    let workspace = super::lock(&WORKSPACE_KEYS).clone();
+    *super::lock(&WORKSPACE_PROBLEM) = workspace_problem_for(&workspace, bound);
+}
+
+fn workspace_problem_for(workspace: &[Binding], bound: Result<&[String], &str>) -> Option<String> {
+    if workspace.is_empty() {
+        return None;
+    }
+    match bound {
+        Err(reason) => Some(format!(
+            "Workspace keys aren't bound: {reason}. Bind a command such as \
+             `nimble workspace-switch <id>` in your desktop's keyboard settings instead."
+        )),
+        Ok(bound) => {
+            let missing: Vec<&str> = workspace
+                .iter()
+                .filter(|(id, _)| !bound.contains(&id.to_string()))
+                .map(|(_, trigger)| trigger.as_str())
+                .collect();
+            (!missing.is_empty())
+                .then(|| format!("Your desktop didn't approve {}.", missing.join(", ")))
+        }
+    }
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn is_workspace_key(id: u32) -> bool {
     super::lock(&WORKSPACE_KEYS)
@@ -165,6 +200,7 @@ fn rebind<R: Runtime>(app: &AppHandle<R>) {
                 return;
             }
             if let Err(error) = bind(&app, &wanted).await {
+                note_workspace_result(Err(error.as_str()));
                 set_status(&app, PortalStatus::Unavailable { reason: error });
             }
         }));
@@ -212,6 +248,12 @@ async fn bind<R: Runtime>(app: &AppHandle<R>, wanted: &[Binding]) -> Result<(), 
         .map_err(text)?
         .response()
         .map_err(text)?;
+    let bound_ids: Vec<String> = bound
+        .shortcuts()
+        .iter()
+        .map(|item| item.id().to_string())
+        .collect();
+    note_workspace_result(Ok(bound_ids.as_slice()));
     let all_bound = wanted.iter().all(|(id, _)| {
         bound
             .shortcuts()
@@ -303,6 +345,27 @@ mod tests {
         assert!(note_wanted(&[(2, "ALT+SHIFT+space".into())]));
         assert!(note_wanted(&[]));
         assert!(!note_wanted(&[]));
+    }
+
+    #[test]
+    fn workspace_keys_the_portal_refuses_are_named() {
+        let workspace = [(1, "ALT+1".to_string()), (2, "ALT+2".to_string())];
+        assert_eq!(workspace_problem_for(&[], Err("x")), None);
+        assert_eq!(
+            workspace_problem_for(&workspace, Ok(&["1".into(), "2".into()])),
+            None
+        );
+        assert_eq!(
+            workspace_problem_for(&workspace, Ok(&["1".into(), "9".into()])).as_deref(),
+            Some("Your desktop didn't approve ALT+2.")
+        );
+        let missing =
+            workspace_problem_for(&workspace, Err("your desktop has no shortcuts portal")).unwrap();
+        assert!(
+            missing
+                .starts_with("Workspace keys aren't bound: your desktop has no shortcuts portal.")
+        );
+        assert!(missing.contains("`nimble workspace-switch <id>`"));
     }
 
     #[test]

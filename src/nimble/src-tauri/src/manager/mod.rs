@@ -7933,7 +7933,7 @@ mod tests {
                 bench,
                 open_app: Arc::new(move |app, _| {
                     app_log.lock().unwrap().send(format!("app:{app}")).unwrap();
-                    Ok(())
+                    Ok(actions::AppOpened::Opened)
                 }),
                 open_url: Arc::new(move |url| {
                     url_log.lock().unwrap().send(format!("url:{url}")).unwrap();

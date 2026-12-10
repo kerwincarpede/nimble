@@ -211,26 +211,31 @@ const RETRY_REFUSED: Duration = Duration::from_secs(10);
 pub(super) trait Registrar {
     fn register(&self, key: Shortcut, tx: &Sender<Event>) -> Result<(), String>;
     fn unregister(&self, key: Shortcut) -> Result<(), String>;
+    /// Whether keys go through the desktop's shortcuts portal, which binds a
+    /// whole set at once and may ask the user each time it changes.
+    fn portal(&self) -> bool {
+        false
+    }
+    /// Hands the portal every key the configuration binds, and the ones that
+    /// act now. Holding keys for recording or pausing changes only `active`.
+    fn bind_portal(&self, _bound: &[Shortcut], _active: &BTreeSet<u32>, _tx: &Sender<Event>) {}
+    /// Keys the portal didn't bind, or why it can't.
+    fn portal_problem(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Keys bound through the desktop's shortcuts portal on Wayland, where the
-/// global shortcut plugin can't see keys.
+/// global shortcut plugin can't see keys. Only `active` keys act.
 #[derive(Default)]
 struct PortalKeys {
-    keys: BTreeMap<u32, Shortcut>,
+    active: BTreeSet<u32>,
     tx: Option<Sender<Event>>,
 }
 
 impl PortalKeys {
-    fn chords(&self) -> Vec<(u32, String)> {
-        self.keys
-            .iter()
-            .map(|(id, key)| (*id, key.to_string()))
-            .collect()
-    }
-
     fn press(&self, id: u32) -> bool {
-        let Some(tx) = self.tx.as_ref().filter(|_| self.keys.contains_key(&id)) else {
+        let Some(tx) = self.tx.as_ref().filter(|_| self.active.contains(&id)) else {
             return false;
         };
         // The portal reports an activation, not a key held down.
@@ -258,12 +263,6 @@ fn on_wayland() -> bool {
 impl Registrar for tauri::AppHandle {
     fn register(&self, key: Shortcut, tx: &Sender<Event>) -> Result<(), String> {
         if on_wayland() {
-            let chords = portal_keys(|keys| {
-                keys.keys.insert(key.id(), key);
-                keys.tx = Some(tx.clone());
-                keys.chords()
-            });
-            crate::leader::portal::workspace_keys(self, &chords);
             return Ok(());
         }
         let plugin = self.global_shortcut();
@@ -282,16 +281,28 @@ impl Registrar for tauri::AppHandle {
     }
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
         if on_wayland() {
-            let chords = portal_keys(|keys| {
-                keys.keys.remove(&key.id());
-                keys.chords()
-            });
-            crate::leader::portal::workspace_keys(self, &chords);
             return Ok(());
         }
         self.global_shortcut()
             .unregister(key)
             .map_err(|e| e.to_string())
+    }
+    fn portal(&self) -> bool {
+        on_wayland()
+    }
+    fn bind_portal(&self, bound: &[Shortcut], active: &BTreeSet<u32>, tx: &Sender<Event>) {
+        portal_keys(|keys| {
+            keys.active.clone_from(active);
+            keys.tx = Some(tx.clone());
+        });
+        let chords: Vec<_> = bound
+            .iter()
+            .map(|key| (key.id(), key.to_string()))
+            .collect();
+        crate::leader::portal::workspace_keys(self, &chords);
+    }
+    fn portal_problem(&self) -> Option<String> {
+        crate::leader::portal::workspace_problem()
     }
 }
 
@@ -314,6 +325,9 @@ pub(super) struct Shortcuts {
     repeat: Option<(u32, Action, Instant)>,
     /// The system whose reserved keys are skipped. `None` skips none.
     system: Option<Platform>,
+    /// The configuration and keys last handed to the shortcuts portal.
+    portal_bound: Option<(ShortcutConfig, Vec<Shortcut>)>,
+    portal_active: Option<BTreeSet<u32>>,
     #[cfg(test)]
     rebuilds: usize,
 }
@@ -358,6 +372,63 @@ impl Shortcuts {
         config: &ShortcutConfig,
         scope: Scope,
         now: Instant,
+    ) -> Result<Option<String>, String> {
+        let result = self.sync_keys(keys, tx, config, now, scope);
+        if !keys.portal() {
+            return result;
+        }
+        self.settle_portal(keys, tx, config);
+        match (result, keys.portal_problem()) {
+            (Ok(None), problem) => Ok(problem),
+            (Ok(Some(refused)), Some(problem)) => Ok(Some(format!("{refused} {problem}"))),
+            (result, _) => result,
+        }
+    }
+
+    /// Binds the configured keys through the portal once, and only binds
+    /// again when the configuration changes. Holding keys for recording,
+    /// pausing or service mode changes only which bound keys act.
+    fn settle_portal(
+        &mut self,
+        keys: &impl Registrar,
+        tx: &Sender<Event>,
+        config: &ShortcutConfig,
+    ) {
+        let active: BTreeSet<u32> = self.registered.keys().copied().collect();
+        if active.is_empty() && self.portal_bound.is_none() {
+            return;
+        }
+        let stale = self
+            .portal_bound
+            .as_ref()
+            .is_none_or(|(bound_for, _)| bound_for != config);
+        if stale {
+            let bound = match bindings(config, false) {
+                Ok(all) => all.values().map(|(key, _)| *key).collect(),
+                Err(_) => match self.portal_bound.take() {
+                    Some((_, bound)) => bound,
+                    None => self.registered.values().map(|(key, _)| *key).collect(),
+                },
+            };
+            self.portal_bound = Some((config.clone(), bound));
+        }
+        if stale || self.portal_active.as_ref() != Some(&active) {
+            let bound = self
+                .portal_bound
+                .as_ref()
+                .map_or(&[][..], |(_, bound)| bound);
+            keys.bind_portal(bound, &active, tx);
+            self.portal_active = Some(active);
+        }
+    }
+
+    fn sync_keys(
+        &mut self,
+        keys: &impl Registrar,
+        tx: &Sender<Event>,
+        config: &ShortcutConfig,
+        now: Instant,
+        scope: Scope,
     ) -> Result<Option<String>, String> {
         if scope != Scope::All {
             self.cancel();
@@ -600,14 +671,13 @@ mod tests {
     }
 
     #[test]
-    fn a_portal_activation_presses_and_releases_its_key_once() {
+    fn a_portal_activation_presses_and_releases_only_an_active_key() {
         let (tx, rx) = mpsc::channel();
         let key = parse("Alt+1").unwrap();
         let mut keys = PortalKeys::default();
         assert!(!keys.press(key.id()));
-        keys.keys.insert(key.id(), key);
+        keys.active.insert(key.id());
         keys.tx = Some(tx);
-        assert_eq!(keys.chords(), vec![(key.id(), key.to_string())]);
         assert!(keys.press(key.id()));
         assert!(!keys.press(parse("Alt+2").unwrap().id()));
         let events: Vec<_> = rx.try_iter().collect();
@@ -615,6 +685,80 @@ mod tests {
             events.as_slice(),
             [Event::Key(a, true), Event::Key(b, false)] if *a == key.id() && *b == key.id()
         ));
+    }
+
+    #[derive(Default)]
+    struct FakePortal {
+        binds: RefCell<Vec<(Vec<String>, BTreeSet<u32>)>>,
+        problem: RefCell<Option<String>>,
+    }
+    impl Registrar for FakePortal {
+        fn register(&self, _: Shortcut, _: &Sender<Event>) -> Result<(), String> {
+            Ok(())
+        }
+        fn unregister(&self, _: Shortcut) -> Result<(), String> {
+            Ok(())
+        }
+        fn portal(&self) -> bool {
+            true
+        }
+        fn bind_portal(&self, bound: &[Shortcut], active: &BTreeSet<u32>, _: &Sender<Event>) {
+            let bound = bound.iter().map(ToString::to_string).collect();
+            self.binds.borrow_mut().push((bound, active.clone()));
+        }
+        fn portal_problem(&self) -> Option<String> {
+            self.problem.borrow().clone()
+        }
+    }
+
+    #[test]
+    fn the_portal_binds_once_across_recording_pausing_and_resuming() {
+        let (tx, _rx) = mpsc::channel();
+        let portal = FakePortal::default();
+        let mut keys = Shortcuts::default();
+        let now = Instant::now();
+        let cfg = config();
+        assert_eq!(
+            keys.sync(&portal, &tx, &cfg, Scope::Off, now).unwrap(),
+            None
+        );
+        assert!(
+            portal.binds.borrow().is_empty(),
+            "nothing is asked before keys act"
+        );
+        for scope in [
+            Scope::All,
+            Scope::Off,
+            Scope::All,
+            Scope::Nimble,
+            Scope::All,
+            Scope::All,
+        ] {
+            keys.sync(&portal, &tx, &cfg, scope, now).unwrap();
+        }
+        let binds = portal.binds.borrow().clone();
+        let sets: BTreeSet<_> = binds.iter().map(|(bound, _)| bound.clone()).collect();
+        assert_eq!(sets.len(), 1, "the bound set never changes");
+        assert_eq!(binds.len(), 5, "only the active keys change: {binds:?}");
+        assert!(binds[1].1.is_empty());
+        assert_eq!(binds[0].1, binds[2].1);
+        assert_eq!(binds[0].0.len(), bindings(&cfg, false).unwrap().len());
+
+        let mut changed = cfg.clone();
+        changed.direct.remove("Alt+J");
+        keys.sync(&portal, &tx, &changed, Scope::All, now).unwrap();
+        assert_eq!(
+            portal.binds.borrow().last().unwrap().0.len(),
+            binds[0].0.len() - 1
+        );
+
+        *portal.problem.borrow_mut() = Some("Your desktop didn't approve ALT+1.".into());
+        assert_eq!(
+            keys.sync(&portal, &tx, &changed, Scope::All, now)
+                .unwrap()
+                .as_deref(),
+            Some("Your desktop didn't approve ALT+1.")
+        );
     }
 
     #[test]
