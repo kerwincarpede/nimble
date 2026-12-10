@@ -581,7 +581,19 @@ pub fn start(app: &AppHandle) {
     };
     #[cfg(target_os = "linux")]
     if session() == Session::Wayland {
-        wayland::start(driver);
+        let heartbeat = wayland::Heartbeat::default();
+        let main_thread = app.clone();
+        let beat = heartbeat.clone();
+        std::thread::spawn(move || {
+            loop {
+                let beat = beat.clone();
+                if main_thread.run_on_main_thread(move || beat.beat()).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        wayland::start(driver, heartbeat);
     } else {
         x11::start(driver);
     }

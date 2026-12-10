@@ -51,13 +51,19 @@ struct Server {
     last_device: usize,
     clients: Vec<PathBuf>,
     reason: String,
+    /// The active user of the seat, from logind in the service.
+    seat: fn() -> Option<u32>,
+    /// Which keyboards, by name, the helper may take.
+    wanted: fn(&str) -> bool,
+    /// Set when the helper must stop, with its exit code.
+    exit: Option<i32>,
 }
 
 pub fn main() -> i32 {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("serve") => match serve() {
-            Ok(()) => 0,
+            Ok(code) => code,
             Err(error) => {
                 eprintln!("nimble-keyd: {error}");
                 1
@@ -81,43 +87,69 @@ pub fn main() -> i32 {
     }
 }
 
-fn serve() -> std::io::Result<()> {
+fn serve() -> std::io::Result<i32> {
     let _ = std::fs::remove_file(SOCKET);
     let listener = UnixListener::bind(SOCKET)?;
     std::fs::set_permissions(SOCKET, std::fs::Permissions::from_mode(0o666))?;
-    listener.set_nonblocking(true)?;
-    // SAFETY: plain syscalls with constant arguments and a valid C string.
-    let inotify = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    if inotify >= 0 {
-        let folder = c"/dev/input";
-        // SAFETY: `inotify` is open and `folder` is a valid C string.
-        unsafe {
-            libc::inotify_add_watch(
-                inotify,
-                folder.as_ptr(),
-                libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE,
-            )
-        };
-    }
-    let mut server = Server {
-        listener,
-        inotify,
-        client: None,
-        devices: Vec::new(),
-        router: Router::default(),
-        grabbed: false,
-        active_uid: access::seat_active_uid(),
-        seat_read: Instant::now(),
-        last_device: 0,
-        clients: access::allowed_clients(std::env::var("NIMBLE_KEYD_CLIENTS").ok().as_deref()),
-        reason: "Nimble isn't connected.".into(),
-    };
-    server.rescan();
+    let clients = access::allowed_clients(std::env::var("NIMBLE_KEYD_CLIENTS").ok().as_deref());
+    let mut server = Server::new(listener, clients, access::seat_active_uid, |_| true)?;
     notify("READY=1");
     loop {
         notify("WATCHDOG=1");
-        server.poll();
-        server.settle();
+        if let Some(code) = server.step() {
+            return Ok(code);
+        }
+    }
+}
+
+impl Server {
+    fn new(
+        listener: UnixListener,
+        clients: Vec<PathBuf>,
+        seat: fn() -> Option<u32>,
+        wanted: fn(&str) -> bool,
+    ) -> std::io::Result<Self> {
+        listener.set_nonblocking(true)?;
+        // SAFETY: plain syscalls with constant arguments and a valid C string.
+        let inotify = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if inotify >= 0 {
+            let folder = c"/dev/input";
+            // SAFETY: `inotify` is open and `folder` is a valid C string.
+            unsafe {
+                libc::inotify_add_watch(
+                    inotify,
+                    folder.as_ptr(),
+                    libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE,
+                )
+            };
+        }
+        let mut server = Server {
+            listener,
+            inotify,
+            client: None,
+            devices: Vec::new(),
+            router: Router::default(),
+            grabbed: false,
+            active_uid: seat(),
+            seat_read: Instant::now(),
+            last_device: 0,
+            clients,
+            reason: "Nimble isn't connected.".into(),
+            seat,
+            wanted,
+            exit: None,
+        };
+        server.rescan();
+        Ok(server)
+    }
+
+    /// One turn of the loop. Returns the exit code once the helper must stop.
+    fn step(&mut self) -> Option<i32> {
+        self.poll();
+        if self.exit.is_none() {
+            self.settle();
+        }
+        self.exit
     }
 }
 
@@ -162,6 +194,25 @@ fn peer(stream: &UnixStream) -> Option<(u32, Option<PathBuf>)> {
         let exe = std::fs::read_link(format!("/proc/{}/exe", credentials.pid)).ok();
         (credentials.uid, exe)
     })
+}
+
+/// What to tell a Nimble from another release. An older Nimble is the stale
+/// side after a package update, so it needs a restart; an older helper needs
+/// the matching package.
+fn mismatch(client: &str, helper: &str) -> String {
+    let parts = |version: &str| -> Vec<u64> {
+        version
+            .split(['.', '-', '+'])
+            .map_while(|part| part.parse().ok())
+            .collect()
+    };
+    if parts(client) < parts(helper) {
+        format!("The keyboard helper is from Nimble {helper}. Quit and reopen Nimble to use it.")
+    } else {
+        format!(
+            "The keyboard helper is from Nimble {helper}. Install the Nimble {client} package to update it."
+        )
+    }
 }
 
 /// True when a package update replaced the binary this process runs.
@@ -217,7 +268,7 @@ impl Server {
                 buffer: Vec::new(),
                 heard: Instant::now(),
             };
-            self.active_uid = access::seat_active_uid();
+            self.active_uid = (self.seat)();
             if let Err(refusal) = access::check(uid, self.active_uid, exe.as_deref(), &self.clients)
             {
                 let reason = match refusal {
@@ -277,11 +328,12 @@ impl Server {
                             });
                         }
                         self.let_go("The keyboard helper is restarting after an update.");
-                        std::process::exit(0);
+                        self.exit = Some(0);
+                        return;
                     }
                     if let Some(mut client) = self.client.take() {
                         client.send(&Event::Released {
-                            reason: format!("The keyboard helper is from Nimble {VERSION}. Restart your computer or turn the helper off and on again."),
+                            reason: mismatch(&version, VERSION),
                         });
                     }
                     return;
@@ -333,7 +385,9 @@ impl Server {
             {
                 continue;
             }
-            if let Some(keyboard) = Keyboard::open(&path) {
+            if let Some(keyboard) = Keyboard::open(&path)
+                && (self.wanted)(keyboard.name())
+            {
                 let mut device = Device {
                     keyboard,
                     copy: None,
@@ -417,7 +471,8 @@ impl Server {
                     self.let_go(
                         "You held both Shift keys and Escape, so the keyboard helper turned off.",
                     );
-                    std::process::exit(EMERGENCY_EXIT);
+                    self.exit = Some(EMERGENCY_EXIT);
+                    return;
                 }
             }
         }
@@ -427,7 +482,7 @@ impl Server {
     fn settle(&mut self) {
         let now = Instant::now();
         if now.duration_since(self.seat_read) >= SEAT_EVERY {
-            self.active_uid = access::seat_active_uid();
+            self.active_uid = (self.seat)();
             self.seat_read = now;
         }
         let reason = release_reason(
@@ -535,6 +590,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_release_mismatch_names_the_stale_side() {
+        assert!(mismatch("0.1.9", "0.1.10").contains("Quit and reopen Nimble"));
+        assert!(mismatch("0.2.0", "0.1.10").contains("Install the Nimble 0.2.0 package"));
+    }
+
+    #[test]
     fn the_keyboard_is_given_back_whenever_nimble_cannot_use_it() {
         let fresh = Duration::from_millis(200);
         assert_eq!(release_reason(Some((1000, fresh)), Some(1000), true), None);
@@ -558,5 +619,231 @@ mod tests {
             release_reason(Some((1000, fresh)), Some(1000), false),
             Some("No keys to capture.")
         );
+    }
+
+    use std::io::{BufRead, BufReader};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::super::protocol::{Config, LeaderKey, Mode};
+    use super::super::uapi::read_events;
+
+    fn observe(path: &Path) -> std::fs::File {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path)
+            .expect("observer")
+    }
+
+    fn keys(file: &mut std::fs::File) -> Vec<(u16, i32)> {
+        std::thread::sleep(Duration::from_millis(100));
+        read_events(file)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|event| event.kind == EV_KEY)
+            .map(|event| (event.code, event.value))
+            .collect()
+    }
+
+    fn send(stream: &UnixStream, request: &Request) {
+        let mut stream = stream;
+        stream.write_all(&encode(request)).expect("send");
+    }
+
+    /// Reads events until one matches, or gives up after `limit`.
+    fn wait(
+        reader: &mut BufReader<UnixStream>,
+        limit: Duration,
+        want: impl Fn(&Event) -> bool,
+    ) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < limit {
+            let mut line = Vec::new();
+            if reader
+                .read_until(b'\n', &mut line)
+                .is_ok_and(|read| read > 0)
+                && decode::<Event>(line.trim_ascii_end()).is_some_and(|event| want(&event))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn released(reason: &'static str) -> impl Fn(&Event) -> bool {
+        move |event| matches!(event, Event::Released { reason: r } if r == reason)
+    }
+
+    /// Run as root in a throwaway Linux VM, never on a machine someone is
+    /// using: `sudo -E cargo test keyd -- --ignored`.
+    #[test]
+    #[ignore = "needs root and /dev/uinput in a throwaway VM"]
+    fn the_server_follows_nimble_the_keyboards_and_the_emergency_keys() {
+        use super::super::uapi::Virtual;
+        const A: u16 = 30;
+        const B: u16 = 48;
+        const F1: u16 = 59;
+
+        let socket = std::env::temp_dir().join(format!("nimble-keyd-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).expect("socket");
+        let mut first = Virtual::keyboard("Nimble test keyboard 1").expect("uinput");
+        let first_path = first.event_path();
+        first.key(A, 1).expect("type");
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let server = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut server = Server::new(
+                    listener,
+                    vec![std::env::current_exe().expect("exe")],
+                    // SAFETY: geteuid has no preconditions.
+                    || Some(unsafe { libc::geteuid() }),
+                    |name| name.starts_with("Nimble test keyboard"),
+                )
+                .expect("server");
+                loop {
+                    if let Some(code) = server.step() {
+                        return Some(code);
+                    }
+                    if stop.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                }
+            })
+        };
+
+        let client = UnixStream::connect(&socket).expect("connect");
+        client
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("timeout");
+        let mut reader = BufReader::new(client.try_clone().expect("clone"));
+        let pinging = Arc::new(AtomicBool::new(true));
+        {
+            let pinging = pinging.clone();
+            let stop = stop.clone();
+            let client = client.try_clone().expect("clone");
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    if pinging.load(Ordering::Relaxed) {
+                        let mut stream = &client;
+                        let _ = stream.write_all(&encode(&Request::Ping));
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            });
+        }
+        send(
+            &client,
+            &Request::Hello {
+                version: VERSION.into(),
+            },
+        );
+        assert!(wait(&mut reader, Duration::from_secs(2), |e| matches!(
+            e,
+            Event::Ready { .. }
+        )));
+        let config = Config {
+            leaders: vec![LeaderKey {
+                id: 7,
+                key: F1,
+                mode: Mode::Tap,
+                hold_ms: 0,
+            }],
+            ..Config::default()
+        };
+        send(
+            &client,
+            &Request::Configure {
+                config: config.clone(),
+            },
+        );
+
+        // A key held when the grab would start leaves it waiting.
+        let captured = |e: &Event| *e == Event::Captured;
+        assert!(!wait(&mut reader, Duration::from_millis(500), captured));
+        first.key(A, 0).expect("type");
+        assert!(wait(&mut reader, Duration::from_secs(2), captured));
+
+        // Routing: the leader reaches Nimble and no app sees it.
+        let mut seen = observe(&first_path);
+        first.key(F1, 1).expect("type");
+        first.key(F1, 0).expect("type");
+        assert!(wait(&mut reader, Duration::from_secs(2), |e| *e
+            == Event::Leader { id: 7 }));
+        assert!(keys(&mut seen).is_empty(), "the grab hides keys");
+        send(&client, &Request::MenuOpen);
+
+        // Hotplug: a new keyboard is taken, and unplugging it does no harm.
+        let mut second = Virtual::keyboard("Nimble test keyboard 2").expect("uinput");
+        let second_path = second.event_path();
+        std::thread::sleep(Duration::from_millis(500));
+        let mut seen_second = observe(&second_path);
+        second.key(B, 1).expect("type");
+        second.key(B, 0).expect("type");
+        assert!(
+            keys(&mut seen_second).is_empty(),
+            "the new keyboard is grabbed"
+        );
+        drop(second);
+        std::thread::sleep(Duration::from_millis(300));
+        first.key(F1, 1).expect("type");
+        first.key(F1, 0).expect("type");
+        assert!(wait(&mut reader, Duration::from_secs(2), |e| *e
+            == Event::Leader { id: 7 }));
+        send(&client, &Request::MenuOpen);
+
+        // A locked session pauses the config, which gives the keyboard back.
+        send(
+            &client,
+            &Request::Configure {
+                config: Config {
+                    paused: true,
+                    ..config.clone()
+                },
+            },
+        );
+        assert!(wait(
+            &mut reader,
+            Duration::from_secs(2),
+            released("No keys to capture.")
+        ));
+        first.key(B, 1).expect("type");
+        first.key(B, 0).expect("type");
+        assert_eq!(keys(&mut seen), [(B, 1), (B, 0)]);
+        send(
+            &client,
+            &Request::Configure {
+                config: config.clone(),
+            },
+        );
+        assert!(wait(&mut reader, Duration::from_secs(2), captured));
+
+        // A hung Nimble stops pinging and loses the keyboard within a second.
+        pinging.store(false, Ordering::Relaxed);
+        let hung = Instant::now();
+        assert!(wait(
+            &mut reader,
+            Duration::from_secs(2),
+            released("Nimble stopped responding.")
+        ));
+        assert!(hung.elapsed() < Duration::from_millis(1_500));
+        pinging.store(true, Ordering::Relaxed);
+        assert!(wait(&mut reader, Duration::from_secs(2), captured));
+
+        // Both Shift keys and Escape give the keyboard back and stop the helper.
+        for (code, value) in [(42, 1), (54, 1), (1, 1), (1, 0), (54, 0), (42, 0)] {
+            first.key(code, value).expect("type");
+        }
+        assert_eq!(server.join().expect("server"), Some(EMERGENCY_EXIT));
+        let _ = keys(&mut seen);
+        first.key(B, 1).expect("type");
+        first.key(B, 0).expect("type");
+        assert_eq!(keys(&mut seen), [(B, 1), (B, 0)]);
+        stop.store(true, Ordering::Relaxed);
+        let _ = std::fs::remove_file(&socket);
     }
 }

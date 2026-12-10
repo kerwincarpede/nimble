@@ -6,6 +6,8 @@
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri_plugin_global_shortcut::Code;
@@ -72,6 +74,7 @@ pub(super) fn config(
     bindings: &[super::LeaderTrigger],
     hyper: Option<super::HyperRuntime>,
     paused: bool,
+    menu_open: bool,
 ) -> (Config, Vec<Vec<String>>) {
     let hyper_key = hyper.and_then(|hyper| evdev_code(hyper.key.code()));
     let mut paths = Vec::new();
@@ -118,6 +121,7 @@ pub(super) fn config(
             leaders,
             hyper,
             paused,
+            menu_open,
         },
         paths,
     )
@@ -133,13 +137,46 @@ fn unavailable_reason() -> String {
     }
 }
 
-pub(super) fn start(driver: Driver) {
+/// When Nimble's main thread last answered, in milliseconds since `EPOCH`.
+/// The helper is pinged only while it keeps answering, so a hung Nimble
+/// loses the keyboard within a second.
+#[derive(Clone)]
+pub(super) struct Heartbeat {
+    epoch: Instant,
+    last: Arc<AtomicU64>,
+}
+
+impl Default for Heartbeat {
+    fn default() -> Self {
+        Self {
+            epoch: Instant::now(),
+            last: Arc::new(AtomicU64::new(0)),
+        }
+    }
+}
+
+impl Heartbeat {
+    pub(super) fn beat(&self) {
+        let now = self.epoch.elapsed().as_millis() as u64;
+        self.last.store(now, Ordering::Relaxed);
+    }
+
+    fn alive(&self) -> bool {
+        let now = self.epoch.elapsed().as_millis() as u64;
+        now.saturating_sub(self.last.load(Ordering::Relaxed)) <= MAIN_THREAD_LIMIT_MS
+    }
+}
+
+/// The main thread must have answered within this long for Nimble to ping.
+const MAIN_THREAD_LIMIT_MS: u64 = 600;
+
+pub(super) fn start(driver: Driver, heartbeat: Heartbeat) {
     super::x11::observe_session_lock(driver.clone());
     std::thread::spawn(move || {
         loop {
             match UnixStream::connect(SOCKET) {
                 Ok(stream) => {
-                    let reason = run(&driver, stream);
+                    let reason = run(&driver, &heartbeat, stream);
                     driver.capability(false, Some(reason));
                 }
                 Err(_) => driver.capability(false, Some(unavailable_reason())),
@@ -150,7 +187,7 @@ pub(super) fn start(driver: Driver) {
 }
 
 /// Talks to the helper until it goes away, then says why.
-fn run(driver: &Driver, stream: UnixStream) -> String {
+fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
     let _ = stream.set_read_timeout(Some(PING_EVERY));
     let Ok(mut writer) = stream.try_clone() else {
         return unavailable_reason();
@@ -163,28 +200,29 @@ fn run(driver: &Driver, stream: UnixStream) -> String {
         return unavailable_reason();
     }
     let mut sent: Option<Config> = None;
-    let mut paths = Vec::new();
     let mut menu_open = false;
     let mut pinged = Instant::now();
     let mut ready = false;
     let mut line = Vec::new();
     loop {
-        let (mut bindings, hyper, paused, open, generation) = {
+        let (mut bindings, hyper, paused, open) = {
             let rules = lock(&driver.input.rules);
             (
                 rules.bindings.values().cloned().collect::<Vec<_>>(),
                 rules.hyper,
-                rules.paused
-                    || driver
-                        .input
-                        .screen_locked
-                        .load(std::sync::atomic::Ordering::Relaxed),
+                rules.paused || driver.input.screen_locked.load(Ordering::Relaxed),
                 rules.menu_open,
-                rules.cancelled,
             )
         };
         bindings.sort_by(|a, b| a.key.cmp(&b.key));
-        let (next, next_paths) = config(&bindings, hyper, paused);
+        let (next, next_paths) = config(&bindings, hyper, paused, open);
+        // Paths are not part of the config, so a leader replaced on the same
+        // key still opens its own menu.
+        let paths = next_paths;
+        if open && !menu_open && !send(&Request::MenuOpen) {
+            return unavailable_reason();
+        }
+        menu_open = open;
         if ready && sent.as_ref() != Some(&next) {
             if !send(&Request::Configure {
                 config: next.clone(),
@@ -192,13 +230,8 @@ fn run(driver: &Driver, stream: UnixStream) -> String {
                 return unavailable_reason();
             }
             sent = Some(next);
-            paths = next_paths;
         }
-        if open && !menu_open && !send(&Request::MenuOpen) {
-            return unavailable_reason();
-        }
-        menu_open = open;
-        if pinged.elapsed() >= PING_EVERY {
+        if pinged.elapsed() >= PING_EVERY && heartbeat.alive() {
             if !send(&Request::Ping) {
                 return unavailable_reason();
             }
@@ -223,6 +256,8 @@ fn run(driver: &Driver, stream: UnixStream) -> String {
             }
             Some(Event::Restarting { .. }) => return "The keyboard helper is restarting.".into(),
             Some(Event::Leader { id }) => {
+                // Read now: the menu may have closed while this thread waited.
+                let generation = lock(&driver.input.rules).cancelled;
                 if let Some(path) = paths.get(id as usize) {
                     driver.open(Some(path.clone()), generation);
                 }
@@ -278,7 +313,7 @@ mod tests {
             include_shift: true,
             secure_input: false,
         };
-        let (config, paths) = config(&bindings, Some(hyper), false);
+        let (config, paths) = config(&bindings, Some(hyper), false, false);
         assert_eq!(
             config.leaders,
             [LeaderKey {
@@ -298,6 +333,179 @@ mod tests {
     }
 
     fn config_without_hyper(bindings: &[LeaderTrigger]) -> (Config, Vec<Vec<String>>) {
-        config(bindings, None, false)
+        config(bindings, None, false, false)
+    }
+
+    type Opened = Arc<std::sync::Mutex<Vec<(Vec<String>, u64)>>>;
+
+    fn driver() -> (Driver, Opened) {
+        let opened: Opened = Arc::default();
+        let record = opened.clone();
+        let driver = Driver {
+            input: super::super::NativeInput::default(),
+            activate: Arc::new(move |path, generation, _| lock(&record).push((path, generation))),
+            choose: Arc::new(|_, _, _| {}),
+            notify: Arc::new(|| {}),
+            menu_input: Arc::new(|_, _| {}),
+            menu_close: Arc::new(|_| {}),
+        };
+        (driver, opened)
+    }
+
+    fn leader(path: &str) -> LeaderTrigger {
+        LeaderTrigger {
+            key: "Tab".into(),
+            mode: TriggerMode::Hold,
+            path: vec![path.into()],
+            hold_ms: 300,
+        }
+    }
+
+    struct FakeHelper {
+        reader: BufReader<UnixStream>,
+        writer: UnixStream,
+    }
+
+    impl FakeHelper {
+        fn new(stream: UnixStream) -> Self {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            Self {
+                writer: stream.try_clone().unwrap(),
+                reader: BufReader::new(stream),
+            }
+        }
+
+        /// The next request that is not a ping.
+        fn next(&mut self) -> Request {
+            loop {
+                let mut line = Vec::new();
+                self.reader.read_until(b'\n', &mut line).expect("a request");
+                match decode::<Request>(line.trim_ascii_end()).expect("valid") {
+                    Request::Ping => {}
+                    request => return request,
+                }
+            }
+        }
+
+        fn send(&mut self, event: &Event) {
+            self.writer.write_all(&encode(event)).unwrap();
+        }
+    }
+
+    fn wait_for(mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(3), "timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn nimble_configures_the_helper_and_opens_the_leader_it_reports_now() {
+        let (driver, opened) = driver();
+        driver.input.configure(&[leader("old")]);
+        let (nimble, helper) = UnixStream::pair().unwrap();
+        let heartbeat = Heartbeat::default();
+        heartbeat.beat();
+        let running = {
+            let driver = driver.clone();
+            let heartbeat = heartbeat.clone();
+            std::thread::spawn(move || run(&driver, &heartbeat, nimble))
+        };
+        let mut helper = FakeHelper::new(helper);
+        assert_eq!(
+            helper.next(),
+            Request::Hello {
+                version: VERSION.into()
+            }
+        );
+        helper.send(&Event::Ready {
+            version: VERSION.into(),
+        });
+        let Request::Configure { config } = helper.next() else {
+            panic!("expected a config");
+        };
+        assert_eq!(config.leaders[0].key, 15);
+        assert!(!config.menu_open);
+
+        // The same key and timing with a new menu sends no new config, but the
+        // leader still opens the new menu, with the generation of the moment.
+        driver.input.configure(&[leader("new")]);
+        std::thread::sleep(PING_EVERY * 2);
+        helper.send(&Event::Leader { id: 0 });
+        wait_for(|| !lock(&opened).is_empty());
+        let generation = lock(&driver.input.rules).cancelled;
+        assert_eq!(*lock(&opened), [(vec!["new".to_owned()], generation)]);
+
+        // An open menu takes leader keys, and its held keys are replayed.
+        driver.input.menu(true);
+        let mut requests = Vec::new();
+        while requests.len() < 2 {
+            requests.push(helper.next());
+        }
+        assert!(requests.contains(&Request::MenuOpen));
+        assert!(requests.iter().any(|request| matches!(
+            request,
+            Request::Configure { config } if config.menu_open
+        )));
+
+        drop(helper);
+        let reason = running.join().unwrap();
+        assert!(!reason.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_before_ready_is_the_reason_shown() {
+        let (driver, _) = driver();
+        let (nimble, helper) = UnixStream::pair().unwrap();
+        let running = std::thread::spawn(move || run(&driver, &Heartbeat::default(), nimble));
+        let mut helper = FakeHelper::new(helper);
+        helper.next();
+        helper.send(&Event::Released {
+            reason: "Only Nimble can use the keyboard helper.".into(),
+        });
+        assert_eq!(
+            running.join().unwrap(),
+            "Only Nimble can use the keyboard helper."
+        );
+    }
+
+    #[test]
+    fn a_hung_main_thread_stops_the_pings() {
+        let (driver, _) = driver();
+        let (nimble, helper) = UnixStream::pair().unwrap();
+        let heartbeat = Heartbeat {
+            epoch: Instant::now() - Duration::from_secs(5),
+            last: Arc::new(AtomicU64::new(0)),
+        };
+        assert!(!heartbeat.alive());
+        let running = {
+            let heartbeat = heartbeat.clone();
+            std::thread::spawn(move || run(&driver, &heartbeat, nimble))
+        };
+        helper
+            .set_read_timeout(Some(Duration::from_millis(800)))
+            .unwrap();
+        let mut reader = BufReader::new(helper.try_clone().unwrap());
+        let mut line = Vec::new();
+        reader.read_until(b'\n', &mut line).unwrap();
+        line.clear();
+        assert!(
+            reader.read_until(b'\n', &mut line).is_err(),
+            "no ping while the main thread is stuck"
+        );
+        heartbeat.beat();
+        assert!(heartbeat.alive());
+        line.clear();
+        reader.read_until(b'\n', &mut line).unwrap();
+        assert_eq!(
+            decode::<Request>(line.trim_ascii_end()),
+            Some(Request::Ping)
+        );
+        drop(reader);
+        drop(helper);
+        running.join().unwrap();
     }
 }

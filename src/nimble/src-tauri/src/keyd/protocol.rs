@@ -20,6 +20,16 @@ pub const MENU_WAIT_MS: u64 = 1_000;
 /// not start it again until the user turns it on.
 pub const EMERGENCY_EXIT: i32 = 75;
 
+/// The only keys a leader may use: Tab, Space, the right modifiers, Menu,
+/// Insert, Pause, Scroll Lock, Caps Lock and F1 to F24. The helper drops any
+/// other, so a client can never learn when a letter or digit is typed.
+pub const LEADER_KEYS: &[u16] = &[
+    15, 57, 126, 100, 97, 127, 58, 110, 119, 70, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88,
+    183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194,
+];
+/// The only keys Hyper may use: Caps Lock and the modifiers.
+pub const HYPER_KEYS: &[u16] = &[58, 126, 100, 97, 54, 29, 56, 125, 42];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
@@ -62,9 +72,20 @@ pub struct Config {
     pub hyper: Option<Hyper>,
     /// Paused while Nimble records a key or the session is locked.
     pub paused: bool,
+    /// While Nimble's menu is open, leader keys go to the menu.
+    #[serde(default)]
+    pub menu_open: bool,
 }
 
 impl Config {
+    /// Drops leader and Hyper keys outside the allowed sets.
+    pub fn allowed(mut self) -> Self {
+        self.leaders
+            .retain(|leader| LEADER_KEYS.contains(&leader.key));
+        self.hyper = self.hyper.filter(|hyper| HYPER_KEYS.contains(&hyper.key));
+        self
+    }
+
     pub fn captures(&self) -> bool {
         !self.paused && (!self.leaders.is_empty() || self.hyper.is_some())
     }
@@ -159,6 +180,7 @@ mod tests {
                     tap_leader: None,
                 }),
                 paused: false,
+                menu_open: false,
             },
         };
         let mut buffer = encode(&request);
@@ -172,6 +194,40 @@ mod tests {
         buffer.extend(b"ng\"}\n");
         let lines = take_lines(&mut buffer, 64 * 1024);
         assert_eq!(decode::<Request>(&lines[0]), Some(Request::Ping));
+    }
+
+    #[test]
+    fn letters_digits_and_other_keys_are_never_matched() {
+        let leader = |key| LeaderKey {
+            id: u32::from(key),
+            key,
+            mode: Mode::Tap,
+            hold_ms: 0,
+        };
+        let hyper = |key| Hyper {
+            key,
+            quick_press: QuickPress::None,
+            include_shift: false,
+            tap_leader: None,
+        };
+        // A (30), Z (44), 1 (2) and Enter (28) would let a client log typing.
+        let config = Config {
+            leaders: [15, 30, 44, 2, 28, 59].map(leader).to_vec(),
+            hyper: Some(hyper(30)),
+            ..Config::default()
+        }
+        .allowed();
+        assert_eq!(
+            config.leaders.iter().map(|l| l.key).collect::<Vec<_>>(),
+            [15, 59]
+        );
+        assert!(config.hyper.is_none());
+        let caps = Config {
+            hyper: Some(hyper(58)),
+            ..Config::default()
+        }
+        .allowed();
+        assert!(caps.hyper.is_some());
     }
 
     #[test]

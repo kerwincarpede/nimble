@@ -160,6 +160,10 @@ impl Keyboard {
         self.file.as_raw_fd()
     }
 
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn grab(&self, on: bool) -> std::io::Result<()> {
         let request = ioc(WRITE, b'E', 0x90, std::mem::size_of::<libc::c_int>());
         ioctl(self.fd(), request, usize::from(on) as *mut libc::c_void).map(|_| ())
@@ -282,14 +286,14 @@ impl Drop for Virtual {
 
 const EVENT_SIZE: usize = std::mem::size_of::<libc::input_event>();
 
-fn read_events(file: &mut File) -> std::io::Result<Vec<Event>> {
+pub(super) fn read_events(file: &mut File) -> std::io::Result<Vec<Event>> {
     let mut buffer = [0_u8; EVENT_SIZE * 64];
     let mut events = Vec::new();
     loop {
         match file.read(&mut buffer) {
             Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
             Ok(read) => {
-                for chunk in buffer[..read].chunks_exact(EVENT_SIZE) {
+                for chunk in buffer[..read].as_chunks::<EVENT_SIZE>().0 {
                     // SAFETY: the kernel writes whole `input_event` records.
                     let raw: libc::input_event =
                         unsafe { std::ptr::read_unaligned(chunk.as_ptr().cast()) };
@@ -339,7 +343,7 @@ pub fn event_devices() -> Vec<PathBuf> {
 #[cfg(test)]
 impl Virtual {
     /// A keyboard made from nothing, standing in for a real one in tests.
-    fn keyboard(name: &str) -> std::io::Result<Self> {
+    pub(super) fn keyboard(name: &str) -> std::io::Result<Self> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -376,7 +380,7 @@ impl Virtual {
     }
 
     /// The event device the kernel made for this keyboard.
-    fn event_path(&self) -> PathBuf {
+    pub(super) fn event_path(&self) -> PathBuf {
         let mut buffer = [0_u8; 64];
         let request = ioc(READ, b'U', 44, buffer.len());
         ioctl(self.fd(), request, buffer.as_mut_ptr().cast()).expect("UI_GET_SYSNAME");
@@ -493,7 +497,7 @@ mod tests {
                 hold_ms: 0,
             }],
             hyper: None,
-            paused: false,
+            ..Config::default()
         });
         for (code, value) in [(F1, 1), (F1, 0), (A, 1), (A, 0)] {
             fake.key(code, value).expect("type");

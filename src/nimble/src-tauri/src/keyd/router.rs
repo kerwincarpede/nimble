@@ -65,6 +65,7 @@ pub struct Router {
 
 impl Router {
     pub fn configure(&mut self, config: Config) {
+        let config = config.allowed();
         if self.config == config {
             return;
         }
@@ -158,6 +159,7 @@ impl Router {
                 self.emit(key, PRESSED, &mut out);
             }
         } else if value == PRESSED
+            && !self.config.menu_open
             && self.down.len() == 1
             && self.hyper.at.is_none()
             && let Some(leader) = self.leader(code)
@@ -338,7 +340,7 @@ mod tests {
         router.configure(Config {
             leaders,
             hyper,
-            paused: false,
+            ..Config::default()
         });
         router
     }
@@ -429,6 +431,27 @@ mod tests {
         assert!(router.key(A, 0, now).is_empty());
         assert_eq!(router.menu_open(), [emit(A, 1), emit(A, 0)]);
         assert_eq!(router.key(B, 1, now), [emit(B, 1)]);
+    }
+
+    #[test]
+    fn a_leader_key_goes_to_an_open_menu() {
+        let mut router = router(vec![tap(1, TAB)], None);
+        let now = Instant::now();
+        router.configure(Config {
+            leaders: vec![tap(1, TAB)],
+            menu_open: true,
+            ..Config::default()
+        });
+        assert_eq!(router.key(TAB, 1, now), [emit(TAB, 1)]);
+        assert_eq!(router.key(TAB, 0, now), [emit(TAB, 0)]);
+    }
+
+    #[test]
+    fn a_letter_cannot_become_a_leader() {
+        let mut router = router(vec![tap(1, A)], None);
+        let now = Instant::now();
+        assert_eq!(router.key(A, 1, now), [emit(A, 1)]);
+        assert_eq!(router.key(A, 0, now), [emit(A, 0)]);
     }
 
     #[test]
