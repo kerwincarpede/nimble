@@ -289,8 +289,10 @@ fn wait_for_settled_bar(system: &System) -> Result<(), String> {
 }
 
 /// Quits `nimble`, saves `layout` for `display` with the AI usage widget on
-/// so its panel can open, and starts the build again. Every build reads its
-/// settings at launch, so this works the same on the base build. On failure
+/// so its panel can open, and starts the build again. Nimble has moved its
+/// settings under `[settings]` by now, so the change edits the file it wrote
+/// rather than writing the first-launch shape, which it would reject and
+/// replace with the last good copy. Base and branch builds read it alike. On failure
 /// it saves a screenshot, the settings file and the last bar state.
 fn relaunch_with_layout(
     nimble: Nimble,
@@ -303,16 +305,9 @@ fn relaunch_with_layout(
 ) -> Result<Nimble, String> {
     nimble.stop()?;
     let settings = home.join(".config").join("nimble").join("settings.toml");
-    write_base_config(home, true, "")?;
-    let base = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-    fs::write(
-        &settings,
-        format!(
-            "{}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\nwidgets = [{{ id = \"ai\", enabled = true }}]\n",
-            base.trim_end()
-        ),
-    )
-    .map_err(|error| error.to_string())?;
+    let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let next = nimble_lib::test_build::bar_layout_settings(&current, display, layout)?;
+    fs::write(&settings, next).map_err(|error| error.to_string())?;
     let mut nimble = Nimble::start_binary(home.to_owned(), binary)?;
     wait_until("the relaunched build is answering CLI requests", || {
         nimble
