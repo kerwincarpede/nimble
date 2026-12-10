@@ -1955,6 +1955,39 @@ impl Manager {
         sent
     }
 
+    /// After a Bench run, moves focus off a window it left in a hidden Workspace, to the
+    /// window `desk-send` would have focused. Never switches Workspaces.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn focus_visible_after_bench(&self) {
+        let mut state = self.state.lock().unwrap();
+        if state.ownership() != "manager" || state.paused || state.recovery_pending() {
+            return;
+        }
+        let screens = state.screens().to_vec();
+        let mut tiler = self.tiler.lock().unwrap();
+        let Ok(focused) = tiler.desktop().focused() else {
+            return;
+        };
+        let Some(target) = state
+            .desks
+            .focus_away_from_hidden(focused, &tiler.observed, &screens)
+        else {
+            return;
+        };
+        if let Err(error) = tiler.focus(target) {
+            eprintln!("Could not focus a visible window after the Bench: {error}");
+            return;
+        }
+        state.desks.acknowledge_focus(tiler.focused());
+        #[cfg(any(target_os = "macos", test))]
+        {
+            let owner = tiler.desktop().focus_owner();
+            state.focus_trail.switched(owner, std::time::Instant::now());
+        }
+        state.revision += 1;
+        self.notify_changed();
+    }
+
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn place_bench(
         &self,
@@ -3344,6 +3377,14 @@ pub(crate) fn send_bench_window(
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
     manager.send_bench(desk, |tiler| tiler.identify(pid, element))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn focus_visible_after_bench() {
+    if let Some(manager) = MANAGER.get() {
+        manager.refresh();
+        manager.focus_visible_after_bench();
+    }
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -6528,6 +6569,115 @@ mod tests {
         let reason = status["workspaceFallbackReason"].as_str().unwrap();
         assert!(reason.contains("Skipped Retina"), "{reason}");
         assert!(!reason.contains("HISENSE"), "{reason}");
+    }
+
+    #[test]
+    fn a_bench_that_hides_the_focused_window_hands_focus_to_a_visible_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![
+                observed_win(1, "com.example.BenchA", "BenchA", 10, 40, 300, 300),
+                observed_win(2, "com.example.BenchB", "BenchB", 20, 60, 300, 300),
+                observed_win(3, "com.apple.mail", "Mail", 1050, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, dir.path().join("recovery"));
+        let mut config = rider_config(false);
+        let mut tick = || manager.tile(&mut config, || Ok(rider_config(false)));
+        tick();
+        desktop.lock().unwrap().focused = Some(2);
+        tick();
+        let focused = || desktop.lock().unwrap().focused;
+        let parked = |id| {
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .isolation
+                .parked_frame(id)
+                .is_some()
+        };
+        let current = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        let finish = || {
+            manager.refresh();
+            manager.focus_visible_after_bench();
+        };
+
+        // Run or Reapply without a Landing Workspace: the Bench parks BenchB on hidden
+        // Workspace 2 while it has focus.
+        manager.send_bench("2", |_| Ok(2)).unwrap();
+        assert!(parked(2));
+        assert_eq!(
+            focused(),
+            Some(2),
+            "sending a Bench window never moves focus"
+        );
+        finish();
+        assert_eq!(focused(), Some(1));
+        assert_eq!(current(), "1", "focus stays on the visible Workspace");
+        assert!(parked(2));
+
+        finish();
+        assert_eq!(focused(), Some(1), "a visible focused window keeps focus");
+        desktop.lock().unwrap().focused = Some(3);
+        finish();
+        assert_eq!(
+            focused(),
+            Some(3),
+            "the selected Workspace on the other display is visible"
+        );
+
+        // A run with a Landing Workspace lands there first and keeps it.
+        desktop.lock().unwrap().focused = Some(1);
+        manager.send_bench("2", |_| Ok(1)).unwrap();
+        select_landing(&manager, "2");
+        finish();
+        assert_eq!(current(), "2");
+        assert!(!parked(1) && !parked(2));
+        assert!(matches!(focused(), Some(1 | 2)), "{:?}", focused());
+
+        // Sending the last window away from the visible Workspace leaves focus alone,
+        // as `desk-send` does.
+        desktop.lock().unwrap().focused = Some(2);
+        manager.send_bench("3", |_| Ok(1)).unwrap();
+        manager.send_bench("3", |_| Ok(2)).unwrap();
+        assert!(parked(1) && parked(2));
+        finish();
+        assert_eq!(focused(), Some(2));
+        assert_eq!(current(), "2");
+
+        manager.pause(true);
+        desktop.lock().unwrap().focused = Some(2);
+        finish();
+        assert_eq!(
+            focused(),
+            Some(2),
+            "paused window management changes nothing"
+        );
+    }
+
+    fn select_landing(manager: &Manager, desk: &str) {
+        manager.refresh();
+        manager
+            .desk_action("desk-switch", Some(desk), true, |_| Ok(None))
+            .unwrap();
     }
 
     #[test]

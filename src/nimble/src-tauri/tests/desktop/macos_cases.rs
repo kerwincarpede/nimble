@@ -27,7 +27,7 @@ pub const CASES: &[(&str, Case)] = &[
         recovery_and_bring_all_back,
     ),
     (
-        "bench with two workspaces and landing",
+        "bench with two workspaces, landing and reapply",
         bench_two_workspaces_and_landing,
     ),
     (
@@ -881,6 +881,54 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
         let frame_b = require_frame(&system, "BenchB 1")?;
         Ok(!is_parked(frame_a, bounds) && is_parked(frame_b, bounds))
     })?;
+
+    // Bring BenchB to Workspace 1 with focus, so Reapply hides the focused window.
+    nimble.cli(&["workspace-switch", "2"])?;
+    system.focus("BenchB 1")?;
+    nimble.cli(&["workspace-send-and-follow", "1"])?;
+    wait_until("BenchB joins BenchA on Workspace 1 with focus", || {
+        let status = nimble.cli(&["status"])?;
+        let frame_a = require_frame(&system, "BenchA 1")?;
+        let frame_b = require_frame(&system, "BenchB 1")?;
+        let front = system.focused()?;
+        if focused_workspace(&status).as_deref() == Some("1")
+            && !is_parked(frame_a, bounds)
+            && !is_parked(frame_b, bounds)
+            && front == "BenchB 1"
+        {
+            Ok(true)
+        } else {
+            Err(format!(
+                "BenchA: {frame_a:?}, BenchB: {frame_b:?}, front: {front:?}, status: {status}"
+            ))
+        }
+    })?;
+
+    nimble.cli(&["bench-reapply"])?;
+    wait_until(
+        "Reapply parks the focused BenchB on Workspace 2 and focuses BenchA",
+        || {
+            let run = nimble.request(&json!({ "kind": "activation" }))?;
+            let status = nimble.cli(&["status"])?;
+            let frame_a = require_frame(&system, "BenchA 1")?;
+            let frame_b = require_frame(&system, "BenchB 1")?;
+            let front = system.focused()?;
+            let front_app = system.frontmost_bundle_id();
+            if run["state"] == "finished"
+                && focused_workspace(&status).as_deref() == Some("1")
+                && !is_parked(frame_a, bounds)
+                && is_parked(frame_b, bounds)
+                && front == "BenchA 1"
+                && front_app.as_deref() == Some(TEST_BUNDLE_A)
+            {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "BenchA: {frame_a:?}, BenchB: {frame_b:?}, front: {front:?} ({front_app:?}), run: {run}, status: {status}"
+                ))
+            }
+        },
+    )?;
     Ok(())
 }
 

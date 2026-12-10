@@ -306,6 +306,8 @@ fn run(wanted: &dyn Fn() -> bool) {
                 }
             }
         } else if std::mem::take(&mut dragging) {
+            // Use the keys held while the button was down: sampling after the
+            // release misses a modifier let go at the same moment.
             let modifiers = drag_modifiers.take().unwrap_or_else(held_modifiers);
             crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
             crate::dropzone::follow(None);

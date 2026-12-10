@@ -176,11 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         grant_clients(clients, db_path=args.db, use_sudo=True)
         print(f"Granted macOS TCC services to {len(clients)} client(s).", flush=True)
-    except (PermissionError, ValueError, OSError) as error:
-        print(
-            f"::notice::Could not write {args.db} directly ({error}); relying on runner agent TCC inheritance.",
-            flush=True,
-        )
+    except (PermissionError, ValueError, OSError, sqlite3.Error) as error:
+        print(f"::error::Could not grant macOS permissions in {args.db}: {error}", flush=True)
+        return 1
     return 0
 
 
