@@ -38,6 +38,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_MAXIMIZED_VERT,
+        _NET_WM_STATE_FULLSCREEN,
+        _NET_WM_STRUT_PARTIAL,
         UTF8_STRING,
     }
 }
@@ -150,6 +152,56 @@ impl System {
     pub fn window_count(&self) -> usize {
         self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
             .len()
+    }
+
+    /// Top-level windows titled `title`, including docks, which window
+    /// managers leave out of the client list.
+    fn find_any(&self, title: &str) -> Vec<Window> {
+        let children = |window: Window| {
+            self.conn
+                .query_tree(window)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|tree| tree.children)
+                .unwrap_or_default()
+        };
+        children(self.root)
+            .into_iter()
+            .flat_map(|window| std::iter::once(window).chain(children(window)))
+            .filter(|window| self.title(*window) == title)
+            .collect()
+    }
+
+    /// The struts of every window titled `title` that has one.
+    pub fn struts(&self, title: &str) -> Vec<Vec<u32>> {
+        self.find_any(title)
+            .into_iter()
+            .map(|window| self.values(window, self.atoms._NET_WM_STRUT_PARTIAL, AtomEnum::CARDINAL))
+            .filter(|strut| strut.len() == 12)
+            .collect()
+    }
+
+    /// True when a window titled `title` is mapped and viewable.
+    pub fn viewable(&self, title: &str) -> bool {
+        self.find_any(title).into_iter().any(|window| {
+            self.conn
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .is_some_and(|attributes| attributes.map_state == MapState::VIEWABLE)
+        })
+    }
+
+    /// Asks the window manager to make `title` fullscreen or not.
+    pub fn set_fullscreen(&self, title: &str, on: bool) -> Result<(), String> {
+        let window = self.require(title)?;
+        let fullscreen = self.atoms._NET_WM_STATE_FULLSCREEN;
+        self.message(
+            window,
+            self.atoms._NET_WM_STATE,
+            [u32::from(on), fullscreen, 0, 1, 0],
+        )?;
+        self.conn.flush().map_err(text)
     }
 
     fn require(&self, title: &str) -> Result<Window, String> {

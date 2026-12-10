@@ -1,0 +1,229 @@
+use tauri::AppHandle;
+
+use super::bench::BenchProgress;
+use super::layout::Reservation;
+use super::panels::{self, PanelId};
+use super::window::{LAYER_SHELL, Support, UNSUPPORTED};
+use super::{Snapshot, linux as layer_shell, registry, system, x11};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Backend {
+    X11,
+    LayerShell,
+}
+
+const fn choose(x11: bool, layer_shell: bool) -> Option<Backend> {
+    if x11 {
+        Some(Backend::X11)
+    } else if layer_shell {
+        Some(Backend::LayerShell)
+    } else {
+        None
+    }
+}
+
+fn backend() -> Option<Backend> {
+    let x11 = x11::available();
+    choose(x11, !x11 && crate::layer_shell::available().is_ok())
+}
+
+pub(super) fn support() -> Support {
+    match backend() {
+        Some(Backend::X11) => x11::SUPPORT,
+        Some(Backend::LayerShell) => LAYER_SHELL,
+        None => Support::NONE,
+    }
+}
+
+pub(super) fn start(app: &AppHandle) {
+    system::start(app);
+    match backend() {
+        Some(Backend::X11) => x11::start(app),
+        Some(Backend::LayerShell) => layer_shell::start(app),
+        None => {}
+    }
+}
+
+pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
+    if x11::available() {
+        x11::connected(app)
+    } else {
+        layer_shell::connected(app)
+    }
+}
+
+pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
+    use tauri::Manager;
+    let state = app.state::<registry::State>();
+    let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+    let panel = registry.panels.get(label)?;
+    Some(registry.snapshot(label, &panel.display))
+}
+
+pub(super) fn reservation(id: &str) -> Option<Reservation> {
+    x11::reservation(id)
+}
+
+pub(super) fn on_close(app: &AppHandle, label: &str) {
+    if x11::available() {
+        x11::on_close(app, label);
+    }
+}
+
+pub(super) fn on_focus_lost(app: &AppHandle, label: &str) {
+    if x11::available() {
+        x11::on_blur(app, label);
+    } else {
+        layer_shell::on_focus_lost(app, label);
+    }
+}
+
+pub(super) async fn open_panel(
+    app: &AppHandle,
+    label: &str,
+    id: PanelId,
+    hover: bool,
+) -> Result<(), String> {
+    if x11::available() {
+        return x11::open_detail(app, label, id, hover);
+    }
+    let (reply, mut received) = tauri::async_runtime::channel(1);
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        let _ = reply.try_send(layer_shell::open_panel(&handle, &label, id, hover));
+    })
+    .map_err(|error| error.to_string())?;
+    received
+        .recv()
+        .await
+        .unwrap_or_else(|| Err("The Workspace bar closed.".into()))
+}
+
+pub(super) fn fit_panel(
+    app: &AppHandle,
+    label: &str,
+    session: u64,
+    height: f64,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::fit_detail(app, label, session, height)
+    } else {
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
+    if x11::available() {
+        return x11::close_detail_command(app, label);
+    }
+    if snapshot(app, label).is_none() {
+        return Err("This window has no Workspace bar.".into());
+    }
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        layer_shell::close_panel(&handle, &label);
+    })
+    .map_err(|error| error.to_string())
+}
+
+pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
+    use tauri::Manager;
+    app.try_state::<registry::State>().is_some_and(|state| {
+        let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+        registry.details.is_open(id)
+    })
+}
+
+pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+    if x11::available() {
+        x11::focus(app, choose_layout)
+    } else {
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub(super) fn release(app: &AppHandle, label: &str) -> bool {
+    let shown = x11::available() && snapshot(app, label).is_some();
+    if shown {
+        x11::release(app, label);
+    }
+    shown
+}
+
+pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> {
+    if !x11::available() || snapshot(app, label).is_none() {
+        return None;
+    }
+    let handle = app.clone();
+    let label = label.to_owned();
+    Some(
+        app.run_on_main_thread(move || x11::close(&handle, &label))
+            .map_err(|error| error.to_string()),
+    )
+}
+
+pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
+    x11::available() && x11::showing_bench_progress(app)
+}
+
+pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
+    if x11::available() {
+        x11::publish_bench(app, progress);
+    }
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    if x11::available() {
+        x11::probe_panels(app)
+    } else {
+        layer_shell::probe_state(app)
+    }
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+    if x11::available() {
+        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        return x11::open_detail(app, &label, id, false);
+    }
+    let (reply, received) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = reply.send(layer_shell::probe_open_panel(&handle, id));
+    })
+    .map_err(|error| error.to_string())?;
+    received
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())?
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    if x11::available() {
+        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        return x11::close_detail_command(app, &label);
+    }
+    let handle = app.clone();
+    app.run_on_main_thread(move || layer_shell::probe_close_panel(&handle))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_x11_session_uses_the_dock_bar_and_never_layer_shell() {
+        assert_eq!(choose(true, false), Some(Backend::X11));
+        assert_eq!(choose(true, true), Some(Backend::X11));
+    }
+
+    #[test]
+    fn a_wayland_session_uses_layer_shell_or_shows_no_bar() {
+        assert_eq!(choose(false, true), Some(Backend::LayerShell));
+        assert_eq!(choose(false, false), None);
+    }
+}

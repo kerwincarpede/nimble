@@ -998,6 +998,15 @@ impl Nimble {
         wait_until("the other app is open", seen)
     }
 
+    /// Turns on the Workspace bar in this Nimble's settings.
+    #[cfg(target_os = "linux")]
+    pub fn enable_bar(&self) -> Result<(), String> {
+        let path = self.home.join(".config/nimble/settings.toml");
+        let mut settings = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        settings.push_str("\n[bar]\nenabled = true\n");
+        fs::write(&path, settings).map_err(|error| error.to_string())
+    }
+
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn leader(&mut self, request: Value) -> Result<Value, String> {
         self.request(&json!({ "probe": "leaderRequest", "request": request }))

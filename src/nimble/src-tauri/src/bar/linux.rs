@@ -21,7 +21,7 @@ use super::registry::{PanelState, State, commit_detail, display_label_is_bar, la
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::DisplayArea;
-use super::{Snapshot, ai_usage};
+use super::ai_usage;
 use crate::layer_shell::{Edge, Keyboard, Role, plan};
 
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";
@@ -483,13 +483,6 @@ pub(super) fn start(app: &AppHandle) {
     });
     watch(app.clone());
     apply(app);
-}
-
-pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
-    let state = app.state::<State>();
-    let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-    let panel = registry.panels.get(label)?;
-    Some(registry.snapshot(label, &panel.display))
 }
 
 /// Opens a reading or the overview below the bar. The surface grows down to

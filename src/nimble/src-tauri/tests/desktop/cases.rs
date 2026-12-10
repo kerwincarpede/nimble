@@ -170,7 +170,81 @@ pub const CASES: &[(&str, Case)] = &[
         "a killed Nimble gets back a window started without a desktop entry",
         workspace_recovery_without_entry,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",
+        x11_bar,
+    ),
 ];
+
+#[cfg(target_os = "linux")]
+const BAR: &str = "Workspace bar";
+
+#[cfg(target_os = "linux")]
+fn bar_panel(nimble: &mut Nimble) -> Result<Value, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    Ok(state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["shown"] == json!(true)))
+        .map_or(Value::Null, |panel| panel["panel"].clone()))
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    nimble.enable_bar()?;
+    wait_until("the bar shows with a top strut", || {
+        Ok(system.viewable(BAR)
+            && system
+                .struts(BAR)
+                .iter()
+                .any(|strut| strut[2] > 0 && strut[9] > strut[8]))
+    })?;
+    wait_until("showing the bar leaves the app in front", || {
+        Ok(system.focused()? == title(1))
+    })?;
+
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    wait_until("the clock panel opens", || {
+        Ok(bar_panel(&mut nimble)? == json!("clock"))
+    })?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    wait_until("closing the panel gives the app the keyboard back", || {
+        Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1))
+    })?;
+
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    wait_until("the clock panel opens again", || {
+        Ok(bar_panel(&mut nimble)? == json!("clock"))
+    })?;
+    system.click(system.client_fraction(&title(1), 0.5, 0.5)?)?;
+    wait_until("clicking the app closes the panel", || {
+        Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1))
+    })?;
+
+    system.set_fullscreen(&title(1), true)?;
+    wait_until("a fullscreen app hides the bar", || {
+        Ok(!system.viewable(BAR))
+    })?;
+    system.set_fullscreen(&title(1), false)?;
+    wait_until("the bar comes back after fullscreen", || {
+        Ok(system.viewable(BAR))
+    })?;
+
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &nimble.pid.to_string()])
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !killed.success() {
+        return Err("Could not kill Nimble.".into());
+    }
+    wait_until("a killed Nimble frees the bar's space", || {
+        Ok(system.struts(BAR).is_empty())
+    })
+}
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn require(system: &System, number: usize) -> Result<Frame, String> {
