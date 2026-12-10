@@ -510,10 +510,20 @@ fn change_verified(
     Ok(actual)
 }
 
-fn out_of_view(desktop: &dyn Desktop, id: WindowId, frame: Rect, topology: &Topology) -> bool {
+fn restored_title_bar_in_reach(frame: Rect, expected: Rect, screens: &[Screen]) -> bool {
+    if frame.x == expected.x && frame.y == expected.y && frame.width >= expected.width {
+        return true;
+    }
+    let title_bar_x = frame.x.saturating_add(frame.width / 2);
+    screens
+        .iter()
+        .any(|screen| screen.work_area.contains(title_bar_x, frame.y))
+}
+
+fn window_in_view(desktop: &dyn Desktop, id: WindowId, frame: Rect, topology: &Topology) -> bool {
     match desktop.hiding() {
-        Hiding::Park => hidden(frame, topology),
-        Hiding::Minimise => desktop.minimised(id).unwrap_or(true),
+        Hiding::Park => !hidden(frame, topology),
+        Hiding::Minimise => desktop.minimised(id) == Ok(false),
     }
 }
 
@@ -1214,8 +1224,8 @@ impl Isolation {
             }
             match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => gone.push(entry.clone()),
-                Ok(Some((id, before))) if !out_of_view(desktop, id, before, &topology) => {
-                    restored.push((entry.clone(), id));
+                Ok(Some((id, before))) if window_in_view(desktop, id, before, &topology) => {
+                    restored.push((entry.clone(), id, before));
                 }
                 Ok(Some((id, before))) => {
                     let target = if drawable
@@ -1235,37 +1245,24 @@ impl Isolation {
                                 after,
                                 visibility: Visibility::restore_for(hiding),
                             };
-                            match change_verified(
+                            if let Err(reason) = change_verified(
                                 desktop,
                                 &change,
                                 after,
                                 change.visibility,
                                 &topology,
-                            ) {
-                                Ok(actual) if !unseen(actual) => {
-                                    restored.push((entry.clone(), id));
-                                }
-                                Ok(_) => {
-                                    let reason = "The window did not reach a visible frame.".into();
-                                    blocked.push(PendingExclusionRelease {
-                                        bundle_id: entry.identity.bundle_id.clone(),
-                                        app_name: entry.app_name.clone(),
-                                        workspace: entry.desk.clone(),
-                                        state: ReleaseState::Blocked,
-                                        reason: Some(reason),
-                                    });
-                                    unresolved.push(entry.clone());
-                                }
-                                Err(reason) => {
-                                    blocked.push(PendingExclusionRelease {
-                                        bundle_id: entry.identity.bundle_id.clone(),
-                                        app_name: entry.app_name.clone(),
-                                        workspace: entry.desk.clone(),
-                                        state: ReleaseState::Blocked,
-                                        reason: Some(reason),
-                                    });
-                                    unresolved.push(entry.clone());
-                                }
+                            ) && !parks
+                            {
+                                blocked.push(PendingExclusionRelease {
+                                    bundle_id: entry.identity.bundle_id.clone(),
+                                    app_name: entry.app_name.clone(),
+                                    workspace: entry.desk.clone(),
+                                    state: ReleaseState::Blocked,
+                                    reason: Some(reason),
+                                });
+                                unresolved.push(entry.clone());
+                            } else {
+                                restored.push((entry.clone(), id, after));
                             }
                         }
                         Ok(_) => {
@@ -1306,22 +1303,22 @@ impl Isolation {
         let mut released_identities: BTreeSet<Identity> =
             gone.iter().map(|entry| entry.identity.clone()).collect();
         let mut released_ids = BTreeSet::new();
-        for (entry, id) in restored {
+        for (entry, id, expected) in restored {
             match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => {
                     released_identities.insert(entry.identity);
                     released_ids.insert(id);
                 }
                 Ok(Some((resolved_id, frame)))
-                    if !out_of_view(desktop, resolved_id, frame, &topology) =>
+                    if window_in_view(desktop, resolved_id, frame, &topology)
+                        && (!parks || restored_title_bar_in_reach(frame, expected, &drawable)) =>
                 {
                     released_identities.insert(entry.identity);
                     released_ids.insert(id);
                     released_ids.insert(resolved_id);
                 }
                 Ok(_) => {
-                    let reason =
-                        "The window went out of view before release could be confirmed.".into();
+                    let reason = "The window could not be confirmed within reach.".into();
                     blocked.push(PendingExclusionRelease {
                         bundle_id: entry.identity.bundle_id.clone(),
                         app_name: entry.app_name.clone(),
@@ -1448,8 +1445,8 @@ impl Isolation {
                         visibility: Visibility::Unchanged,
                     };
                     let shown = parks || set_minimised(desktop, &entry.identity, false).is_ok();
-                    let moved = move_verified(desktop, &change, after, &topology).is_ok();
-                    if shown && (moved || !parks) {
+                    let _ = move_verified(desktop, &change, after, &topology);
+                    if shown {
                         restored.push((entry, after));
                         true
                     } else {
@@ -1465,7 +1462,10 @@ impl Isolation {
         for (entry, after) in restored {
             match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => {}
-                Ok(Some((_, frame))) if parks && frame == after => {}
+                Ok(Some((_, frame)))
+                    if parks
+                        && !hidden(frame, &topology)
+                        && restored_title_bar_in_reach(frame, after, &screens) => {}
                 Ok(Some((id, _))) if !parks && desktop.minimised(id) == Ok(false) => {}
                 _ => unresolved.push(entry.clone()),
             }
@@ -1563,6 +1563,7 @@ mod tests {
         unavailable: BTreeSet<WindowId>,
         stale: BTreeSet<WindowId>,
         clamp: Option<WindowId>,
+        minimum_restore_width: Option<i32>,
         sliver: Option<(i32, i32)>,
         lowest_top: Option<i32>,
         reject_undo: Option<WindowId>,
@@ -1632,6 +1633,9 @@ mod tests {
                 }
                 if !parking && self.reject_undo == Some(movement.id) {
                     continue;
+                }
+                if !parking && let Some(width) = self.minimum_restore_width {
+                    frame.width = frame.width.max(width);
                 }
                 self.frames.insert(movement.id, frame);
                 if self
@@ -1863,6 +1867,7 @@ mod tests {
         assert_eq!(isolation.parked_ids(), [1, 2].into());
         let by_hand = rect(300, 200, 90, 80);
         fake.frames.insert(1, by_hand);
+        fake.minimum_restore_width = Some(180);
         let topology = fake.topology.clone();
         let report = isolation
             .release_excluded(&mut fake, &screens, Some(&topology), |app| {
@@ -1870,11 +1875,58 @@ mod tests {
             })
             .unwrap();
         assert_eq!(fake.frames[&1], by_hand, "never snapped back");
-        assert!(!hidden(fake.frames[&2], &topology));
+        assert_eq!(fake.frames[&2], rect(140, 20, 180, 80));
         assert_eq!(report.released_ids, [1, 2].into());
         assert!(report.blocked.is_empty());
         assert!(!isolation.has_entries());
         assert!(read(&path).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn releasing_an_excluded_window_restores_its_partly_offscreen_position_at_its_minimum_width() {
+        for width in [200, 300] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("recovery.json");
+            let mut isolation = Isolation::open(Ok(path.clone()));
+            let (mut fake, mut windows, screens) = window_setup();
+            let original = rect(950, 100, 200, 80);
+            windows[0].frame = original;
+            fake.frames.insert(1, original);
+            switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+            let topology = fake.topology.clone();
+            assert!(hidden(fake.frames[&1], &topology));
+            fake.minimum_restore_width = Some(width);
+
+            let report = isolation
+                .release_excluded(&mut fake, &screens, Some(&topology), |_| true)
+                .unwrap();
+            assert_eq!(fake.frames[&1], rect(950, 100, width, 80));
+            assert_eq!(report.released_ids, [1, 2].into());
+            assert!(read(&path).unwrap().entries.is_empty());
+        }
+    }
+
+    #[test]
+    fn exclusion_release_keeps_a_window_that_another_restore_pushes_out_of_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let (mut fake, windows, screens) = window_setup();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        let topology = fake.topology.clone();
+        let unreachable = rect(20, 10, 90, 80);
+        assert!(!hidden(unreachable, &topology));
+        fake.disturb = Some((2, 1, unreachable));
+
+        let (_, blocked) = isolation
+            .release_excluded(&mut fake, &screens, Some(&topology), |_| true)
+            .unwrap_err();
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(isolation.parked_ids(), [1].into());
+        let journal = read(&path).unwrap();
+        assert_eq!(journal.entries.len(), 1);
+        assert_eq!(journal.entries[0].identity, identity(1));
+        assert_eq!(fake.frames[&2], windows[1].frame);
     }
 
     #[test]
@@ -2331,6 +2383,63 @@ mod tests {
         );
         assert!(read(&path).unwrap().entries.is_empty());
         assert_eq!(fake.frames[&replacement.id], replacement.frame);
+    }
+
+    #[test]
+    fn a_window_that_returns_to_view_at_its_minimum_size_does_not_block_switching() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        let (mut fake, mut windows, screens) = window_setup();
+        let mut view = view();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert!(hidden(fake.frames[&1], &fake.topology));
+
+        fake.minimum_restore_width = Some(180);
+        let topology = fake.topology.clone();
+        let mut restarted = Isolation::open(Ok(path.clone()));
+        restarted
+            .recover(&mut fake, &screens, Some(&topology))
+            .unwrap();
+        assert_eq!(fake.frames[&1], rect(20, 20, 180, 80));
+        assert!(!restarted.needs_recovery());
+        assert!(read(&path).unwrap().entries.is_empty());
+        assert!(restarted.admission(&topology, &screens).is_ok());
+
+        for window in &mut windows {
+            window.frame = fake.frames[&window.id];
+        }
+        switch(&mut restarted, &mut fake, &windows, &screens, &view).unwrap();
+        assert!(hidden(fake.frames[&1], &topology));
+
+        view.selected.insert("A".into(), "1".into());
+        switch(&mut restarted, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(fake.frames[&1], windows[0].frame);
+    }
+
+    #[test]
+    fn recovery_keeps_a_window_that_another_restore_pushes_out_of_reach() {
+        for unreachable in [rect(980, 260, 90, 80), rect(20, 10, 90, 80)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("recovery.json");
+            let mut isolation = Isolation::open(Ok(path.clone()));
+            let (mut fake, windows, screens) = window_setup();
+            switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+
+            fake.disturb = Some((2, 1, unreachable));
+            let topology = fake.topology.clone();
+            assert!(!hidden(unreachable, &topology));
+            assert!(
+                isolation
+                    .recover(&mut fake, &screens, Some(&topology))
+                    .is_err()
+            );
+            assert!(isolation.needs_recovery());
+            let journal = read(&path).unwrap();
+            assert_eq!(journal.entries.len(), 1);
+            assert_eq!(journal.entries[0].identity, identity(1));
+            assert_eq!(fake.frames[&2], windows[1].frame);
+        }
     }
 
     #[test]
