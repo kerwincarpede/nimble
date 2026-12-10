@@ -65,7 +65,7 @@ pub fn main() -> i32 {
         Some("serve") => match serve() {
             Ok(code) => code,
             Err(error) => {
-                eprintln!("nimble-keyd: {error}");
+                eprintln!("<3>nimble-keyd: {error}");
                 1
             }
         },
@@ -569,12 +569,36 @@ fn release_reason(
     }
 }
 
+/// Copies and grabs a keyboard. A keyboard that can't be copied or grabbed is
+/// left alone, with a warning naming it; its keys still reach the desktop.
 fn take(device: &mut Device) {
-    if let Ok(copy) = device.keyboard.copy()
-        && device.keyboard.grab(true).is_ok()
-    {
-        device.copy = Some(copy);
+    let keyboard = &device.keyboard;
+    let copy = match keyboard.copy() {
+        Ok(copy) => copy,
+        Err(error) => {
+            warn(&format!(
+                "Could not copy {} ({}), so it is left alone: {error}",
+                keyboard.name(),
+                keyboard.path.display()
+            ));
+            return;
+        }
+    };
+    if let Err(error) = keyboard.grab(true) {
+        warn(&format!(
+            "Could not grab {} ({}), so it is left alone: {error}",
+            keyboard.name(),
+            keyboard.path.display()
+        ));
+        return;
     }
+    device.copy = Some(copy);
+}
+
+/// Writes a warning to the journal. The `<4>` prefix sets its priority, so
+/// it passes the unit's `LogLevelMax=warning`. Never pass key events here.
+fn warn(message: &str) {
+    eprintln!("<4>nimble-keyd: {message}");
 }
 
 fn pollfd(fd: RawFd) -> libc::pollfd {

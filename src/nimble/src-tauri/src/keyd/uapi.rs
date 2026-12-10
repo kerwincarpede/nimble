@@ -107,14 +107,13 @@ fn text(fd: RawFd, nr: u64) -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
-/// A keyboard has letter keys. Mice, power buttons and lid switches do not.
+/// A keyboard has keys from the main block, Escape to F12. Mice, power
+/// buttons, media remotes and lid switches do not. Nothing else is required:
+/// a keyboard without kernel repeat, scan codes or lights still counts.
 pub fn is_keyboard(keys: &[u16]) -> bool {
-    const KEY_A: u16 = 30;
-    const KEY_Z: u16 = 44;
-    const KEY_SPACE: u16 = 57;
-    [KEY_A, KEY_Z, KEY_SPACE]
-        .iter()
-        .all(|key| keys.contains(key))
+    const KEY_ESC: u16 = 1;
+    const KEY_F12: u16 = 88;
+    keys.iter().any(|key| (KEY_ESC..=KEY_F12).contains(key))
 }
 
 pub struct Keyboard {
@@ -342,7 +341,8 @@ pub fn event_devices() -> Vec<PathBuf> {
 
 #[cfg(test)]
 impl Virtual {
-    /// A keyboard made from nothing, standing in for a real one in tests.
+    /// A keyboard made from nothing, standing in for a real one in tests. Like
+    /// many virtual keyboards, it has no kernel repeat (EV_REP).
     pub(super) fn keyboard(name: &str) -> std::io::Result<Self> {
         let file = OpenOptions::new()
             .read(true)
@@ -428,7 +428,13 @@ mod tests {
         let keys = set_bits(&bitmap);
         assert_eq!(keys, [30, 44, 57]);
         assert!(is_keyboard(&keys));
-        assert!(!is_keyboard(&[116]));
+        assert!(is_keyboard(&[1, 42, 54, 59]), "a small keyboard counts");
+        assert!(!is_keyboard(&[116]), "a power button is not a keyboard");
+        assert!(!is_keyboard(&[0x110, 0x111]), "a mouse is not a keyboard");
+        assert!(
+            !is_keyboard(&[113, 114, 115]),
+            "volume keys are not a keyboard"
+        );
     }
 
     fn observe(path: &Path) -> File {
