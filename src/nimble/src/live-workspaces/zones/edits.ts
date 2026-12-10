@@ -185,3 +185,55 @@ export function zoneToward(zones: Zone[], id: string, direction: Arrow): Zone | 
   }
   return best;
 }
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Slice {
+  zone: Zone;
+  axis: Axis;
+  at: number;
+  fraction: number;
+}
+
+const SLICE_SNAP = 150;
+
+export function zoneAt(zones: Zone[], point: Point): Zone | undefined {
+  return zones.find((zone) => point.x >= zone.x && point.x <= end(zone, "x") && point.y >= zone.y && point.y <= end(zone, "y"));
+}
+
+export function sliceAxis(zone: Zone, geometry: ZoneGeometry, flip: boolean): Axis {
+  const frame = zoneFrame(zone, geometry);
+  const wide = frame.width >= frame.height;
+  return wide !== flip ? "x" : "y";
+}
+
+export function sliceAt(zones: Zone[], zone: Zone, axis: Axis, position: number | null, freely: boolean): Slice | null {
+  const length = zone[dimension(axis)];
+  const low = zone[axis] + MIN_ZONE;
+  const high = end(zone, axis) - MIN_ZONE;
+  if (low > high) return null;
+  const centre = zone[axis] + length / 2;
+  let at = position ?? centre;
+  if (!freely && position !== null) {
+    const lines = zones.flatMap((other) => other.id === zone.id ? [] : [other[axis], end(other, axis)])
+      .filter((line) => line > zone[axis] && line < end(zone, axis));
+    const nearest = [centre, ...lines].reduce((best, line) => Math.abs(line - position) < Math.abs(best - position) ? line : best, centre);
+    if (Math.abs(nearest - position) <= SLICE_SNAP) at = nearest;
+  }
+  const clamped = Math.min(high, Math.max(low, Math.round(at)));
+  return { zone, axis, at: clamped, fraction: (clamped - zone[axis]) / length };
+}
+
+export function zonesWithin(zones: Zone[], from: Point, to: Point): string[] {
+  const left = Math.min(from.x, to.x);
+  const right = Math.max(from.x, to.x);
+  const top = Math.min(from.y, to.y);
+  const bottom = Math.max(from.y, to.y);
+  return zones.filter((zone) => zone.x <= right && end(zone, "x") >= left && zone.y <= bottom && end(zone, "y") >= top)
+    .filter((zone) => (Math.min(right, end(zone, "x")) - Math.max(left, zone.x) > 0 || left === right)
+      && (Math.min(bottom, end(zone, "y")) - Math.max(top, zone.y) > 0 || top === bottom))
+    .map(({ id }) => id);
+}

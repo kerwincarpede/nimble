@@ -13,6 +13,10 @@ export function useZoneEdits(zones: Zone[], geometry: ZoneGeometry, onChange: (z
     setSelection(add ? selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]
       : selected.length === 1 && selected[0] === id ? [] : [id]);
   };
+  const selectMany = (ids: string[]) => {
+    setMessage("");
+    setSelection(ids);
+  };
   const commit = (next: Zone[]) => { if (next !== zones) onChange(next); };
   const split = (zone: Zone, axis: Axis, fraction: number) => {
     const next = splitZone(zones, zone, axis, fraction, globalThis.crypto.randomUUID());
@@ -55,5 +59,5 @@ export function useZoneEdits(zones: Zone[], geometry: ZoneGeometry, onChange: (z
       default: return false;
     }
   };
-  return { selected, message, setMessage, clear, select, commit, split, merge, remove, size, order, keyEdit };
+  return { selected, message, setMessage, clear, select, selectMany, commit, split, merge, remove, size, order, keyEdit };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_ROOM, placeDisplays, sampleWindows } from "./layout";
+import { LABEL_ROOM, placeDisplays, sampleWindows, TOUCH_GAP } from "./layout";
 
 const screen = (id: string, x: number, width: number, height: number, primary = false) =>
   ({ id, name: id, primary, workArea: { x, y: 0, width, height } });
@@ -19,11 +19,16 @@ describe("placeDisplays", () => {
       { id: "above", name: "TV", primary: false, workArea: { x: 1296, y: -1800, width: 3200, height: 1800 } },
       { id: "laptop", name: "Built-in", primary: false, builtIn: true, workArea: { x: -2056, y: 38, width: 2056, height: 1291 } },
     ], 2000);
-    const rect = (id: string) => placed.find(({ display }) => display.id === id)!.rect;
-    expect(rect("above").y + rect("above").height + LABEL_ROOM).toBeLessThanOrEqual(rect("main").y);
+    const place = (id: string) => placed.find(({ display }) => display.id === id)!;
+    const rect = (id: string) => place(id).rect;
+    expect(rect("main").y - rect("above").y - rect("above").height).toBeCloseTo(TOUCH_GAP);
+    expect(rect("above").y).toBeGreaterThanOrEqual(LABEL_ROOM);
+    expect(rect("main").x - rect("laptop").x - rect("laptop").width).toBeCloseTo(TOUCH_GAP);
+    expect(placed.map(({ display, labels, stand }) => [display.id, labels, stand])).toEqual([
+      ["laptop", "below", true], ["main", "below", true], ["above", "above", false],
+    ]);
     expect(rect("above").x).toBeGreaterThan(rect("main").x);
     expect(rect("above").x + rect("above").width).toBeLessThan(rect("main").x + rect("main").width);
-    expect(rect("laptop").x + rect("laptop").width).toBeLessThan(rect("main").x);
     expect(rect("laptop").y).toBeGreaterThan(rect("main").y);
     expect(rect("laptop").y).toBeLessThan(rect("main").y + rect("main").height);
     expect(height).toBeGreaterThanOrEqual(rect("main").y + rect("main").height + LABEL_ROOM);

@@ -90,6 +90,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const question = choices && sharingQuestions(draft, base, displays, choices)[0];
   const apply = async (answers: Record<string, Sharing>) => {
     if (saving || overlay) return;
+    if (!canApply) {
+      onClose();
+      return;
+    }
     if (sharingQuestions(draft, base, displays, answers).length > 0) {
       setChoices(answers);
       return;
@@ -209,7 +213,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
     </> : <>
       {error && <p className="zone-ask zone-save-error" role="alert">{error}</p>}
       <button type="button" className="btn ghost" onClick={close} disabled={saving}>Cancel</button>
-      <button type="button" className="btn ink" onClick={() => void apply({})} disabled={!canApply || saving || !!overlay}>{saving ? "Applying…" : "Apply"}</button>
+      <button type="button" className="btn ink" onClick={() => void apply({})} disabled={saving || !!overlay}>{saving ? "Applying…" : "Apply"}</button>
     </>}>
     <div className="zone-editor-body" inert={saving || !!question || !!overlay}>
       <section className="zone-editor-main" aria-label="Zones">
@@ -247,7 +251,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
               <Icon name="display" /> Edit on {display?.name ?? "the display"}
             </button>
           </div>
-          <ZoneCanvas zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select}
+          <ZoneCanvas zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select} onSelectMany={edits.selectMany} onMerge={edits.merge}
             onEdit={(next) => { edits.setMessage(""); edits.commit(next); }} onSplit={edits.split} onKeyEdit={edits.keyEdit} />
           {edits.message && <p className="zone-message" role="status">{edits.message}</p>}
           <p className="zone-area-note">{areaSummary(geometry, gaps, display?.name ?? "the display")}</p>

@@ -209,5 +209,6 @@ describe("the Workspaces map", () => {
       kind: "zones",
       update: { layouts: [], levels: [{ workspace: "Docs", display: null, settings: { layout: "zones" } }] },
     }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

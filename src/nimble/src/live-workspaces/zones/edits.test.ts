@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dividers, dividerLabel, mergeZones, moveDivider, neighbours, reorderZones, setZoneSize, snapDivider, splitZone, stepDivider, zoneToward } from "./edits";
+import { dividers, dividerLabel, mergeZones, moveDivider, neighbours, reorderZones, setZoneSize, sliceAt, sliceAxis, snapDivider, splitZone, stepDivider, zoneAt, zonesWithin, zoneToward } from "./edits";
 import { transpose, zoneFrame, zoneGeometry } from "./geometry";
 import { HALVES, MIN_ZONE } from "./presets";
 import { fromWindows, windowEdges } from "./referenceWindows";
@@ -72,5 +72,25 @@ describe("zone edits", () => {
     expect(inferred[0]).toMatchObject({ x: 0, y: 0, height: 10_000, width: 5979 });
     expect(inferred.map(({ id }) => id)).toEqual(["1", "2", "3"]);
     expect(fromWindows([], area, () => "unused")).toEqual([]);
+  });
+
+  it("slices where the pointer is, snapping to the middle and to lines that are already there", () => {
+    const stacked = splitZone(HALVES.zones, right, "y", 0.5, "below");
+    expect(zoneAt(stacked, { x: 2000, y: 9000 })?.id).toBe(left.id);
+    expect(sliceAxis(left, geometry, false)).toBe("y");
+    expect(sliceAxis(left, geometry, true)).toBe("x");
+    expect(sliceAt(stacked, left, "y", 4900, false)).toMatchObject({ at: 5000, fraction: 0.5 });
+    expect(sliceAt(stacked, left, "y", 4900, true)).toMatchObject({ at: 4900 });
+    expect(sliceAt(stacked, left, "y", 300, false)?.at).toBe(MIN_ZONE);
+    expect(sliceAt(stacked, left, "x", 2000, false)).toMatchObject({ at: 2000, fraction: 0.4 });
+    expect(sliceAt(stacked, left, "x", null, false)?.at).toBe(2500);
+    expect(sliceAt(stacked, { ...left, width: 1000 }, "x", 500, false)).toBeNull();
+  });
+
+  it("selects every zone a dragged box touches", () => {
+    const stacked = splitZone(HALVES.zones, right, "y", 0.5, "below");
+    expect(zonesWithin(stacked, { x: 6000, y: 1000 }, { x: 7000, y: 9000 })).toEqual([right.id, "below"]);
+    expect(zonesWithin(stacked, { x: 4000, y: 6000 }, { x: 6000, y: 7000 })).toEqual([left.id, "below"]);
+    expect(zonesWithin(stacked, { x: 1000, y: 1000 }, { x: 1000, y: 1000 })).toEqual([left.id]);
   });
 });

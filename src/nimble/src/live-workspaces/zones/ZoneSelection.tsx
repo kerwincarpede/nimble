@@ -71,9 +71,10 @@ export default function ZoneSelection({ layout, zones, selected, edited, geometr
   if (!zone) return compact ? null : <div className="zone-selection">
     {panelHeader(layout.name + (edited ? " · Edited" : ""), `${zones.length} ${zones.length === 1 ? "zone" : "zones"}. Numbers are the order new windows fill.`)}
     <ul className="zone-how">
+      <li><strong>Click inside a zone</strong> to slice it where the dashed line shows. Hold <kbd className="kc xs">⇧</kbd> to slice the other way.</li>
+      <li><strong>Drag across zones</strong> to select them, then choose <strong>Merge</strong>.</li>
       <li><strong>Drag a line</strong> between zones to resize them.</li>
-      <li><strong>Select a zone</strong> to type its size, split, merge or remove it.</li>
-      <li><strong>Double-click</strong> a zone to split it there.</li>
+      <li><strong>Click a zone’s number</strong> to type its size or remove it.</li>
     </ul>
     <p className="zone-keys"><kbd className="kc xs">V</kbd> <kbd className="kc xs">H</kbd> split · <kbd className="kc xs">⌫</kbd> remove · <kbd className="kc xs">{macos ? "⌘" : "Ctrl"}</kbd> <kbd className="kc xs">Z</kbd> undo</p>
   </div>;

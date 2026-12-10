@@ -98,12 +98,51 @@ describe("zone editor", () => {
     expect(onApply.mock.calls[0][1]).toEqual({ layouts: [], levels: [{ workspace: null, display: home.id, settings: { zoneLayout: "whole" } }] });
   });
 
-  it("keeps zones a display already has", () => {
+  it("keeps zones a display already has and closes on Apply when nothing changed", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    const onClose = vi.fn();
     const snapshot = { ...base, tiling: { displays: [{ id: home.id, zoneLayout: "thirds" }] } };
-    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={onClose} />);
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("radio", { name: "Thirds" })).toBeChecked();
-    expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("slices a zone where it is clicked, turns the cut with Shift and merges zones dragged across", async () => {
+    const user = userEvent.setup();
+    const canvasRect = { left: 0, top: 0, right: 1600, bottom: 1000, width: 1600, height: 1000, x: 0, y: 0, toJSON: () => ({}) };
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.classList.contains("zone-canvas") ? canvasRect : { ...canvasRect, right: 0, bottom: 0, width: 0, height: 0 };
+    });
+    const snapshot = { ...base, tiling: { displays: [{ id: home.id, zoneLayout: "halves" }] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    const zoneButtons = () => dialog.getAllByRole("button", { name: /^Zone \d,/ });
+    const region = (name: RegExp) => dialog.getByRole("button", { name }).closest(".zone-region")!;
+    const click = (target: Element, x: number, y: number) => {
+      fireEvent.pointerDown(target, { button: 0, pointerId: 1, clientX: x, clientY: y });
+      fireEvent.pointerUp(target, { button: 0, pointerId: 1, clientX: x, clientY: y });
+    };
+    fireEvent.pointerMove(region(/^Zone 1,/), { pointerId: 1, clientX: 400, clientY: 520 });
+    expect(dialog.getByText(/^\d+ \/ \d+ pt$/)).toBeVisible();
+    click(region(/^Zone 1,/), 400, 520);
+    expect(zoneButtons()).toHaveLength(3);
+    expect(dialog.getByRole("button", { name: "Zone 1, 786 by 470 points" })).toBeVisible();
+    fireEvent.keyDown(window, { key: "Shift" });
+    click(region(/^Zone 3,/), 1000, 500);
+    fireEvent.keyUp(window, { key: "Shift" });
+    expect(zoneButtons()).toHaveLength(4);
+    expect(dialog.getByRole("button", { name: /^Zone 3, \d+ by 948 points$/ })).toBeVisible();
+    const from = region(/^Zone 1,/);
+    fireEvent.pointerDown(from, { button: 0, pointerId: 2, clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(from, { pointerId: 2, clientX: 300, clientY: 800 });
+    fireEvent.pointerUp(from, { button: 0, pointerId: 2, clientX: 300, clientY: 800 });
+    await user.click(dialog.getByRole("button", { name: "Merge 2 zones" }));
+    expect(zoneButtons()).toHaveLength(3);
+    rect.mockRestore();
   });
 
   it("edits point sizes, supports keyboard, undo and redo, and discards on Escape", async () => {
@@ -259,6 +298,7 @@ describe("edit on a display", () => {
     mockCommands({ zone_overlay_state: () => state, zone_overlay_finish: finish });
     render(<ZoneOverlayWindow />);
     await user.click(await screen.findByRole("button", { name: "From my windows" }));
+    expect(screen.getByRole("toolbar", { name: "Zone editing" }).parentElement).toHaveStyle({ top: "32px", bottom: "0px" });
     fireEvent.change(screen.getByRole("slider", { name: "Tint" }), { target: { value: 55 } });
     await user.click(screen.getByRole("button", { name: "Move toolbar to bottom" }));
     expect(screen.getByRole("button", { name: "Move toolbar to top" })).toBeVisible();

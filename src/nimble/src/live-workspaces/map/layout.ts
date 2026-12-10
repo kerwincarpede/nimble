@@ -18,6 +18,8 @@ export interface PlacedDisplay {
   rect: Rect;
   portrait: boolean;
   bar: "full" | "compact" | "numbers";
+  labels: "above" | "below";
+  stand: boolean;
 }
 
 /** Points to drawn pixels at 100%: a 1512-point laptop is drawn about 450 pixels wide. */
@@ -26,6 +28,7 @@ export const LABEL_ROOM = 110;
 export const LABEL_WIDTH = 140;
 export const DRAWN_HEIGHT = 560;
 const TOUCHING = 2;
+export const TOUCH_GAP = 10;
 
 type Frame = Rect & { display: Displays[number] };
 
@@ -38,7 +41,11 @@ function before(a: Rect, b: Rect, axis: "x" | "y"): boolean {
   return axis === "x" ? a.x + a.width <= b.x + TOUCHING : a.y + a.height <= b.y + TOUCHING;
 }
 
-export function placeDisplays(displays: Displays, room: number, gap = 24) {
+function restsOn(upper: Rect, lower: Rect): boolean {
+  return Math.abs(upper.y + upper.height - lower.y) <= TOUCHING && upper.x < lower.x + lower.width && lower.x < upper.x + upper.width;
+}
+
+export function placeDisplays(displays: Displays, room: number, gap = TOUCH_GAP) {
   const frames = displays.map(frameOf).sort((a, b) => a.x - b.x || a.y - b.y);
   if (!frames.length) return { placed: [] as PlacedDisplay[], scale: 1, width: 0, height: 0, scrolls: false };
   const left = Math.min(...frames.map(({ x }) => x));
@@ -46,7 +53,10 @@ export function placeDisplays(displays: Displays, room: number, gap = 24) {
   const spanX = Math.max(...frames.map(({ x, width }) => x + width)) - left;
   const spanY = Math.max(...frames.map(({ y, height }) => y + height)) - top;
   const columns = frames.map((frame) => frames.filter((other) => before(other, frame, "x")).length);
-  const rows = frames.map((frame) => frames.filter((other) => before(other, frame, "y")).length);
+  const above = frames.map((frame) => frames.some((other) => other !== frame && restsOn(frame, other)));
+  const pushDown = frames.map((frame) => frames.reduce((sum, other, index) => sum
+    + (other !== frame && before(other, frame, "y") ? gap + (above[index] ? 0 : LABEL_ROOM) : 0)
+    + (above[index] && other.y <= frame.y + TOUCHING ? LABEL_ROOM : 0), 0));
   const narrowest = Math.min(...frames.map(({ width }) => width));
   const fitHeight = spanY > 0 ? DRAWN_HEIGHT / spanY : BASE;
   const fitting = (inset: number) => {
@@ -60,19 +70,22 @@ export function placeDisplays(displays: Displays, room: number, gap = 24) {
     inset = Math.max(0, (LABEL_WIDTH - narrowest * scale) / 2);
     ({ fitWidth, scale } = fitting(inset));
   }
-  const sized = frames.map((frame, index) => ({
-    frame, width: frame.width * scale, height: frame.height * scale,
-    x: (frame.x - left) * scale + gap * columns[index], y: (frame.y - top) * scale + LABEL_ROOM * rows[index],
-  }));
-  const placed: PlacedDisplay[] = sized.map(({ frame, x, y, width, height }) => ({
-    display: frame.display, rect: { x: x + inset, y, width, height }, portrait: frame.display.workArea.height > frame.display.workArea.width,
-    bar: width < NUMBERS_BAR ? "numbers" : width < COMPACT_BAR ? "compact" : "full",
-  }));
+  const placed: PlacedDisplay[] = frames.map((frame, index) => {
+    const width = frame.width * scale;
+    return {
+      display: frame.display,
+      rect: { x: (frame.x - left) * scale + gap * columns[index] + inset, y: (frame.y - top) * scale + pushDown[index], width, height: frame.height * scale },
+      portrait: frame.display.workArea.height > frame.display.workArea.width,
+      bar: width < NUMBERS_BAR ? "numbers" : width < COMPACT_BAR ? "compact" : "full",
+      labels: above[index] ? "above" : "below",
+      stand: !above[index],
+    };
+  });
   return {
     placed,
     scale: scale / BASE,
     width: Math.max(...placed.map(({ rect }) => rect.x + rect.width)) + inset,
-    height: Math.max(...placed.map(({ rect }) => rect.y + rect.height)) + LABEL_ROOM,
+    height: Math.max(...placed.map(({ rect, labels }) => rect.y + rect.height + (labels === "below" ? LABEL_ROOM : 0))),
     scrolls: fitWidth < MIN_SCALE * BASE,
   };
 }

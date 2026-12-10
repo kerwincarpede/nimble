@@ -1,8 +1,8 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Rect } from "../map/layout";
 import {
-  dividerLabel, dividers, moveDivider, proportion, snapDivider, stepDivider, zoneToward,
-  type Arrow, type Axis, type Divider, type SnapEdge,
+  dividerLabel, dividers, mergeBounds, moveDivider, proportion, sliceAt, sliceAxis, snapDivider, splitZone, stepDivider, zoneAt, zonesWithin, zoneToward,
+  type Arrow, type Axis, type Divider, type Point, type Slice, type SnapEdge,
 } from "./edits";
 import { positionStyle, project, zoneFrame, WARN_SIZE, type ZoneGeometry } from "./geometry";
 import type { Zone } from "./presets";
@@ -17,15 +17,26 @@ interface Drag {
   at: number;
 }
 
-const ARROWS: string[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+interface Press {
+  pointer: number;
+  zone: Zone;
+  clientX: number;
+  clientY: number;
+  from: Point | null;
+}
 
-export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit, onSplit, onKeyEdit, snapEdges = [], onSnap, overlay = false }: {
+const ARROWS: string[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+const DRAG_START = 5;
+
+export default function ZoneCanvas({ zones, geometry, selected, onSelect, onSelectMany, onEdit, onSplit, onMerge, onKeyEdit, snapEdges = [], onSnap, overlay = false }: {
   zones: Zone[];
   geometry: ZoneGeometry;
   selected: string[];
   onSelect: (id: string, add: boolean) => void;
+  onSelectMany: (ids: string[]) => void;
   onEdit: (zones: Zone[]) => void;
   onSplit: (zone: Zone, axis: Axis, fraction: number) => void;
+  onMerge: (ids: string[]) => void;
   onKeyEdit: (key: string, id: string) => boolean;
   snapEdges?: SnapEdge[];
   onSnap?: (label: string) => void;
@@ -33,13 +44,83 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit
 }) {
   const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const press = useRef<Press | null>(null);
   const [preview, setPreview] = useState<{ zones: Zone[]; lineId: string } | null>(null);
+  const [hover, setHover] = useState<{ zone: string; point: Point | null; freely: boolean } | null>(null);
+  const [flip, setFlip] = useState(false);
+  const [box, setBox] = useState<{ from: Point; to: Point } | null>(null);
   const { screen, available, area } = geometry;
   const bar = Math.max(0, available.y - screen.y);
   const displayed = preview?.zones ?? zones;
   const span = (axis: Axis) => axis === "x" ? area.width : area.height;
-  const focusZone = (id: string) => Array.from(canvas.current?.querySelectorAll<HTMLButtonElement>("[data-zone]") ?? [])
+  const focusZone = (id: string) => Array.from(canvas.current?.querySelectorAll<HTMLButtonElement>(".zone-badge[data-zone]") ?? [])
     .find((button) => button.dataset.zone === id)?.focus();
+  useEffect(() => {
+    const track = (event: globalThis.KeyboardEvent) => { if (event.key === "Shift") setFlip(event.type === "keydown"); };
+    window.addEventListener("keydown", track);
+    window.addEventListener("keyup", track);
+    return () => {
+      window.removeEventListener("keydown", track);
+      window.removeEventListener("keyup", track);
+    };
+  }, []);
+  const toLayout = (clientX: number, clientY: number): Point | null => {
+    const bounds = canvas.current?.getBoundingClientRect();
+    if (!bounds?.width || !bounds.height) return null;
+    const x = screen.x + (clientX - bounds.left) * screen.width / bounds.width;
+    const y = screen.y + (clientY - bounds.top) * screen.height / bounds.height;
+    return { x: proportion(x - area.x, area.width), y: proportion(y - area.y, area.height) };
+  };
+  const sliceFor = (zone: Zone, point: Point | null, freely: boolean): Slice | null => {
+    const axis = sliceAxis(zone, geometry, flip);
+    return sliceAt(zones, zone, axis, point ? point[axis] : null, freely);
+  };
+  const hoveredZone = hover && !box && !preview ? zones.find(({ id }) => id === hover.zone) : undefined;
+  const slice = hoveredZone && hover ? sliceFor(hoveredZone, hover.point, hover.freely) : null;
+  const marked = box ? zonesWithin(zones, box.from, box.to) : [];
+
+  const pressZone = (event: PointerEvent) => {
+    if (event.button !== 0 || drag.current || !canvas.current) return;
+    if ((event.target as Element).closest(".zone-divider, .zone-badge, .zone-merge")) return;
+    const from = toLayout(event.clientX, event.clientY);
+    const id = (event.target as Element).closest<HTMLElement>("[data-zone]")?.dataset.zone;
+    const zone = (from && zoneAt(zones, from)) ?? zones.find((item) => item.id === id);
+    if (!zone) return;
+    press.current = { pointer: event.pointerId, zone, clientX: event.clientX, clientY: event.clientY, from };
+    canvas.current.setPointerCapture?.(event.pointerId);
+  };
+  const hoverZone = (event: PointerEvent) => {
+    const current = press.current;
+    if (current && event.pointerId === current.pointer) {
+      const moved = Math.hypot(event.clientX - current.clientX, event.clientY - current.clientY) > DRAG_START;
+      const to = toLayout(event.clientX, event.clientY);
+      if ((moved || box) && current.from && to) setBox({ from: current.from, to });
+      return;
+    }
+    const point = toLayout(event.clientX, event.clientY);
+    const id = (event.target as Element).closest<HTMLElement>(".zone-region[data-zone]")?.dataset.zone;
+    if (!id || (event.target as Element).closest(".zone-badge, .zone-merge")) {
+      if (hover) setHover(null);
+      return;
+    }
+    setHover({ zone: (point && zoneAt(zones, point)?.id) || id, point, freely: event.altKey });
+    if (event.shiftKey !== flip) setFlip(event.shiftKey);
+  };
+  const releaseZone = (event: PointerEvent, save: boolean) => {
+    const current = press.current;
+    if (!current || current.pointer !== event.pointerId) return;
+    press.current = null;
+    const chosen = box ? zonesWithin(zones, box.from, box.to) : null;
+    setBox(null);
+    if (!save) return;
+    if (chosen) {
+      if (chosen.length) onSelectMany(chosen);
+      return;
+    }
+    const cut = sliceFor(current.zone, toLayout(event.clientX, event.clientY) ?? current.from, event.altKey);
+    if (cut) onSplit(current.zone, cut.axis, cut.fraction);
+    else onSplit(current.zone, sliceAxis(current.zone, geometry, flip), 0.5);
+  };
 
   const startDrag = (event: PointerEvent, line: Divider) => {
     if (event.button !== 0 || !canvas.current || drag.current) return;
@@ -58,7 +139,10 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit
   };
   const moveDrag = (event: PointerEvent) => {
     const current = drag.current;
-    if (!current || event.pointerId !== current.pointer) return;
+    if (!current || event.pointerId !== current.pointer) {
+      hoverZone(event);
+      return;
+    }
     const pointer = current.line.axis === "x" ? event.clientX : event.clientY;
     const position = proportion(pointer - current.origin, current.length);
     const snap = snapDivider(current.line, position, current.span, snapEdges, event.altKey);
@@ -68,7 +152,10 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit
   };
   const finishDrag = (event: PointerEvent, save: boolean) => {
     const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
+    if (!current || current.pointer !== event.pointerId) {
+      releaseZone(event, save);
+      return;
+    }
     drag.current = null;
     setPreview(null);
     if (save && current.at !== current.line.at) onEdit(moveDivider(current.zones, current.line, current.at));
@@ -87,26 +174,23 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit
   };
 
   const screenContents = <div ref={canvas} className={`zone-canvas${overlay ? " overlay" : ""}`} style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
-    onPointerMove={moveDrag} onPointerUp={(event) => finishDrag(event, true)} onPointerCancel={(event) => finishDrag(event, false)}
-    onLostPointerCapture={(event) => finishDrag(event, false)}>
+    onPointerDown={pressZone} onPointerMove={moveDrag} onPointerUp={(event) => finishDrag(event, true)} onPointerCancel={(event) => finishDrag(event, false)}
+    onPointerLeave={() => setHover(null)} onLostPointerCapture={(event) => finishDrag(event, false)}>
     {!overlay && bar > 0 && <div className="zone-bar" style={positionStyle({ ...screen, height: bar }, screen)}>Workspace bar</div>}
     {displayed.map((zone, index) => {
       const frame = zoneFrame(zone, geometry);
-      return <button className="zone-region" key={zone.id} type="button" data-zone={zone.id} style={positionStyle(frame, screen)}
-        aria-label={`Zone ${index + 1}, ${frame.width} by ${frame.height} points`}
-        aria-pressed={selected.includes(zone.id)} onClick={(event) => {
-          if (event.detail < 2) onSelect(zone.id, event.shiftKey);
-        }}
-        onDoubleClick={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const axis = frame.width >= frame.height ? "x" : "y";
-          const raw = axis === "x" ? (event.clientX - box.left) / box.width : (event.clientY - box.top) / box.height;
-          const fraction = Math.abs(raw - 0.5) < 0.04 || !Number.isFinite(raw) ? 0.5 : Math.max(0.15, Math.min(0.85, raw));
-          onSplit(zone, axis, fraction);
-        }} onKeyDown={(event) => keyZone(event, zone)}>
-        <strong>{index + 1}</strong><span className={Math.min(frame.width, frame.height) < WARN_SIZE ? "small-zone" : ""}>{frame.width} × {frame.height} pt</span>
-      </button>;
+      const pressed = selected.includes(zone.id);
+      return <div key={zone.id} data-zone={zone.id} style={positionStyle(frame, screen)}
+        className={`zone-region${pressed ? " selected" : ""}${marked.includes(zone.id) ? " marked" : ""}`}>
+        <button className="zone-badge" type="button" data-zone={zone.id} aria-label={`Zone ${index + 1}, ${frame.width} by ${frame.height} points`}
+          aria-pressed={pressed} onClick={(event) => onSelect(zone.id, event.shiftKey)} onKeyDown={(event) => keyZone(event, zone)}>
+          <strong>{index + 1}</strong><span className={Math.min(frame.width, frame.height) < WARN_SIZE ? "small-zone" : ""}>{frame.width} × {frame.height} pt</span>
+        </button>
+      </div>;
     })}
+    {slice && <SliceLine slice={slice} zones={zones} geometry={geometry} />}
+    {box && <div className="zone-box" aria-hidden="true" style={positionStyle(layoutRect(box.from, box.to, geometry), screen)} />}
+    {!box && selected.length > 1 && <MergeButton zones={zones} selected={selected} geometry={geometry} onMerge={onMerge} />}
     {dividers(displayed).map((line) => {
       const horizontal = line.axis === "x";
       const at = project(line.at, span(line.axis));
@@ -140,4 +224,36 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onEdit
   return <div className="zone-bezel" style={{ width: `min(100%, ${Math.min(900, screen.width * 470 / Math.max(1, screen.height))}px)` }}>
     {screenContents}
   </div>;
+}
+
+function layoutRect(from: Point, to: Point, { area }: ZoneGeometry): Rect {
+  const left = project(Math.min(from.x, to.x), area.width);
+  const top = project(Math.min(from.y, to.y), area.height);
+  return {
+    x: area.x + left, y: area.y + top,
+    width: project(Math.max(from.x, to.x), area.width) - left, height: project(Math.max(from.y, to.y), area.height) - top,
+  };
+}
+
+function SliceLine({ slice, zones, geometry }: { slice: Slice; zones: Zone[]; geometry: ZoneGeometry }) {
+  const { zone, axis, at, fraction } = slice;
+  const { area, screen } = geometry;
+  const frame = zoneFrame(zone, geometry);
+  const parts = splitZone(zones, zone, axis, fraction, "slice").filter(({ id }) => id === zone.id || id === "slice")
+    .map((part) => zoneFrame(part, geometry)[axis === "x" ? "width" : "height"]);
+  const line: Rect = axis === "x"
+    ? { x: area.x + project(at, area.width), y: frame.y, width: 0, height: frame.height }
+    : { x: frame.x, y: area.y + project(at, area.height), width: frame.width, height: 0 };
+  return <div className={`zone-slice ${axis === "x" ? "vertical" : "horizontal"}`} aria-hidden="true" style={positionStyle(line, screen)}>
+    <span>{parts.join(axis === "x" ? " | " : " / ")} pt</span>
+  </div>;
+}
+
+function MergeButton({ zones, selected, geometry, onMerge }: { zones: Zone[]; selected: string[]; geometry: ZoneGeometry; onMerge: (ids: string[]) => void }) {
+  const bounds = mergeBounds(zones, selected);
+  if (!bounds) return null;
+  const frame = zoneFrame({ ...bounds, id: "merge" }, geometry);
+  const { left, top } = positionStyle({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, width: 0, height: 0 }, geometry.screen);
+  return <button type="button" className="btn ink zone-merge" style={{ left, top }}
+    onClick={() => onMerge(selected)}>Merge {selected.length} zones</button>;
 }

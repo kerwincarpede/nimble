@@ -103,7 +103,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
       {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
       <div ref={stage} className={`map-stage${scrolls ? " scrolls" : ""}`} data-scale={Math.round(scale * 100)}>
         <div className="map-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
-          {placed.map(({ display, rect, portrait, bar }) => {
+          {placed.map(({ display, rect, portrait, bar, labels, stand }) => {
             const shelf = owners.filter(({ id }) => id.display?.id === display.id);
             const active = shelf.find(({ id }) => id.state?.focused) ?? shelf.find(({ id }) => id.state?.active);
             const chosen = selection.kind === "workspace" ? shelf.find(({ row }) => row.name === selection.workspace) : undefined;
@@ -132,7 +132,8 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
               }));
             const focused = display === focusDisplay?.display && (!chosen || chosen === active);
             return (
-              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ left: rect.x, top: rect.y, width: rect.width, "--map-label-width": `${LABEL_WIDTH}px` } as CSSProperties}>
+              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}${labels === "above" ? " labels-above" : ""}`}
+                style={{ left: rect.x, top: labels === "above" ? rect.y + rect.height : rect.y, width: rect.width, "--map-label-width": `${LABEL_WIDTH}px` } as CSSProperties}>
                 <div className="map-frame" style={{ width: rect.width, height: rect.height }}>
                 {part(`${display.name}${display.primary ? ", main display" : ""}`, { kind: "display", display: display.id }, "map-bezel",
                   { width: rect.width, height: rect.height })}
@@ -169,8 +170,8 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
                   </div>
                 </div>
                 </div>
-                {display.builtIn ? <span className="map-base" style={{ width: rect.width + 24 }} aria-hidden="true" />
-                  : <span className="map-stand" aria-hidden="true"><i /><b /></span>}
+                {stand && (display.builtIn ? <span className="map-base" style={{ width: rect.width + 24 }} aria-hidden="true" />
+                  : <span className="map-stand" aria-hidden="true"><i /><b /></span>)}
                 <div className="map-name"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}{display.builtIn && <span className="map-tag">Built-in</span>}
                   <small>{display.workArea.width} × {display.workArea.height}</small>
                   {chosen && <span className="map-tag">{chosen.row.name}’s layout</span>}</div>
@@ -205,7 +206,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           })}
         </div>
       </div>
-      {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace under another display to move it there.</p>}
+      {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace to another display’s Workspaces to move it there.</p>}
       </div>
       <MapActions selection={selection} display={"display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined}
         macos={showsBar} barOn={barOn} onSelect={onAction} onCreate={onCreate} />
