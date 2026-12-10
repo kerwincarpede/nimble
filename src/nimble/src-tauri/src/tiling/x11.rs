@@ -174,6 +174,23 @@ pub(crate) fn app_name(entry: Option<&str>, class: &str) -> String {
     }
 }
 
+/// The app key recovery stores for a window. Windows started without a
+/// desktop entry, such as from a shell, fall back to their `WM_CLASS`, then
+/// their process name, so the key is never empty.
+pub(crate) fn recovery_key(app: Option<String>, class: &str, process: &str, pid: u32) -> String {
+    if let Some(app) = app.filter(|app| !app.is_empty()) {
+        return app;
+    }
+    let process = process.trim();
+    if !class.is_empty() {
+        format!("x11-class:{class}")
+    } else if !process.is_empty() {
+        format!("x11-process:{process}")
+    } else {
+        format!("x11-pid:{pid}")
+    }
+}
+
 /// The class part of a `WM_CLASS` value: instance, then class, each ending
 /// in a zero byte.
 pub(crate) fn wm_class(raw: &[u8]) -> String {
@@ -345,6 +362,23 @@ mod tests {
             &[Some(held)]
         ));
         assert!(placed(&targets, &[Some(away)], &[Some(away)], &[None]));
+    }
+
+    #[test]
+    fn windows_without_a_desktop_entry_still_get_a_recovery_key() {
+        assert_eq!(
+            recovery_key(Some("org.app".into()), "App", "app", 7),
+            "org.app"
+        );
+        assert_eq!(
+            recovery_key(None, "Alacritty", "alacritty\n", 7),
+            "x11-class:Alacritty"
+        );
+        assert_eq!(
+            recovery_key(Some(String::new()), "", "sleepy\n", 7),
+            "x11-process:sleepy"
+        );
+        assert_eq!(recovery_key(None, "", "", 7), "x11-pid:7");
     }
 
     #[test]

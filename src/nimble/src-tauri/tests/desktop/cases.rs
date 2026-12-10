@@ -129,6 +129,11 @@ pub const CASES: &[(&str, Case)] = &[
         "bringing windows back leaves other virtual desktops alone",
         workspace_recovery_other_desktop,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "a killed Nimble gets back a window started without a desktop entry",
+        workspace_recovery_without_entry,
+    ),
 ];
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -157,6 +162,29 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
     Ok((level && left.x + left.width <= right.x).then_some([first, second]))
 }
 
+/// Two windows Nimble tiled: side by side with the Workspaces' 8-pixel
+/// gaps. The test app opens its windows side by side too, further apart,
+/// so a busy machine can show them before Nimble tiles them.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
+    let Some(pair) = side_by_side(system)? else {
+        return Ok(None);
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let (left, right) = if pair[0].x <= pair[1].x {
+            (pair[0], pair[1])
+        } else {
+            (pair[1], pair[0])
+        };
+        let gap = right.x - (left.x + left.width);
+        if left.x.abs_diff(8) > TOLERANCE || gap.abs_diff(8) > TOLERANCE {
+            return Ok(None);
+        }
+    }
+    Ok(Some(pair))
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_layouts() -> Result<(), String> {
     let system = System::open()?;
@@ -169,9 +197,9 @@ fn workspace_layouts() -> Result<(), String> {
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
     wait_until("two windows share the display in Tiles", || {
-        Ok(side_by_side(&system)?.is_some())
+        Ok(tiled(&system)?.is_some())
     })?;
-    let tiles = side_by_side(&system)?.ok_or("The tiles moved.")?;
+    let tiles = tiled(&system)?.ok_or("The tiles moved.")?;
     nimble.cli(&["cycle-layout"])?;
     wait_until(
         "Accordion stacks the windows with the others' edges showing",
@@ -304,6 +332,32 @@ fn workspace_recovery() -> Result<(), String> {
     }
     wait_until("Bring all windows back shows both windows", || {
         Ok(shown(&system, 1)? && shown(&system, 2)?)
+    })
+}
+
+/// The other app starts from a shell, so it has no desktop entry and
+/// recovery knows it by its window class.
+#[cfg(target_os = "linux")]
+fn workspace_recovery_without_entry() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    nimble.open_other_app(&system)?;
+    wait_until("the other app is managed", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 1)
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("the other app is minimised", || {
+        system.minimised(OTHER_WINDOW)
+    })?;
+    let home = nimble.force_quit()?;
+    let relaunched = Nimble::start_in(home)?;
+    let status = relaunched.cli(&["status"])?;
+    if !status["recoveryError"].is_null() {
+        return Err(format!("Recovery failed: {status}"));
+    }
+    relaunched.cli(&["enable"])?;
+    wait_until("relaunching Nimble brings the window back", || {
+        Ok(system.shown(OTHER_WINDOW)? && !system.minimised(OTHER_WINDOW)?)
     })
 }
 

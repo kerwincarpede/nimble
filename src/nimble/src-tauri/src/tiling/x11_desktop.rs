@@ -679,11 +679,12 @@ impl Desktop for X11Desktop {
         Ok(Identity {
             pid: known.pid as i32,
             started: known.started,
-            bundle_id: known
-                .app
-                .as_ref()
-                .map(crate::workspace::app_key)
-                .unwrap_or_default(),
+            bundle_id: x11::recovery_key(
+                known.app.as_ref().map(crate::workspace::app_key),
+                &known.class,
+                &std::fs::read_to_string(format!("/proc/{}/comm", known.pid)).unwrap_or_default(),
+                known.pid,
+            ),
             identifier: known.class.clone(),
             number,
         })
@@ -756,7 +757,7 @@ impl Desktop for X11Desktop {
                     last = now;
                     done
                 },
-                STEP,
+                SETTLE,
                 POLL,
             );
             if done {
