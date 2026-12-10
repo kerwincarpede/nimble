@@ -189,7 +189,29 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
             system.capture_to(&dest.join("zone-preview.png"))?;
             shown
         },
-    )?;
+    )
+}
+
+/// Captures the light and dark bar and panel gallery from a fresh session.
+/// It relaunches the build for every layout, so the runner gives it a longer
+/// limit than `capture_comparison`.
+pub fn capture_gallery(binary: &Path, dest: &Path) -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
+    let system = System::open()?;
+    menu.wait_hidden(&system)?;
+    let home = allocate_home()?;
+    write_base_config(&home, true, "")?;
+    let nimble = Nimble::start_binary(home.clone(), binary)?;
+    wait_until("the gallery build is answering CLI requests", || {
+        nimble
+            .cli(&["status"])
+            .map(|status| status["host"] == "running")
+    })?;
+    nimble.cli(&["enable"])?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_for_painted_bar(&system)?;
+    fs::create_dir_all(dest).map_err(|error| error.to_string())?;
     capture_bar_gallery(nimble, binary, &system, &home, dest)
 }
 
@@ -260,8 +282,8 @@ fn shade(dark: bool) -> &'static str {
 
 /// Waits until the bar's window holds still on screen with the menu bar
 /// hidden. Unlike `wait_for_painted_bar`, it checks nothing about the test
-/// windows, which the zone drag has already moved by the time the gallery
-/// runs, or about how a layout shows Workspaces.
+/// windows, which a relaunch may have moved, or about how a layout shows
+/// Workspaces.
 fn wait_for_settled_bar(system: &System) -> Result<(), String> {
     system.pointer_away_from_bar()?;
     let mut last = None;
