@@ -27,6 +27,12 @@ use x11 as platform;
 #[cfg(target_os = "linux")]
 mod gnome;
 
+/// Redraws the GNOME highlight after the extension reports a change.
+#[cfg(target_os = "linux")]
+pub(crate) fn gnome_changed() {
+    gnome::changed();
+}
+
 /// On GNOME Wayland, Nimble's extension draws the highlight itself.
 #[cfg(target_os = "linux")]
 fn extension_draws() -> bool {

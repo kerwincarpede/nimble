@@ -7,14 +7,17 @@ use std::{
     sync::Arc,
 };
 
-use super::{PROTOCOL, Window, client::Shell, stat_start};
+use super::{
+    PROTOCOL, Window,
+    client::{Extension, Shell},
+};
 use crate::tiling::{
     Desktop, FocusedWindowApp, Hiding, Move, Observed, Rect, Support, WindowId,
     isolation::{Identity, IdentityError, Topology},
 };
 
 pub struct GnomeDesktop {
-    shell: Arc<Shell>,
+    shell: Arc<dyn Extension>,
     known: BTreeMap<WindowId, Window>,
 }
 
@@ -25,10 +28,14 @@ impl GnomeDesktop {
             return None;
         }
         let shell = Shell::shared().ok()?;
-        (shell.protocol().ok()? == PROTOCOL).then(|| Self {
+        (shell.protocol().ok()? == PROTOCOL).then(|| Self::new(shell))
+    }
+
+    pub fn new(shell: Arc<dyn Extension>) -> Self {
+        Self {
             shell,
             known: BTreeMap::new(),
-        })
+        }
     }
 
     fn refresh(&mut self) -> Result<&BTreeMap<WindowId, Window>, String> {
@@ -48,10 +55,6 @@ impl GnomeDesktop {
             .find(|window| window.id == id)
             .ok_or_else(|| "The window closed.".into())
     }
-}
-
-fn process_start(pid: i32) -> Option<u64> {
-    stat_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 impl Desktop for GnomeDesktop {
@@ -82,7 +85,9 @@ impl Desktop for GnomeDesktop {
         Ok(self
             .refresh()?
             .values()
-            .filter(|window| window.manageable() && !window.minimised)
+            .filter(|window| {
+                window.manageable() && !window.minimised && window.on_current_workspace()
+            })
             .map(Window::observed)
             .collect())
     }
@@ -150,10 +155,13 @@ impl Desktop for GnomeDesktop {
             number: Some(number),
             reason: "The window closed.",
         })?;
-        let started = process_start(window.pid).ok_or(IdentityError::Window {
-            number: Some(number),
-            reason: "This window has no recoverable identity.",
-        })?;
+        let started = self
+            .shell
+            .process_start(window.pid)
+            .ok_or(IdentityError::Window {
+                number: Some(number),
+                reason: "This window has no recoverable identity.",
+            })?;
         Ok(Identity {
             pid: window.pid,
             started: (started, 0),
@@ -170,12 +178,16 @@ impl Desktop for GnomeDesktop {
         // Mutter keeps window ids for the whole session, so after a crash the
         // same id still names the same window if its process is unchanged.
         let id = WindowId::from(identity.number);
-        let windows = self.refresh().map_err(IdentityError::Read)?;
-        let Some(window) = windows.get(&id) else {
+        let Some(window) = self
+            .refresh()
+            .map_err(IdentityError::Read)?
+            .get(&id)
+            .cloned()
+        else {
             return Ok(None);
         };
         if window.pid != identity.pid
-            || process_start(window.pid) != Some(identity.started.0)
+            || self.shell.process_start(window.pid) != Some(identity.started.0)
             || window.wm_class != identity.identifier
         {
             return Ok(None);
@@ -194,5 +206,199 @@ impl Desktop for GnomeDesktop {
                 eprintln!("Nimble could not move a GNOME window. {error}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::gnome::{Display, Frame};
+
+    #[derive(Default)]
+    struct Fake {
+        windows: Mutex<Vec<Window>>,
+        focused: Mutex<WindowId>,
+        moves: Mutex<Vec<(WindowId, Rect)>>,
+        starts: BTreeMap<i32, u64>,
+    }
+
+    impl Extension for Fake {
+        fn displays(&self) -> Result<Vec<Display>, String> {
+            Ok(vec![Display {
+                id: "monitor-0".into(),
+                index: 0,
+                frame: frame(0, 0, 1000, 800),
+                primary: true,
+                ..Display::default()
+            }])
+        }
+        fn windows(&self) -> Result<Vec<Window>, String> {
+            Ok(self.windows.lock().unwrap().clone())
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            Ok(*self.focused.lock().unwrap())
+        }
+        fn pointer(&self) -> Result<(i32, i32), String> {
+            Ok((1, 2))
+        }
+        fn move_window(&self, id: WindowId, rect: Rect) -> Result<(), String> {
+            self.moves.lock().unwrap().push((id, rect));
+            let mut windows = self.windows.lock().unwrap();
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            window.frame = Frame {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            };
+            Ok(())
+        }
+        fn focus(&self, id: WindowId) -> Result<(), String> {
+            *self.focused.lock().unwrap() = id;
+            Ok(())
+        }
+        fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
+            let mut windows = self.windows.lock().unwrap();
+            windows
+                .iter_mut()
+                .find(|w| w.id == id)
+                .ok_or("gone")?
+                .minimised = minimised;
+            Ok(())
+        }
+        fn close(&self, id: WindowId) -> Result<(), String> {
+            self.windows.lock().unwrap().retain(|w| w.id != id);
+            Ok(())
+        }
+        fn process_start(&self, pid: i32) -> Option<u64> {
+            self.starts.get(&pid).copied()
+        }
+    }
+
+    fn frame(x: i32, y: i32, width: i32, height: i32) -> Frame {
+        Frame {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn window(id: WindowId, pid: i32, class: &str) -> Window {
+        Window {
+            id,
+            pid,
+            title: format!("{class} {id}"),
+            wm_class: class.into(),
+            frame: frame(10, 10, 300, 200),
+            normal: true,
+            resizable: true,
+            current_workspace: Some(true),
+            ..Window::default()
+        }
+    }
+
+    fn desktop(windows: Vec<Window>) -> (Arc<Fake>, GnomeDesktop) {
+        let fake = Arc::new(Fake {
+            windows: Mutex::new(windows),
+            starts: BTreeMap::from([(40, 900), (41, 901)]),
+            ..Fake::default()
+        });
+        (fake.clone(), GnomeDesktop::new(fake))
+    }
+
+    #[test]
+    fn lays_out_only_ordinary_windows_on_this_gnome_workspace() {
+        let mut elsewhere = window(3, 40, "files");
+        elsewhere.current_workspace = Some(false);
+        let mut hidden = window(4, 40, "files");
+        hidden.minimised = true;
+        let mut nimble = window(5, 41, "nimble");
+        nimble.nimble = true;
+        let mut dialog = window(6, 40, "files");
+        dialog.transient = true;
+        let (_, mut desktop) = desktop(vec![
+            window(1, 40, "editor"),
+            window(2, 41, "terminal"),
+            elsewhere,
+            hidden,
+            nimble,
+            dialog,
+        ]);
+        let ids: Vec<_> = desktop.windows().unwrap().iter().map(|w| w.id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        // Windows on other GNOME workspaces stay Workspace members.
+        assert_eq!(
+            desktop.known_ids(),
+            Some(BTreeSet::from([1, 2, 3, 4, 5, 6]))
+        );
+        assert_eq!(desktop.hiding(), Hiding::Minimise);
+        assert!(!desktop.support().drag && desktop.support().layout);
+    }
+
+    #[test]
+    fn moves_focuses_hides_and_closes_through_the_extension() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+        let target = Rect {
+            x: 0,
+            y: 0,
+            width: 500,
+            height: 800,
+        };
+        desktop.apply(&[Move {
+            id: 1,
+            frame: target,
+        }]);
+        assert_eq!(desktop.live_frame(1).unwrap(), target);
+        desktop.focus(2).unwrap();
+        assert_eq!(desktop.focused().unwrap(), 2);
+        let app = desktop.focused_window_app().unwrap();
+        assert_eq!(app.window, Some(2));
+        assert_eq!(app.name.as_deref(), Some("terminal"));
+        desktop.set_minimised(1, true).unwrap();
+        assert!(desktop.minimised(1).unwrap());
+        assert_eq!(desktop.windows().unwrap().len(), 1);
+        desktop.close(2).unwrap();
+        assert!(desktop.live_frame(2).is_err());
+        assert_eq!(fake.moves.lock().unwrap().len(), 1);
+        assert_eq!(desktop.pointer(), Some((1, 2)));
+        *fake.focused.lock().unwrap() = 0;
+        assert!(desktop.focused().is_err());
+        assert!(desktop.focused_window_app().is_none());
+    }
+
+    #[test]
+    fn recovers_hidden_windows_after_a_crash_on_any_gnome_workspace() {
+        let mut hidden = window(7, 40, "editor");
+        hidden.minimised = true;
+        hidden.current_workspace = Some(false);
+        let (fake, desktop) = desktop(vec![hidden]);
+        let identity = desktop.isolation_identity(7).unwrap();
+        assert_eq!((identity.pid, identity.started.0), (40, 900));
+        assert_eq!(identity.identifier, "editor");
+        let topology = desktop.isolation_topology().unwrap();
+        assert!(!desktop.isolation_window_visible(&identity, &topology));
+
+        // A new Nimble finds the same window and can show it again.
+        let mut fresh = GnomeDesktop::new(fake.clone());
+        let (id, _) = fresh.resolve_isolation(&identity).unwrap().unwrap();
+        assert_eq!(id, 7);
+        fresh.set_minimised(id, false).unwrap();
+        assert!(fresh.isolation_window_visible(&identity, &topology));
+
+        // A different process that reused the window id is not recovered.
+        let stranger = Identity {
+            started: (1, 0),
+            ..identity.clone()
+        };
+        assert_eq!(fresh.resolve_isolation(&stranger).unwrap(), None);
+        let other_class = Identity {
+            identifier: "other".into(),
+            ..identity
+        };
+        assert_eq!(fresh.resolve_isolation(&other_class).unwrap(), None);
+        assert!(fresh.isolation_identity(99).is_err());
     }
 }

@@ -86,10 +86,19 @@ def near(a: dict, b: dict, tolerance: int = 4) -> bool:
     return all(abs(a[k] - b[k]) <= tolerance for k in ("x", "y", "width", "height"))
 
 
+# The headless shell, so waits stop as soon as it exits instead of timing out.
+SHELL_PROCESS: subprocess.Popen | None = None
+
+
 def wait(what: str, check, seconds: float = 20.0):
     deadline = time.monotonic() + seconds
     last = None
     while time.monotonic() < deadline:
+        if SHELL_PROCESS is not None and SHELL_PROCESS.poll() is not None:
+            raise AssertionError(
+                f"GNOME Shell exited with code {SHELL_PROCESS.returncode} while waiting for {what}. "
+                "Its output is above."
+            )
         try:
             value = check()
             if value:
@@ -154,6 +163,7 @@ def refused_without_the_name() -> None:
 
 
 def main() -> int:
+    global SHELL_PROCESS
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         print("Run this under dbus-run-session.", file=sys.stderr)
         return 2
@@ -169,6 +179,7 @@ def main() -> int:
          "--virtual-monitor", f"{SIZE[0]}x{SIZE[1]}"],
         stdout=sys.stdout, stderr=sys.stderr,
     )
+    SHELL_PROCESS = shell
     apps = None
     try:
         wait("GNOME Shell's Wayland socket", lambda: list(runtime.glob("wayland-*")))
@@ -220,8 +231,9 @@ def main() -> int:
         nimble.call("SetMinimised", "(tb)", hidden[0], True)
         nimble.kill()
         nimble = wait("a new Nimble", lambda: _ready())
-        assert any(w["id"] == hidden[0] for w in nimble.windows()), "the hidden window vanished"
-        nimble.call("SetMinimised", "(tb)", hidden[0], False)
+        survivor = [w for w in nimble.windows() if w["id"] == hidden[0]]
+        assert survivor and survivor[0]["minimised"], "the hidden window vanished or moved"
+        # The next Nimble restores what the killed one hid, without knowing it.
         nimble.call("Restore")
         wait("the hidden window after a crash", lambda: not any(w["minimised"] for w in nimble.windows()))
         print("ok: windows survive a killed Nimble")

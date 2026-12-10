@@ -9,6 +9,28 @@ use zbus::blocking::Connection;
 use super::{Display, INTERFACE, OWNER, PATH, SHELL, Window, parse_displays, parse_windows};
 use crate::tiling::{Rect, WindowId};
 
+/// A change the extension reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    WindowsChanged,
+    DisplaysChanged,
+    FocusChanged(WindowId),
+    /// The screen was unlocked; Nimble puts the current Workspace back.
+    Unlocked,
+}
+
+impl Event {
+    pub fn from_signal(member: &str, focus: impl FnOnce() -> WindowId) -> Option<Self> {
+        match member {
+            "WindowsChanged" => Some(Self::WindowsChanged),
+            "DisplaysChanged" => Some(Self::DisplaysChanged),
+            "FocusChanged" => Some(Self::FocusChanged(focus())),
+            "Unlocked" => Some(Self::Unlocked),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Shell {
     connection: Connection,
@@ -49,9 +71,40 @@ impl Shell {
         })
     }
 
+    /// The extension's protocol and `metadata.json` version.
+    pub fn version(&self) -> Result<(u32, u32), String> {
+        self.call("Version", &())
+    }
+
     pub fn protocol(&self) -> Result<u32, String> {
-        let (protocol, _version): (u32, u32) = self.call("Version", &())?;
-        Ok(protocol)
+        Ok(self.version()?.0)
+    }
+
+    /// Calls `listener` from a background thread for every signal the
+    /// extension sends Nimble.
+    pub fn listen(&self, listener: impl Fn(Event) + Send + 'static) -> Result<(), String> {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(INTERFACE)
+            .and_then(|rule| rule.path(PATH))
+            .map_err(|error| error.to_string())?
+            .build();
+        let messages =
+            zbus::blocking::MessageIterator::for_match_rule(rule, &self.connection, Some(64))
+                .map_err(|error| format!("Could not follow GNOME's changes. {error}"))?;
+        std::thread::spawn(move || {
+            for message in messages.flatten() {
+                let header = message.header();
+                let Some(member) = header.member() else {
+                    continue;
+                };
+                let focus = || message.body().deserialize::<WindowId>().unwrap_or(0);
+                if let Some(event) = Event::from_signal(member.as_str(), focus) {
+                    listener(event);
+                }
+            }
+        });
+        Ok(())
     }
 
     pub fn displays(&self) -> Result<Vec<Display>, String> {
@@ -139,5 +192,72 @@ impl Shell {
     /// Puts back every window the extension moved or minimised.
     pub fn restore(&self) -> Result<(), String> {
         self.call("Restore", &())
+    }
+}
+
+/// What the GNOME backend needs from the extension, so tests can use a fake.
+pub trait Extension: Send + Sync {
+    fn displays(&self) -> Result<Vec<Display>, String>;
+    fn windows(&self) -> Result<Vec<Window>, String>;
+    fn focused(&self) -> Result<WindowId, String>;
+    fn pointer(&self) -> Result<(i32, i32), String>;
+    fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String>;
+    fn focus(&self, id: WindowId) -> Result<(), String>;
+    fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
+    fn close(&self, id: WindowId) -> Result<(), String>;
+    /// The start time of a process, which tells a recovered window from a
+    /// new one that reused its process id.
+    fn process_start(&self, pid: i32) -> Option<u64> {
+        super::stat_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+}
+
+impl Extension for Shell {
+    fn displays(&self) -> Result<Vec<Display>, String> {
+        Shell::displays(self)
+    }
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        Shell::windows(self)
+    }
+    fn focused(&self) -> Result<WindowId, String> {
+        Shell::focused(self)
+    }
+    fn pointer(&self) -> Result<(i32, i32), String> {
+        Shell::pointer(self)
+    }
+    fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String> {
+        Shell::move_window(self, id, frame)
+    }
+    fn focus(&self, id: WindowId) -> Result<(), String> {
+        Shell::focus(self, id)
+    }
+    fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
+        Shell::set_minimised(self, id, minimised)
+    }
+    fn close(&self, id: WindowId) -> Result<(), String> {
+        Shell::close(self, id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signals_become_events() {
+        assert_eq!(
+            Event::from_signal("WindowsChanged", || 0),
+            Some(Event::WindowsChanged)
+        );
+        assert_eq!(
+            Event::from_signal("DisplaysChanged", || 0),
+            Some(Event::DisplaysChanged)
+        );
+        assert_eq!(
+            Event::from_signal("FocusChanged", || 7),
+            Some(Event::FocusChanged(7))
+        );
+        assert_eq!(Event::from_signal("Unlocked", || 0), Some(Event::Unlocked));
+        assert_eq!(Event::from_signal("Other", || 0), None);
     }
 }

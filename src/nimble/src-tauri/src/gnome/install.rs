@@ -150,17 +150,25 @@ mod tests {
 
     #[test]
     fn installs_into_the_user_data_folder() {
+        let root = std::env::temp_dir();
+        let (data, home) = (root.join("data"), root.join("home"));
+        let (data, home) = (data.to_str().unwrap(), home.to_str().unwrap());
         assert_eq!(
-            extension_dir(Some("/data"), Some("/home/a")),
-            Some(PathBuf::from(format!(
-                "/data/gnome-shell/extensions/{UUID}"
-            )))
+            extension_dir(Some(data), Some(home)),
+            Some(
+                Path::new(data)
+                    .join("gnome-shell")
+                    .join("extensions")
+                    .join(UUID)
+            )
         );
         assert_eq!(
-            extension_dir(Some("relative"), Some("/home/a")),
-            Some(PathBuf::from(format!(
-                "/home/a/.local/share/gnome-shell/extensions/{UUID}"
-            )))
+            extension_dir(Some("relative"), Some(home)),
+            Some(
+                Path::new(home)
+                    .join(".local/share/gnome-shell/extensions")
+                    .join(UUID)
+            )
         );
         assert_eq!(extension_dir(None, None), None);
         assert_eq!(extension_dir(None, Some("")), None);

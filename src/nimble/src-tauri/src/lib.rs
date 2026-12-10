@@ -80,6 +80,8 @@ pub fn run() {
             leader::start(app.handle());
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args);
+            #[cfg(target_os = "linux")]
+            gnome::start();
             #[cfg(feature = "desktop-tests")]
             test_build::start_probe(app.handle());
             Ok(())

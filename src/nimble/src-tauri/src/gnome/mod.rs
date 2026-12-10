@@ -74,6 +74,91 @@ pub fn in_gnome_wayland() -> bool {
     )
 }
 
+/// What Nimble does with each change the extension reports:
+/// (redraw the highlight, wake the window manager).
+#[cfg(target_os = "linux")]
+pub fn reaction(event: client::Event) -> (bool, bool) {
+    use client::Event;
+    match event {
+        Event::FocusChanged(_) => (true, false),
+        Event::WindowsChanged => (true, true),
+        // After an unlock the manager's next pass puts the current Workspace
+        // back, in case anything moved while the screen was locked.
+        Event::DisplaysChanged | Event::Unlocked => (true, true),
+    }
+}
+
+/// Follows the extension's signals on GNOME Wayland.
+#[cfg(target_os = "linux")]
+pub fn start() {
+    if !in_gnome_wayland() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let Ok(shell) = client::Shell::shared() else {
+            return;
+        };
+        let listening = shell.listen(|event| {
+            let (highlight, manager) = reaction(event);
+            if highlight {
+                crate::highlight::gnome_changed();
+            }
+            if manager {
+                crate::manager::window_settled();
+            }
+        });
+        if let Err(error) = listening {
+            eprintln!("{error}");
+        }
+    });
+}
+
+/// Places one of Nimble's own windows through the extension, since GNOME
+/// ignores where a Wayland app asks to put its windows. `frame` is in logical
+/// pixels. A window that is not mapped yet is retried briefly.
+#[cfg(target_os = "linux")]
+pub fn place_window<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    frame: Rect,
+    reserve: bool,
+    focusable: bool,
+) {
+    if !in_gnome_wayland() {
+        return;
+    }
+    let Ok(title) = window.title() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let Ok(shell) = client::Shell::shared() else {
+            return;
+        };
+        for _ in 0..20 {
+            if shell
+                .place_surface(&title, frame, reserve, focusable)
+                .is_ok()
+            {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+}
+
+/// Gives back what [`place_window`] changed: above, sticky and any reserved
+/// space.
+#[cfg(target_os = "linux")]
+pub fn release_window(title: String) {
+    if !in_gnome_wayland() {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Ok(shell) = client::Shell::shared() {
+            let _ = shell.release_surface(&title);
+        }
+    });
+}
+
 /// What Settings shows about the extension.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -109,8 +194,9 @@ pub struct Observation {
     /// The `version` in the installed copy's `metadata.json`.
     pub installed: Option<u32>,
     pub enabled: bool,
-    /// The protocol the running extension answered with, if it answered.
-    pub running: Option<u32>,
+    /// The protocol and `metadata.json` version the running extension
+    /// answered with, if it answered.
+    pub running: Option<(u32, u32)>,
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -138,7 +224,7 @@ pub fn state(seen: &Observation, bundled: u32) -> ExtensionState {
         return ExtensionState::Off;
     }
     match seen.running {
-        Some(PROTOCOL) => ExtensionState::Ready,
+        Some((PROTOCOL, version)) if version == installed => ExtensionState::Ready,
         // Not loaded yet, or GNOME still runs the copy from before an update.
         _ => ExtensionState::SignInNeeded,
     }
@@ -160,7 +246,7 @@ pub fn current_state() -> ExtensionState {
         enabled: install::enabled(),
         running: client::Shell::shared()
             .ok()
-            .and_then(|shell| shell.protocol().ok()),
+            .and_then(|shell| shell.version().ok()),
     };
     state(&seen, bundled_version())
 }
@@ -171,14 +257,14 @@ pub fn current_state() -> ExtensionState {
 }
 
 /// Settings: the extension's state.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn gnome_extension() -> ExtensionState {
     current_state()
 }
 
 /// Settings: installs or updates the extension for the current user and
 /// turns it on. GNOME loads it at the next sign-in.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn gnome_extension_install() -> Result<ExtensionState, String> {
     #[cfg(target_os = "linux")]
     {
@@ -198,7 +284,7 @@ pub fn gnome_extension_install() -> Result<ExtensionState, String> {
 }
 
 /// Settings: puts every window back, turns the extension off and deletes it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn gnome_extension_remove() -> Result<ExtensionState, String> {
     #[cfg(target_os = "linux")]
     {
@@ -278,10 +364,18 @@ pub struct Window {
     pub resizable: bool,
     pub fullscreen: bool,
     pub nimble: bool,
+    /// On the GNOME workspace the user is on. Older replies leave it out.
+    pub current_workspace: Option<bool>,
 }
 
 impl Window {
     /// Windows Nimble may tile: ordinary top-level windows of other apps.
+    /// Nimble Workspaces sit within the current GNOME workspace; windows on
+    /// other GNOME workspaces are left alone but stay known.
+    pub fn on_current_workspace(&self) -> bool {
+        self.current_workspace.unwrap_or(true)
+    }
+
     pub fn manageable(&self) -> bool {
         self.normal && !self.transient && !self.nimble && !self.fullscreen
     }
@@ -357,8 +451,18 @@ mod tests {
             shell: Some(50),
             installed: Some(1),
             enabled: true,
-            running: Some(PROTOCOL),
+            running: Some((PROTOCOL, 1)),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unlock_or_window_change_wakes_the_manager() {
+        use client::Event;
+        assert_eq!(reaction(Event::Unlocked), (true, true));
+        assert_eq!(reaction(Event::WindowsChanged), (true, true));
+        assert_eq!(reaction(Event::DisplaysChanged), (true, true));
+        assert_eq!(reaction(Event::FocusChanged(3)), (true, false));
     }
 
     #[test]
@@ -449,10 +553,22 @@ mod tests {
         assert_eq!(
             state(
                 &Observation {
-                    running: Some(PROTOCOL + 1),
+                    running: Some((PROTOCOL + 1, 1)),
                     ..seen()
                 },
                 1
+            ),
+            ExtensionState::SignInNeeded
+        );
+        // Updated on disk but GNOME still runs the old copy until sign-in.
+        assert_eq!(
+            state(
+                &Observation {
+                    installed: Some(2),
+                    running: Some((PROTOCOL, 1)),
+                    ..seen()
+                },
+                2
             ),
             ExtensionState::SignInNeeded
         );

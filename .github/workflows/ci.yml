@@ -278,6 +278,13 @@ jobs:
       - name: Install GNOME Shell
         run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject gtk4 glib2 mesa-dri-drivers
 
+      # GNOME Shell needs a system bus (logind, accounts) or it crashes at
+      # startup; containers have none.
+      - name: Start a system bus
+        run: |
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+
       - name: Check the extension in headless GNOME Shell
         run: dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
 

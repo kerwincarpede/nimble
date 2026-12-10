@@ -84,8 +84,19 @@ function rect(r) {
     return {x: r.x, y: r.y, width: r.width, height: r.height};
 }
 
+function maximised(win) {
+    return Boolean(win.get_maximized?.() || win.is_maximized?.());
+}
+
+function maximize(win) {
+    if (Meta.MaximizeFlags)
+        win.maximize(Meta.MaximizeFlags.BOTH);
+    else
+        win.maximize();
+}
+
 function unmaximize(win) {
-    if (!win.get_maximized?.() && !win.is_maximized?.())
+    if (!maximised(win))
         return;
     if (Meta.MaximizeFlags)
         win.unmaximize(Meta.MaximizeFlags.BOTH);
@@ -288,12 +299,18 @@ export default class NimbleExtension extends Extension {
 
     // --- Lookups ----------------------------------------------------------
 
+    // Every window on every GNOME workspace, so Nimble keeps the members of
+    // its Workspaces while the user is on another GNOME workspace. Nimble lays
+    // out only the windows marked currentWorkspace.
     _windows() {
-        const workspace = global.workspace_manager.get_active_workspace();
         return global.get_window_actors()
             .map(actor => actor.meta_window)
-            .filter(win => win && !win.is_override_redirect() &&
-                (win.is_on_all_workspaces() || win.get_workspace() === workspace));
+            .filter(win => win && !win.is_override_redirect());
+    }
+
+    _onCurrentWorkspace(win) {
+        const workspace = global.workspace_manager.get_active_workspace();
+        return win.is_on_all_workspaces() || win.get_workspace() === workspace;
     }
 
     _window(id) {
@@ -314,7 +331,11 @@ export default class NimbleExtension extends Extension {
     _remember(win) {
         const id = win.get_id();
         if (!this._original.has(id))
-            this._original.set(id, {frame: rect(win.get_frame_rect()), minimised: win.minimized});
+            this._original.set(id, {
+                frame: rect(win.get_frame_rect()),
+                minimised: win.minimized,
+                maximised: maximised(win),
+            });
     }
 
     _nimbleWindow(title) {
@@ -363,6 +384,7 @@ export default class NimbleExtension extends Extension {
                 resizable: win.allows_resize(),
                 fullscreen: win.is_fullscreen(),
                 nimble: Boolean(this._ownerPid) && win.get_pid() === this._ownerPid,
+                currentWorkspace: this._onCurrentWorkspace(win),
             }));
             return new GLib.Variant('(s)', [JSON.stringify(windows)]);
         });
@@ -421,20 +443,21 @@ export default class NimbleExtension extends Extension {
             const win = this._nimbleWindow(title);
             if (!win)
                 throw new Error(`Nimble's window "${title}" is not open.`);
+            const id = win.get_id();
+            let surface = this._surfaces.get(title);
+            if (!surface || surface.id !== id) {
+                // Remember what Nimble's window was like so releasing it, or
+                // turning the extension off, undoes above and sticky.
+                surface = {id, strut: surface?.strut ?? null, wasAbove: win.is_above(), wasSticky: win.is_on_all_workspaces()};
+                this._surfaces.set(title, surface);
+            }
             win.make_above();
             win.stick();
             win.move_resize_frame(false, x, y, width, height);
-            const id = win.get_id();
             if (focusable)
                 this._noFocus.delete(id);
             else
                 this._noFocus.add(id);
-            let surface = this._surfaces.get(title);
-            if (!surface) {
-                surface = {id, strut: null};
-                this._surfaces.set(title, surface);
-            }
-            surface.id = id;
             if (reserve) {
                 // An invisible chrome actor the same size as the bar makes
                 // GNOME shrink the work area, so maximised windows stop at it.
@@ -464,7 +487,12 @@ export default class NimbleExtension extends Extension {
             Main.layoutManager.removeChrome(surface.strut);
             surface.strut.destroy();
         }
-        this._noFocus.delete(surface.id);
+        const win = this._window(surface.id);
+        if (win && !surface.wasAbove)
+            win.unmake_above();
+        if (win && !surface.wasSticky)
+            win.unstick();
+        this._noFocus?.delete(surface.id);
         this._surfaces.delete(title);
     }
 
@@ -494,9 +522,13 @@ export default class NimbleExtension extends Extension {
                     continue;
                 if (this._minimisedByNimble.has(id) && win.minimized)
                     win.unminimize();
-                if (!win.minimized)
+                if (!win.minimized) {
+                    unmaximize(win);
                     win.move_resize_frame(true, original.frame.x, original.frame.y,
                         original.frame.width, original.frame.height);
+                    if (original.maximised)
+                        maximize(win);
+                }
             }
             this._original?.clear();
             this._minimisedByNimble?.clear();

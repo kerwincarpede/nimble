@@ -396,6 +396,12 @@ describe("FocusSettings", () => {
     expect(await screen.findByText("The focus highlight isn't available on this system.")).toBeInTheDocument();
   });
 
+  it("says which highlight settings GNOME's extension draws", async () => {
+    start({ backend: "gnome", compositor: null, composited: true });
+    expect(await screen.findByText(/Nimble's extension draws a plain border/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Highlight the focused window" })).not.toBeDisabled();
+  });
+
   it("notes that X11 without a compositor draws solid", async () => {
     start({ backend: "x11", compositor: null, composited: false });
     expect(await screen.findByText(/drawn solid/)).toBeInTheDocument();

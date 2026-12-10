@@ -508,6 +508,24 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
         Space::Physical => overlay.set_position(PhysicalPosition::new(x as i32, y as i32)),
         Space::Logical => overlay.set_position(LogicalPosition::new(x, y)),
     };
+    #[cfg(target_os = "linux")]
+    {
+        let scale = match space {
+            Space::Physical => overlay.scale_factor().unwrap_or(1.0),
+            Space::Logical => 1.0,
+        };
+        crate::gnome::place_window(
+            overlay,
+            crate::tiling::Rect {
+                x: (x / scale).round() as i32,
+                y: (y / scale).round() as i32,
+                width: points.0.round() as i32,
+                height: points.1.round() as i32,
+            },
+            false,
+            true,
+        );
+    }
     #[cfg(target_os = "windows")]
     clip(overlay, settings.style.corner(settings.roundness), zoom);
 }

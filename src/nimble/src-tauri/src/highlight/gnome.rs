@@ -1,35 +1,95 @@
 //! The focus highlight on GNOME Wayland, drawn by Nimble's extension as a
 //! click-through border above the focused window.
+//!
+//! It redraws only when the extension reports a focus or window change, so it
+//! costs nothing while nothing moves. GNOME draws a plain border: the colour,
+//! opacity, width, roundness, placement and the ignored apps apply; glow,
+//! dimming, the corner and dot marks and motion are not drawn there.
 
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
     time::Duration,
 };
 
-use crate::gnome::{PROTOCOL, client::Shell, in_gnome_wayland};
+use super::{HighlightSettings, Placement, Roundness};
+use crate::gnome::{PROTOCOL, Window, client::Shell, in_gnome_wayland};
 use crate::tiling::Rect;
 
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
-const POLL: Duration = Duration::from_millis(50);
+static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+/// A safety net if a change signal is lost; normal updates are immediate.
+const IDLE: Duration = Duration::from_secs(2);
 /// GNOME's accent blue, used when the colour follows the system accent.
 const ACCENT: &str = "#3584e4";
+const AUTO_RADIUS: i32 = 12;
 
 pub(super) fn available() -> bool {
     in_gnome_wayland()
         && Shell::shared().ok().and_then(|shell| shell.protocol().ok()) == Some(PROTOCOL)
 }
 
-pub(super) fn colour(setting: &str) -> &str {
+/// Called from the extension's FocusChanged and WindowsChanged signals.
+pub(crate) fn changed() {
+    let (count, wake) = &CHANGES;
+    *count.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+    wake.notify_all();
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Border {
+    pub frame: Rect,
+    pub width: i32,
+    pub radius: i32,
+    pub colour: String,
+}
+
+pub(super) fn colour(setting: &str, opacity: u8) -> String {
     let hex = setting.strip_prefix('#').unwrap_or_default();
-    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+    let rgb = if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
         setting
     } else {
         ACCENT
-    }
+    };
+    let alpha = (u32::from(opacity.min(100)) * 255 + 50) / 100;
+    format!("{rgb}{alpha:02x}")
+}
+
+/// The border for the focused window, or none when it should not show.
+pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> Option<Border> {
+    let window = focused.filter(|window| {
+        window.manageable()
+            && !window.minimised
+            && !settings
+                .ignore
+                .iter()
+                .any(|app| app.eq_ignore_ascii_case(&window.app_name()))
+    })?;
+    let width = i32::from(settings.width.max(1));
+    // The extension draws the border just outside the frame it is given.
+    let inset = match &settings.placement {
+        Placement::Outside => 0,
+        Placement::Inside => width,
+        Placement::Center => width / 2,
+    };
+    let frame = Rect::from(window.frame);
+    Some(Border {
+        frame: Rect {
+            x: frame.x + inset,
+            y: frame.y + inset,
+            width: (frame.width - 2 * inset).max(1),
+            height: (frame.height - 2 * inset).max(1),
+        },
+        width,
+        radius: match settings.roundness {
+            Roundness::Pixels(pixels) => i32::from(pixels),
+            Roundness::Auto(_) => AUTO_RADIUS,
+        },
+        colour: colour(&settings.color, settings.opacity),
+    })
 }
 
 pub(super) fn start() {
@@ -44,37 +104,34 @@ pub(super) fn start() {
         let Ok(shell) = Shell::shared() else {
             return;
         };
-        let mut shown: Option<(Rect, String, i32)> = None;
+        let mut shown: Option<Border> = None;
+        let mut seen = u64::MAX;
         while !stop.load(Ordering::SeqCst) {
-            let (colour, width, ignore) = {
-                let inner = super::lock();
-                (
-                    colour(&inner.settings.color).to_string(),
-                    i32::from(inner.settings.width.max(1)),
-                    inner.settings.ignore.clone(),
-                )
-            };
-            let frame = shell.focused().ok().filter(|id| *id != 0).and_then(|id| {
+            let settings = super::lock().settings.clone();
+            let focused = shell.focused().ok().filter(|id| *id != 0).and_then(|id| {
                 shell
                     .windows()
                     .ok()?
                     .into_iter()
                     .find(|window| window.id == id)
-                    .filter(|window| {
-                        window.manageable()
-                            && !window.minimised
-                            && !ignore
-                                .iter()
-                                .any(|app| app.eq_ignore_ascii_case(&window.app_name()))
-                    })
-                    .map(|window| Rect::from(window.frame))
             });
-            let next = frame.map(|frame| (frame, colour.clone(), width));
+            let next = border(&settings, focused.as_ref());
             if next != shown {
-                let _ = shell.highlight(frame, width, 8, &colour);
+                let _ = match &next {
+                    Some(b) => shell.highlight(Some(b.frame), b.width, b.radius, &b.colour),
+                    None => shell.highlight(None, 0, 0, ACCENT),
+                };
                 shown = next;
             }
-            thread::sleep(POLL);
+            let (count, wake) = &CHANGES;
+            let mut current = count.lock().unwrap_or_else(|p| p.into_inner());
+            if *current == seen {
+                current = wake
+                    .wait_timeout(current, IDLE)
+                    .unwrap_or_else(|p| p.into_inner())
+                    .0;
+            }
+            seen = *current;
         }
         let _ = shell.highlight(None, 0, 0, ACCENT);
     });
@@ -83,18 +140,68 @@ pub(super) fn start() {
 pub(super) fn stop() {
     if let Some(flag) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).take() {
         flag.store(true, Ordering::SeqCst);
+        changed();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gnome::Frame;
+
+    fn window() -> Window {
+        Window {
+            id: 1,
+            wm_class: "editor".into(),
+            frame: Frame {
+                x: 100,
+                y: 100,
+                width: 400,
+                height: 300,
+            },
+            normal: true,
+            ..Window::default()
+        }
+    }
 
     #[test]
     fn only_plain_hex_colours_reach_the_extension() {
-        assert_eq!(colour("#ff8800"), "#ff8800");
-        assert_eq!(colour("accent"), ACCENT);
-        assert_eq!(colour("#ff88"), ACCENT);
-        assert_eq!(colour("#gg0000"), ACCENT);
+        assert_eq!(colour("#ff8800", 100), "#ff8800ff");
+        assert_eq!(colour("accent", 100), "#3584e4ff");
+        assert_eq!(colour("#ff88", 50), "#3584e480");
+        assert_eq!(colour("#gg0000", 0), "#3584e400");
+    }
+
+    #[test]
+    fn the_border_follows_width_roundness_and_placement() {
+        let mut settings = HighlightSettings {
+            width: 4,
+            roundness: Roundness::Pixels(6),
+            placement: Placement::Outside,
+            ..HighlightSettings::default()
+        };
+        let outside = border(&settings, Some(&window())).unwrap();
+        assert_eq!((outside.frame.x, outside.frame.width), (100, 400));
+        assert_eq!((outside.width, outside.radius), (4, 6));
+        settings.placement = Placement::Inside;
+        let inside = border(&settings, Some(&window())).unwrap();
+        assert_eq!((inside.frame.x, inside.frame.width), (104, 392));
+        settings.placement = Placement::Center;
+        settings.roundness = Roundness::Auto(super::super::Auto::Auto);
+        let center = border(&settings, Some(&window())).unwrap();
+        assert_eq!((center.frame.x, center.radius), (102, AUTO_RADIUS));
+    }
+
+    #[test]
+    fn no_border_for_ignored_minimised_or_missing_windows() {
+        let settings = HighlightSettings {
+            ignore: vec!["Editor".into()],
+            ..HighlightSettings::default()
+        };
+        assert_eq!(border(&settings, Some(&window())), None);
+        let mut hidden = window();
+        hidden.minimised = true;
+        assert_eq!(border(&HighlightSettings::default(), Some(&hidden)), None);
+        assert_eq!(border(&HighlightSettings::default(), None), None);
     }
 }

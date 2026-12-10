@@ -273,7 +273,10 @@ function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings;
 
 function SupportNote({ support, settings }: { support: HighlightSupport | null; settings: HighlightSettings }) {
   const toast = useToast();
-  if (!support || support.backend === "macos" || support.backend === "windows" || support.backend === "gnome") return null;
+  if (!support || support.backend === "macos" || support.backend === "windows") return null;
+  if (support.backend === "gnome") {
+    return <p className="msg info">On GNOME, Nimble's extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow, dimming, the other marks and motion don't.</p>;
+  }
   if (support.backend === "x11") {
     return support.composited ? null : <p className="msg info">No compositor is running, so the mark is drawn solid, without glow or fading.</p>;
   }
