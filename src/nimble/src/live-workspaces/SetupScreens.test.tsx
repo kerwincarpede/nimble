@@ -88,6 +88,15 @@ const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it.each(["windows", "linux"] as const)("sets keys that work on %s where the backend manages windows", async (platform) => {
+    const user = userEvent.setup();
+    backend({ status: { capabilities: { management: true, automation: true } } });
+    page(platform, platform === "linux");
+    await open(user, /^Keys/);
+    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toBeVisible();
+    expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
+  });
+
   it("records, saves and reloads every Workspace's key pair", async () => {
     const user = userEvent.setup();
     const { saves, snapshot } = backend();
@@ -260,12 +269,12 @@ describe("Keys", () => {
     expect(saves).toHaveLength(1);
   });
 
-  it("says keys are kept for the Mac elsewhere", async () => {
+  it("says keys are kept for the computers that manage windows elsewhere", async () => {
     const user = userEvent.setup();
     backend({ status: { ownership: "unsupported" } });
     page("windows");
     await open(user, /^Keys/);
-    expect(screen.getByText(/Saved here and used on your Mac/)).toBeVisible();
+    expect(screen.getByText(/Saved here and used where Nimble manages windows/)).toBeVisible();
     expect(screen.getByText("Window management is available on macOS")).toBeVisible();
   });
 });
@@ -523,13 +532,22 @@ describe("Events", () => {
     expect(await screen.findByRole("button", { name: "Rename Mail" })).toBeVisible();
   });
 
-  it("runs only on macOS", async () => {
+  it("runs only where Nimble manages windows", async () => {
     const user = userEvent.setup();
     backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
     page("linux");
     await open(user, /^Events/);
-    expect(screen.getByText(/Events run on macOS/)).toBeVisible();
+    expect(screen.getByText(/Events run where Nimble manages windows/)).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeDisabled();
+  });
+
+  it.each(["windows", "linux"] as const)("runs events on %s where the backend manages windows", async (platform) => {
+    const user = userEvent.setup();
+    backend({ tiling: { hooks: { focusChanged: "echo hi" } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform);
+    await open(user, /^Events/);
+    expect(screen.getByText(/Run your own command when something changes/)).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeEnabled();
   });
 
   it("can't run hooks on Windows and shows a save that lost a race", async () => {
@@ -537,7 +555,7 @@ describe("Events", () => {
     backend({ saveError: "tiling.toml changed on disk. Reload before saving." });
     page("windows");
     await open(user, /^Events/);
-    expect(screen.getByText(/Commands saved here are kept for your Mac/)).toBeVisible();
+    expect(screen.getByText(/Commands saved here are kept for the computers that do/)).toBeVisible();
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
     await replaceText(user, command, "echo hi");
     expect(screen.getAllByRole("button", { name: "Run now" })[0]).toBeDisabled();

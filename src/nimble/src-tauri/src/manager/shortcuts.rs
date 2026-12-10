@@ -1,6 +1,7 @@
 use super::Event;
 use crate::{
     leader::shortcut::parse,
+    runtime::action::Platform,
     tiling::{
         actions::{Action, DeskCommand},
         rules::{ShortcutConfig, ShortcutValue},
@@ -11,7 +12,7 @@ use std::{
     sync::mpsc::Sender,
     time::{Duration, Instant},
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Binding {
@@ -138,9 +139,7 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
         if let Some((key, binding)) = default_toggle(config, |id| out.contains_key(&id)) {
             out.insert(key.id(), (key, binding));
         }
-        if cfg!(target_os = "macos") {
-            add_workspace_layer(&mut out, config);
-        }
+        add_workspace_layer(&mut out, config);
         if let Some(key) = cycle_key
             && !out
                 .values()
@@ -173,10 +172,31 @@ fn standing(config: &ShortcutConfig) -> Bindings {
     if let Some((key, binding)) = default_toggle(config, |id| taken.contains(&id)) {
         out.insert(key.id(), (key, binding));
     }
-    if cfg!(target_os = "macos") {
-        add_workspace_layer(&mut out, config);
-    }
+    add_workspace_layer(&mut out, config);
     out
+}
+
+/// Keys the system keeps for itself. Nimble never takes Alt+Tab, Alt+F4 or
+/// Alt+Space off macOS, nor Windows-key shortcuts on Windows. A shared
+/// configuration may still hold them for a Mac, so they are skipped and
+/// reported rather than refusing the whole configuration.
+pub(super) fn reserved(platform: Platform, key: Shortcut) -> bool {
+    match platform {
+        Platform::Macos => false,
+        Platform::Windows | Platform::Linux => {
+            (key.mods.contains(Modifiers::ALT)
+                && matches!(key.key, Code::Tab | Code::F4 | Code::Space))
+                || (platform == Platform::Windows && key.mods.contains(Modifiers::SUPER))
+        }
+    }
+}
+
+fn system_name(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Macos => "macOS",
+        Platform::Windows => "Windows",
+        Platform::Linux => "Your desktop",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,8 +213,59 @@ pub(super) trait Registrar {
     fn unregister(&self, key: Shortcut) -> Result<(), String>;
 }
 
+/// Keys bound through the desktop's shortcuts portal on Wayland, where the
+/// global shortcut plugin can't see keys.
+#[derive(Default)]
+struct PortalKeys {
+    keys: BTreeMap<u32, Shortcut>,
+    tx: Option<Sender<Event>>,
+}
+
+impl PortalKeys {
+    fn chords(&self) -> Vec<(u32, String)> {
+        self.keys
+            .iter()
+            .map(|(id, key)| (*id, key.to_string()))
+            .collect()
+    }
+
+    fn press(&self, id: u32) -> bool {
+        let Some(tx) = self.tx.as_ref().filter(|_| self.keys.contains_key(&id)) else {
+            return false;
+        };
+        // The portal reports an activation, not a key held down.
+        tx.send(Event::Key(id, true)).is_ok() && tx.send(Event::Key(id, false)).is_ok()
+    }
+}
+
+static PORTAL: std::sync::Mutex<Option<PortalKeys>> = std::sync::Mutex::new(None);
+
+fn portal_keys<T>(change: impl FnOnce(&mut PortalKeys) -> T) -> T {
+    let mut guard = PORTAL.lock().unwrap_or_else(|p| p.into_inner());
+    change(guard.get_or_insert_with(PortalKeys::default))
+}
+
+/// Runs a Workspace or window key the portal reported.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(super) fn portal_key(id: u32) {
+    portal_keys(|keys| keys.press(id));
+}
+
+fn on_wayland() -> bool {
+    crate::leader::input::session() == crate::leader::input::Session::Wayland
+}
+
 impl Registrar for tauri::AppHandle {
     fn register(&self, key: Shortcut, tx: &Sender<Event>) -> Result<(), String> {
+        if on_wayland() {
+            let chords = portal_keys(|keys| {
+                keys.keys.insert(key.id(), key);
+                keys.tx = Some(tx.clone());
+                keys.chords()
+            });
+            crate::leader::portal::workspace_keys(self, &chords);
+            return Ok(());
+        }
         let plugin = self.global_shortcut();
         if plugin.is_registered(key) {
             return Err("already registered in Nimble".to_owned());
@@ -210,6 +281,14 @@ impl Registrar for tauri::AppHandle {
             .map_err(|e| e.to_string())
     }
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
+        if on_wayland() {
+            let chords = portal_keys(|keys| {
+                keys.keys.remove(&key.id());
+                keys.chords()
+            });
+            crate::leader::portal::workspace_keys(self, &chords);
+            return Ok(());
+        }
         self.global_shortcut()
             .unregister(key)
             .map_err(|e| e.to_string())
@@ -233,10 +312,19 @@ pub(super) struct Shortcuts {
     service: bool,
     held: BTreeSet<u32>,
     repeat: Option<(u32, Action, Instant)>,
+    /// The system whose reserved keys are skipped. `None` skips none.
+    system: Option<Platform>,
     #[cfg(test)]
     rebuilds: usize,
 }
 impl Shortcuts {
+    pub(super) fn system() -> Self {
+        Self {
+            system: Some(Platform::current()),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn has_registered(&self) -> bool {
         !self.registered.is_empty()
     }
@@ -337,10 +425,15 @@ impl Shortcuts {
             changed = true;
         }
         let mut refused = Vec::new();
+        let mut skipped = Vec::new();
         let mut reason = String::new();
         for (&id, (key, binding)) in next {
             if let Some((_, old)) = self.registered.get_mut(&id) {
                 *old = binding.clone();
+                continue;
+            }
+            if self.system.is_some_and(|system| reserved(system, *key)) {
+                skipped.push(key.to_string());
                 continue;
             }
             match keys.register(*key, tx) {
@@ -369,12 +462,23 @@ impl Shortcuts {
             service: self.service,
             error: None,
         });
+        let skipped = (!skipped.is_empty()).then(|| {
+            format!(
+                "Skipped {}: {} keeps {} for itself.",
+                skipped.join(", "),
+                system_name(self.system.unwrap_or(Platform::current())),
+                if skipped.len() == 1 { "it" } else { "them" }
+            )
+        });
         if refused.is_empty() {
-            self.refused = None;
+            self.refused = skipped;
             self.retry_at = None;
-            return Ok(None);
+            return Ok(self.refused.clone());
         }
-        let message = format!("Cannot register {}: {reason}", refused.join(", "));
+        let mut message = format!("Cannot register {}: {reason}", refused.join(", "));
+        if let Some(skipped) = skipped {
+            message = format!("{message}. {skipped}");
+        }
         if self.service {
             self.retry_at = Some(now);
             return Err(message);
@@ -471,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_workspace_layer_actions_stand_when_management_is_off_on_macos() {
+    fn custom_workspace_layer_actions_stand_when_management_is_off_on_every_system() {
         let mut config = crate::tiling::TilingConfig::from_namespace(Some(&serde_json::json!({
             "shortcuts": {
                 "direct": {"Control+1": "workspace-switch Code"},
@@ -481,22 +585,109 @@ mod tests {
         let key = parse("Control+T").unwrap();
         let idle = standing(&config);
         assert!(!idle.contains_key(&parse("Control+1").unwrap().id()));
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                idle.get(&key.id()),
-                Some(&(
-                    key,
-                    Binding::WorkspaceLayer {
-                        key: "t".into(),
-                        shortcut: key
-                    }
-                ))
-            );
-        } else {
-            assert!(!idle.contains_key(&key.id()));
-        }
+        assert_eq!(
+            idle.get(&key.id()),
+            Some(&(
+                key,
+                Binding::WorkspaceLayer {
+                    key: "t".into(),
+                    shortcut: key
+                }
+            ))
+        );
         config.workspace_layer.enabled = false;
         assert!(!standing(&config).contains_key(&key.id()));
+    }
+
+    #[test]
+    fn a_portal_activation_presses_and_releases_its_key_once() {
+        let (tx, rx) = mpsc::channel();
+        let key = parse("Alt+1").unwrap();
+        let mut keys = PortalKeys::default();
+        assert!(!keys.press(key.id()));
+        keys.keys.insert(key.id(), key);
+        keys.tx = Some(tx);
+        assert_eq!(keys.chords(), vec![(key.id(), key.to_string())]);
+        assert!(keys.press(key.id()));
+        assert!(!keys.press(parse("Alt+2").unwrap().id()));
+        let events: Vec<_> = rx.try_iter().collect();
+        assert!(matches!(
+            events.as_slice(),
+            [Event::Key(a, true), Event::Key(b, false)] if *a == key.id() && *b == key.id()
+        ));
+    }
+
+    #[test]
+    fn each_system_keeps_its_own_keys() {
+        let key = |chord| parse(chord).unwrap();
+        for system in [Platform::Windows, Platform::Linux] {
+            for chord in ["Alt+Tab", "Alt+Shift+Tab", "Alt+F4", "Alt+Space"] {
+                assert!(reserved(system, key(chord)), "{chord}");
+            }
+            for chord in ["Alt+1", "Alt+Shift+1", "Alt+J", "Control+Tab"] {
+                assert!(!reserved(system, key(chord)), "{chord}");
+            }
+        }
+        assert!(reserved(Platform::Windows, key("Super+E")));
+        assert!(!reserved(Platform::Linux, key("Super+E")));
+        for chord in ["Alt+Tab", "Alt+F4", "Alt+Space", "Super+E"] {
+            assert!(!reserved(Platform::Macos, key(chord)), "{chord}");
+        }
+    }
+
+    #[test]
+    fn reserved_keys_are_skipped_and_reported_without_stopping_the_rest() {
+        let (tx, _rx) = mpsc::channel();
+        let fake = Fake::default();
+        let now = Instant::now();
+        let mut keys = Shortcuts {
+            system: Some(Platform::Windows),
+            ..Default::default()
+        };
+        let tab = parse("Alt+Tab").unwrap();
+        let skipped = format!("Skipped {tab}: Windows keeps it for itself.");
+        let report = keys.sync(&fake, &tx, &config(), Scope::All, now).unwrap();
+        assert_eq!(report.as_deref(), Some(skipped.as_str()));
+        assert!(!fake.live.borrow().contains(&tab.to_string()));
+        assert_eq!(
+            fake.live.borrow().len(),
+            bindings(&config(), false).unwrap().len() - 1
+        );
+        assert_eq!(keys.key(tab.id(), true, now), None);
+        assert_eq!(
+            keys.sync(&fake, &tx, &config(), Scope::All, now + RETRY_REFUSED)
+                .unwrap()
+                .as_deref(),
+            Some(skipped.as_str())
+        );
+        let taken = parse("Alt+1").unwrap();
+        fake.refused.borrow_mut().insert(taken.to_string());
+        let mut keys = Shortcuts {
+            system: Some(Platform::Linux),
+            ..Default::default()
+        };
+        assert_eq!(
+            keys.sync(&fake, &tx, &config(), Scope::All, now)
+                .unwrap()
+                .as_deref(),
+            Some(
+                format!(
+                    "Cannot register {taken}: HotKey already registered. \
+                     Skipped {tab}: Your desktop keeps it for itself."
+                )
+                .as_str()
+            )
+        );
+        let mut mac = Shortcuts {
+            system: Some(Platform::Macos),
+            ..Default::default()
+        };
+        let fake = Fake::default();
+        assert_eq!(
+            mac.sync(&fake, &tx, &config(), Scope::All, now).unwrap(),
+            None
+        );
+        assert!(fake.live.borrow().contains(&tab.to_string()));
     }
 
     #[test]

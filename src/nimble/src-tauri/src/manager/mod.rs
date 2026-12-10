@@ -1788,7 +1788,9 @@ impl Manager {
                 desk: desk.to_owned(),
                 window: Some(excluded.id),
                 app: excluded.app_name.clone(),
-                bundle_id: excluded.bundle_id.clone().or(bundle_id).unwrap_or_default(),
+                bundle_id: hooks::local_app_id(excluded.bundle_id.as_deref(), &excluded.app_ids)
+                    .or(bundle_id)
+                    .unwrap_or_default(),
             });
         }
         if let Some(focused_app) = state.focused_window_app.as_ref()
@@ -1799,11 +1801,12 @@ impl Manager {
                 desk: desk.to_owned(),
                 window: focused_app.window,
                 app: focused_app.name.clone().unwrap_or_default(),
-                bundle_id: focused_app
-                    .bundle_id
-                    .clone()
-                    .or(bundle_id)
-                    .unwrap_or_default(),
+                bundle_id: hooks::local_app_id(
+                    focused_app.bundle_id.as_deref(),
+                    &focused_app.app_ids,
+                )
+                .or(bundle_id)
+                .unwrap_or_default(),
             });
         }
         let app = tiler
@@ -1821,7 +1824,7 @@ impl Manager {
             window,
             app: app.map(|w| w.app_name.clone()).unwrap_or_default(),
             bundle_id: app
-                .and_then(|w| w.bundle_id.clone())
+                .and_then(|w| hooks::local_app_id(w.bundle_id.as_deref(), &w.app_ids))
                 .or(bundle_id)
                 .unwrap_or_default(),
         })
@@ -2989,7 +2992,7 @@ fn run_loop(
     let mut key_loop = KeyLoop {
         registrar: app,
         tx: &tx,
-        keys: shortcuts::Shortcuts::default(),
+        keys: shortcuts::Shortcuts::system(),
         service_error: None,
     };
     let mut hooks = hooks::Hooks::default();
@@ -3475,6 +3478,38 @@ pub(crate) fn place_bench_frame(
     }
 }
 
+/// Runs a Workspace or window key the desktop's shortcuts portal reported.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn portal_key(id: u32) {
+    shortcuts::portal_key(id);
+}
+
+/// The app of the last window Nimble saw take focus, as this system's app ID,
+/// so Add rule can offer it on Windows and Linux. Nimble's own windows are
+/// skipped.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn last_local_app() -> Option<(String, crate::runtime::action::AppId)> {
+    let manager = MANAGER.get()?;
+    let state = manager.state.lock().unwrap();
+    local_app_of(
+        state.focused_window_app.as_ref()?,
+        crate::runtime::action::Platform::current(),
+    )
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn local_app_of(
+    app: &FocusedWindowApp,
+    platform: crate::runtime::action::Platform,
+) -> Option<(String, crate::runtime::action::AppId)> {
+    let name = app.name.clone().unwrap_or_default();
+    if name.eq_ignore_ascii_case("nimble") {
+        return None;
+    }
+    let id = app.app_ids.iter().find(|id| id.fits(platform))?.clone();
+    Some((name, id))
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn ownership_reason(code: &str) -> Option<&'static str> {
     Some(match code {
@@ -3571,13 +3606,6 @@ pub(crate) fn recover_before_exit(
     }
 }
 
-fn run_cli_action(action: Action, text: &str) -> Result<(), String> {
-    if !cfg!(target_os = "macos") && action == Action::ToggleDisplayAwake {
-        return Err(crate::bar::device::DISPLAY_AWAKE_UNSUPPORTED.into());
-    }
-    endpoint::client(text, None, false)
-}
-
 pub fn dispatch() -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next()?;
@@ -3588,11 +3616,11 @@ pub fn dispatch() -> Option<i32> {
         let mut words = vec![command.to_owned()];
         words.extend(args.map(|arg| arg.to_string_lossy().into_owned()));
         let text = words.join(" ");
-        let Some(action) = Action::parse(&text) else {
+        if Action::parse(&text).is_none() {
             eprintln!("Unknown window command: {text}");
             return Some(2);
-        };
-        return Some(match run_cli_action(action, &text) {
+        }
+        return Some(match endpoint::client(&text, None, false) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("{error}");
@@ -3669,21 +3697,6 @@ pub fn dispatch() -> Option<i32> {
             1
         }
     })
-}
-
-#[cfg(all(test, not(target_os = "macos")))]
-mod platform_tests {
-    use super::*;
-
-    #[test]
-    fn display_awake_does_not_need_a_running_manager_to_report_unsupported() {
-        let text = "toggle-display-awake";
-        let action = Action::parse(text).unwrap();
-        assert_eq!(
-            run_cli_action(action, text),
-            Err("Keeping the display awake requires macOS.".into())
-        );
-    }
 }
 
 #[cfg(test)]
@@ -3856,12 +3869,41 @@ mod tests {
     }
 
     #[test]
+    fn add_rule_offers_the_last_local_app_but_never_nimble() {
+        use crate::runtime::action::{AppId, Platform};
+        let exe = AppId::Exe {
+            path: "C:\\Tools\\code.exe".into(),
+        };
+        let app = |name: &str, ids: Vec<AppId>| FocusedWindowApp {
+            window: None,
+            name: Some(name.into()),
+            bundle_id: None,
+            app_ids: ids,
+        };
+        assert_eq!(
+            local_app_of(&app("Code", vec![exe.clone()]), Platform::Windows),
+            Some(("Code".into(), exe.clone()))
+        );
+        assert_eq!(
+            local_app_of(&app("Code", vec![exe.clone()]), Platform::Linux),
+            None
+        );
+        assert_eq!(
+            local_app_of(&app("Nimble", vec![exe]), Platform::Windows),
+            None
+        );
+    }
+
+    #[test]
     fn automation_stays_off_where_the_backend_does_not_support_it() {
         let manager = Manager::new(observation);
         manager.management(true).unwrap();
         let now = std::time::Instant::now();
         assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::All);
-        manager.state.lock().unwrap().support = Support::ALL.on(false);
+        manager.state.lock().unwrap().support = Support {
+            automation: false,
+            ..Support::ALL
+        };
         assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::Off);
         let capabilities = snapshot(&manager)["capabilities"].clone();
         assert_eq!(capabilities["automation"], false);
@@ -8048,7 +8090,13 @@ mod tests {
 
     #[test]
     fn workspace_switches_run_actions_only_where_automation_is_supported() {
-        for support in [Support::ALL, Support::ALL.on(false)] {
+        for support in [
+            Support::ALL,
+            Support {
+                automation: false,
+                ..Support::ALL
+            },
+        ] {
             let manager = action_manager(json!({
                 "named": [
                     {"name": "Code", "display": "ext", "leave": [{"command": "left"}]},

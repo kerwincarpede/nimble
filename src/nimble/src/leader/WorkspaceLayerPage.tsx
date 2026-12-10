@@ -52,7 +52,9 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (platform !== "macos") return <p className="sub">Workspace shortcuts run on macOS. Other Leader Cuts work here as usual.</p>;
+  if (platform !== "macos" && !snapshot?.status.capabilities?.management) {
+    return <p className="sub">{snapshot || editor.loadError ? "Workspace shortcuts work where Nimble manages windows. Other Leader Cuts work here as usual." : "Loading Workspace shortcuts…"}</p>;
+  }
   if (!snapshot) return <p role={editor.loadError ? "alert" : "status"}>{editor.loadError ?? "Loading Workspace shortcuts…"}</p>;
   const leader = editorLeader(editor);
   const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete ? `Not saved: ${incomplete}` : null);

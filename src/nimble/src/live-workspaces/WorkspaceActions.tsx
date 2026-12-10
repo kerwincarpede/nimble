@@ -63,10 +63,9 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
   const [pickedBench, setBench] = useState("");
   const bench = benches.includes(pickedBench) ? pickedBench : benches[0] ?? "";
   const [url, setUrl] = useState("");
-  const [app, setApp] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
-  if (kind === "app" && platform === "macos") {
+  if (kind === "app") {
     return (
       <div className="ws-act-adder">
         <AppPicker
@@ -94,15 +93,6 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
     }
     if (kind === "bench") {
       if (bench) onAdd({ bench });
-      return;
-    }
-    if (kind === "app") {
-      const value = app.trim();
-      if (!value) {
-        setProblem("Enter the app’s name or bundle ID on your Mac.");
-        return;
-      }
-      onAdd({ app: value });
       return;
     }
     const issue = actionUrlProblem(url);
@@ -164,25 +154,6 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
           <small id={`${ids}-bench-help`} className="ws-muted">
             {bench ? "Opens anything missing; leaves open windows where they are." : "Make a Bench first"}
           </small>
-        </div>
-      )}
-      {kind === "app" && (
-        <div className="ws-field">
-          <label htmlFor={`${ids}-app`}>The app’s name or bundle ID on your Mac</label>
-          <input
-            id={`${ids}-app`}
-            type="text"
-            className="mono"
-            value={app}
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            disabled={disabled}
-            onChange={(event) => {
-              setApp(event.currentTarget.value);
-              setProblem(null);
-            }}
-          />
         </div>
       )}
       {kind === "url" && (
@@ -397,11 +368,11 @@ export default function WorkspaceActions({ row, status, benches, disabled, edit 
   edit: (edit: WorkspaceEdit) => void;
 }) {
   const { platform } = useHost();
-  const runs = platform === "macos";
+  const runs = platform === "macos" || !!status.capabilities?.automation;
   const results = status.actionResults?.[row.name];
   return (
     <>
-      {!runs && <p className="ws-muted ws-act-note">Workspace actions run on macOS.</p>}
+      {!runs && <p className="ws-muted ws-act-note">Workspace actions run while Nimble manages windows.</p>}
       <ActionSection
         heading={`When you switch to ${row.name}`}
         workspace={row.name}

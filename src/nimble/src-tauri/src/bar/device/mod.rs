@@ -40,8 +40,6 @@ pub(super) use macos::{prepare, send_current, set_visible};
 #[cfg(target_os = "macos")]
 pub(super) use reading::{Changes, Interests};
 
-pub(crate) const DISPLAY_AWAKE_UNSUPPORTED: &str = "Keeping the display awake requires macOS.";
-
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn toggle_display_awake(app: &tauri::AppHandle) -> Result<(), String> {
     platform::toggle_display_awake(app).map_err(|error| error.to_string())

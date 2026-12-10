@@ -427,6 +427,20 @@ describe("App rules", () => {
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
   });
 
+  it.each([
+    ["windows", "Or enter its executable or AUMID", "C:\\Tools\\Whispr.exe"],
+    ["linux", "Or enter its desktop ID", "org.whispr.Whispr"],
+  ] as const)("chooses the overlay app by its local ID on %s", async (platform, label, id) => {
+    const user = userEvent.setup();
+    const fake = backend({ platform });
+    await openRules(user, platform);
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    expect(screen.getByRole("searchbox", { name: "Search apps" })).toBeVisible();
+    await replaceText(user, screen.getByRole("textbox", { name: label }), id);
+    await user.click(screen.getByRole("button", { name: "Use this app" }));
+    await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
+  });
+
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {
     const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });

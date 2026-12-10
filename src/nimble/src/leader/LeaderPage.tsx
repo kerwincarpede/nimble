@@ -55,10 +55,11 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [leaderId, setLeaderId] = useState<string | null>(focus?.leaderId ?? null);
   const localWorkspaceDraft = useState<WorkspaceLayerDraft | null>(null);
   const workspaceDraft = workspaceLayerDraft ?? localWorkspaceDraft;
-  const workspaces = useWorkspaceSnapshot(platform === "macos");
+  const workspaces = useWorkspaceSnapshot();
+  const managesWorkspaces = platform === "macos" || !!workspaces.snapshot?.status.capabilities?.management;
   const layerEditor = useWorkspaceLayerEditor(workspaces, workspaceDraft);
   const layer = layerEditor.layer;
-  const layerActive = !!workspaces.snapshot && workspaceLayer(workspaces.snapshot.tiling ?? {}).enabled && !workspaces.snapshot.status.shortcutError;
+  const layerActive = !!workspaces.snapshot && managesWorkspaces && workspaceLayer(workspaces.snapshot.tiling ?? {}).enabled && !workspaces.snapshot.status.shortcutError;
   const showingWorkspaceLayer = leaderId === WORKSPACE_LAYER_ID;
   const [selected, setSelected] = useState<string[] | "root">(focus?.keys ?? "root");
   const [level, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
@@ -309,7 +310,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 <span className="ldr-txt"><b>{WORKSPACE_LAYER_NAME}</b><small>{layerEditor.unsaved ? "Unsaved changes" : layer.enabled ? "Built in" : "Off"}</small></span>
                 <span className={`live${layerActive ? "" : " off"}`} />
               </button>
-              {workspaces.snapshot && <button type="button" className="icon-btn ldr-edit" aria-label="Edit Workspace key" title="Edit Workspace key" onClick={() => setWorkspaceKeyOpen(true)}>
+              {workspaces.snapshot && managesWorkspaces && <button type="button" className="icon-btn ldr-edit" aria-label="Edit Workspace key" title="Edit Workspace key" onClick={() => setWorkspaceKeyOpen(true)}>
                 <Icon name="gear" />
               </button>}
             </li>
@@ -420,7 +421,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
         </section>
       } />
       {(showingWorkspaceLayer ? workspaces.snapshot : leader) && <BandSplit band={band} />}
-      {showingWorkspaceLayer && workspaces.snapshot && (
+      {showingWorkspaceLayer && workspaces.snapshot && managesWorkspaces && (
         <PanelRow panel="inspector" first={
           <section className="lc-tree" aria-label="Menu tree"><WorkspaceTree editor={layerEditor} onEditKey={() => setWorkspaceKeyOpen(true)} /></section>
         } second={
@@ -496,7 +497,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 leader={leader}
                 siblings={itemsAt(leader.items, selected.slice(0, -1)) ?? []}
                 profiles={profiles}
-                workspaces={platform === "macos" ? workspaces.snapshot?.workspaces : undefined}
+                workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
                 onChange={(next) => {
                   setItems(updateAt(leader.items, selected, next));
                   if (next.key !== selectedItem.key) setSelected([...selected.slice(0, -1), next.key]);

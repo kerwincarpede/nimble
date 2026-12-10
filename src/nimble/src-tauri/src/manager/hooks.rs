@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::runtime::{
-    action::{CommandMode, CommandSpec, EnvVar, Platform},
+    action::{AppId, CommandMode, CommandSpec, EnvVar, Platform},
     executor::{RunOutcome, run_command},
 };
 use crate::tiling::{WindowId, rules::HookConfig};
@@ -166,6 +166,23 @@ pub(super) fn run_detached(script: String) {
     std::thread::spawn(move || {
         run(&shell(&script, Vec::new()));
     });
+}
+
+/// The focused app's ID for `NIMBLE_FOCUSED_BUNDLE_ID`: the bundle ID on
+/// macOS, and the window's local app ID (executable, AUMID or desktop ID) on
+/// Windows and Linux.
+pub(super) fn local_app_id(bundle_id: Option<&str>, app_ids: &[AppId]) -> Option<String> {
+    bundle_id
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            app_ids.first().map(|id| match id {
+                AppId::BundleId { id } | AppId::Aumid { id } | AppId::DesktopId { id } => {
+                    id.clone()
+                }
+                AppId::Exe { path } => path.clone(),
+            })
+        })
 }
 
 fn variables(focus: &Focus, previous: &str) -> Vec<EnvVar> {
@@ -393,6 +410,29 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn events_get_the_local_app_id_of_the_focused_window() {
+        let exe = AppId::Exe {
+            path: "C:\\Tools\\code.exe".into(),
+        };
+        let desktop = AppId::DesktopId {
+            id: "org.gnome.Calculator".into(),
+        };
+        assert_eq!(
+            local_app_id(Some("com.apple.Safari"), &[]).as_deref(),
+            Some("com.apple.Safari")
+        );
+        assert_eq!(
+            local_app_id(None, std::slice::from_ref(&exe)).as_deref(),
+            Some("C:\\Tools\\code.exe")
+        );
+        assert_eq!(
+            local_app_id(Some(""), std::slice::from_ref(&desktop)).as_deref(),
+            Some("org.gnome.Calculator")
+        );
+        assert_eq!(local_app_id(None, &[]), None);
+    }
 
     fn env(spec: &CommandSpec, name: &str) -> String {
         spec.env

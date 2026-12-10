@@ -1305,6 +1305,110 @@ mod tests {
     }
 
     #[test]
+    fn included_files_shared_by_mac_windows_and_linux_load_and_save_without_losing_any() {
+        use crate::runtime::action::{AppId, Platform};
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [\n  { path = \"parts/keys.toml\", into = \"tiling\" },\n  { path = \"parts/rules.toml\", into = \"tiling\" },\n]\n",
+        );
+        let keys = r#"overlay = "OpenWhispr" # every system
+[shortcuts.direct]
+"Alt+1" = "workspace-switch code"
+"Alt+Shift+1" = "workspace-send-and-follow code"
+"Alt+Tab" = "workspace-back" # macOS only
+"Super+E" = "focus left" # reserved on Windows
+"Alt+C" = "toggle-display-awake"
+"Alt+Return" = { run = "open -a Terminal" }
+
+[hooks]
+focusChanged = "echo $NIMBLE_FOCUSED_BUNDLE_ID"
+
+[[workspaces.named]]
+id = "code"
+name = "Code"
+display = "main"
+enter = [
+  { app = "com.microsoft.VSCode", label = "Code" },
+  { app = 'C:\Tools\code.exe', label = "Code" },
+  { app = "code.desktop", label = "Code" },
+  { url = "https://example.com" },
+  { command = "echo entered" },
+]
+leave = [{ bench = "Focus" }]
+"#;
+        let rules = r#"[[float]]
+bundleId = "com.apple.calculator"
+
+[[float]]
+exe = "calc.exe"
+
+[[float]]
+desktopId = "org.gnome.Calculator"
+
+[[exclude]]
+aumid = "Vendor.Tool!App"
+
+[[exclude]]
+wmClass = "Gimp"
+"#;
+        write(&store, "parts/keys.toml", keys);
+        write(&store, "parts/rules.toml", rules);
+        let namespace = store.peek_namespace("tiling").unwrap().unwrap();
+        let config = crate::tiling::TilingConfig::from_namespace(Some(&namespace)).unwrap();
+        assert_eq!(config.float.len(), 3);
+        assert_eq!(config.exclude.len(), 2);
+        assert_eq!(config.shortcuts.direct.len(), 6);
+        let float = |platform, app: &AppId| {
+            config
+                .float
+                .iter()
+                .any(|rule| rule.matches_app(platform, app, None, None))
+        };
+        assert!(float(
+            Platform::Macos,
+            &AppId::BundleId {
+                id: "com.apple.calculator".into()
+            }
+        ));
+        assert!(float(
+            Platform::Windows,
+            &AppId::Exe {
+                path: "C:\\Windows\\System32\\calc.exe".into()
+            }
+        ));
+        assert!(float(
+            Platform::Linux,
+            &AppId::DesktopId {
+                id: "org.gnome.Calculator.desktop".into()
+            }
+        ));
+        let desks = store.peek_namespace("desks").unwrap().unwrap();
+        let named = &desks["named"][0];
+        assert_eq!(named["id"], "code");
+        assert_eq!(named["enter"].as_array().unwrap().len(), 5);
+        assert_eq!(named["enter"][1]["app"], "C:\\Tools\\code.exe");
+
+        let revision = store.current_revision().unwrap();
+        let mut edited = namespace.clone();
+        edited["hooks"]["focusChanged"] = json!("echo $NIMBLE_FOCUSED_APP");
+        store
+            .save_namespace("tiling", edited.clone(), &revision)
+            .unwrap();
+        assert_eq!(store.peek_namespace("tiling").unwrap(), Some(edited));
+        let saved = fs::read_to_string(store.folder.join("parts/keys.toml")).unwrap();
+        assert_eq!(
+            saved,
+            keys.replace("$NIMBLE_FOCUSED_BUNDLE_ID", "$NIMBLE_FOCUSED_APP")
+        );
+        assert_eq!(
+            fs::read_to_string(store.folder.join("parts/rules.toml")).unwrap(),
+            rules
+        );
+    }
+
+    #[test]
     fn repeated_reads_reuse_the_parsed_includes_and_see_an_outside_edit_at_once() {
         let (_dir, store) = fixture();
         write(

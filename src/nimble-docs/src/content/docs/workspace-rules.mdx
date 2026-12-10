@@ -19,13 +19,13 @@ Bench placement exclusions apply on Windows and X11 too. Nimble matches rules fo
 
 If a window is hidden when you exclude it, Nimble tries to bring it back first. If the rule shows **Not released yet**, use **Try again** or **Bring all windows back**.
 
-On macOS, set an **Overlay app** in **App rules** if you want its window to follow focus between Workspaces and displays without taking keyboard focus.
+Set an **Overlay app** in **App rules** if you want its window to follow focus between Workspaces and displays without taking keyboard focus. Pick it from your installed apps, or enter its name or bundle ID on macOS, its executable or AUMID on Windows, or its desktop ID on Linux.
 
-## Events on macOS
+## Events
 
 Under **Workspaces → Behaviour → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
 
-Event commands run one at a time with `sh -c` and stop after 60 seconds. They run while Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. The variable buttons insert names you can use in the command:
+Event commands run one at a time with `sh -c`, or `cmd /C` on Windows, and stop after 60 seconds. They run on any system where Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. The variable buttons insert names you can use in the command:
 
 | Variable | Value |
 | --- | --- |
@@ -34,10 +34,10 @@ Event commands run one at a time with `sh -c` and stop after 60 seconds. They ru
 | `NIMBLE_FOCUSED_WORKSPACE_ID` | The current Workspace's ID |
 | `NIMBLE_PREVIOUS_WORKSPACE_ID` | The previous Workspace's ID |
 | `NIMBLE_FOCUSED_APP` | The focused app's name |
-| `NIMBLE_FOCUSED_BUNDLE_ID` | The focused app's bundle ID |
+| `NIMBLE_FOCUSED_BUNDLE_ID` | The focused app's bundle ID on macOS, or its executable, AUMID or desktop ID on Windows and Linux |
 
 ## Actions for one Workspace
 
-Select a Workspace and choose **Add action** under **When you switch to** or **When you leave**. On macOS each list can run commands, switch to a Bench, open apps or open URLs. Drag to reorder the actions. Check the result beside an action after switching.
+Select a Workspace and choose **Add action** under **When you switch to** or **When you leave**. Wherever Nimble manages windows, each list can run commands, switch to a Bench, open apps or open URLs. An app action holds this computer's app ID. On Windows and Linux, an app that isn't on this computer, such as one saved on a Mac, is skipped. Drag to reorder the actions. Check the result beside an action after switching.
 
 See what your commands and URLs can contact in [Privacy](/nimble/privacy/).

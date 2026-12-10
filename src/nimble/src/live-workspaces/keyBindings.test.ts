@@ -56,6 +56,11 @@ describe("cells", () => {
     expect(assess(settings, cell, "Super+Tab", [], "macos")).toEqual({ kind: "refused", message: "macOS keeps ⌘ Tab. Pick another." });
     expect(reservedBy("Alt+Tab", "windows")).toContain("Windows keeps");
     expect(reservedBy("Alt+Tab", "macos")).toBeNull();
+    expect(reservedBy("Alt+Space", "windows")).toContain("Windows keeps Alt+Space");
+    expect(reservedBy("Alt+Space", "linux")).toContain("Your desktop keeps Alt+Space");
+    expect(reservedBy("Super+E", "windows")).toBe("Windows keeps Windows-key shortcuts. Pick another.");
+    expect(reservedBy("Super+E", "linux")).toBeNull();
+    expect(reservedBy("Alt+Space", "macos")).toBeNull();
     expect(assess(settings, cell, "Alt+Space", [{ name: "Main", key: "Option+Space" }], "macos"))
       .toEqual({ kind: "refused", message: "The Main Leader Cut opens with this key. Pick another." });
   });

@@ -7,6 +7,7 @@ import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { mockCommands } from "../test/mockCommands";
 import { mockWorkspaceConfig } from "../test/mockWorkspaceConfig";
+import { APP_ID_HELP } from "../workspace/apps";
 import WorkspacesPage from "./WorkspacesPage";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 
@@ -517,7 +518,10 @@ describe("Workspaces", () => {
     expect(enter.getByRole("menuitem", { name: "Run a command" })).toBeEnabled();
   });
 
-  it.each(["windows", "linux"] as const)("edits Workspace actions on %s for a Mac", async (platform) => {
+  it.each([
+    ["windows", "C:\\Tools\\code.exe"],
+    ["linux", "org.gnome.Calculator"],
+  ] as const)("picks a local app for Workspace actions on %s", async (platform, appId) => {
     const user = userEvent.setup();
     const mail: NamedWorkspace = { ...second, enter: [{ command: "echo hi" }] };
     const { edits } = backend([mail]);
@@ -528,17 +532,18 @@ describe("Workspaces", () => {
     );
     await openWorkspace(user, "Mail");
     const enter = within(await screen.findByRole("region", { name: "When you switch to Mail" }));
-    expect(screen.getByText("Workspace actions run on macOS.")).toBeVisible();
+    expect(screen.getByText("Workspace actions run while Nimble manages windows.")).toBeVisible();
     await user.click(enter.getByRole("button", { name: "Remove Run a command" }));
     await waitFor(() => expect(enter.queryByText("echo hi")).toBeNull());
 
     await user.click(enter.getByRole("button", { name: "Add action" }));
     await user.click(enter.getByRole("menuitem", { name: "Open an app" }));
-    await replaceText(user, enter.getByRole("textbox", { name: "The app’s name or bundle ID on your Mac" }), "com.apple.Safari");
-    await user.click(enter.getByRole("button", { name: "Add" }));
-    expect(await enter.findByText("Open com.apple.Safari")).toBeVisible();
+    await user.click(await enter.findByRole("button", { name: "Enter an app ID by hand" }));
+    await replaceText(user, enter.getByRole("textbox", { name: APP_ID_HELP[platform] }), appId);
+    await replaceText(user, enter.getByRole("textbox", { name: "Name" }), "Tool");
+    await user.click(enter.getByRole("button", { name: "Add app" }));
     expect(edits).toHaveBeenLastCalledWith({
-      kind: "addAction", name: "Mail", trigger: "enter", action: { app: "com.apple.Safari" },
+      kind: "addAction", name: "Mail", trigger: "enter", action: { app: appId, label: "Tool" },
     });
   });
 });

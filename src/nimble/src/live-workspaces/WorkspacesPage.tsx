@@ -552,7 +552,7 @@ export default function WorkspacesPage({ start = null }: {
                 }}
                 zoneResolution={resolveZones({ workspace: rows[selected].name, display: displayState(rows[selected], snapshot.status).display?.id ?? null }, tiling, rows, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays))}
                 displayLayout={displayLayout(tiling, displayState(rows[selected], snapshot.status).display, allDisplays(snapshot.status.displays, snapshot.status.knownDisplays)).layout}
-                keyDigit={platform === "macos" ? {
+                keyDigit={platform === "macos" || snapshot.status.capabilities?.automation ? {
                   value: switchDigit(tiling, rows[selected].name),
                   free: freeDigits(tiling, snapshot.leaderKeys, platform, rows[selected].name),
                   onChange: (digit) => {

@@ -25,9 +25,11 @@ impl Support {
         automation: false,
     };
 
-    pub(crate) fn on(self, macos: bool) -> Self {
+    /// Rules, events, actions and Workspace keys run wherever the backend
+    /// manages windows, on every system.
+    pub(crate) fn managed(self) -> Self {
         Self {
-            automation: self.automation && macos,
+            automation: self.automation && self.management,
             ..self
         }
     }
@@ -91,11 +93,20 @@ mod tests {
     }
 
     #[test]
-    fn automation_needs_macos_whatever_the_backend_supports() {
-        assert_eq!(Support::ALL.on(true), Support::ALL);
-        let elsewhere = Support::ALL.on(false);
-        assert!(!elsewhere.automation);
-        assert!(elsewhere.management && elsewhere.layout && elsewhere.drag && elsewhere.animation);
-        assert_eq!(Support::NONE.on(true), Support::NONE);
+    fn automation_follows_management_on_every_system() {
+        assert_eq!(Support::ALL.managed(), Support::ALL);
+        let unmanaged = Support {
+            management: false,
+            ..Support::ALL
+        }
+        .managed();
+        assert!(!unmanaged.automation);
+        assert!(unmanaged.layout && unmanaged.drag && unmanaged.animation);
+        let no_automation = Support {
+            automation: false,
+            ..Support::ALL
+        };
+        assert_eq!(no_automation.managed(), no_automation);
+        assert_eq!(Support::NONE.managed(), Support::NONE);
     }
 }

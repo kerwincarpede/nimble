@@ -30,7 +30,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
 }) {
   const { kind } = dialogue;
   const { platform } = useHost();
-  const keysShown = platform === "macos" && !!onKeys;
+  const keysShown = (platform === "macos" || !!snapshot.status.capabilities?.automation) && !!onKeys;
   const free = freeDigits(snapshot.tiling, snapshot.leaderKeys, platform);
   const prefill = dialogue.kind === "create" ? dialogue : undefined;
   const [digit, setDigit] = useState<string | null>(() => prefill?.digit && free.includes(prefill.digit) ? prefill.digit : free[0] ?? null);

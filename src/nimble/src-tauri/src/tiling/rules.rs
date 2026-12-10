@@ -187,6 +187,23 @@ fn same_windows_exe(rule: &str, target: &str) -> bool {
     }
 }
 
+/// Whether the overlay app setting names this app. On macOS it holds an app
+/// name or bundle ID; on Windows an executable or AUMID; on Linux a desktop
+/// ID. The local IDs are compared the way float and exclude rules compare them.
+pub fn names_overlay(overlay: &str, app: AppRef<'_>) -> bool {
+    let overlay = overlay.trim();
+    if overlay.is_empty() {
+        return false;
+    }
+    (!app.name.trim().is_empty() && app.name.trim().eq_ignore_ascii_case(overlay))
+        || app.bundle_id == Some(overlay)
+        || app.app_ids.iter().any(|id| match id {
+            AppId::BundleId { id } | AppId::Aumid { id } => id.trim() == overlay,
+            AppId::Exe { path } => same_windows_exe(overlay, path),
+            AppId::DesktopId { id } => strip_desktop(id) == strip_desktop(overlay),
+        })
+}
+
 impl AppRule {
     pub fn effective_platform(&self) -> Option<Platform> {
         if let Some(platform) = self.platform {
@@ -973,6 +990,63 @@ mod tests {
         app(&[desktop("Gimp")], false, true);
         app(&[desktop("other")], false, false);
         app(&[], false, true);
+    }
+
+    #[test]
+    fn the_overlay_matches_the_local_app_ids_a_window_carries() {
+        let ids = |ids: &[AppId], name: &str, overlay: &str| {
+            names_overlay(
+                overlay,
+                AppRef {
+                    bundle_id: None,
+                    app_ids: ids,
+                    name,
+                },
+            )
+        };
+        let exe = AppId::Exe {
+            path: "C:\\Program Files\\OpenWhispr\\OpenWhispr.exe".into(),
+        };
+        assert!(ids(std::slice::from_ref(&exe), "", "openwhispr.exe"));
+        assert!(ids(
+            std::slice::from_ref(&exe),
+            "",
+            "C:/Program Files/OpenWhispr/OpenWhispr.exe"
+        ));
+        assert!(!ids(
+            std::slice::from_ref(&exe),
+            "",
+            "C:\\Other\\OpenWhispr.exe"
+        ));
+        let aumid = AppId::Aumid {
+            id: "Vendor.Whispr!App".into(),
+        };
+        assert!(ids(std::slice::from_ref(&aumid), "", "Vendor.Whispr!App"));
+        assert!(!ids(std::slice::from_ref(&aumid), "", "vendor.whispr!app"));
+        let desktop = AppId::DesktopId {
+            id: "org.whispr.Whispr.desktop".into(),
+        };
+        assert!(ids(std::slice::from_ref(&desktop), "", "org.whispr.Whispr"));
+        assert!(ids(
+            std::slice::from_ref(&desktop),
+            "",
+            "org.whispr.Whispr.desktop"
+        ));
+        assert!(!ids(std::slice::from_ref(&desktop), "", "Whispr"));
+        assert!(ids(&[], "OpenWhispr", "openwhispr"));
+        assert!(!ids(std::slice::from_ref(&desktop), "OpenWhispr", " "));
+        let mac = AppId::BundleId {
+            id: "com.openwhispr.app".into(),
+        };
+        assert!(ids(std::slice::from_ref(&mac), "", "com.openwhispr.app"));
+        assert!(names_overlay(
+            "com.openwhispr.app",
+            AppRef {
+                bundle_id: Some("com.openwhispr.app"),
+                app_ids: &[],
+                name: "OpenWhispr",
+            }
+        ));
     }
 
     #[test]

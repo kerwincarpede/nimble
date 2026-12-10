@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::desk_config::{ActionTrigger, Named, WorkspaceAction, valid_workspace_url};
 use super::hooks;
 use crate::runtime::{
-    action::{CommandSpec, EnvVar, Platform, Target},
+    action::{AppId, CommandSpec, EnvVar, Platform, Target},
     executor::{Launcher as _, RunError, RunOutcome, SystemLauncher, opener, run_command},
 };
 
@@ -372,12 +372,63 @@ pub(super) fn app_opener(app: &str) -> Option<(String, Vec<String>)> {
     Some(("open".into(), vec![flag.into(), app.to_owned()]))
 }
 
+/// Reads an app action's single `app` text as this system's local app ID:
+/// an executable path or AUMID on Windows, a desktop ID on Linux. A value
+/// written for another system, such as a macOS bundle ID, gives `None`.
+pub(super) fn local_app(platform: Platform, app: &str) -> Option<AppId> {
+    let app = app.trim();
+    if app.is_empty() {
+        return None;
+    }
+    match platform {
+        Platform::Macos => Some(AppId::BundleId { id: app.to_owned() }),
+        Platform::Windows if app.contains('!') && !app.contains(['\\', '/']) => {
+            Some(AppId::Aumid { id: app.to_owned() })
+        }
+        Platform::Windows
+            if app.to_ascii_lowercase().ends_with(".exe") || app.contains(['\\', '/']) =>
+        {
+            Some(AppId::Exe {
+                path: app.to_owned(),
+            })
+        }
+        Platform::Linux if !app.contains(['/', '\\']) && !looks_like_bundle_id_only(app) => {
+            Some(AppId::DesktopId { id: app.to_owned() })
+        }
+        _ => None,
+    }
+}
+
+/// A reverse-DNS ID can be a macOS bundle ID or a Linux desktop ID such as
+/// `org.gnome.Calculator`, so only `.app` bundles are ruled out on Linux.
+fn looks_like_bundle_id_only(app: &str) -> bool {
+    app.ends_with(".app") || app.chars().any(char::is_whitespace)
+}
+
+/// The program and arguments that open an app action's app, or `None` when
+/// the app was written for another system and is skipped here.
+pub(super) fn local_app_opener(platform: Platform, app: &str) -> Option<(String, Vec<String>)> {
+    if platform == Platform::Macos {
+        return app_opener(app);
+    }
+    let app = local_app(platform, app)?;
+    opener(
+        platform,
+        &Target::App {
+            app,
+            folder: None,
+            args: Vec::new(),
+        },
+    )
+}
+
 fn open_system_app(app: &str, label: Option<&str>) -> Result<(), String> {
     let app = app.trim();
     let display = label.filter(|l| !l.trim().is_empty()).unwrap_or(app);
-    if Platform::current() != Platform::Macos {
-        return Err("Workspace actions open apps on macOS.".into());
+    if app.is_empty() {
+        return Err("Choose an app to open.".into());
     }
+    let platform = Platform::current();
     #[cfg(target_os = "macos")]
     if looks_like_bundle_id(app) {
         let installed = crate::workspace::check_apps(&[crate::runtime::action::AppId::BundleId {
@@ -387,7 +438,18 @@ fn open_system_app(app: &str, label: Option<&str>) -> Result<(), String> {
             return Err(format!("{display} isn’t installed."));
         }
     }
-    let (program, args) = app_opener(app).ok_or_else(|| "Choose an app to open.".to_owned())?;
+    if platform != Platform::Macos {
+        // Off macOS, an app that isn't on this computer is skipped without an
+        // error, so a configuration shared with other systems keeps working.
+        let Some(local) = local_app(platform, app) else {
+            return Ok(());
+        };
+        if crate::workspace::check_apps(std::slice::from_ref(&local)).first() == Some(&false) {
+            return Ok(());
+        }
+    }
+    let (program, args) =
+        local_app_opener(platform, app).ok_or_else(|| "Choose an app to open.".to_owned())?;
     SystemLauncher
         .spawn_detached(&program, &args)
         .map_err(|error| {
@@ -860,6 +922,39 @@ mod tests {
         );
         assert_eq!(snap["Mail"]["enter"][3]["ok"], true);
         assert_eq!(snap["Mail"]["enter"][3]["message"], "Opened");
+    }
+
+    #[test]
+    fn app_actions_open_the_local_app_of_each_system() {
+        let windows = |app| local_app_opener(Platform::Windows, app);
+        assert_eq!(
+            windows("C:\\Tools\\code.exe"),
+            Some(("C:\\Tools\\code.exe".into(), Vec::new()))
+        );
+        assert_eq!(
+            windows("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            Some((
+                "explorer.exe".into(),
+                vec!["shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()]
+            ))
+        );
+        assert_eq!(windows("com.spotify.client"), None);
+        assert_eq!(windows(" "), None);
+        let linux = |app| local_app_opener(Platform::Linux, app);
+        assert_eq!(
+            linux("org.gnome.Calculator.desktop"),
+            Some(("gtk-launch".into(), vec!["org.gnome.Calculator".into()]))
+        );
+        assert_eq!(
+            linux("firefox"),
+            Some(("gtk-launch".into(), vec!["firefox".into()]))
+        );
+        assert_eq!(linux("Visual Studio Code.app"), None);
+        assert_eq!(linux("C:\\Tools\\code.exe"), None);
+        assert_eq!(
+            local_app_opener(Platform::Macos, "com.spotify.client"),
+            app_opener("com.spotify.client")
+        );
     }
 
     #[test]

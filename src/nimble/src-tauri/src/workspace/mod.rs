@@ -218,7 +218,7 @@ fn last_app() -> Option<apps::InstalledApp> {
         })
     }
     #[cfg(not(target_os = "macos"))]
-    None
+    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
 }
 
 fn manages_workspaces() -> bool {

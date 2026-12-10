@@ -126,7 +126,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       <div className="ws-actions">
         <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
         <button type="button" className="btn" disabled={disabled || running || !draft.trim() || !canRun} onClick={() => void runNow()}
-          title={canRun ? undefined : "Events run on macOS"}>{running ? "Running…" : "Run now"}</button>
+          title={canRun ? undefined : "Events run while Nimble manages windows"}>{running ? "Running…" : "Run now"}</button>
       </div>
     </section>
   );
@@ -137,6 +137,7 @@ export default function EventsSetup({ snapshot, disabled, save, saveStatus, open
 }) {
   const { platform } = useHost();
   const tiling = snapshot.tiling ?? {};
+  const runs = platform === "macos" || !!snapshot.status.capabilities?.automation;
   return (
     <>
       <header>
@@ -144,13 +145,13 @@ export default function EventsSetup({ snapshot, disabled, save, saveStatus, open
         {saveStatus}
       </header>
       <p className="ws-muted">
-        {platform === "macos"
+        {runs
           ? "Run your own command when something changes, for example to update SketchyBar. They run while Nimble manages windows, paused or not."
-          : "Events run on macOS, while Nimble manages windows. Commands saved here are kept for your Mac."}
+          : "Events run where Nimble manages windows. Commands saved here are kept for the computers that do."}
       </p>
       {EVENTS.map((event) => (
         <HookCard key={event.hook} {...event} tiling={tiling} disabled={disabled} save={save}
-          result={snapshot.status.hooks?.[event.hook]} canRun={platform === "macos"} />
+          result={snapshot.status.hooks?.[event.hook]} canRun={runs} />
       ))}
       <section className="ws-card" aria-labelledby="ws-actions-title">
         <h3 id="ws-actions-title">Workspace actions</h3>
