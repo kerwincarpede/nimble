@@ -548,7 +548,22 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
+        Self::managed(false)
+    }
+
+    /// Starts Nimble managing two Workspaces with the Workspace bar on.
+    pub fn start_managed_with_bar() -> Result<Self, String> {
+        Self::managed(true)
+    }
+
+    fn managed(bar: bool) -> Result<Self, String> {
         let home = new_home()?;
+        if bar {
+            let settings = home.join(".config").join("nimble").join("settings.toml");
+            let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+            fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+                .map_err(|error| error.to_string())?;
+        }
         fs::write(
             home.join(".config").join("nimble").join("tiling.toml"),
             WORKSPACES,

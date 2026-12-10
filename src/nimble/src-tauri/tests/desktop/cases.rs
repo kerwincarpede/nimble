@@ -112,6 +112,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("a killed Nimble gets every window back", workspace_recovery),
     #[cfg(target_os = "windows")]
     (
+        "Workspace bar shows the Overview and keeps tiles still for fullscreen",
+        bar_with_managed_workspaces,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -381,6 +386,45 @@ fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
     wait_until("the bar returns to its row after Bench progress", || {
         Ok(primary_window_height(nimble)? == resting)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn bar_with_managed_workspaces() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows share the display in Tiles", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
+    let mut state = Value::Null;
+    wait_until("the Overview gets its Workspace cards", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"].as_array().is_some_and(|panels| {
+            panels
+                .iter()
+                .any(|panel| panel["panel"] == "overview" && panel["overview"].as_u64() > Some(0))
+        }))
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    // Tiles settle with the bar's strip reserved; a fullscreen app must not
+    // hand that strip back and move them.
+    let tiled = require(&system, 2)?;
+    system.cover_monitor(&title(1))?;
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(2) {
+        let now = require(&system, 2)?;
+        if !now.near(tiled, TOLERANCE) {
+            return Err(format!(
+                "{} moved from {tiled:?} to {now:?} while a fullscreen app covered the display.",
+                title(2)
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

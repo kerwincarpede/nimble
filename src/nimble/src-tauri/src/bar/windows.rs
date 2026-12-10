@@ -417,6 +417,34 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     }
 }
 
+/// The bars with panel `id` open, and each panel's session.
+pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> {
+    let Some(state) = app.try_state::<State>() else {
+        return Vec::new();
+    };
+    state.registry.lock().unwrap().details.sessions(id)
+}
+
+/// Sends the Overview's Workspace cards to each open Overview panel.
+pub(crate) fn publish_overview(
+    app: &AppHandle,
+    sessions: Vec<(String, u64)>,
+    overview: super::overview::Overview,
+) {
+    for (label, session) in sessions {
+        let changed = app
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .details
+            .update(&label, session, &overview);
+        if changed {
+            emit_snapshot(app, &label);
+        }
+    }
+}
+
 pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
     app.state::<State>()
         .registry
@@ -517,6 +545,11 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "strip": strip.map(|strip| [strip.left, strip.top, strip.right, strip.bottom]),
                 "window": window.map(|rect| [rect.left, rect.top, rect.right, rect.bottom]),
                 "panel": registry.details.get(label).map(|detail| detail.id),
+                "overview": registry
+                    .details
+                    .get(label)
+                    .and_then(|detail| detail.overview.as_ref())
+                    .map(|overview| overview.displays.len()),
                 "hits": hits,
             })
         })
@@ -716,8 +749,10 @@ impl BarWindows for Win32<'_> {
         bar.shown = true;
     }
 
+    /// Hides the window but keeps its strip, so tiled windows stay put while
+    /// a fullscreen app covers the display. The strip goes back to the shell
+    /// only when the bar is turned off or its display goes away (`destroy`).
     fn hide(&mut self, bar: &mut Bar, _animate: bool) {
-        unregister(bar);
         if let Ok(raw) = bar.window.hwnd() {
             unsafe {
                 let _ = ShowWindow(HWND(raw.0), SW_HIDE);

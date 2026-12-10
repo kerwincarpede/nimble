@@ -667,7 +667,7 @@ impl Manager {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn bar_overview(&self) -> crate::bar::overview::Overview {
         use crate::bar::overview::{Overview, OverviewDisplay, OverviewWorkspace};
         use crate::tiling::{actions::DeskCommand, rules::ShortcutValue};
@@ -3049,7 +3049,7 @@ fn run_loop(
     let mut queue = LoopQueue::new(Instant::now());
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let mut bar_workspaces = None;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let mut bar_overview = None;
     #[cfg(target_os = "macos")]
     let mut awake_chord = None;
@@ -3118,6 +3118,20 @@ fn run_loop(
                 }
             } else {
                 bar_workspaces = None;
+            }
+            let sessions = if crate::bar::has_visible_panels() {
+                crate::bar::open_sessions(app, crate::bar::panels::PanelId::Overview)
+            } else {
+                Vec::new()
+            };
+            if sessions.is_empty() {
+                bar_overview = None;
+            } else {
+                let next = (sessions, manager.bar_overview());
+                if bar_overview.as_ref() != Some(&next) {
+                    crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
+                    bar_overview = Some(next);
+                }
             }
         }
         use shortcuts::Binding;

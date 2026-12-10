@@ -187,7 +187,10 @@ pub(crate) use macos::{
 pub(crate) use registry::has_visible_panels;
 
 #[cfg(target_os = "windows")]
-pub(crate) use windows::{announce_layout, publish, publish_bench, showing_bench_progress};
+pub(crate) use windows::{
+    announce_layout, open_sessions, publish, publish_bench, publish_overview,
+    showing_bench_progress,
+};
 
 #[cfg(target_os = "macos")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {

@@ -1713,7 +1713,7 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     pub(crate) fn overview_tiles(
         &self,
         desk: &str,
