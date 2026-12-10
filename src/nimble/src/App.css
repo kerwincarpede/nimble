@@ -272,12 +272,12 @@
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 
-.lc-resizer::after, .lc-split::after, .map-action-split::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 48px; height: 10px; transform: translate(-50%, -50%); border: 1px solid var(--line-2); border-radius: 999px; background: var(--chrome); box-shadow: 0 1px 3px var(--key-shade); transition: width var(--d1) var(--ease), height var(--d1) var(--ease), border-color var(--d1) var(--ease); }
+.lc-resizer::after, .lc-split::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 48px; height: 10px; transform: translate(-50%, -50%); border: 1px solid var(--line-2); border-radius: 999px; background: var(--chrome); box-shadow: 0 1px 3px var(--key-shade); transition: width var(--d1) var(--ease), height var(--d1) var(--ease), border-color var(--d1) var(--ease); }
 .lc-resizer::after { width: 10px; height: 48px; }
 .lc-resizer:is(:hover, :active, :focus-visible)::after { height: 60px; border-color: var(--accent); }
-:is(.lc-split, .map-action-split):is(:hover, :active, :focus-visible)::after { width: 60px; border-color: var(--accent); }
+.lc-split:is(:hover, :active, :focus-visible)::after { width: 60px; border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
-  .lc-resizer::after, .lc-split::after, .map-action-split::after { transition: none; }
+  .lc-resizer::after, .lc-split::after { transition: none; }
 }
 html, body, #root { height: 100%; margin: 0; }
 #root { overflow: clip; }

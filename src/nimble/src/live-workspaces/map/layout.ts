@@ -26,7 +26,7 @@ export interface PlacedDisplay {
 const BASE = 0.3;
 export const LABEL_ROOM = 110;
 export const LABEL_WIDTH = 140;
-export const DRAWN_HEIGHT = 560;
+export const DRAWN_HEIGHT = 900;
 const TOUCHING = 2;
 export const TOUCH_GAP = 10;
 
@@ -45,7 +45,7 @@ function restsOn(upper: Rect, lower: Rect): boolean {
   return Math.abs(upper.y + upper.height - lower.y) <= TOUCHING && upper.x < lower.x + lower.width && lower.x < upper.x + upper.width;
 }
 
-export function placeDisplays(displays: Displays, room: number, gap = TOUCH_GAP) {
+export function placeDisplays(displays: Displays, room: number, roomHeight = Infinity, gap = TOUCH_GAP) {
   const frames = displays.map(frameOf).sort((a, b) => a.x - b.x || a.y - b.y);
   if (!frames.length) return { placed: [] as PlacedDisplay[], scale: 1, width: 0, height: 0, scrolls: false };
   const left = Math.min(...frames.map(({ x }) => x));
@@ -58,7 +58,11 @@ export function placeDisplays(displays: Displays, room: number, gap = TOUCH_GAP)
     + (other !== frame && before(other, frame, "y") ? gap + (above[index] ? 0 : LABEL_ROOM) : 0)
     + (above[index] && other.y <= frame.y + TOUCHING ? LABEL_ROOM : 0), 0));
   const narrowest = Math.min(...frames.map(({ width }) => width));
-  const fitHeight = spanY > 0 ? DRAWN_HEIGHT / spanY : BASE;
+  const fitHeight = Math.min(...frames.map((frame, index) => {
+    const fixed = pushDown[index] + (above[index] ? 0 : LABEL_ROOM);
+    const drawn = frame.y - top + frame.height;
+    return drawn > 0 ? Math.max(0, roomHeight - fixed) / drawn : BASE;
+  }), spanY > 0 ? DRAWN_HEIGHT / spanY : BASE);
   const fitting = (inset: number) => {
     const free = Math.max(0, room - gap * Math.max(...columns) - 2 * inset);
     const fitWidth = spanX > 0 ? Math.min(BASE, free / spanX) : BASE;
@@ -86,7 +90,7 @@ export function placeDisplays(displays: Displays, room: number, gap = TOUCH_GAP)
     scale: scale / BASE,
     width: Math.max(...placed.map(({ rect }) => rect.x + rect.width)) + inset,
     height: Math.max(...placed.map(({ rect, labels }) => rect.y + rect.height + (labels === "below" ? LABEL_ROOM : 0))),
-    scrolls: fitWidth < MIN_SCALE * BASE,
+    scrolls: Math.min(fitWidth, fitHeight) < MIN_SCALE * BASE,
   };
 }
 

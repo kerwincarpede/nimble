@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import Menu from "../../app/Menu";
 import { Icon } from "../../app/icons";
 import type { Platform } from "../../runtime/types";
@@ -34,6 +34,9 @@ export interface DesktopMapProps {
   hiddenReadings?: Record<string, BarPart[]>;
 }
 
+const STAGE_PADDING = 48;
+const HINT_HEIGHT = 24;
+
 const READINGS: BarPart[] = ["frontApp", "aiUsage", "cpu", "memory", "battery", "volume", "clock"];
 
 /** What each reading shows on the map: a sample, like the windows. */
@@ -60,19 +63,49 @@ function summary(displays: ManagementStatus["displays"]): string {
 }
 
 export default function DesktopMap({ status, rows, tiling, platform, bar, selection, barOn, paused, onSelect, onAction = onSelect, onMove, away = [], onCreate, hiddenReadings = {} }: DesktopMapProps) {
-  const stage = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const panned = useRef(false);
+  const [panning, setPanning] = useState(false);
   const dragging = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [room, setRoom] = useState(640);
+  const [room, setRoom] = useState({ width: 640, height: Infinity });
+  const hint = !!onMove && status.displays.length > 1 && rows.length > 0;
   useEffect(() => {
-    const element = stage.current;
+    const element = board.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setRoom(Math.max(200, entry.contentRect.width - 32)));
+    const observer = new ResizeObserver(([entry]) => setRoom({
+      width: Math.max(200, entry.contentRect.width - STAGE_PADDING),
+      height: Math.max(120, entry.contentRect.height - STAGE_PADDING - (hint ? HINT_HEIGHT : 0)),
+    }));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hint]);
   const known = allDisplays(status.displays, status.knownDisplays);
-  const { placed, scale, scrolls, width: canvasWidth, height: canvasHeight } = placeDisplays(status.displays, room);
+  const { placed, scale, scrolls, width: canvasWidth, height: canvasHeight } = placeDisplays(status.displays, room.width, room.height);
+  const startPan = (event: PointerEvent<HTMLDivElement>) => {
+    const element = board.current;
+    if (event.button !== 0 || !element || !scrolls) return;
+    if ((event.target as Element).closest("button, a, input, [draggable='true'], [role='separator']")) return;
+    pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop, moved: false };
+    element.setPointerCapture?.(event.pointerId);
+    setPanning(true);
+  };
+  const movePan = (event: PointerEvent<HTMLDivElement>) => {
+    const current = pan.current;
+    const element = board.current;
+    if (!current || !element || current.pointer !== event.pointerId) return;
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    if (Math.hypot(dx, dy) > 3) current.moved = true;
+    element.scrollLeft = current.left - dx;
+    element.scrollTop = current.top - dy;
+  };
+  const endPan = () => {
+    panned.current = !!pan.current?.moved;
+    pan.current = null;
+    setPanning(false);
+  };
   const now = new Date();
   const macos = platform === "macos";
   const showsBar = bar ?? macos;
@@ -99,9 +132,14 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           </div>}
         </div>
       </header>
-      <div className="map-board" onClick={() => onSelect({ kind: "desktop" })}>
+      <div ref={board} className={`map-board${scrolls ? " pannable" : ""}${panning ? " panning" : ""}`}
+        onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}
+        onClick={() => {
+          if (panned.current) panned.current = false;
+          else onSelect({ kind: "desktop" });
+        }}>
       {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
-      <div ref={stage} className={`map-stage${scrolls ? " scrolls" : ""}`} data-scale={Math.round(scale * 100)}>
+      <div className="map-stage" data-scale={Math.round(scale * 100)}>
         <div className="map-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
           {placed.map(({ display, rect, portrait, bar, labels, stand }) => {
             const shelf = owners.filter(({ id }) => id.display?.id === display.id);
@@ -206,7 +244,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           })}
         </div>
       </div>
-      {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace to another display’s Workspaces to move it there.</p>}
+      {hint && <p className="map-hint">Drag a Workspace to another display’s Workspaces to move it there.</p>}
       </div>
       <MapActions selection={selection} display={"display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined}
         macos={showsBar} barOn={barOn} onSelect={onAction} onCreate={onCreate} />

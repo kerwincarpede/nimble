@@ -34,6 +34,19 @@ describe("placeDisplays", () => {
     expect(height).toBeGreaterThanOrEqual(rect("main").y + rect("main").height + LABEL_ROOM);
   });
 
+  it("shrinks to the height it has, with room for names, and pans below 20%", () => {
+    const stacked = [
+      { id: "main", name: "Wide", primary: true, workArea: { x: 0, y: 0, width: 5120, height: 1440 } },
+      { id: "above", name: "TV", primary: false, workArea: { x: 1296, y: -1800, width: 3200, height: 1800 } },
+    ];
+    const roomy = placeDisplays(stacked, 2000);
+    const fitted = placeDisplays(stacked, 2000, 500);
+    expect(fitted.height).toBeLessThanOrEqual(500.01);
+    expect(fitted.scale).toBeLessThan(roomy.scale);
+    expect(fitted.scrolls).toBe(false);
+    expect(placeDisplays(stacked, 2000, 260).scrolls).toBe(true);
+  });
+
   it("fits four displays in a row, scales down to 20% and then scrolls", () => {
     const four = placeDisplays([screen("A", 0, 1080, 1920), screen("B", 1080, 2560, 1440), screen("C", 3640, 1512, 982), screen("D", 5152, 2560, 1440)], 640);
     expect(four.scrolls).toBe(false);

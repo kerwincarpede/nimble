@@ -1,13 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Icon, type IconName } from "../../app/icons";
 import { forget, remember, remembered } from "../../leader/storage";
 import type { Selection } from "../selection";
 
-const HEIGHT_KEY = "nimble.workspaces.actionsHeight";
-const DEFAULT = 29;
-const MIN = 15;
-const MAX = 55;
-const clamp = (value: number) => Math.max(MIN, Math.min(MAX, Math.round(value)));
+const COLLAPSED_KEY = "nimble.workspaces.actionsCollapsed";
 
 interface Card {
   icon: IconName;
@@ -28,16 +24,13 @@ interface Props {
 
 export default function MapActions({ selection, display, macos, barOn, onSelect, onCreate }: Props) {
   const id = useId();
-  const drag = useRef<{ y: number; start: number; height: number; pointer: number } | null>(null);
-  const [height, setHeight] = useState(() => {
-    const stored = Number(remembered(HEIGHT_KEY) ?? DEFAULT);
-    return Number.isFinite(stored) ? clamp(stored) : DEFAULT;
-  });
-  const resize = (value: number) => {
-    setHeight(clamp(value));
-    remember(HEIGHT_KEY, String(clamp(value)));
+  const [collapsed, setCollapsed] = useState(() => remembered(COLLAPSED_KEY) === "true");
+  const toggle = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (next) remember(COLLAPSED_KEY, "true");
+    else forget(COLLAPSED_KEY);
   };
-  const reset = () => { setHeight(DEFAULT); forget(HEIGHT_KEY); };
   const scope = display?.id ?? null;
   const setup = (page: "layout" | "keys" | "rules" | "events") => () => onSelect({ kind: "setup", page });
   const cards: Record<string, Card> = {
@@ -64,38 +57,19 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
   }[selection.kind === "display" && !display ? "disconnected" : selection.kind].filter((key) => (key !== "create" || onCreate) && (key !== "bar" && key !== "numbers" || macos)
     && !(selection.kind === "setup" && selection.page === key));
   return <>
-    <div className="map-action-split" role="separator" tabIndex={0} aria-label="Resize action panel" aria-controls={id}
-      aria-orientation="horizontal" aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={height} aria-valuetext={`${height}% of the map`}
-      title="Drag to resize · double-click to reset" onDoubleClick={reset}
-      onPointerDown={(event) => {
-        const room = event.currentTarget.parentElement?.clientHeight;
-        if (event.button !== 0 || !room) return;
-        event.preventDefault();
-        event.currentTarget.focus();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { y: event.clientY, start: height, height: room, pointer: event.pointerId };
-      }} onPointerMove={(event) => {
-        const d = drag.current;
-        if (d && d.pointer === event.pointerId) resize(d.start + 100 * (d.y - event.clientY) / d.height);
-      }} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={(event) => {
-        const step = event.shiftKey ? 10 : 2;
-        switch (event.key) {
-          case "ArrowUp": resize(height + step); break;
-          case "ArrowDown": resize(height - step); break;
-          case "Home": resize(MIN); break;
-          case "End": resize(MAX); break;
-          default: return;
-        }
-        event.preventDefault();
-      }} />
-    <nav className="map-actions" id={id} aria-label="Next actions" style={{ flexBasis: `${height}%` }}>
-      <h3>Next actions{selection.kind === "workspace" ? <small>{selection.workspace}</small> : display && <small>{display.name}</small>}</h3>
-      <div className="map-action-cards">{choices.map((key) => {
+    <nav className="map-actions" aria-label="Next actions">
+      <h3>
+        <button type="button" className="map-actions-toggle" aria-expanded={!collapsed} aria-controls={id} onClick={toggle}>
+          <Icon name="chev" />Next actions
+        </button>
+        {selection.kind === "workspace" ? <small>{selection.workspace}</small> : display && <small>{display.name}</small>}
+      </h3>
+      {!collapsed && <div className="map-action-cards" id={id}>{choices.map((key) => {
         const { icon, title, hint, run } = cards[key];
         return <button key={key} type="button" aria-label={title} aria-describedby={`${id}-${key}`} onClick={run}>
           <Icon name={icon} /><strong>{title}</strong><small id={`${id}-${key}`}>{hint}</small>
         </button>;
-      })}</div>
+      })}</div>}
     </nav>
   </>;
 }
