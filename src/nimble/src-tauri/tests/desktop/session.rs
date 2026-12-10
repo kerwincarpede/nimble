@@ -702,6 +702,15 @@ impl Nimble {
         Self::start_home(home)
     }
 
+    /// The settings file this Nimble reads.
+    #[cfg(target_os = "windows")]
+    pub fn settings_path(&self) -> PathBuf {
+        self.home
+            .join(".config")
+            .join("nimble")
+            .join("settings.toml")
+    }
+
     /// Kills this Nimble without letting it clean up, as a crash would.
     #[cfg(target_os = "windows")]
     pub fn kill(self) {

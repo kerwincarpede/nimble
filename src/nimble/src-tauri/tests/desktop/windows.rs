@@ -146,6 +146,59 @@ impl System {
         self.focus(title)
     }
 
+    /// Switches apps between light and dark, returning whether they were
+    /// dark before, and tells running apps the colours changed.
+    pub fn set_dark(&self, dark: bool) -> Result<bool, String> {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::System::Registry::{
+            HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+        };
+        let key = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        let name = HSTRING::from("AppsUseLightTheme");
+        let mut light: u32 = 1;
+        let mut size = size_of::<u32>() as u32;
+        let _ = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut light).cast()),
+                Some(&raw mut size),
+            )
+        };
+        let next: u32 = u32::from(!dark);
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                REG_DWORD.0,
+                Some((&raw const next).cast()),
+                size_of::<u32>() as u32,
+            )
+        }
+        .ok()
+        .map_err(text)?;
+        let area = HSTRING::from("ImmersiveColorSet");
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(area.as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                2000,
+                None,
+            );
+        }
+        Ok(light == 0)
+    }
+
     /// Makes the window fill its monitor's work area, below any bar.
     pub fn fill_work_area(&self, title: &str) -> Result<(), String> {
         use windows::Win32::Graphics::Gdi::{

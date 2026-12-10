@@ -111,6 +111,10 @@ pub const CASES: &[(&str, Case)] = &[
     #[cfg(target_os = "windows")]
     ("a killed Nimble gets every window back", workspace_recovery),
     #[cfg(target_os = "windows")]
+    ("Workspace bar gallery in light", bar_gallery_light),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar gallery in dark", bar_gallery_dark),
+    #[cfg(target_os = "windows")]
     (
         "Workspace bar shows the Overview and keeps tiles still for fullscreen",
         bar_with_managed_workspaces,
@@ -389,6 +393,121 @@ fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn bar_gallery_light() -> Result<(), String> {
+    bar_gallery(false)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_gallery_dark() -> Result<(), String> {
+    bar_gallery(true)
+}
+
+/// Saves `bar-<appearance>-<layout>.png` for each bar layout and
+/// `panel-<appearance>-clock.png` into the report folder.
+#[cfg(target_os = "windows")]
+fn bar_gallery(dark: bool) -> Result<(), String> {
+    let system = System::open()?;
+    let was_dark = system.set_dark(dark)?;
+    let result = capture_gallery(&system, dark);
+    let restored = system.set_dark(was_dark).map(|_| ());
+    result.and(restored)
+}
+
+#[cfg(target_os = "windows")]
+fn capture_gallery(system: &System, dark: bool) -> Result<(), String> {
+    let appearance = if dark { "dark" } else { "light" };
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .ok_or("No repository root.")?
+        .join(".playwright-mcp")
+        .join("desktop-tests");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let save = |name: String| -> Result<(), String> {
+        let image = system.capture()?;
+        let output = std::fs::File::create(folder.join(format!("{name}.png")))
+            .map_err(|error| error.to_string())?;
+        let mut encoder = png::Encoder::new(output, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&image.rgb))
+            .map_err(|error| error.to_string())
+    };
+    let mut nimble = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut nimble)?;
+    let display = state["panels"]
+        .as_array()
+        .and_then(|panels| {
+            panels
+                .iter()
+                .find(|panel| panel["primary"] == true)
+                .or_else(|| panels.first())
+        })
+        .and_then(|panel| panel["displayId"].as_str())
+        .ok_or_else(|| format!("No bar to photograph: {state}"))?
+        .to_owned();
+    let settings = nimble.settings_path();
+    for layout in ["capsules", "centre-wing", "full", "rail-left", "rail-right"] {
+        let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        let next = nimble_lib::test_build::bar_layout_settings(&current, &display, layout)?;
+        std::fs::write(&settings, next).map_err(|error| error.to_string())?;
+        let mut last = Value::Null;
+        wait_until(&format!("the bar shows the {layout} layout"), || {
+            last = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(last["panels"].as_array().is_some_and(|panels| {
+                panels.iter().any(|panel| {
+                    panel["displayId"] == display.as_str()
+                        && panel["layout"] == layout
+                        && panel["shown"] == true
+                })
+            }))
+        })
+        .map_err(|error| format!("{error} Last bar state: {last}"))?;
+        // Let the page paint the new layout before the capture.
+        std::thread::sleep(Duration::from_millis(800));
+        save(format!("bar-{appearance}-{layout}"))?;
+        if layout == "capsules" {
+            nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+            std::thread::sleep(Duration::from_millis(800));
+            save(format!("panel-{appearance}-clock"))?;
+            nimble.request(&json!({ "probe": "barClosePanel" }))?;
+        }
+    }
+    Ok(())
+}
+
+/// Both windows' tiles once they have stayed side by side and unchanged for
+/// a second, in the order Test window 1, Test window 2.
+#[cfg(target_os = "windows")]
+fn settled_tiles(system: &System) -> Result<[Frame; 2], String> {
+    let mut last: Option<([Frame; 2], std::time::Instant)> = None;
+    let mut settled = None;
+    wait_until("the tiles hold still", || {
+        let Some(now) = side_by_side(system)? else {
+            last = None;
+            return Ok(false);
+        };
+        match last {
+            Some((before, since))
+                if before
+                    .iter()
+                    .zip(&now)
+                    .all(|(before, now)| before.near(*now, 0)) =>
+            {
+                if since.elapsed() >= Duration::from_secs(1) {
+                    settled = Some(now);
+                    return Ok(true);
+                }
+            }
+            _ => last = Some((now, std::time::Instant::now())),
+        }
+        Ok(false)
+    })?;
+    settled.ok_or_else(|| "The tiles did not settle.".into())
+}
+
+#[cfg(target_os = "windows")]
 fn bar_with_managed_workspaces() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_managed_with_bar()?;
@@ -410,8 +529,10 @@ fn bar_with_managed_workspaces() -> Result<(), String> {
     .map_err(|error| format!("{error} Last bar state: {state}"))?;
     nimble.request(&json!({ "probe": "barClosePanel" }))?;
     // Tiles settle with the bar's strip reserved; a fullscreen app must not
-    // hand that strip back and move them.
-    let tiled = require(&system, 2)?;
+    // hand that strip back and move them. A new window can line up beside
+    // the other before the manager has tiled it, so wait until the tiles
+    // hold still for a second before taking the frame to compare.
+    let tiled = settled_tiles(&system)?[1];
     system.cover_monitor(&title(1))?;
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(2) {
