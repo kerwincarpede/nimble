@@ -221,11 +221,11 @@ fn capture_bar_gallery(
         let shade = if dark { "dark" } else { "light" };
         for layout in BAR_LAYOUTS {
             show_bar_layout(nimble, home, &display, layout)?;
-            wait_for_painted_bar(system)?;
+            wait_for_settled_bar(system)?;
             system.capture_to(&dest.join(format!("bar-{shade}-{layout}.png")))?;
         }
         show_bar_layout(nimble, home, &display, "full")?;
-        wait_for_painted_bar(system)?;
+        wait_for_settled_bar(system)?;
         for panel in BAR_PANELS {
             let shot = dest.join(format!("panel-{shade}-{panel}.png"));
             let opened = nimble
@@ -248,6 +248,36 @@ fn capture_bar_gallery(
     if !missing.is_empty() {
         return Err(format!("Some panels did not open: {}", missing.join("; ")));
     }
+    Ok(())
+}
+
+/// Waits until the bar's window holds still on screen with the menu bar
+/// hidden. Unlike `wait_for_painted_bar`, it checks nothing about the test
+/// windows, which the zone drag has already moved by the time the gallery
+/// runs, or about how a layout shows Workspaces.
+fn wait_for_settled_bar(system: &System) -> Result<(), String> {
+    system.pointer_away_from_bar()?;
+    let mut last = None;
+    wait_stable_within(
+        Duration::from_secs(30),
+        "the Workspace bar holds still on screen",
+        || {
+            if system.menu_bar_visible() {
+                last = None;
+                return Ok(false);
+            }
+            let now = system.visible_frame("Workspace bar", 1, 1);
+            let settled = now.is_some() && now == last;
+            last = now;
+            Ok(settled)
+        },
+    )
+    .inspect_err(|_| {
+        let _ = system.capture_to(&report_folder().join("bar-missing.png"));
+    })
+    .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    // Let the page paint the layout the window has just taken.
+    std::thread::sleep(Duration::from_millis(500));
     Ok(())
 }
 
