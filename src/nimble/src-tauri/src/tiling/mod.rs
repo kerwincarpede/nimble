@@ -213,6 +213,7 @@ pub struct Engine {
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
     button: bool,
+    born_held: BTreeSet<WindowId>,
     gliding: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
@@ -649,6 +650,10 @@ impl Engine {
         });
         dirty.extend(self.relayout(screens, config));
 
+        if !self.born_held.is_empty() {
+            self.born_held
+                .retain(|id| observed.iter().any(|window| window.id == *id));
+        }
         let mut ordered: Vec<&Observed> = observed
             .iter()
             .filter(|w| !excluded.contains(&w.id))
@@ -705,7 +710,13 @@ impl Engine {
         for window in ordered {
             let id = window.id;
             let here = screen_for(screens, window.frame).id.as_str();
-            let destination = opening_display.filter(|_| self.is_new(window, config));
+            if self.button && self.is_new(window, config) {
+                self.born_held.insert(id);
+                continue;
+            }
+            let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
+            let destination =
+                opening_display.filter(|_| !dropped_here && self.is_new(window, config));
             let landing = destination.map_or(here, |screen| screen.id.as_str());
             self.remember(window);
             let overlay = self.is_overlay(window, config);
@@ -2174,6 +2185,17 @@ impl Tiler {
             (None, None) => OverlayOrder::Front,
         };
         Some((hit.rect, hit.zone, order))
+    }
+
+    pub(crate) fn held_newcomers(&self) -> BTreeSet<WindowId> {
+        if !self.active || !self.desktop.button_down() {
+            return BTreeSet::new();
+        }
+        self.observed
+            .iter()
+            .map(|window| window.id)
+            .filter(|id| !self.engine.seen.contains(id))
+            .collect()
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -4860,6 +4882,41 @@ mod tests {
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.reassigned.get(&4).map(String::as_str), Some("2"));
         assert_eq!(engine.tiled(), 3);
+    }
+
+    #[test]
+    fn a_window_torn_off_while_the_button_is_held_waits_and_tiles_where_it_is_dropped() {
+        let screens = [
+            screen("A", "Left", rect(0, 0, 1000, 500), true),
+            screen("B", "Right", rect(1000, 0, 1000, 500), false),
+        ];
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Browser", rect(10, 10, 400, 400))];
+        engine.focus = Some(1);
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+
+        engine.button = true;
+        engine.focus = Some(2);
+        windows.push(window(2, "Browser", rect(300, 100, 600, 300)));
+        let held = engine.step(&screens, &windows, &config);
+        assert!(held.iter().all(|m| m.id != 2), "{held:?}");
+        windows[1].frame = rect(1300, 100, 600, 300);
+        let still_held = engine.step(&screens, &windows, &config);
+        assert!(still_held.iter().all(|m| m.id != 2), "{still_held:?}");
+
+        engine.button = false;
+        let dropped = engine.step(&screens, &windows, &config);
+        assert!(
+            dropped.contains(&Move {
+                id: 2,
+                frame: rect(1000, 0, 1000, 500)
+            }),
+            "{dropped:?}"
+        );
+        assert!(dropped.iter().all(|m| m.id != 1), "{dropped:?}");
     }
 
     #[test]

@@ -210,7 +210,7 @@ impl Desks {
 
     #[cfg(test)]
     pub fn observe(&mut self, windows: &[Observed], focused: Option<WindowId>, screens: &[Screen]) {
-        self.observe_with_mode(windows, focused, screens, false);
+        self.observe_with_mode(windows, focused, screens, false, &BTreeSet::new());
     }
 
     pub fn observe_with_mode(
@@ -219,6 +219,7 @@ impl Desks {
         focused: Option<WindowId>,
         screens: &[Screen],
         isolated: bool,
+        held: &BTreeSet<WindowId>,
     ) {
         if screens.is_empty() {
             return;
@@ -238,7 +239,7 @@ impl Desks {
                 continue;
             }
             let excluded = self.is_excluded(w.id);
-            if !self.members.contains_key(&w.id) {
+            if !self.members.contains_key(&w.id) && !held.contains(&w.id) {
                 let screen = screen_for(screens, w.frame);
                 if let Some(desk) = self
                     .active_on(&screen.id, screens)
@@ -938,6 +939,38 @@ mod tests {
     }
 
     #[test]
+    fn a_window_still_being_dragged_joins_the_workspace_where_it_is_dropped() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks
+            .switch("desk-switch", Some("7"), false, &[], None, &screens)
+            .unwrap();
+        desks
+            .switch("desk-switch", Some("1"), false, &[], None, &screens)
+            .unwrap();
+        let held = BTreeSet::from([9]);
+        desks.observe_with_mode(
+            &[window(9, "Browser", 100)],
+            Some(9),
+            &screens,
+            false,
+            &held,
+        );
+        assert!(!desks.view(&screens).members.contains_key(&9));
+        desks.observe_with_mode(
+            &[window(9, "Browser", 1100)],
+            Some(9),
+            &screens,
+            false,
+            &BTreeSet::new(),
+        );
+        assert_eq!(desks.view(&screens).members[&9], "7");
+    }
+
+    #[test]
     fn a_new_excluded_window_joins_its_display_and_takes_focus() {
         let screens = screens();
         let mut desks = Desks {
@@ -957,7 +990,7 @@ mod tests {
         })))
         .unwrap();
         desks.update_exclusions(&windows, &config);
-        desks.observe_with_mode(&windows, Some(9), &screens, true);
+        desks.observe_with_mode(&windows, Some(9), &screens, true, &BTreeSet::new());
         assert_eq!(desks.view(&screens).members[&9], "7");
         assert_eq!(desks.focus(), ("7", Some(9)));
         assert_eq!(desks.snapshot(&screens)[6]["lastFocusedWindow"], 9);
