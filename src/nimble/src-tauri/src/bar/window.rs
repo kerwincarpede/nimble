@@ -16,6 +16,10 @@ pub(crate) struct Support {
     /// The system itself keeps the bar's space clear of other windows, so
     /// tiling must not take that space a second time.
     pub reserves_space: bool,
+    /// Bars can sit beside a camera housing at the top of the screen.
+    pub notch: bool,
+    /// The system has a menu bar the bar can sit over while it hides.
+    pub menu_bar: bool,
 }
 
 impl Support {
@@ -23,6 +27,8 @@ impl Support {
     pub(crate) const NONE: Self = Self {
         shows_bar: false,
         reserves_space: false,
+        notch: false,
+        menu_bar: false,
     };
 }
 
@@ -32,6 +38,8 @@ pub(crate) const fn support() -> Support {
     return Support {
         shows_bar: true,
         reserves_space: false,
+        notch: true,
+        menu_bar: true,
     };
     #[cfg(not(target_os = "macos"))]
     Support::NONE
@@ -262,6 +270,7 @@ mod tests {
         let own = Support {
             shows_bar: true,
             reserves_space: false,
+            ..Support::NONE
         };
         let area = area_for_windows(SCREEN, Some(&top(63)), own);
         assert_eq!(area.y, 63);
@@ -274,6 +283,7 @@ mod tests {
         let system = Support {
             shows_bar: true,
             reserves_space: true,
+            ..Support::NONE
         };
         assert_eq!(area_for_windows(SCREEN, Some(&top(63)), system), SCREEN);
     }
@@ -372,11 +382,17 @@ mod tests {
         let json = serde_json::to_value(Support {
             shows_bar: true,
             reserves_space: false,
+            ..Support::NONE
         })
         .unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "showsBar": true, "reservesSpace": false })
+            serde_json::json!({
+                "showsBar": true,
+                "reservesSpace": false,
+                "notch": false,
+                "menuBar": false
+            })
         );
     }
 }

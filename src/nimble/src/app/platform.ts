@@ -8,6 +8,12 @@ export interface Host {
   bar?: BarSupport;
 }
 
+/** Whether the bar can sit over a system menu bar that hides itself. Until
+ * the backend answers, only macOS has one. */
+export function hasMenuBar(host: Host): boolean {
+  return host.bar?.menuBar ?? host.platform === "macos";
+}
+
 /** Whether this system shows the Workspace bar. Until the backend answers,
  * only macOS does. */
 export function showsBar(host: Host): boolean {

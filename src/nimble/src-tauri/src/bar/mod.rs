@@ -173,9 +173,12 @@ pub(crate) struct Snapshot {
 
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
-    announce_layout, has_visible_panels, open_sessions, publish, publish_bench, publish_overview,
+    announce_layout, open_sessions, publish, publish_bench, publish_overview,
     showing_bench_progress,
 };
+
+#[cfg(target_os = "macos")]
+pub(crate) use registry::has_visible_panels;
 
 #[cfg(target_os = "macos")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
@@ -201,9 +204,7 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
         macos::on_close(window.app_handle(), window.label());
     }
     #[cfg(not(target_os = "macos"))]
-    if matches!(event, WindowEvent::Destroyed) {
-        device::bar_closed(window.app_handle(), window.label());
-    }
+    let _ = (window, event);
 }
 
 pub(crate) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {

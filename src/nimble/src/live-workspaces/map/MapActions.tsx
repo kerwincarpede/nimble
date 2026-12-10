@@ -19,6 +19,7 @@ interface Card {
 interface Props {
   selection: Selection;
   display?: { name: string; id: string };
+  /** This system shows the Workspace bar, so bar and number actions apply. */
   macos: boolean;
   barOn: boolean;
   onSelect: (value: Selection) => void;

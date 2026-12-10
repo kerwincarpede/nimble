@@ -61,20 +61,16 @@ pub(in crate::bar) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     app.manage(State::default());
 }
 
-pub(in crate::bar) fn bar_closed(app: &AppHandle, closed: &str) {
-    if !closed.starts_with(BAR_LABEL) || bar_labels(app).any(|label| label != closed) {
+/// Stops watching the device once no bar shows. Readings start again on
+/// demand when a bar asks for one.
+pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
+    if visible {
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if bar_labels(&app).next().is_some() {
-            return;
-        }
-        let watcher = app.state::<State>().0.lock().unwrap().watcher.take();
-        if let Some(watcher) = watcher {
-            let _ = watcher.send(Event::Stop);
-        }
-    });
+    let watcher = app.state::<State>().0.lock().unwrap().watcher.take();
+    if let Some(watcher) = watcher {
+        let _ = watcher.send(Event::Stop);
+    }
 }
 
 fn bar_labels(app: &AppHandle) -> impl Iterator<Item = String> {

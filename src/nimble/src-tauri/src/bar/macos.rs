@@ -53,7 +53,6 @@ const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
 static WING_PRESENTATION: AtomicU64 = AtomicU64::new(0);
-static VISIBLE: AtomicBool = AtomicBool::new(false);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
@@ -1807,7 +1806,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         })
         .collect();
     serde_json::json!({
-        "visible": VISIBLE.load(Ordering::Relaxed),
+        "visible": super::registry::has_visible_panels(),
         "panels": panels,
     })
 }
@@ -1882,7 +1881,6 @@ fn update_reservations(app: &AppHandle) {
             registry.has_visible_ai_widget(),
         )
     };
-    ai_usage::set_visible(app, ai_widget_visible);
     {
         let mut current = RESERVATIONS.write().unwrap();
         if *current != reservations {
@@ -1890,19 +1888,13 @@ fn update_reservations(app: &AppHandle) {
             crate::manager::window_settled();
         }
     }
-    if VISIBLE.swap(visible, Ordering::Relaxed) != visible {
-        system::set_visible(app, visible);
-        device::set_visible(app, visible);
+    if super::registry::follow_visibility(app, visible, ai_widget_visible) {
         crate::manager::bar_changed();
     }
 }
 
 pub(super) fn reservation(id: &str) -> Option<Reservation> {
     RESERVATIONS.read().unwrap().get(id).copied()
-}
-
-pub(crate) fn has_visible_panels() -> bool {
-    VISIBLE.load(Ordering::Relaxed)
 }
 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {

@@ -6,6 +6,10 @@ export interface BarSupport {
   showsBar: boolean;
   /** The system keeps the bar's space clear itself. */
   reservesSpace: boolean;
+  /** Bars can sit beside a camera housing. */
+  notch?: boolean;
+  /** The bar can sit over a menu bar that hides itself. */
+  menuBar?: boolean;
 }
 
 export const PLATFORMS: Platform[] = ["macos", "windows", "linux"];

@@ -294,10 +294,12 @@ mod tests {
         let own = Support {
             shows_bar: true,
             reserves_space: false,
+            ..Support::NONE
         };
         let system = Support {
             shows_bar: true,
             reserves_space: true,
+            ..Support::NONE
         };
         let taken = area_for_windows(screen, Some(reservation), own);
         assert!(taken.height < screen.height || taken.width < screen.width);

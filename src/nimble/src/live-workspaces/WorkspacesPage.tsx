@@ -353,7 +353,7 @@ export default function WorkspacesPage({ start = null }: {
   </section>;
 
   const tiling = snapshot.tiling;
-  const steps = guideSteps(rows, tiling, platform === "macos", barOn);
+  const steps = guideSteps(rows, tiling, platform === "macos", barOn, barShown);
   const guiding = !hideGuide && steps.some((step) => !step.done);
   const known = noteDisplays(snapshot.status);
   const away = notConnected(known, snapshot.status, tiling, rows, barKept);
@@ -513,7 +513,7 @@ export default function WorkspacesPage({ start = null }: {
         </div>
       </div>}
       <PanelRow panel="workspaces" first={compact ? rail(true) : drawList} folded={rail(false)} compact={compact} second={<div className={`ws-centre${compact && detail ? " sheet" : ""}`}><PanelRow panel="pane" compact={compact} first={
-        <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} selection={asMapSelection(selection)}
+        <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} bar={barShown} selection={asMapSelection(selection)}
           barOn={barOn} paused={!!snapshot.status.paused} onSelect={select} away={away} hiddenReadings={hidden}
           onAction={selectInInspector}
           onCreate={saving || snapshot.problem ? undefined : (prefill) => openDialog({ kind: "create", ...prefill })}
@@ -534,7 +534,7 @@ export default function WorkspacesPage({ start = null }: {
               footer={<div className="ws-card"><p>Changes save to your configuration.</p>{codeButton}</div>}
               onHide={() => { setGuideHidden(true); setHideGuide(true); setSelection(null); }} />
               : paneMap ? <MapPane selection={paneMap} status={snapshot.status} rows={rows} tiling={tiling}
-              macos={platform === "macos"} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
+              macos={barShown} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
               barOn={barOn} onBarChanged={() => setBarRevision((n) => n + 1)}
               saveTiling={snapshot.problem ? undefined : (update) => void saveSettings(update)}
               openZones={(display, startOnDisplay) => setZoneEditor({ level: { workspace: null, display }, startOnDisplay })} wayland={wayland}

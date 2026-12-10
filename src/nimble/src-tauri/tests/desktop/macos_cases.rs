@@ -124,7 +124,7 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     menu.wait_hidden(&system)?;
     let home = allocate_home()?;
     write_base_config(&home, true, "")?;
-    let nimble = Nimble::start_binary(home, binary)?;
+    let mut nimble = Nimble::start_binary(home.clone(), binary)?;
     wait_until("the comparison build is answering CLI requests", || {
         nimble
             .cli(&["status"])
@@ -189,7 +189,142 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
             system.capture_to(&dest.join("zone-preview.png"))?;
             shown
         },
+    )?;
+    capture_bar_gallery(&mut nimble, &system, &home, dest)
+}
+
+const BAR_LAYOUTS: [&str; 5] = ["capsules", "full", "centre-wing", "rail-left", "rail-right"];
+const BAR_PANELS: [&str; 7] = [
+    "overview", "cpu", "memory", "aiUsage", "battery", "volume", "clock",
+];
+
+/// Captures every bar layout, and every panel from the full bar, in light
+/// and dark, as `bar-<appearance>-<layout>.png` and
+/// `panel-<appearance>-<panel>.png`. Rails also show their notch tab.
+fn capture_bar_gallery(
+    nimble: &mut Nimble,
+    system: &System,
+    home: &Path,
+    dest: &Path,
+) -> Result<(), String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let display = state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
+        .and_then(|panel| panel["displayId"].as_str())
+        .ok_or("No primary Workspace bar to capture.")?
+        .to_owned();
+    let appearance = Appearance::remember()?;
+    let mut missing = Vec::new();
+    for dark in [false, true] {
+        appearance.set(dark)?;
+        let shade = if dark { "dark" } else { "light" };
+        for layout in BAR_LAYOUTS {
+            show_bar_layout(nimble, home, &display, layout)?;
+            wait_for_painted_bar(system)?;
+            system.capture_to(&dest.join(format!("bar-{shade}-{layout}.png")))?;
+        }
+        show_bar_layout(nimble, home, &display, "full")?;
+        wait_for_painted_bar(system)?;
+        for panel in BAR_PANELS {
+            let shot = dest.join(format!("panel-{shade}-{panel}.png"));
+            let opened = nimble
+                .request(&json!({ "probe": "barOpenPanel", "panel": panel }))
+                .and_then(|_| {
+                    wait_stable(&format!("the {panel} panel opens"), || {
+                        let state = nimble.request(&json!({ "probe": "barState" }))?;
+                        Ok(state["panels"]
+                            .as_array()
+                            .is_some_and(|panels| panels.iter().any(|open| open["panel"] == panel)))
+                    })
+                });
+            system.capture_to(&shot)?;
+            if let Err(error) = opened {
+                missing.push(format!("{shade} {panel}: {error}"));
+            }
+            let _ = nimble.request(&json!({ "probe": "barClosePanel" }));
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!("Some panels did not open: {}", missing.join("; ")));
+    }
+    Ok(())
+}
+
+/// Saves `layout` for `display` and waits for the bar to take it.
+fn show_bar_layout(
+    nimble: &mut Nimble,
+    home: &Path,
+    display: &str,
+    layout: &str,
+) -> Result<(), String> {
+    let settings = home.join(".config").join("nimble").join("settings.toml");
+    let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let kept = current
+        .split("\n[bar.displays.")
+        .next()
+        .unwrap_or(&current)
+        .trim_end()
+        .to_owned();
+    fs::write(
+        &settings,
+        format!("{kept}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\n"),
     )
+    .map_err(|error| error.to_string())?;
+    wait_stable(&format!("the bar switches to the {layout} layout"), || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"].as_array().is_some_and(|panels| {
+            panels
+                .iter()
+                .any(|panel| panel["displayId"] == display && panel["layout"] == layout)
+        }))
+    })
+}
+
+/// The system's light or dark appearance, put back when dropped.
+struct Appearance(bool);
+
+impl Appearance {
+    fn remember() -> Result<Self, String> {
+        Ok(Self(Self::dark()?))
+    }
+
+    fn dark() -> Result<bool, String> {
+        let output = Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to tell appearance preferences to get dark mode",
+            ])
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim() == "true")
+    }
+
+    fn set(&self, dark: bool) -> Result<(), String> {
+        let status = Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                &format!(
+                    "tell application \"System Events\" to tell appearance preferences to set dark mode to {dark}"
+                ),
+            ])
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err(format!(
+                "Could not switch to {} mode.",
+                if dark { "dark" } else { "light" }
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        Ok(())
+    }
+}
+
+impl Drop for Appearance {
+    fn drop(&mut self) {
+        let _ = self.set(self.0);
+    }
 }
 
 fn require_frame(system: &System, name: &str) -> Result<Frame, String> {

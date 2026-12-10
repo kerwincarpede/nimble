@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import FileText from "../app/FileText";
+import { hasMenuBar, useHost } from "../app/platform";
 import { Segmented, Switch } from "../app/controls";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { barSettings, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus } from "./api";
@@ -45,6 +46,7 @@ export function DisplayChoices({ display, disabled, onChange }: { display: BarDi
 }
 
 export default function BarSettingsSection() {
+  const menuBar = hasMenuBar(useHost());
   const [status, setStatus] = useState<BarSettingsStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export default function BarSettingsSection() {
           </div>
           <Switch label="Show Workspace bar" checked={status?.enabled ?? false} disabled={!status || saving} onChange={setEnabled} />
         </div>
-        {status && !status.menuBarAutoHide && (
+        {menuBar && status && !status.menuBarAutoHide && (
           <div className="set-row">
             <div>
               <b>Hide the macOS menu bar</b>

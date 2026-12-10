@@ -297,7 +297,9 @@ fn send(app: &AppHandle, label: &str, usage: &Usage) {
 }
 
 pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
-    let shared = shared(app);
+    let Some(shared) = app.try_state::<Arc<Shared>>() else {
+        return;
+    };
     if shared.visible.swap(visible, Ordering::Relaxed) != visible {
         let _ = shared.messages.send(Message::Visible);
     }

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -38,6 +38,44 @@ fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
                 .unwrap_or_else(|poison| poison.into_inner()),
         )
     })
+}
+
+static VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// Whether any bar is showing.
+pub(crate) fn has_visible_panels() -> bool {
+    VISIBLE.load(Ordering::Relaxed)
+}
+
+/// Starts or stops the system, device and AI readings to match the bars
+/// that show, so nothing is sampled or checked while no bar shows them.
+/// Returns whether any bar started or stopped showing.
+pub(super) fn follow_visibility(app: &AppHandle, any_shown: bool, ai_widget_shown: bool) -> bool {
+    follow(
+        &VISIBLE,
+        any_shown,
+        ai_widget_shown,
+        |shown| ai_usage::set_visible(app, shown),
+        |shown| {
+            system::set_visible(app, shown);
+            device::set_visible(app, shown);
+        },
+    )
+}
+
+fn follow(
+    visible: &AtomicBool,
+    any_shown: bool,
+    ai_widget_shown: bool,
+    ai_usage: impl FnOnce(bool),
+    readings: impl FnOnce(bool),
+) -> bool {
+    ai_usage(ai_widget_shown);
+    if visible.swap(any_shown, Ordering::Relaxed) == any_shown {
+        return false;
+    }
+    readings(any_shown);
+    true
 }
 
 pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
@@ -1185,5 +1223,35 @@ mod tests {
             "linux"
         };
         assert_eq!(json["platform"], expected);
+    }
+
+    #[test]
+    fn readings_start_when_a_bar_shows_and_stop_when_the_last_one_hides() {
+        let visible = AtomicBool::new(false);
+        let mut calls = Vec::new();
+        let mut step = |shown: bool, ai: bool| {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let changed = follow(
+                &visible,
+                shown,
+                ai,
+                |ai| seen.borrow_mut().push(format!("ai {ai}")),
+                |on| seen.borrow_mut().push(format!("readings {on}")),
+            );
+            calls.push((changed, seen.into_inner()));
+        };
+        step(false, false);
+        step(true, false);
+        step(true, true);
+        step(false, false);
+        assert_eq!(
+            calls,
+            [
+                (false, vec!["ai false".to_string()]),
+                (true, vec!["ai false".into(), "readings true".into()]),
+                (false, vec!["ai true".into()]),
+                (true, vec!["ai false".into(), "readings false".into()]),
+            ]
+        );
     }
 }

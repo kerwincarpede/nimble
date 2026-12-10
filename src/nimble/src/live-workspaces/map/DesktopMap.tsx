@@ -18,6 +18,8 @@ export interface DesktopMapProps {
   rows: NamedWorkspace[];
   tiling: TilingSettings | null;
   platform: Platform;
+  /** This system shows the Workspace bar. Defaults to macOS only. */
+  bar?: boolean;
   selection: Selection;
   barOn: boolean;
   paused: boolean;
@@ -57,7 +59,7 @@ function summary(displays: ManagementStatus["displays"]): string {
   return `${displays.length} ${displays.length === 1 ? "display" : "displays"} · ${main.name} is main`;
 }
 
-export default function DesktopMap({ status, rows, tiling, platform, selection, barOn, paused, onSelect, onAction = onSelect, onMove, away = [], onCreate, hiddenReadings = {} }: DesktopMapProps) {
+export default function DesktopMap({ status, rows, tiling, platform, bar, selection, barOn, paused, onSelect, onAction = onSelect, onMove, away = [], onCreate, hiddenReadings = {} }: DesktopMapProps) {
   const stage = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -73,6 +75,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
   const { placed, scale, scrolls } = placeDisplays(status.displays, room);
   const now = new Date();
   const macos = platform === "macos";
+  const showsBar = bar ?? macos;
   const owners = rows.map((row, index) => ({ row, index, id: displayState(row, status) }));
   const focusedOn = status.workspaces?.find((workspace) => workspace.focused)?.displayId;
   const focusDisplay = placed.find(({ display }) => display.id === focusedOn) ?? placed.find(({ display }) => display.primary) ?? placed[0];
@@ -109,7 +112,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
             const { gap } = displayLayout(tiling, display, known);
             const { layout: defaultLayout, zones: layoutZones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
             const layout = (live ? showing?.id.state?.activeLayout : undefined) ?? defaultLayout;
-            const barHeight = macos ? Math.max(14, Math.round(rect.height * 0.07)) : 0;
+            const barHeight = showsBar ? Math.max(14, Math.round(rect.height * 0.07)) : 0;
             const area = { x: 0, y: 0, width: rect.width - 8, height: rect.height - 8 - barHeight };
             const zones = layout === "zones" ? mapZones(layoutZones, display, tiling, known, area) : [];
             const count = Math.min(MAX_DRAWN, apps?.length ?? (portrait || display.builtIn ? 2 : 3));
@@ -134,7 +137,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
                 {part(`${display.name}${display.primary ? ", main display" : ""}`, { kind: "display", display: display.id }, "map-bezel",
                   { width: rect.width, height: rect.height })}
                 <div className="map-screen" style={{ width: rect.width - 8, height: rect.height - 8 }}>
-                  {macos && (barOn ? (
+                  {showsBar && (barOn ? (
                     <div className={`map-bar ${bar}`} style={{ height: barHeight }}>
                       {part(`Workspace bar on ${display.name}`, { kind: "bar", display: display.id }, "map-bar-body")}
                       {shelf.length > 0 && part(`Workspace numbers on ${display.name}`, { kind: "barPart", part: "numbers", display: display.id }, "map-numbers", undefined,
@@ -205,7 +208,7 @@ export default function DesktopMap({ status, rows, tiling, platform, selection, 
       {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace under another display to move it there.</p>}
       </div>
       <MapActions selection={selection} display={"display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined}
-        macos={macos} barOn={barOn} onSelect={onAction} onCreate={onCreate} />
+        macos={showsBar} barOn={barOn} onSelect={onAction} onCreate={onCreate} />
     </section>
   );
 }
