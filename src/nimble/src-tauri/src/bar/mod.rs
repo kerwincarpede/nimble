@@ -334,6 +334,11 @@ pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_primary_label(app: &AppHandle) -> Option<String> {
+    windows::primary_label(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
 pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
     let label = windows::primary_label(app).ok_or("No visible Workspace bar is open.")?;
     windows::close_detail_command(app, &label)

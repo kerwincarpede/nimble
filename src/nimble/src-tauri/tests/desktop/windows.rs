@@ -317,6 +317,11 @@ impl System {
         )
     }
 
+    /// Moves the pointer without clicking, as a person resting on a widget.
+    pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        unsafe { SetCursorPos(x, y) }.map_err(text)
+    }
+
     pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }.map_err(text)?;
         for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {

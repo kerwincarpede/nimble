@@ -542,6 +542,7 @@ describe("System panel", () => {
       bar_state: () => state,
       bar_panel_open: async ({ id }: { id: BarPanelId }) => { await push({ ...systemPanel, id }); return null; },
       bar_panel_close: async () => { await push(null); return null; },
+      bar_panel_pin: () => null,
       system_reading: () => systemReading,
       open_activity_monitor: openActivity,
     });
@@ -641,6 +642,8 @@ describe("System panel", () => {
     fireEvent.pointerMove(cpu);
     await screen.findByRole("dialog", { name: "CPU" });
     await user.click(cpu);
+    // Pinning asks for the keyboard, so Windows can close it on Escape or click-away.
+    expect(calls.filter(({ cmd }) => cmd === "bar_panel_pin")).toHaveLength(1);
     fireEvent.pointerMove(screen.getByRole("main"));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(screen.getByRole("dialog", { name: "CPU" })).toBeInTheDocument();

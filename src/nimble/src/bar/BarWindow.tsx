@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSP
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { LayoutNoticeCard } from "./notice/LayoutNoticeCard";
@@ -165,6 +165,7 @@ function Bar() {
     cancelHover();
     if (panel?.id === id && openedByHover.current) {
       openedByHover.current = false;
+      run(barPanelPin());
       return;
     }
     openedByHover.current = false;

@@ -125,6 +125,8 @@ mod probe {
             }
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             "barState" => Ok(crate::bar::probe_state(app)),
+            #[cfg(target_os = "windows")]
+            "barClockPoint" => bar_clock_point(app),
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             "barOpenPanel" => {
                 let panel: crate::bar::panels::PanelId =
@@ -194,6 +196,36 @@ mod probe {
                 },
             )
             .map_err(|error| error.to_string())?;
+        let result = receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&result).map_err(|error| error.to_string())
+    }
+
+    /// Where the primary bar draws its clock, as fractions of the bar
+    /// window, so a case can point at it and click it as a person does.
+    #[cfg(target_os = "windows")]
+    fn bar_clock_point(app: &AppHandle) -> Result<Value, String> {
+        let label = crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;
+        let bar = app
+            .get_webview_window(&label)
+            .ok_or("No Workspace bar window.")?;
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        bar.eval_with_callback(
+            r#"(() => {
+                const clock = document.querySelector(".bar-device-clock");
+                if (!clock) return null;
+                const rect = clock.getBoundingClientRect();
+                return {
+                    x: (rect.left + rect.width / 2) / innerWidth,
+                    y: (rect.top + rect.height / 2) / innerHeight,
+                };
+            })()"#,
+            move |result| {
+                let _ = send.try_send(result);
+            },
+        )
+        .map_err(|error| error.to_string())?;
         let result = receive
             .recv_timeout(std::time::Duration::from_secs(1))
             .map_err(|error| error.to_string())?;

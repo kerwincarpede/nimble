@@ -40,6 +40,7 @@ type Commands = {
   bar_switch_workspace: (args: { workspace: string }) => null;
   bar_panel_fit: (args: { session: number; height: number }) => null;
   bar_panel_place: (args: { session: number; start: number }) => null;
+  bar_panel_pin: () => null;
   bar_release: () => null;
   bar_focus_pass: (args: { forward: boolean }) => boolean;
   system_reading: () => SystemReading;

@@ -43,6 +43,7 @@ use super::registry::{PanelState, State, commit_detail, label_for, reservations}
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level};
+use super::wing::Presentation;
 use super::{Snapshot, Workspaces, front_app, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
@@ -258,13 +259,25 @@ fn reconcile(app: &AppHandle) {
             let previous_state = {
                 let state = app.state::<State>();
                 let mut registry = state.registry.lock().unwrap();
+                // The bar window spans the strip and the page centres the
+                // wing in it, so the wing is ready to draw at once.
+                let wing = (layout == Layout::CentreWing).then(|| {
+                    registry
+                        .panels
+                        .get(&label)
+                        .and_then(|panel| panel.wing)
+                        .unwrap_or(Presentation {
+                            id: 1,
+                            appeared: true,
+                        })
+                });
                 registry.panels.insert(
                     label.clone(),
                     PanelState {
                         display,
                         shown,
                         reservation,
-                        wing: None,
+                        wing,
                     },
                 )
             };
@@ -477,7 +490,12 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         Option<ScreenRect>,
         Vec<ScreenRect>,
     );
-    let strips: Vec<Probed> = desktop()
+    // Lock the desktop before the registry and never the other way round:
+    // reconcile and the click-away watch hold the desktop while they update
+    // the registry, so taking them in the opposite order can deadlock.
+    let desktop = desktop();
+    let enabled = desktop.enabled;
+    let strips: Vec<Probed> = desktop
         .bars
         .iter()
         .map(|(label, bar)| {
@@ -490,6 +508,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
             (label.clone(), bar.strip, window, bar.hits.borrow().clone())
         })
         .collect();
+    drop(desktop);
     let own: Vec<ScreenRect> = strips
         .iter()
         .filter_map(|(_, strip, _, _)| *strip)
@@ -554,10 +573,11 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
             })
         })
         .collect();
+    drop(registry);
     serde_json::json!({
         "visible": super::registry::has_visible_panels(),
         "leftover": leftover,
-        "enabled": desktop().enabled,
+        "enabled": enabled,
         "monitors": measured.len(),
         "error": LAST_ERROR.lock().unwrap_or_else(|poison| poison.into_inner()).clone(),
         "panels": panels,
@@ -1056,6 +1076,48 @@ pub(super) fn open_detail(
     Ok(())
 }
 
+/// Takes the keyboard for the panel the pointer opened in `label` once a
+/// click pins it, so it closes on Escape or click-away and hands the
+/// keyboard back, as a panel opened by a click does.
+pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
+    let open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .is_some();
+    if !open {
+        return Ok(());
+    }
+    let mut desktop = desktop();
+    let measured = desktop.measured.clone();
+    let bar = desktop
+        .bars
+        .get_mut(label)
+        .ok_or("This window has no Workspace bar.")?;
+    if bar.return_to.is_some() {
+        return Ok(());
+    }
+    let front = unsafe { GetForegroundWindow() };
+    let own = bar.window.hwnd().map(|own| own.0 as isize).unwrap_or(0);
+    if !front.is_invalid() && front.0 as isize != own {
+        bar.return_to = Some(front.0 as isize);
+    }
+    let measured: &[Monitor] = &measured;
+    let mut backend = Win32 {
+        app,
+        measured,
+        own: Vec::new(),
+    };
+    if !backend.take_keyboard(bar) {
+        bar.return_to = None;
+        return Err("The Workspace bar could not take the keyboard.".into());
+    }
+    Ok(())
+}
+
 /// Fits the open panel to the height its page measured.
 pub(super) fn fit_detail(
     app: &AppHandle,
@@ -1372,7 +1434,8 @@ fn monitors() -> Vec<Monitor> {
     found
 }
 
-/// The front window and its monitor when it is not part of the shell.
+/// The front window and its monitor when it is an app, not part of the
+/// shell such as a taskbar thumbnail preview.
 fn fullscreen_front() -> Option<(ScreenRect, ScreenRect)> {
     unsafe {
         let front = GetForegroundWindow();
@@ -1382,10 +1445,8 @@ fn fullscreen_front() -> Option<(ScreenRect, ScreenRect)> {
         let mut class = [0u16; 64];
         let length = GetClassNameW(front, &mut class);
         let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
-        if matches!(
-            class.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        ) {
+        let tool = (GetWindowLongPtrW(front, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize) != 0;
+        if appbar::is_shell_window(&class, tool) {
             return None;
         }
         let mut rect = RECT::default();

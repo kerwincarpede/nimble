@@ -254,6 +254,29 @@ pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRe
     }
 }
 
+/// Windows the shell draws itself: the desktop, taskbars, the taskbar's
+/// thumbnail previews, Start, Task View and the notification area.
+const SHELL_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "TaskListThumbnailWnd",
+    "XamlExplorerHostIslandWindow",
+    "Windows.UI.Core.CoreWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "NotifyIconOverflowWindow",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
+];
+
+/// Whether the front window is part of the shell rather than an app: one of
+/// the shell's own classes, or a tool window such as a taskbar preview,
+/// which never has a taskbar button and so is never a fullscreen app.
+pub(super) fn is_shell_window(class: &str, tool_window: bool) -> bool {
+    tool_window || SHELL_CLASSES.contains(&class)
+}
+
 /// Whether the front window fills its monitor the way fullscreen games,
 /// videos and presentations do, so the bar steps out of the way. The desktop
 /// and the shell's own windows also cover the monitor but are never
@@ -626,6 +649,22 @@ mod tests {
         assert!(!is_fullscreen(maximised, MONITOR, false));
         assert!(!is_fullscreen(MONITOR, MONITOR, true));
         assert!(!is_fullscreen(MONITOR, SECOND, false));
+    }
+
+    #[test]
+    fn taskbar_previews_and_shell_windows_are_not_fullscreen_apps() {
+        for class in [
+            "Progman",
+            "Shell_TrayWnd",
+            "TaskListThumbnailWnd",
+            "XamlExplorerHostIslandWindow",
+        ] {
+            assert!(is_shell_window(class, false), "{class}");
+        }
+        // A tool window, such as a thumbnail preview of any class.
+        assert!(is_shell_window("Preview", true));
+        assert!(!is_shell_window("Notepad", false));
+        assert!(!is_shell_window("Chrome_WidgetWin_1", false));
     }
 
     #[test]

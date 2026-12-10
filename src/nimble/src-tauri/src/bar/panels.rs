@@ -202,6 +202,23 @@ pub(crate) async fn bar_panel_place(
     }
 }
 
+/// A click pins a panel the pointer opened. Windows has no pointer watch to
+/// close a pinned panel, so the bar takes the keyboard as a clicked panel
+/// does and closes on Escape or click-away; elsewhere it does nothing.
+#[tauri::command]
+pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::pin_detail(window.app_handle(), window.label())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
