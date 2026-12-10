@@ -64,6 +64,29 @@ pub fn gnome_wayland(
     gnome && wayland
 }
 
+/// Nimble's GNOME extension is running and speaks this protocol. Cached
+/// briefly, since Bench, Leader and highlight code ask often.
+#[cfg(target_os = "linux")]
+pub fn ready() -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+    if !in_gnome_wayland() {
+        return false;
+    }
+    let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((ready, checked)) = *cache
+        && checked.elapsed() < Duration::from_secs(5)
+    {
+        return ready;
+    }
+    let ready = client::Shell::shared()
+        .and_then(|shell| shell.protocol())
+        .is_ok_and(|protocol| protocol == PROTOCOL);
+    *cache = Some((ready, Instant::now()));
+    ready
+}
+
 #[cfg(target_os = "linux")]
 pub fn in_gnome_wayland() -> bool {
     let var = |name| std::env::var(name).ok();
@@ -256,51 +279,67 @@ pub fn current_state() -> ExtensionState {
     ExtensionState::NotNeeded
 }
 
+/// Runs blocking session-bus and file work off the async runtime: zbus's
+/// blocking API must not run on a tokio worker thread.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("Could not check Nimble's GNOME extension. {error}"))
+}
+
 /// Settings: the extension's state.
-#[tauri::command(async)]
-pub fn gnome_extension() -> ExtensionState {
-    current_state()
+#[tauri::command]
+pub async fn gnome_extension() -> Result<ExtensionState, String> {
+    blocking(current_state).await
 }
 
 /// Settings: installs or updates the extension for the current user and
 /// turns it on. GNOME loads it at the next sign-in.
-#[tauri::command(async)]
-pub fn gnome_extension_install() -> Result<ExtensionState, String> {
-    #[cfg(target_os = "linux")]
-    {
-        if let ExtensionState::Unsupported { .. } | ExtensionState::NotNeeded = current_state() {
-            return Err("Nimble's GNOME extension needs GNOME 50 or 51 on Wayland.".into());
-        }
-        let dir = install::dir().ok_or("Could not find your home folder.")?;
-        install::write(&dir)
-            .map_err(|error| format!("Could not install Nimble's GNOME extension. {error}"))?;
-        install::set_enabled(true)?;
-        Ok(current_state())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Err("Nimble's GNOME extension is only for Linux.".into())
-    }
+#[tauri::command]
+pub async fn gnome_extension_install() -> Result<ExtensionState, String> {
+    blocking(install_now).await?
 }
 
 /// Settings: puts every window back, turns the extension off and deletes it.
-#[tauri::command(async)]
-pub fn gnome_extension_remove() -> Result<ExtensionState, String> {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(shell) = client::Shell::shared() {
-            let _ = shell.restore();
-        }
-        let _ = install::set_enabled(false);
-        let dir = install::dir().ok_or("Could not find your home folder.")?;
-        install::remove(&dir)
-            .map_err(|error| format!("Could not remove Nimble's GNOME extension. {error}"))?;
-        Ok(current_state())
+#[tauri::command]
+pub async fn gnome_extension_remove() -> Result<ExtensionState, String> {
+    blocking(remove_now).await?
+}
+
+#[cfg(target_os = "linux")]
+fn install_now() -> Result<ExtensionState, String> {
+    if let ExtensionState::Unsupported { .. } | ExtensionState::NotNeeded = current_state() {
+        return Err("Nimble's GNOME extension needs GNOME 50 or 51 on Wayland.".into());
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Err("Nimble's GNOME extension is only for Linux.".into())
+    let dir = install::dir().ok_or("Could not find your home folder.")?;
+    install::write(&dir)
+        .map_err(|error| format!("Could not install Nimble's GNOME extension. {error}"))?;
+    install::set_enabled(true)?;
+    Ok(current_state())
+}
+
+#[cfg(target_os = "linux")]
+fn remove_now() -> Result<ExtensionState, String> {
+    if let Ok(shell) = client::Shell::shared() {
+        let _ = shell.restore();
     }
+    let _ = install::set_enabled(false);
+    let dir = install::dir().ok_or("Could not find your home folder.")?;
+    install::remove(&dir)
+        .map_err(|error| format!("Could not remove Nimble's GNOME extension. {error}"))?;
+    Ok(current_state())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_now() -> Result<ExtensionState, String> {
+    Err("Nimble's GNOME extension is only for Linux.".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn remove_now() -> Result<ExtensionState, String> {
+    Err("Nimble's GNOME extension is only for Linux.".into())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -388,13 +427,9 @@ impl Window {
         } else {
             &self.app_id
         };
-        (!id.is_empty()).then(|| {
-            if id.ends_with(".desktop") {
-                id.clone()
-            } else {
-                format!("{id}.desktop")
-            }
-        })
+        // Desktop entry ids are kept without `.desktop`, as on X11.
+        let id = id.strip_suffix(".desktop").unwrap_or(id);
+        (!id.is_empty()).then(|| id.to_string())
     }
 
     pub fn app_name(&self) -> String {
@@ -618,7 +653,7 @@ mod tests {
         assert_eq!(
             observed.app_ids,
             vec![AppId::DesktopId {
-                id: "org.gnome.TextEditor.desktop".into()
+                id: "org.gnome.TextEditor".into()
             }]
         );
         assert_eq!(
@@ -652,17 +687,14 @@ mod tests {
             ..Window::default()
         };
         assert_eq!(window.app_name(), "Nautilus");
-        assert_eq!(
-            window.desktop_id().as_deref(),
-            Some("org.gnome.Nautilus.desktop")
-        );
+        assert_eq!(window.desktop_id().as_deref(), Some("org.gnome.Nautilus"));
         let bare = Window::default();
         assert_eq!(bare.desktop_id(), None);
         let desktop = Window {
             wm_class: "firefox.desktop".into(),
             ..Window::default()
         };
-        assert_eq!(desktop.desktop_id().as_deref(), Some("firefox.desktop"));
+        assert_eq!(desktop.desktop_id().as_deref(), Some("firefox"));
     }
 
     #[test]

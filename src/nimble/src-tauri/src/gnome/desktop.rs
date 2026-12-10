@@ -48,6 +48,14 @@ impl GnomeDesktop {
         Ok(&self.known)
     }
 
+    /// A known window on another GNOME workspace. Nimble keeps it as a
+    /// Workspace member but never hides or moves it from there.
+    fn elsewhere(&self, id: WindowId) -> bool {
+        self.known
+            .get(&id)
+            .is_some_and(|window| !window.on_current_workspace())
+    }
+
     fn fresh(&self, id: WindowId) -> Result<Window, String> {
         self.shell
             .windows()?
@@ -78,6 +86,12 @@ impl Desktop for GnomeDesktop {
     }
 
     fn set_minimised(&mut self, id: WindowId, minimised: bool) -> Result<(), String> {
+        // Showing a window again is always safe and lets crash recovery bring
+        // back hidden windows wherever they are; hiding leaves other GNOME
+        // workspaces alone.
+        if minimised && self.elsewhere(id) {
+            return Ok(());
+        }
         self.shell.set_minimised(id, minimised)
     }
 
@@ -201,7 +215,7 @@ impl Desktop for GnomeDesktop {
     }
 
     fn apply(&mut self, moves: &[Move]) {
-        for change in moves {
+        for change in moves.iter().filter(|change| !self.elsewhere(change.id)) {
             if let Err(error) = self.shell.move_window(change.id, change.frame) {
                 eprintln!("Nimble could not move a GNOME window. {error}");
             }
@@ -336,6 +350,47 @@ mod tests {
         );
         assert_eq!(desktop.hiding(), Hiding::Minimise);
         assert!(!desktop.support().drag && desktop.support().layout);
+    }
+
+    #[test]
+    fn workspace_switches_leave_other_gnome_workspaces_alone() {
+        let mut elsewhere = window(3, 40, "files");
+        elsewhere.current_workspace = Some(false);
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), elsewhere]);
+        desktop.windows().unwrap();
+        let target = Rect {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
+        desktop.apply(&[
+            Move {
+                id: 1,
+                frame: target,
+            },
+            Move {
+                id: 3,
+                frame: target,
+            },
+        ]);
+        assert_eq!(
+            fake.moves
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|m| m.0)
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
+        desktop.set_minimised(3, true).unwrap();
+        assert!(!desktop.minimised(3).unwrap());
+        desktop.set_minimised(1, true).unwrap();
+        assert!(desktop.minimised(1).unwrap());
+        // Crash recovery may still show a hidden window there.
+        fake.windows.lock().unwrap()[1].minimised = true;
+        desktop.set_minimised(3, false).unwrap();
+        assert!(!desktop.minimised(3).unwrap());
     }
 
     #[test]

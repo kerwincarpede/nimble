@@ -47,6 +47,8 @@ fn start_drawing<R: Runtime>(app: AppHandle<R>, extension: bool) {
     #[cfg(target_os = "linux")]
     if extension {
         gnome::start();
+        // Redraw now so a settings change shows at once.
+        gnome::changed();
         return;
     }
     let _ = extension;

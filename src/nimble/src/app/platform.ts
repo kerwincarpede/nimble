@@ -3,7 +3,10 @@ import type { BarSupport, Platform } from "../runtime/types";
 
 export interface Host {
   platform: Platform;
+  /** Nimble cannot place windows itself: Wayland without Nimble's GNOME extension. */
   wayland: boolean;
+  /** A Wayland session, even where Nimble's GNOME extension places windows. */
+  waylandSession?: boolean;
   /** What the bar backend reported, once it has answered. */
   bar?: BarSupport;
 }

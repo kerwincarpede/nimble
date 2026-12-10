@@ -16,7 +16,7 @@ use std::{
 };
 
 use super::{HighlightSettings, Placement, Roundness};
-use crate::gnome::{PROTOCOL, Window, client::Shell, in_gnome_wayland};
+use crate::gnome::{Window, client::Shell};
 use crate::tiling::Rect;
 
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
@@ -28,8 +28,7 @@ const ACCENT: &str = "#3584e4";
 const AUTO_RADIUS: i32 = 12;
 
 pub(super) fn available() -> bool {
-    in_gnome_wayland()
-        && Shell::shared().ok().and_then(|shell| shell.protocol().ok()) == Some(PROTOCOL)
+    crate::gnome::ready()
 }
 
 /// Called from the extension's FocusChanged and WindowsChanged signals.

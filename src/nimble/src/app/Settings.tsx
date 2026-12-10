@@ -380,7 +380,9 @@ function KeyboardHelperRow() {
 }
 
 function PermissionsSection({ permissions, onChange }: { permissions: Permissions | null; onChange: (next: Permissions) => void }) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
+  const wayland = host.waylandSession ?? host.wayland;
   const { saved, status } = useLeaders();
   const [message, setMessage] = useState<string | null>(null);
   const open = (which: PermissionName) => {

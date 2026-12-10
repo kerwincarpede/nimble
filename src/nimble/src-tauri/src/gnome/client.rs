@@ -31,6 +31,18 @@ impl Event {
     }
 }
 
+/// Runs zbus's blocking API on its own thread. zbus blocks on its tokio
+/// runtime, which panics on a thread already inside an async runtime, and
+/// Nimble's callers may be async commands or spawn_blocking tasks.
+fn off_runtime<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(work)
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 #[derive(Clone)]
 pub struct Shell {
     connection: Connection,
@@ -45,11 +57,14 @@ impl Shell {
         if let Some(shell) = shared.as_ref() {
             return Ok(shell.clone());
         }
-        let connection = Connection::session()
-            .map_err(|error| format!("Could not reach the session bus. {error}"))?;
-        connection
-            .request_name(OWNER)
-            .map_err(|error| format!("Another program owns {OWNER}. {error}"))?;
+        let connection = off_runtime(|| {
+            let connection = Connection::session()
+                .map_err(|error| format!("Could not reach the session bus. {error}"))?;
+            connection
+                .request_name(OWNER)
+                .map_err(|error| format!("Another program owns {OWNER}. {error}"))?;
+            Ok::<_, String>(connection)
+        })?;
         let shell = Arc::new(Self { connection });
         *shared = Some(shell.clone());
         Ok(shell)
@@ -57,15 +72,14 @@ impl Shell {
 
     fn call<B, R>(&self, method: &str, body: &B) -> Result<R, String>
     where
-        B: Serialize + zbus::zvariant::DynamicType,
+        B: Serialize + zbus::zvariant::DynamicType + Sync,
         R: DeserializeOwned + zbus::zvariant::Type,
     {
-        let reply = self
-            .connection
-            .call_method(Some(SHELL), PATH, Some(INTERFACE), method, body)
-            .map_err(|error| {
-                format!("Nimble's GNOME extension did not answer {method}. {error}")
-            })?;
+        let reply = off_runtime(|| {
+            self.connection
+                .call_method(Some(SHELL), PATH, Some(INTERFACE), method, body)
+        })
+        .map_err(|error| format!("Nimble's GNOME extension did not answer {method}. {error}"))?;
         reply.body().deserialize().map_err(|error| {
             format!("Nimble's GNOME extension sent an unreadable {method} reply. {error}")
         })

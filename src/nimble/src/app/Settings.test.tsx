@@ -457,6 +457,21 @@ describe("Settings", () => {
       expect(screen.getByRole("button", { name: "Turn on…" })).toBeEnabled();
     });
 
+    it("on GNOME with the extension still shows the portal and the extension", async () => {
+      backend();
+      render(
+        <HostContext.Provider value={{ platform: "linux", wayland: false, waylandSession: true }}>
+          <LeadersContext.Provider value={leaders(SAVED, statusWith({ state: "bound" }))}>
+            <ToastProvider>
+              <Harness start="permissions" onClose={vi.fn()} updates={updatesValue()} textSize={textSizeValue()} />
+            </ToastProvider>
+          </LeadersContext.Provider>
+        </HostContext.Provider>,
+      );
+      expect(screen.getByText("Shortcuts portal")).toBeInTheDocument();
+      expect(screen.queryByText("Nothing to allow")).not.toBeInTheDocument();
+    });
+
     it("on Wayland copes before the status loads", () => {
       backend();
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(null, null) });
