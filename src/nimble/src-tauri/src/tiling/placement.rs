@@ -67,8 +67,9 @@ impl Engine {
             return None;
         }
         let layout = self.zone_layout_for(screens, config, &workspace);
-        let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-        let inner = config.inner_for(&screen.id, &screen.name);
+        let spacing = layout.spacing.as_ref();
+        let area = config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
+        let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
         let orientation = Orientation::automatic(screen.work_area);
         let mut selected = None;
         let zones = layout
@@ -188,6 +189,7 @@ impl Engine {
         self.leave(screens, id, key);
         self.float_overrides.insert(id, true);
         self.zone_floats.insert(id);
+        self.zone_float_origins.insert(id, key.to_owned());
         self.floating_frames.insert(id, frame);
         let member = self.windows[&id].member.clone();
         let to = self.desks.tree_for(None, &screen.id);

@@ -198,6 +198,7 @@ pub struct Engine {
     apps: BTreeMap<WindowId, TrackedApp>,
     float_overrides: BTreeMap<WindowId, bool>,
     zone_floats: BTreeSet<WindowId>,
+    zone_float_origins: BTreeMap<WindowId, String>,
     overlay: String,
     fullscreen: BTreeMap<String, WindowId>,
     float_slots: BTreeMap<WindowId, FloatSlot>,
@@ -212,6 +213,7 @@ pub struct Engine {
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
     button: bool,
+    born_held: BTreeSet<WindowId>,
     gliding: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
@@ -314,6 +316,7 @@ impl Engine {
         self.placed.remove(&id);
         self.float_overrides.remove(&id);
         self.zone_floats.remove(&id);
+        self.zone_float_origins.remove(&id);
         self.reassigned.remove(&id);
         self.desks.members.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
@@ -383,8 +386,55 @@ impl Engine {
     }
 
     fn set_mode(&mut self, key: &str, mode: tree::Mode) {
+        if mode != tree::Mode::Zones {
+            self.release_zone_floats(key);
+        }
         self.workspace_modes.insert(key.into(), mode);
         self.update_tree_mode(key, mode);
+    }
+
+    fn release_zone_floats_left_behind(&mut self, screens: &[Screen], config: &TilingConfig) {
+        if self.zone_floats.is_empty() {
+            return;
+        }
+        let origins: BTreeSet<String> = self
+            .zone_floats
+            .iter()
+            .filter_map(|id| {
+                self.windows
+                    .get(id)
+                    .and_then(|tracked| tracked.member.clone())
+                    .or_else(|| self.desks.members.get(id).cloned())
+                    .or_else(|| self.zone_float_origins.get(id).cloned())
+            })
+            .collect();
+        for key in origins {
+            if self.current_mode(screens, config, &key) != tree::Mode::Zones {
+                self.release_zone_floats(&key);
+            }
+        }
+    }
+
+    fn release_zone_floats(&mut self, key: &str) {
+        let released: Vec<WindowId> = self
+            .zone_floats
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.windows
+                    .get(id)
+                    .and_then(|tracked| tracked.member.as_deref())
+                    .or_else(|| self.desks.members.get(id).map(String::as_str))
+                    .or_else(|| self.zone_float_origins.get(id).map(String::as_str))
+                    == Some(key)
+            })
+            .collect();
+        for id in released {
+            self.zone_floats.remove(&id);
+            self.zone_float_origins.remove(&id);
+            self.float_overrides.remove(&id);
+            self.floating_frames.remove(&id);
+        }
     }
 
     fn update_tree_mode(&mut self, key: &str, mode: tree::Mode) {
@@ -622,7 +672,12 @@ impl Engine {
             self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
         });
         dirty.extend(self.relayout(screens, config));
+        self.release_zone_floats_left_behind(screens, config);
 
+        if !self.born_held.is_empty() {
+            self.born_held
+                .retain(|id| observed.iter().any(|window| window.id == *id));
+        }
         let mut ordered: Vec<&Observed> = observed
             .iter()
             .filter(|w| !excluded.contains(&w.id))
@@ -639,6 +694,7 @@ impl Engine {
         for id in closed {
             self.floating_frames.remove(&id);
             if self.zone_floats.remove(&id) {
+                self.zone_float_origins.remove(&id);
                 self.float_overrides.remove(&id);
             }
             self.minimums.remove(&id);
@@ -679,7 +735,13 @@ impl Engine {
         for window in ordered {
             let id = window.id;
             let here = screen_for(screens, window.frame).id.as_str();
-            let destination = opening_display.filter(|_| self.is_new(window, config));
+            if self.button && self.is_new(window, config) {
+                self.born_held.insert(id);
+                continue;
+            }
+            let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
+            let destination =
+                opening_display.filter(|_| !dropped_here && self.is_new(window, config));
             let landing = destination.map_or(here, |screen| screen.id.as_str());
             self.remember(window);
             let overlay = self.is_overlay(window, config);
@@ -715,6 +777,7 @@ impl Engine {
             {
                 self.floating_frames.insert(id, window.frame);
                 self.zone_floats.remove(&id);
+                self.zone_float_origins.remove(&id);
                 self.float_overrides.remove(&id);
                 dirty.insert(to);
                 self.zone_placement_changed = true;
@@ -1003,8 +1066,13 @@ impl Engine {
                     } else {
                         self.active_zones.remove(&key);
                     }
-                    let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-                    let inner = config.inner_for(&screen.id, &screen.name);
+                    let spacing = self
+                        .active_zones
+                        .get(&key)
+                        .and_then(|layout| layout.spacing.as_ref());
+                    let area =
+                        config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
+                    let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
                     let placed = (display, area, inner);
                     if self.areas.get(&key) != Some(&placed) {
                         self.areas.insert(key.clone(), placed);
@@ -1724,18 +1792,21 @@ impl Tiler {
         let Some(tree) = engine.trees.get(desk) else {
             return Vec::new();
         };
-        let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-        let inner = config.inner_for(&screen.id, &screen.name);
+        let zones = (tree.mode == tree::Mode::Zones).then(|| {
+            engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
+                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
+            })
+        });
+        let spacing = zones.as_ref().and_then(|layout| layout.spacing.as_ref());
+        let area = config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
+        let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
         let focus = engine
             .tree_focus
             .get(desk)
             .copied()
             .filter(|id| tree.holds(*id));
         let fullscreen = engine.fullscreen.get(desk);
-        let frames = if tree.mode == tree::Mode::Zones {
-            let layout = engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
-                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
-            });
+        let frames = if let Some(layout) = zones {
             let mut assignments = engine
                 .zone_assignments
                 .get(desk)
@@ -2140,6 +2211,17 @@ impl Tiler {
             (None, None) => OverlayOrder::Front,
         };
         Some((hit.rect, hit.zone, order))
+    }
+
+    pub(crate) fn held_newcomers(&self) -> BTreeSet<WindowId> {
+        if !self.active || !self.desktop.button_down() {
+            return BTreeSet::new();
+        }
+        self.observed
+            .iter()
+            .map(|window| window.id)
+            .filter(|id| !self.engine.seen.contains(id))
+            .collect()
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -4084,6 +4166,88 @@ mod tests {
     }
 
     #[test]
+    fn a_window_floated_out_of_its_zone_tiles_again_when_the_workspace_leaves_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+        windows[0].frame.x += 100;
+        engine.record_drop(1, windows[0].frame, 900, 300);
+        let floated = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &config));
+
+        engine.set_mode("A", Mode::Tiles);
+        let tiled = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &tiled);
+        assert!(!engine.is_floating(&windows[0], &config));
+        assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
+
+        engine.set_mode("A", Mode::Zones);
+        let zoned = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &zoned);
+        assert!(!engine.is_floating(&windows[0], &config));
+    }
+
+    #[test]
+    fn a_window_floated_out_of_its_zone_tiles_again_when_the_settings_leave_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let zones = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &zones);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &zones);
+        windows[0].frame.x += 100;
+        engine.record_drop(1, windows[0].frame, 900, 300);
+        let floated = engine.step(&screens, &windows, &zones);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &zones));
+
+        let tiles = no_gaps();
+        let tiled = engine.step(&screens, &windows, &tiles);
+        settle(&mut windows, &tiled);
+        assert!(!engine.is_floating(&windows[0], &tiles));
+        assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
+    }
+
+    #[test]
+    fn a_window_floated_by_hand_stays_floating_when_the_workspace_leaves_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.float_overrides.insert(1, true);
+        let floated = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &config));
+
+        engine.set_mode("A", Mode::Tiles);
+        engine.step(&screens, &windows, &config);
+        assert!(engine.is_floating(&windows[0], &config));
+    }
+
+    #[test]
     fn directional_moves_use_empty_zones_and_swap_with_only_the_front_window() {
         use actions::{Action, Direction};
         use tree::Mode;
@@ -4634,6 +4798,48 @@ mod tests {
     }
 
     #[test]
+    fn a_zone_layout_with_its_own_spacing_frames_its_zones_with_it() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let mut engine = Engine {
+            desks: desks(
+                &[(1, "Docs"), (2, "Docs")],
+                &[("Docs", "A")],
+                &[("A", "Docs")],
+            ),
+            ..Engine::default()
+        };
+        engine
+            .desks
+            .layouts
+            .insert("Docs".into(), tree::Mode::Zones);
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": 0,
+            "zoneLayout": "wide",
+            "zoneLayouts": [{
+                "id": "wide",
+                "name": "Wide",
+                "zones": [
+                    {"id": "left", "x": 0, "y": 0, "width": 5000, "height": 10000},
+                    {"id": "right", "x": 5000, "y": 0, "width": 5000, "height": 10000}
+                ],
+                "spacing": {"inner": 20, "outer": {"top": 100, "left": 10, "right": 10}}
+            }]
+        }))
+        .unwrap();
+        let windows = vec![
+            window(1, "Notes", rect(10, 10, 100, 100)),
+            window(2, "Safari", rect(20, 20, 100, 100)),
+        ];
+        let mut moves = engine.step(&screens, &windows, &config);
+        moves.sort_by_key(|m| m.frame.x);
+        assert_eq!(
+            moves.iter().map(|m| m.frame).collect::<Vec<_>>(),
+            vec![rect(10, 100, 480, 400), rect(510, 100, 480, 400)]
+        );
+    }
+
+    #[test]
     fn each_desk_keeps_its_tree_and_only_the_shown_desk_is_tiled() {
         let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
         let mut windows = vec![
@@ -4729,6 +4935,41 @@ mod tests {
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.reassigned.get(&4).map(String::as_str), Some("2"));
         assert_eq!(engine.tiled(), 3);
+    }
+
+    #[test]
+    fn a_window_torn_off_while_the_button_is_held_waits_and_tiles_where_it_is_dropped() {
+        let screens = [
+            screen("A", "Left", rect(0, 0, 1000, 500), true),
+            screen("B", "Right", rect(1000, 0, 1000, 500), false),
+        ];
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Browser", rect(10, 10, 400, 400))];
+        engine.focus = Some(1);
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+
+        engine.button = true;
+        engine.focus = Some(2);
+        windows.push(window(2, "Browser", rect(300, 100, 600, 300)));
+        let held = engine.step(&screens, &windows, &config);
+        assert!(held.iter().all(|m| m.id != 2), "{held:?}");
+        windows[1].frame = rect(1300, 100, 600, 300);
+        let still_held = engine.step(&screens, &windows, &config);
+        assert!(still_held.iter().all(|m| m.id != 2), "{still_held:?}");
+
+        engine.button = false;
+        let dropped = engine.step(&screens, &windows, &config);
+        assert!(
+            dropped.contains(&Move {
+                id: 2,
+                frame: rect(1000, 0, 1000, 500)
+            }),
+            "{dropped:?}"
+        );
+        assert!(dropped.iter().all(|m| m.id != 1), "{dropped:?}");
     }
 
     #[test]

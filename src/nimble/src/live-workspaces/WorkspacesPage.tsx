@@ -36,7 +36,8 @@ import { forgetRule, notConnected, noteDisplays, type NotConnected } from "./map
 import { hiddenReadings, type Reading } from "./map/readings";
 import type { ZoneCommit } from "./zones/commit";
 import ZoneEditor, { type ZoneEditorTarget } from "./zones/ZoneEditor";
-import { DEFAULT_LEVEL, layoutTitle, resolveZones } from "./zones/settings";
+import { DEFAULT_LEVEL, layoutTitle, levelSettings, resolveZones } from "./zones/settings";
+import type { ZoneLayout } from "./zones/presets";
 import { allDisplays } from "./tiling";
 import "./workspaces.css";
 import "./map/map.css";
@@ -306,14 +307,14 @@ export default function WorkspacesPage({ start = null }: {
       return false;
     }
   });
-  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string) => queue(async () => {
+  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}.`) => queue(async () => {
     const persist = (snapshot: WorkspaceSnapshot, update: ZoneCommit) => liveWorkspaces({
       kind: "edit", edit: { kind: "zones", update }, folder: snapshot.folder, basedOn: snapshot.revision,
     });
     const next = await persist(base, update);
     accept(next);
     setAnnouncement("Zones saved.");
-    toast(`Applied zones for ${place}.`, "ok", {
+    toast(done, "ok", {
       label: "Undo",
       run: () => void queue(async () => {
         accept(await persist(next, undo));
@@ -321,6 +322,23 @@ export default function WorkspacesPage({ start = null }: {
       }).catch((error: unknown) => toast(String(error), "warn")),
     });
   });
+  const applyZoneLayout = (layout: ZoneLayout, workspace: string | null) => {
+    const base = latest.current;
+    if (!base) return;
+    const level = { workspace, display: null };
+    const before = levelSettings(level, base.tiling, base.workspaces, allDisplays(base.status.displays, base.status.knownDisplays));
+    void applyZones(base,
+      { layouts: [], levels: [{ ...level, settings: { layout: "zones", zoneLayout: layout.id } }] },
+      { layouts: [], levels: [{ ...level, settings: { layout: before.layout, zoneLayout: before.zoneLayout } }] },
+      workspace ?? "every Workspace").catch((error: unknown) => toast(String(error), "warn"));
+  };
+  const deleteZoneLayout = (layout: ZoneLayout) => {
+    const base = latest.current;
+    if (!base) return;
+    void applyZones(base, { layouts: [{ id: layout.id, value: null }], levels: [] },
+      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}.`)
+      .catch((error: unknown) => toast(String(error), "warn"));
+  };
   const reorder = (name: string, position: number) => {
     if (!saving && position >= 0 && position < rows.length && rows[position].name !== name) void save({ kind: "reorder", name, position });
   };
@@ -409,6 +427,7 @@ export default function WorkspacesPage({ start = null }: {
       case "spacing": return <>
         <LayoutSetup {...setupProps}
           openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
+          applyZoneLayout={applyZoneLayout} deleteZoneLayout={deleteZoneLayout}
           openSpacing={() => document.getElementById("ws-accordion-title")?.focus()}
           openAppRules={() => showSetup("rules", "ws-rules-title")}
           openWindowKeys={() => showSetup("keys", "ws-window-keys-title")} />

@@ -21,6 +21,7 @@ pub fn state_before_windows<R: Runtime>(
         .setup(move |app, _| {
             app.manage(open(app)?);
             crate::appearance::prepare(app);
+            crate::main_window::reload(app);
             crate::bar::prepare(app);
             Ok(())
         })

@@ -1,7 +1,74 @@
 use crate::tiling::Rect;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager as _, Runtime, WebviewWindow};
+
+pub const MANAGE_SETTING: &str = "manageNimble";
+
+static MANAGED: AtomicBool = AtomicBool::new(false);
+static HANDLE: AtomicU64 = AtomicU64::new(0);
+
+pub fn managed() -> bool {
+    MANAGED.load(Ordering::Relaxed)
+}
+
+pub fn manages(pid: u32, window: u64) -> bool {
+    pid != std::process::id()
+        || (managed() && window != 0 && HANDLE.load(Ordering::Relaxed) == window)
+}
+
+pub fn reload<R: Runtime>(app: &AppHandle<R>) {
+    let saved = app
+        .try_state::<crate::runtime::RuntimeState>()
+        .and_then(|runtime| runtime.setting(MANAGE_SETTING))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    MANAGED.store(saved, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn manage_nimble() -> bool {
+    managed()
+}
+
+#[tauri::command]
+pub fn set_manage_nimble(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() {
+        runtime
+            .set_setting(MANAGE_SETTING, serde_json::json!(enabled))
+            .map_err(|err| format!("Could not save the setting: {err}"))?;
+    }
+    MANAGED.store(enabled, Ordering::Relaxed);
+    if let Some(window) = app.get_webview_window(crate::background::MAIN) {
+        let _ = app.run_on_main_thread(move || remember(&window));
+    }
+    Ok(enabled)
+}
+
+fn remember<R: Runtime>(window: &WebviewWindow<R>) {
+    if let Some(handle) = native_handle(window) {
+        HANDLE.store(handle, Ordering::Relaxed);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<u64> {
+    use objc2_app_kit::NSWindow;
+    let pointer = window.ns_window().ok()?;
+    let number = unsafe { pointer.cast::<NSWindow>().as_ref() }?.windowNumber();
+    u64::try_from(number).ok().filter(|number| *number != 0)
+}
+
+#[cfg(target_os = "windows")]
+fn native_handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<u64> {
+    let handle = window.hwnd().ok()?;
+    Some(handle.0 as isize as u64).filter(|handle| *handle != 0)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn native_handle<R: Runtime>(_: &WebviewWindow<R>) -> Option<u64> {
+    None
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
@@ -26,6 +93,7 @@ static PLACED: AtomicBool = AtomicBool::new(false);
 
 const OPEN_SHARE: (f64, f64) = (0.8, 0.85);
 const OPEN_MIN: (i32, i32) = (1200, 640);
+const OPEN_MAX: (i32, i32) = (1680, 1050);
 
 pub fn awaits_placement() -> bool {
     !PLACED.load(Ordering::Relaxed)
@@ -53,11 +121,13 @@ pub fn fit(frame: Rect, first: bool, areas: &[Area]) -> Option<Rect> {
         return None;
     }
     let target = if first {
-        let size = |length: i32, share: f64, least: i32| {
-            ((f64::from(length) * share).round() as i32).clamp(least.min(length), length)
+        let size = |length: i32, share: f64, least: i32, most: i32| {
+            ((f64::from(length) * share).round() as i32)
+                .min(most)
+                .clamp(least.min(length), length)
         };
-        let width = size(area.width, OPEN_SHARE.0, OPEN_MIN.0);
-        let height = size(area.height, OPEN_SHARE.1, OPEN_MIN.1);
+        let width = size(area.width, OPEN_SHARE.0, OPEN_MIN.0, OPEN_MAX.0);
+        let height = size(area.height, OPEN_SHARE.1, OPEN_MIN.1, OPEN_MAX.1);
         Rect {
             x: area.x + (area.width - width) / 2,
             y: area.y + (area.height - height) / 2,
@@ -129,8 +199,8 @@ pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// Toggles Nimble's own window between filling its tiling area and its
-/// previous frame. The tiler never manages Nimble's window, so the
-/// fullscreen key lands here when it has focus.
+/// previous frame. Unless Nimble manages its own window, the tiler leaves it
+/// alone, so the fullscreen key lands here when it has focus.
 pub fn toggle_fill<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let window = app
         .get_webview_window(crate::background::MAIN)
@@ -178,6 +248,7 @@ fn place_now<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(crate::background::MAIN) else {
         return;
     };
+    remember(&window);
     let areas = areas();
     if areas.is_empty() || !window.is_visible().unwrap_or(false) {
         return;
@@ -222,6 +293,9 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
 static MOVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn settle<R: Runtime>(app: &AppHandle<R>) {
+    if managed() {
+        return;
+    }
     let generation = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
@@ -394,12 +468,40 @@ mod tests {
     fn a_window_opens_floating_in_the_middle_of_the_tiling_area() {
         assert_eq!(
             fit(rect(2000, 300, 960, 640), true, &[laptop(), external()]),
-            Some(rect(1704, 116, 2032, 1207))
+            Some(rect(1880, 195, 1680, 1050))
         );
         assert_eq!(
             fit(rect(100, 100, 960, 640), true, &[laptop()]),
             Some(rect(120, 136, 1200, 693))
         );
+    }
+
+    #[test]
+    fn a_window_opening_on_a_wide_display_keeps_a_comfortable_size() {
+        let wide = Area {
+            id: "wide".into(),
+            work_area: rect(0, 0, 5120, 1440),
+            tiling: rect(10, 50, 5100, 1380),
+            primary: true,
+        };
+        assert_eq!(
+            fit(rect(100, 100, 960, 640), true, &[wide]),
+            Some(rect(1720, 215, 1680, 1050))
+        );
+    }
+
+    #[test]
+    fn only_nimbles_own_window_joins_the_tiles_and_only_when_asked() {
+        let own = std::process::id();
+        HANDLE.store(42, Ordering::Relaxed);
+        MANAGED.store(false, Ordering::Relaxed);
+        assert!(manages(own + 1, 7));
+        assert!(!manages(own, 42));
+        MANAGED.store(true, Ordering::Relaxed);
+        assert!(manages(own, 42));
+        assert!(!manages(own, 43));
+        assert!(!manages(own, 0));
+        MANAGED.store(false, Ordering::Relaxed);
     }
 
     #[test]

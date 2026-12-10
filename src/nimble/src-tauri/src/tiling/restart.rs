@@ -274,6 +274,7 @@ impl Snapshot {
                         .any(|screen| screen.id == *key && !engine.desks.selected.contains_key(key))
             })
             .collect();
+        engine.release_zone_floats_left_behind(screens, config);
         for (key, mut tree) in self.trees {
             let desk = engine.desks.is_desk(&key);
             if !desk
@@ -536,6 +537,40 @@ mod tests {
         new.run(tick, &screens, &config).unwrap();
         assert_eq!(new.engine.trees["Docs"].mode, Mode::Zones);
         assert_eq!(new.engine.zone_assignments["Docs"][&1], "halves-1");
+    }
+
+    #[test]
+    fn restores_a_window_floated_out_of_a_zone_into_tiles_when_its_workspace_no_longer_uses_zones()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let desks = DeskView {
+            displays: [("Docs".into(), "screen".into())].into(),
+            selected: [("screen".into(), "Docs".into())].into(),
+            members: [(1, "Docs".into())].into(),
+            ..Default::default()
+        };
+        let screens = display();
+        let config = TilingConfig::default();
+        let tick = Command::Tick { active: true };
+        let mut old = Tiler::new(Box::new(Session(vec![(1, 10, 100)])));
+        old.restart = Restart::open(path.clone());
+        old.engine.desks = desks.clone();
+        old.run(tick, &screens, &config).unwrap();
+        old.engine.float_overrides.insert(1, true);
+        old.engine.zone_floats.insert(1);
+        old.engine
+            .workspace_modes
+            .insert("Docs".into(), Mode::Tiles);
+        old.save_restart(&screens, desks.clone(), "Docs").unwrap();
+
+        let mut new = Tiler::new(Box::new(Session(vec![(1, 10, 100)])));
+        new.restart = Restart::open(path);
+        new.engine.desks = desks;
+        new.run(tick, &screens, &config).unwrap();
+        assert!(new.engine.zone_floats.is_empty());
+        assert!(!new.engine.float_overrides.contains_key(&1));
+        assert!(new.engine.trees["Docs"].holds(1));
     }
 
     #[test]

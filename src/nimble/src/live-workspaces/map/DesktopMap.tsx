@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import Menu from "../../app/Menu";
 import { Icon } from "../../app/icons";
 import type { Platform } from "../../runtime/types";
@@ -9,7 +9,7 @@ import { allDisplays, type TilingSettings } from "../tiling";
 import WorkspaceKeys from "./WorkspaceKeys";
 import MapActions from "./MapActions";
 import type { NotConnected } from "./remembered";
-import { displayLayout, mapZones, MAX_DRAWN, placeDisplays, sampleWindows } from "./layout";
+import { displayLayout, LABEL_WIDTH, mapZones, MAX_DRAWN, placeDisplays, sampleWindows } from "./layout";
 
 import { resolveZones } from "../zones/settings";
 
@@ -33,6 +33,9 @@ export interface DesktopMapProps {
   onCreate?: (prefill: { display?: string; digit?: string }) => void;
   hiddenReadings?: Record<string, BarPart[]>;
 }
+
+const STAGE_PADDING = 48;
+const HINT_HEIGHT = 24;
 
 const READINGS: BarPart[] = ["frontApp", "aiUsage", "cpu", "memory", "battery", "volume", "clock"];
 
@@ -60,19 +63,49 @@ function summary(displays: ManagementStatus["displays"]): string {
 }
 
 export default function DesktopMap({ status, rows, tiling, platform, bar, selection, barOn, paused, onSelect, onAction = onSelect, onMove, away = [], onCreate, hiddenReadings = {} }: DesktopMapProps) {
-  const stage = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const panned = useRef(false);
+  const [panning, setPanning] = useState(false);
   const dragging = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [room, setRoom] = useState(640);
+  const [room, setRoom] = useState({ width: 640, height: Infinity });
+  const hint = !!onMove && status.displays.length > 1 && rows.length > 0;
   useEffect(() => {
-    const element = stage.current;
+    const element = board.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setRoom(Math.max(200, entry.contentRect.width - 32)));
+    const observer = new ResizeObserver(([entry]) => setRoom({
+      width: Math.max(200, entry.contentRect.width - STAGE_PADDING),
+      height: Math.max(120, entry.contentRect.height - STAGE_PADDING - (hint ? HINT_HEIGHT : 0)),
+    }));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hint]);
   const known = allDisplays(status.displays, status.knownDisplays);
-  const { placed, scale, scrolls } = placeDisplays(status.displays, room);
+  const { placed, scale, scrolls, width: canvasWidth, height: canvasHeight } = placeDisplays(status.displays, room.width, room.height);
+  const startPan = (event: PointerEvent<HTMLDivElement>) => {
+    const element = board.current;
+    if (event.button !== 0 || !element || !scrolls) return;
+    if ((event.target as Element).closest("button, a, input, [draggable='true'], [role='separator']")) return;
+    pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop, moved: false };
+    element.setPointerCapture?.(event.pointerId);
+    setPanning(true);
+  };
+  const movePan = (event: PointerEvent<HTMLDivElement>) => {
+    const current = pan.current;
+    const element = board.current;
+    if (!current || !element || current.pointer !== event.pointerId) return;
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    if (Math.hypot(dx, dy) > 3) current.moved = true;
+    element.scrollLeft = current.left - dx;
+    element.scrollTop = current.top - dy;
+  };
+  const endPan = () => {
+    panned.current = !!pan.current?.moved;
+    pan.current = null;
+    setPanning(false);
+  };
   const now = new Date();
   const macos = platform === "macos";
   const showsBar = bar ?? macos;
@@ -99,11 +132,16 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           </div>}
         </div>
       </header>
-      <div className="map-board" onClick={() => onSelect({ kind: "desktop" })}>
+      <div ref={board} className={`map-board${scrolls ? " pannable" : ""}${panning ? " panning" : ""}`}
+        onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}
+        onClick={() => {
+          if (panned.current) panned.current = false;
+          else onSelect({ kind: "desktop" });
+        }}>
       {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
-      <div ref={stage} className={`map-stage${scrolls ? " scrolls" : ""}`} data-scale={Math.round(scale * 100)}>
-        <div className="map-canvas">
-          {placed.map(({ display, rect, portrait, bar }) => {
+      <div className="map-stage" data-scale={Math.round(scale * 100)}>
+        <div className="map-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
+          {placed.map(({ display, rect, portrait, bar, labels, stand }) => {
             const shelf = owners.filter(({ id }) => id.display?.id === display.id);
             const active = shelf.find(({ id }) => id.state?.focused) ?? shelf.find(({ id }) => id.state?.active);
             const chosen = selection.kind === "workspace" ? shelf.find(({ row }) => row.name === selection.workspace) : undefined;
@@ -132,7 +170,8 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
               }));
             const focused = display === focusDisplay?.display && (!chosen || chosen === active);
             return (
-              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}`} style={{ width: Math.max(rect.width, 140), marginTop: rect.y }}>
+              <div key={display.id} className={`map-display${portrait ? " portrait" : ""}${labels === "above" ? " labels-above" : ""}`}
+                style={{ left: rect.x, top: labels === "above" ? rect.y + rect.height : rect.y, width: rect.width, "--map-label-width": `${LABEL_WIDTH}px` } as CSSProperties}>
                 <div className="map-frame" style={{ width: rect.width, height: rect.height }}>
                 {part(`${display.name}${display.primary ? ", main display" : ""}`, { kind: "display", display: display.id }, "map-bezel",
                   { width: rect.width, height: rect.height })}
@@ -169,8 +208,8 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
                   </div>
                 </div>
                 </div>
-                {display.builtIn ? <span className="map-base" style={{ width: rect.width + 24 }} aria-hidden="true" />
-                  : <span className="map-stand" aria-hidden="true"><i /><b /></span>}
+                {stand && (display.builtIn ? <span className="map-base" style={{ width: rect.width + 24 }} aria-hidden="true" />
+                  : <span className="map-stand" aria-hidden="true"><i /><b /></span>)}
                 <div className="map-name"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}{display.builtIn && <span className="map-tag">Built-in</span>}
                   <small>{display.workArea.width} × {display.workArea.height}</small>
                   {chosen && <span className="map-tag">{chosen.row.name}’s layout</span>}</div>
@@ -205,7 +244,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           })}
         </div>
       </div>
-      {onMove && placed.length > 1 && rows.length > 0 && <p className="map-hint">Drag a Workspace under another display to move it there.</p>}
+      {hint && <p className="map-hint">Drag a Workspace to another display’s Workspaces to move it there.</p>}
       </div>
       <MapActions selection={selection} display={"display" in selection ? status.displays.find((screen) => screen.id === selection.display) : undefined}
         macos={showsBar} barOn={barOn} onSelect={onAction} onCreate={onCreate} />

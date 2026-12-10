@@ -142,7 +142,7 @@ impl Win32Desktop {
                     || (!parent.is_invalid() && parent != GetDesktopWindow()),
                 titled: GetWindowTextLengthW(window) > 0,
                 class: class_name(window),
-                own_process: pid == std::process::id(),
+                own_process: !crate::main_window::manages(pid, window.0 as isize as u64),
                 elevated: false,
             }
         }

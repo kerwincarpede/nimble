@@ -670,7 +670,7 @@ describe("Settings", () => {
 });
 
 describe("Settings › Appearance", () => {
-  function themed(options: { saved?: Theme; fail?: boolean } = {}) {
+  function themed(options: { saved?: Theme; fail?: boolean; tiled?: boolean; tileFails?: boolean } = {}) {
     const calls = mockCommands({
       app_info: () => ({ name: "Nimble", version: "0.4.0" }),
       runtime_request: ({ request }) => {
@@ -682,9 +682,46 @@ describe("Settings › Appearance", () => {
         if (options.fail) throw new Error("Could not save the theme: disk full");
         return theme;
       },
+      manage_nimble: () => options.tiled ?? false,
+      set_manage_nimble: ({ enabled }) => {
+        if (options.tileFails) throw new Error("Could not save the setting: read-only");
+        return enabled;
+      },
     });
     return calls;
   }
+
+  it("manages Nimble’s own window when asked", async () => {
+    const user = userEvent.setup();
+    const calls = themed();
+    settings({ section: "appearance", platform: "macos" });
+    const tile = await screen.findByRole("switch", { name: "Manage Nimble’s window" });
+    await waitFor(() => expect(tile).toBeEnabled());
+    expect(tile).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Nimble’s window floats above your layout and stays where you put it.")).toBeInTheDocument();
+    await user.click(tile);
+    expect(tile).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Nimble arranges its own window in its Workspace’s layout like any other window.")).toBeInTheDocument();
+    expect(calls.some((call) => call.cmd === "set_manage_nimble" && (call.payload as { enabled: boolean }).enabled)).toBe(true);
+  });
+
+  it("goes back and says why when managing Nimble’s window cannot be saved", async () => {
+    const user = userEvent.setup();
+    themed({ tiled: true, tileFails: true });
+    settings({ section: "appearance", platform: "windows" });
+    const tile = await screen.findByRole("switch", { name: "Manage Nimble’s window" });
+    await waitFor(() => expect(tile).toHaveAttribute("aria-checked", "true"));
+    await user.click(tile);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the setting: read-only");
+    expect(tile).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("leaves out managing Nimble’s window where Nimble does not manage windows", async () => {
+    themed();
+    settings({ section: "appearance", platform: "linux" });
+    expect(await screen.findByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Manage Nimble’s window" })).not.toBeInTheDocument();
+  });
 
   it("lives in its own section", async () => {
     const user = userEvent.setup();

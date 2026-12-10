@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
@@ -186,7 +187,7 @@ function Appearance({ textSize }: { textSize: TextSize }) {
     <>
       <div>
         <h3>Appearance</h3>
-        <p className="sub">How Nimble looks on this computer. The leader menu's own look is under Leader menu.</p>
+        <p className="sub">How Nimble looks and where its window sits on this computer. The leader menu's own look is under Leader menu.</p>
       </div>
       <section className="set-group">
         <ThemeRow />
@@ -194,7 +195,41 @@ function Appearance({ textSize }: { textSize: TextSize }) {
       <section className="set-group">
         <TextSizeRow textSize={textSize} />
       </section>
+      <ManageNimbleRow />
     </>
+  );
+}
+
+function ManageNimbleRow() {
+  const { platform } = useHost();
+  const [managed, setManaged] = useState<boolean | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const manages = platform === "macos" || platform === "windows";
+  useEffect(() => {
+    if (manages) invoke<boolean>("manage_nimble").then(setManaged).catch(() => setManaged(false));
+  }, [manages]);
+  if (!manages) return null;
+  const choose = (enabled: boolean) => {
+    setMessage(null);
+    setManaged(enabled);
+    invoke<boolean>("set_manage_nimble", { enabled }).then(setManaged).catch((e: unknown) => {
+      setManaged(!enabled);
+      setMessage(String(e));
+    });
+  };
+  return (
+    <section className="set-group">
+      <div className="set-row">
+        <div>
+          <b>Manage Nimble’s window</b>
+          <p>{managed
+            ? "Nimble arranges its own window in its Workspace’s layout like any other window."
+            : "Nimble’s window floats above your layout and stays where you put it."}</p>
+        </div>
+        <Switch label="Manage Nimble’s window" checked={managed ?? false} disabled={managed === null} onChange={choose} />
+      </div>
+      {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+    </section>
   );
 }
 

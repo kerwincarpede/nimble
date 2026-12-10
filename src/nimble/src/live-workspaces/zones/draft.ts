@@ -1,6 +1,6 @@
 import type { WorkspaceLayout, WorkspaceSnapshot } from "../api";
 import type { DisplayInfo } from "../tiling";
-import type { ZoneLayout, ZoneSettings } from "./presets";
+import { WHOLE, type ZoneLayout, type ZoneSettings } from "./presets";
 import { levelSettings, resolveZones, sameLevel, type ZoneLevel } from "./settings";
 
 export interface LevelDraft {
@@ -38,4 +38,11 @@ export function resolveDraft(draft: ZoneDraft, level: ZoneLevel, snapshot: Works
 
 export function originalLevel(level: ZoneLevel, snapshot: WorkspaceSnapshot, displays: DisplayInfo[]): ZoneSettings {
   return levelSettings(level, snapshot.tiling, snapshot.workspaces, displays);
+}
+
+export function startingDraft(level: ZoneLevel, snapshot: WorkspaceSnapshot, displays: DisplayInfo[]): ZoneDraft {
+  if (!level.display) return [];
+  const { zoneSource } = resolveDraft([], level, snapshot, displays);
+  const ownOrSpecific = !!zoneSource && (zoneSource.workspace !== null || zoneSource.display !== null);
+  return ownOrSpecific ? [] : [{ level, zoneLayout: WHOLE.id }];
 }

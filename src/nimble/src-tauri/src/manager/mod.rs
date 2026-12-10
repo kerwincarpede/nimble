@@ -1573,7 +1573,13 @@ impl Manager {
         if bench && sent.is_some_and(|id| desks.is_excluded(id)) {
             return Err("Excluded · not positioned".into());
         }
-        desks.observe_with_mode(&tiler.observed, focused, &screens, topology.is_some());
+        desks.observe_with_mode(
+            &tiler.observed,
+            focused,
+            &screens,
+            topology.is_some(),
+            &tiler.held_newcomers(),
+        );
         let switch = match request {
             DeskRequest::Command { .. } => desks.switch(
                 command,
@@ -1877,6 +1883,7 @@ impl Manager {
                 tiler.focused(),
                 &screens,
                 topology.is_some(),
+                &tiler.held_newcomers(),
             );
         }
         if let Some(id) = id
@@ -2305,6 +2312,7 @@ impl Manager {
                     focused,
                     &screens,
                     topology.is_some(),
+                    &tiler.held_newcomers(),
                 );
                 if !state.paused {
                     let mut moves = state
@@ -3213,7 +3221,11 @@ fn run_loop(
         let result = match action {
             Action::ToggleDisplayAwake => crate::bar::device::toggle_display_awake(app),
             Action::ToggleNimble => crate::main_window::toggle(app),
-            Action::Fullscreen if crate::main_window::focused(app) => {
+            Action::Fullscreen
+                if crate::main_window::focused(app)
+                    && !(crate::main_window::managed()
+                        && manager.state.lock().unwrap().tiling()) =>
+            {
                 crate::main_window::toggle_fill(app)
             }
             Action::BarFocus | Action::ChooseLayout => {

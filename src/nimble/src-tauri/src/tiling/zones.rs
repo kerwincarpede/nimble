@@ -115,16 +115,28 @@ pub struct Zone {
     pub height: i32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ZoneSpacing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner: Option<super::rules::InnerGapInput>,
+    #[serde(skip_serializing_if = "super::rules::EdgeOverrides::is_empty")]
+    pub outer: super::rules::EdgeOverrides,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneLayout {
     pub id: String,
     pub name: String,
     pub zones: Vec<Zone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<ZoneSpacing>,
 }
 
 pub fn preset(id: &str) -> Option<ZoneLayout> {
     let (name, columns): (&str, &[i32]) = match id {
+        "whole" => ("Whole display", &[0, ZONE_SCALE]),
         "halves" => ("Halves", &[0, 5000, ZONE_SCALE]),
         "thirds" => ("Thirds", &[0, 3333, 6667, ZONE_SCALE]),
         "main-and-sides" => ("Main and sides", &[0, 2500, 7500, ZONE_SCALE]),
@@ -148,6 +160,7 @@ pub fn preset(id: &str) -> Option<ZoneLayout> {
         id: id.into(),
         name: name.into(),
         zones,
+        spacing: None,
     })
 }
 
@@ -413,6 +426,7 @@ mod tests {
                 zone("small", 5000, 0, 5000, 2500),
                 zone("large", 5000, 2500, 5000, 7500),
             ],
+            spacing: None,
         };
         assert_eq!(
             layout.neighbour("left", Direction::Right, Orientation::Horizontal),
@@ -438,12 +452,13 @@ mod tests {
 
     #[test]
     fn presets_cover_the_display_in_fill_order() {
-        for id in ["halves", "thirds", "main-and-sides"] {
+        for id in ["whole", "halves", "thirds", "main-and-sides"] {
             let layout = preset(id).unwrap();
             assert!(layout.validate().is_ok());
             assert_eq!(layout, preset(id).unwrap());
         }
         assert_eq!(preset("main-and-sides").unwrap().zones[0].width, 5000);
+        assert_eq!(preset("whole").unwrap().zones.len(), 1);
     }
 
     #[test]

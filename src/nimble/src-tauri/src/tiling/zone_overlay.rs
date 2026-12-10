@@ -188,11 +188,12 @@ fn create(
         format!("Couldn’t open the zone editor on this display. {error}")
     })?;
     let placed = (|| {
-        place(&window, work)?;
+        size_then_place(&window, work)?;
         if restore_main && let Some(main) = &main {
             main.hide()?;
         }
         window.show()?;
+        size_then_place(&window, work)?;
         window.set_focus()
     })();
     if let Err(error) = placed {
@@ -207,16 +208,16 @@ fn create(
     Ok(())
 }
 
-fn place(window: &WebviewWindow, area: Rect) -> tauri::Result<()> {
+fn size_then_place(window: &WebviewWindow, area: Rect) -> tauri::Result<()> {
     if cfg!(target_os = "macos") {
-        window.set_position(tauri::LogicalPosition::new(area.x, area.y))?;
-        window.set_size(tauri::LogicalSize::new(area.width, area.height))
+        window.set_size(tauri::LogicalSize::new(area.width, area.height))?;
+        window.set_position(tauri::LogicalPosition::new(area.x, area.y))
     } else {
-        window.set_position(tauri::PhysicalPosition::new(area.x, area.y))?;
         window.set_size(tauri::PhysicalSize::new(
             area.width as u32,
             area.height as u32,
-        ))
+        ))?;
+        window.set_position(tauri::PhysicalPosition::new(area.x, area.y))
     }
 }
 

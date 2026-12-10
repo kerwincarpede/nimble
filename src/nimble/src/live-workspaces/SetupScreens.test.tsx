@@ -633,6 +633,30 @@ describe("Layout", () => {
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 
+  it("uses a saved zone layout for every Workspace or one, and deletes it only when unused", async () => {
+    const user = userEvent.setup();
+    const halves = [{ id: "a", x: 0, y: 0, width: 5000, height: 10000 }, { id: "b", x: 5000, y: 0, width: 5000, height: 10000 }];
+    const desk = { id: "desk", name: "Desk", zones: halves };
+    const focus = { id: "focus", name: "Focus", zones: halves.slice(0, 1).map((zone) => ({ ...zone, width: 10000 })) };
+    const { calls } = backend({ tiling: { zoneLayout: "desk", zoneLayouts: [desk, focus] } });
+    page();
+    await open(user, /^Layout and spacing/);
+    const zoneEdits = () => calls.flatMap((call) => {
+      const request = (call.payload as { request?: { kind: string; edit?: { kind: string; update?: unknown } } }).request;
+      return request?.kind === "edit" && request.edit?.kind === "zones" ? [request.edit.update] : [];
+    });
+    expect(screen.getByRole("button", { name: "Delete Desk" })).toBeDisabled();
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    await waitFor(() => expect(zoneEdits()).toHaveLength(1));
+    expect(zoneEdits()[0]).toEqual({ layouts: [], levels: [{ workspace: "Web", display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Every Workspace");
+    await waitFor(() => expect(zoneEdits()).toHaveLength(2));
+    expect(zoneEdits()[1]).toEqual({ layouts: [], levels: [{ workspace: null, display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
+    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
+    await waitFor(() => expect(zoneEdits()).toHaveLength(3));
+    expect(zoneEdits()[2]).toEqual({ layouts: [{ id: "focus", value: null }], levels: [] });
+  });
+
   it("saves the retile animation", async () => {
     const user = userEvent.setup();
     const { saves } = backend({});

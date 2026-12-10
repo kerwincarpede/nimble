@@ -1,13 +1,8 @@
 import { Switch } from "../../app/controls";
-import { NumberField } from "../SetupControls";
+import GapDiagram from "../GapDiagram";
 import {
-  clearDisplayGaps, effectiveGaps, hasOwnGaps, ownValues, ruleFor, setDisplayGap, type DisplayInfo, type Gaps, type TilingSettings,
+  clearDisplayGaps, effectiveGaps, hasOwnGaps, ownValues, ruleFor, setDisplayGap, type DisplayInfo, type TilingSettings,
 } from "../tiling";
-
-const GROUPS: { title: string; fields: [keyof Gaps, string][] }[] = [
-  { title: "Between windows", fields: [["horizontal", "Side by side"], ["vertical", "Stacked"]] },
-  { title: "Around the edge", fields: [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]] },
-];
 
 export default function DisplayGaps({ display, displays, tiling, saveTiling }: {
   display: DisplayInfo;
@@ -36,16 +31,8 @@ export default function DisplayGaps({ display, displays, tiling, saveTiling }: {
       </div>
       {own
         ? <>
-          {GROUPS.map(({ title, fields }) => (
-            <fieldset key={title} className="ws-gap-group">
-              <legend>{title}</legend>
-              {fields.map(([field, label]) => (
-                <NumberField key={field} label={label} accessibleName={`${display.name} ${label}`} unit="" optional bold={values[field] !== undefined}
-                  value={values[field]} placeholder={shared[field]} disabled={disabled}
-                  onCommit={(value) => saveTiling?.((current) => setDisplayGap(current, display, displays, field, value))} />
-              ))}
-            </fieldset>
-          ))}
+          <GapDiagram name={display.name} label={`Gaps on ${display.name}`} values={values} shared={shared} disabled={disabled}
+            onCommit={(key, value) => saveTiling?.((current) => setDisplayGap(current, display, displays, key, value))} />
           <small className="ws-muted">In points. Empty fields use the shared gaps, shown in grey.</small>
         </>
         : <p className="ws-muted">Shared gaps: {summary} · {effective.top} top · {effective.bottom} bottom · {effective.left} left · {effective.right} right.</p>}

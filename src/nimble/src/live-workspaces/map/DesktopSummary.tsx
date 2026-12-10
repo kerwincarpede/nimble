@@ -67,7 +67,7 @@ export default function DesktopSummary({ status, rows, away, macos, onSelect, on
           <li>Select a display's frame for its Workspaces, layout and bar.</li>
           {macos && <li>Select the bar, a number or a reading to change that part.</li>}
           <li>Select the highlighted window for the focus highlight, or another window for the layout.</li>
-          <li>Drag a Workspace under another display to move it there.</li>
+          <li>Drag a Workspace to another display’s Workspaces to move it there.</li>
         </ul>
       </section>
       <section className="ws-card">

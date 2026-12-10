@@ -3,6 +3,7 @@ import { effectiveGaps, innerAxes, ruleFor, type DisplayInfo, type TilingSetting
 
 import type { ZoneLayout } from "../zones/presets";
 import { isPortrait, transpose, zoneFrame, zoneGeometry } from "../zones/geometry";
+import { spacedGaps } from "../zones/spacing";
 
 export const MIN_SCALE = 0.2;
 export const COMPACT_BAR = 230;
@@ -18,30 +19,80 @@ export interface PlacedDisplay {
   rect: Rect;
   portrait: boolean;
   bar: "full" | "compact" | "numbers";
+  labels: "above" | "below";
+  stand: boolean;
 }
 
 /** Points to drawn pixels at 100%: a 1512-point laptop is drawn about 450 pixels wide. */
 const BASE = 0.3;
+export const LABEL_ROOM = 110;
+export const LABEL_WIDTH = 140;
+export const DRAWN_HEIGHT = 900;
+const TOUCHING = 2;
+export const TOUCH_GAP = 10;
 
-export function placeDisplays(displays: Displays, room: number, gap = 24) {
-  const ordered = [...displays].sort((a, b) => a.workArea.x - b.workArea.x || a.workArea.y - b.workArea.y);
-  const total = ordered.reduce((sum, display) => sum + display.workArea.width, 0);
-  const free = Math.max(0, room - gap * Math.max(0, ordered.length - 1));
-    const fit = total > 0 ? Math.min(BASE, free / total) : BASE;
-  const scale = Math.max(fit, MIN_SCALE * BASE);
-  const tallest = Math.max(0, ...ordered.map((display) => display.workArea.height * scale));
-  let x = 0;
-  const placed: PlacedDisplay[] = ordered.map((display) => {
-    const width = display.workArea.width * scale;
-    const height = display.workArea.height * scale;
-    const rect = { x, y: tallest - height, width, height };
-    x += width + gap;
+type Frame = Rect & { display: Displays[number] };
+
+function frameOf(display: Displays[number]): Frame {
+  const { x, y, width, height } = display.workArea;
+  return { display, x, y, width, height: height + (display.systemBottomInset ?? 0) };
+}
+
+function before(a: Rect, b: Rect, axis: "x" | "y"): boolean {
+  return axis === "x" ? a.x + a.width <= b.x + TOUCHING : a.y + a.height <= b.y + TOUCHING;
+}
+
+function restsOn(upper: Rect, lower: Rect): boolean {
+  return Math.abs(upper.y + upper.height - lower.y) <= TOUCHING && upper.x < lower.x + lower.width && lower.x < upper.x + upper.width;
+}
+
+export function placeDisplays(displays: Displays, room: number, roomHeight = Infinity, gap = TOUCH_GAP) {
+  const frames = displays.map(frameOf).sort((a, b) => a.x - b.x || a.y - b.y);
+  if (!frames.length) return { placed: [] as PlacedDisplay[], scale: 1, width: 0, height: 0, scrolls: false };
+  const left = Math.min(...frames.map(({ x }) => x));
+  const top = Math.min(...frames.map(({ y }) => y));
+  const spanX = Math.max(...frames.map(({ x, width }) => x + width)) - left;
+  const spanY = Math.max(...frames.map(({ y, height }) => y + height)) - top;
+  const columns = frames.map((frame) => frames.filter((other) => before(other, frame, "x")).length);
+  const above = frames.map((frame) => frames.some((other) => other !== frame && restsOn(frame, other)));
+  const pushDown = frames.map((frame) => frames.reduce((sum, other, index) => sum
+    + (other !== frame && before(other, frame, "y") ? gap + (above[index] ? 0 : LABEL_ROOM) : 0)
+    + (above[index] && other.y <= frame.y + TOUCHING ? LABEL_ROOM : 0), 0));
+  const narrowest = Math.min(...frames.map(({ width }) => width));
+  const fitHeight = Math.min(...frames.map((frame, index) => {
+    const fixed = pushDown[index] + (above[index] ? 0 : LABEL_ROOM);
+    const drawn = frame.y - top + frame.height;
+    return drawn > 0 ? Math.max(0, roomHeight - fixed) / drawn : BASE;
+  }), spanY > 0 ? DRAWN_HEIGHT / spanY : BASE);
+  const fitting = (inset: number) => {
+    const free = Math.max(0, room - gap * Math.max(...columns) - 2 * inset);
+    const fitWidth = spanX > 0 ? Math.min(BASE, free / spanX) : BASE;
+    return { fitWidth, scale: Math.max(Math.min(fitWidth, fitHeight), MIN_SCALE * BASE) };
+  };
+  let inset = 0;
+  let { fitWidth, scale } = fitting(inset);
+  for (let pass = 0; pass < 3; pass += 1) {
+    inset = Math.max(0, (LABEL_WIDTH - narrowest * scale) / 2);
+    ({ fitWidth, scale } = fitting(inset));
+  }
+  const placed: PlacedDisplay[] = frames.map((frame, index) => {
+    const width = frame.width * scale;
     return {
-      display, rect, portrait: display.workArea.height > display.workArea.width,
+      display: frame.display,
+      rect: { x: (frame.x - left) * scale + gap * columns[index] + inset, y: (frame.y - top) * scale + pushDown[index], width, height: frame.height * scale },
+      portrait: frame.display.workArea.height > frame.display.workArea.width,
       bar: width < NUMBERS_BAR ? "numbers" : width < COMPACT_BAR ? "compact" : "full",
+      labels: above[index] ? "above" : "below",
+      stand: !above[index],
     };
   });
-  return { placed, scale: scale / BASE, width: Math.max(0, x - gap), height: tallest, scrolls: fit < MIN_SCALE * BASE };
+  return {
+    placed,
+    scale: scale / BASE,
+    width: Math.max(...placed.map(({ rect }) => rect.x + rect.width)) + inset,
+    height: Math.max(...placed.map(({ rect, labels }) => rect.y + rect.height + (labels === "below" ? LABEL_ROOM : 0))),
+    scrolls: Math.min(fitWidth, fitHeight) < MIN_SCALE * BASE,
+  };
 }
 
 /** Sample windows for a drawn display: three on a monitor, two on a laptop or a portrait display. Percentages of the area. */
@@ -86,7 +137,7 @@ export function displayLayout(tiling: TilingSettings | null, display: DisplayInf
 
 
 export function mapZones(layout: ZoneLayout, display: DisplayInfo, settings: TilingSettings | null, displays: DisplayInfo[], canvas: Rect): { id: string; frame: Rect }[] {
-  const geometry = zoneGeometry(display, effectiveGaps(settings ?? {}, display, displays));
+  const geometry = zoneGeometry(display, spacedGaps(effectiveGaps(settings ?? {}, display, displays), layout.spacing));
   const { available } = geometry;
   const sx = Math.max(0, canvas.width) / Math.max(1, available.width);
   const sy = Math.max(0, canvas.height) / Math.max(1, available.height);

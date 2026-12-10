@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconName } from "../../app/icons";
 import { forget, remember, remembered } from "../../leader/storage";
 import type { Selection } from "../selection";
@@ -7,6 +7,7 @@ const HEIGHT_KEY = "nimble.workspaces.actionsHeight";
 const DEFAULT = 29;
 const MIN = 15;
 const MAX = 55;
+const PANEL_PADDING = 8;
 const clamp = (value: number) => Math.max(MIN, Math.min(MAX, Math.round(value)));
 
 interface Card {
@@ -38,6 +39,15 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
     remember(HEIGHT_KEY, String(clamp(value)));
   };
   const reset = () => { setHeight(DEFAULT); forget(HEIGHT_KEY); };
+  const content = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState(0);
+  useEffect(() => {
+    const element = content.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setFits(Math.ceil(element.getBoundingClientRect().height)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const scope = display?.id ?? null;
   const setup = (page: "layout" | "keys" | "rules" | "events") => () => onSelect({ kind: "setup", page });
   const cards: Record<string, Card> = {
@@ -88,14 +98,16 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
         }
         event.preventDefault();
       }} />
-    <nav className="map-actions" id={id} aria-label="Next actions" style={{ flexBasis: `${height}%` }}>
+    <nav className="map-actions" id={id} aria-label="Next actions" style={{ flexBasis: `${height}%`, minHeight: fits ? `min(${fits + PANEL_PADDING}px, ${MAX}%)` : undefined }}>
+      <div ref={content}>
       <h3>Next actions{selection.kind === "workspace" ? <small>{selection.workspace}</small> : display && <small>{display.name}</small>}</h3>
       <div className="map-action-cards">{choices.map((key) => {
         const { icon, title, hint, run } = cards[key];
         return <button key={key} type="button" aria-label={title} aria-describedby={`${id}-${key}`} onClick={run}>
-          <Icon name={icon} /><strong>{title}</strong><small id={`${id}-${key}`}>{hint}</small>
+          <span className="map-action-title"><Icon name={icon} /><strong>{title}</strong></span><small id={`${id}-${key}`}>{hint}</small>
         </button>;
       })}</div>
+      </div>
     </nav>
   </>;
 }

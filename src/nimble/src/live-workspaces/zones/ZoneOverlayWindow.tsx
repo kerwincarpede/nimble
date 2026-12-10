@@ -9,6 +9,7 @@ import { useZoneEdits } from "./useZoneEdits";
 import ZoneCanvas from "./ZoneCanvas";
 import ZoneSelection from "./ZoneSelection";
 import { fromWindows, windowEdges } from "./referenceWindows";
+import { spacedGaps } from "./spacing";
 import "./zones.css";
 
 function OverlayEditor({ state }: { state: ZoneOverlayState }) {
@@ -20,7 +21,7 @@ function OverlayEditor({ state }: { state: ZoneOverlayState }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const portrait = workArea.height > workArea.width;
-  const geometry = zoneGeometry({ id: input.display, name: "", workArea, availableArea }, input.gaps, workArea);
+  const geometry = zoneGeometry({ id: input.display, name: "", workArea, availableArea }, spacedGaps(input.gaps, layout.spacing), workArea);
   const [snap, setSnap] = useState("");
   const edges = windowEdges(state.windows ?? [], geometry.area);
   const zones = portrait ? layout.zones.map(transpose) : layout.zones;
@@ -68,13 +69,18 @@ function OverlayEditor({ state }: { state: ZoneOverlayState }) {
   const frame = focus && zoneFrame(focus, geometry);
   const panel = frame ? {
     "--zone-panel-x": `${(frame.x - workArea.x + frame.width / 2) * 100 / workArea.width}%`,
-    "--zone-panel-y": `${(frame.y - workArea.y + frame.height / 2) * 100 / workArea.height}%`,
+    "--zone-panel-y": `${(frame.y - availableArea.y + frame.height / 2) * 100 / Math.max(1, availableArea.height)}%`,
   } as CSSProperties : undefined;
+  const safe = {
+    top: Math.max(0, availableArea.y - workArea.y),
+    bottom: Math.max(0, workArea.y + workArea.height - availableArea.y - availableArea.height),
+  };
   return <main className="zone-overlay-editor" aria-label={input.title} onKeyDown={history.onKeyDown}
     style={{ "--zone-tint": `${tint}%` } as CSSProperties}>
-    <ZoneCanvas overlay zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select}
+    <ZoneCanvas overlay zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select} onSelectMany={edits.selectMany} onMerge={edits.merge}
       onEdit={(next) => { edits.setMessage(""); edits.commit(next); }} onSplit={edits.split} onKeyEdit={edits.keyEdit}
       snapEdges={edges} onSnap={setSnap} />
+    <div className="zone-overlay-safe" style={safe}>
     {focus && <aside className={`zone-overlay-hud${bottom ? " toolbar-bottom" : ""}`} aria-label="Selection" style={panel}>
       <ZoneSelection layout={layout} zones={zones} selected={edits.selected} edited={edited} geometry={geometry}
         onSplit={edits.split} onMerge={edits.merge} onRemove={edits.remove} onSize={edits.size} onOrder={edits.order}
@@ -102,6 +108,7 @@ function OverlayEditor({ state }: { state: ZoneOverlayState }) {
         kind: "done", layoutId: layout.id, zones: edited ? layout.zones : null,
       })}>Done</button>
       {error && <span className="zone-message" role="alert">{error}</span>}
+    </div>
     </div>
   </main>;
 }

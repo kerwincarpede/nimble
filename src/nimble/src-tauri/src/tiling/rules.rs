@@ -4,7 +4,7 @@ use crate::runtime::action::{AppId, Platform};
 
 use super::animation::AnimationConfig;
 use super::tree::{InnerGaps, Mode, Rect};
-use super::zones::{ZoneLayout, preset};
+use super::zones::{ZoneLayout, ZoneSpacing, preset};
 
 const DEFAULT_INNER: i32 = 8;
 
@@ -51,12 +51,14 @@ pub(crate) fn scaled_gap(gap: i32, dpi: u32) -> i32 {
     (i64::from(gap) * i64::from(dpi) / 96) as i32
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum InnerGapInput {
     All(i32),
     Axes {
+        #[serde(skip_serializing_if = "Option::is_none")]
         horizontal: Option<i32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         vertical: Option<i32>,
     },
 }
@@ -131,13 +133,23 @@ impl From<EdgesInput> for Edges {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct EdgeOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub top: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bottom: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub right: Option<i32>,
+}
+
+impl EdgeOverrides {
+    pub fn is_empty(&self) -> bool {
+        self.top.is_none() && self.bottom.is_none() && self.left.is_none() && self.right.is_none()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
@@ -711,11 +723,18 @@ impl TilingConfig {
     }
 
     pub fn inner_for(&self, id: &str, name: &str) -> InnerGaps {
+        self.spaced_inner(id, name, None)
+    }
+
+    pub fn spaced_inner(&self, id: &str, name: &str, spacing: Option<&ZoneSpacing>) -> InnerGaps {
         let global = self.inner.resolve(InnerGaps::all(DEFAULT_INNER));
         let gaps = self
             .rule(id, name)
             .and_then(|rule| rule.inner)
             .map_or(global, |inner| inner.resolve(global));
+        let gaps = spacing
+            .and_then(|spacing| spacing.inner)
+            .map_or(gaps, |inner| inner.resolve(gaps));
         match display_dpi(id) {
             Some(dpi) => InnerGaps {
                 horizontal: scaled_gap(gaps.horizontal, dpi),
@@ -726,17 +745,32 @@ impl TilingConfig {
     }
 
     pub fn tiling_area(&self, id: &str, name: &str, visible: Rect) -> Rect {
+        self.spaced_area(id, name, visible, None)
+    }
+
+    pub fn spaced_area(
+        &self,
+        id: &str,
+        name: &str,
+        visible: Rect,
+        spacing: Option<&ZoneSpacing>,
+    ) -> Rect {
         let visible = crate::bar::available_area(id, visible);
         let overrides = self.rule(id, name).map(|rule| &rule.outer);
+        let own = spacing.map(|spacing| &spacing.outer);
         let dpi = display_dpi(id);
-        let pick = |side: Option<i32>, default: i32| {
-            let gap = side.unwrap_or(default).max(0);
+        let pick = |side: fn(&EdgeOverrides) -> Option<i32>, default: i32| {
+            let gap = own
+                .and_then(side)
+                .or_else(|| overrides.and_then(side))
+                .unwrap_or(default)
+                .max(0);
             dpi.map_or(gap, |dpi| scaled_gap(gap, dpi))
         };
-        let top = pick(overrides.and_then(|o| o.top), self.outer.top);
-        let bottom = pick(overrides.and_then(|o| o.bottom), self.outer.bottom);
-        let left = pick(overrides.and_then(|o| o.left), self.outer.left);
-        let right = pick(overrides.and_then(|o| o.right), self.outer.right);
+        let top = pick(|o| o.top, self.outer.top);
+        let bottom = pick(|o| o.bottom, self.outer.bottom);
+        let left = pick(|o| o.left, self.outer.left);
+        let right = pick(|o| o.right, self.outer.right);
         let (top, bottom) = bounded(top, bottom, visible.height);
         let (left, right) = bounded(left, right, visible.width);
         Rect {
@@ -898,6 +932,34 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn a_zone_layouts_spacing_wins_over_the_display_and_keeps_what_it_leaves_out() {
+        let config = reference();
+        let spacing: ZoneSpacing =
+            serde_json::from_value(json!({"inner": {"vertical": 30}, "outer": {"top": 200}}))
+                .unwrap();
+        let display = config.tiling_area("UUID-3", "Samsung", visible(2560, 2160));
+        let spaced = config.spaced_area("UUID-3", "Samsung", visible(2560, 2160), Some(&spacing));
+        assert_eq!(spaced.y, 25 + 200);
+        assert_eq!((spaced.x, spaced.width), (display.x, display.width));
+        assert_eq!(spaced.y + spaced.height, display.y + display.height);
+        assert_eq!(
+            config.spaced_inner("UUID-3", "Samsung", Some(&spacing)),
+            InnerGaps {
+                horizontal: config.inner_for("UUID-3", "Samsung").horizontal,
+                vertical: 30
+            }
+        );
+        assert_eq!(
+            config.spaced_area("UUID-3", "Samsung", visible(2560, 2160), None),
+            display
+        );
+        assert_eq!(
+            serde_json::to_value(&spacing).unwrap(),
+            json!({"inner": {"vertical": 30}, "outer": {"top": 200}})
+        );
     }
 
     #[test]

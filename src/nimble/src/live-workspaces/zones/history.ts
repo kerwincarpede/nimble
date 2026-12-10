@@ -7,8 +7,8 @@ interface History<T> {
   next: T[];
 }
 
-export function useHistory<T>(initial: T) {
-  const [history, setHistory] = useState<History<T>>({ previous: [], value: initial, next: [] });
+export function useHistory<T>(initial: T, earlier: T[] = []) {
+  const [history, setHistory] = useState<History<T>>(() => ({ previous: earlier, value: initial, next: [] }));
   const change = (update: (value: T) => T) => setHistory((current) => {
     const value = update(current.value);
     return value === current.value ? current : { previous: [...current.previous.slice(-79), current.value], value, next: [] };

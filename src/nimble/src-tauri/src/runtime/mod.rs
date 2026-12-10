@@ -42,6 +42,7 @@ pub fn touches_settings(file: Option<&str>) -> bool {
 
 pub fn reapply_settings<R: Runtime>(app: &AppHandle<R>) {
     crate::appearance::reapply(app);
+    crate::main_window::reload(app);
     crate::leader::menu::reapply(app);
     crate::background::apply_start_at_login(app);
     crate::leader::hyper::reapply(app);
