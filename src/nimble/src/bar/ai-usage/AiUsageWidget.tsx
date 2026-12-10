@@ -31,8 +31,8 @@ function ProviderBalances({ balances, expanded, onClick }: {
       {balances.map((balance) => {
         const state = balance.percent === null ? "none" : balance.stale ? "stale" : "live";
         return (
-          <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.id} data-state={state} data-tone={balance.tone}>
-            <ProviderMark id={balance.id} name={balance.name} />
+          <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.provider ?? balance.id} data-account={balance.id} data-state={state} data-tone={balance.tone}>
+            <ProviderMark id={balance.provider ?? balance.id} name={balance.name} />
             <span className="bar-ai-value" aria-hidden="true">{balance.percent === null ? "—" : `${balance.percent}%`}</span>
           </span>
         );

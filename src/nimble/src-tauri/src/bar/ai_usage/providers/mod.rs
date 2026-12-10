@@ -1,6 +1,6 @@
 mod antigravity;
 mod claude;
-mod codex;
+pub(super) mod codex;
 mod copilot;
 mod process_tree;
 mod reset;
@@ -8,11 +8,13 @@ mod reset;
 mod tests;
 mod transport;
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use super::{ProviderId, model::Limit};
 use crate::runtime::action::Platform;
-use transport::Machine;
+pub(super) use transport::Machine;
 
 const FIVE_HOURS: i64 = 5 * 60 * 60;
 const WEEK: i64 = 7 * 24 * 60 * 60;
@@ -47,6 +49,7 @@ pub(super) enum Error {
     Unavailable,
     NoLimits,
     InvalidResponse,
+    Cancelled,
 }
 
 impl Error {
@@ -72,12 +75,17 @@ impl Error {
             Self::Unavailable => format!("Could not check {name} limits."),
             Self::NoLimits => format!("{name} returned no limits for this account."),
             Self::InvalidResponse => format!("Could not read the {name} usage response."),
+            Self::Cancelled => format!("{name} sign-in was cancelled."),
         }
     }
 }
 
-pub(super) fn check(provider: ProviderId) -> Result<Reading, Error> {
-    check_on(&Machine::current(), provider)
+/// Checks one account. A Codex account with a profile folder signs in with
+/// that folder instead of the Codex CLI's own.
+pub(super) fn check(provider: ProviderId, profile: Option<&Path>) -> Result<Reading, Error> {
+    let mut machine = Machine::current();
+    machine.codex_home = profile.map(Path::to_path_buf);
+    check_on(&machine, provider)
 }
 
 fn check_on(machine: &Machine, provider: ProviderId) -> Result<Reading, Error> {

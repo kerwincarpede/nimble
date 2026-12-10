@@ -35,3 +35,14 @@
   .set-nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
   .set-body { padding: 14px; }
 }
+.ai-accounts, .ai-account-kinds { list-style: none; margin: 0; padding: 0; }
+.ai-accounts > .set-row { border-top: 1px solid var(--line); }
+.ai-accounts > .set-row[data-paused] b { color: var(--ink-3); }
+.ai-account-kinds { display: grid; gap: 8px; }
+.ai-account-kinds li { display: flex; align-items: center; gap: 12px; }
+.ai-account-kinds .btn { min-width: 148px; justify-content: flex-start; }
+.ai-account-connection { margin-top: 12px; }
+.ai-account-connection summary { cursor: pointer; }
+.ai-account-connection code { overflow-wrap: anywhere; }
+.ai-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.ai-account-name { flex: 1 1 280px; min-width: min(280px, 100%); width: 100%; max-width: 360px; }

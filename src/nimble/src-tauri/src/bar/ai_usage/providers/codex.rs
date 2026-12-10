@@ -1,4 +1,5 @@
-use std::sync::mpsc::Receiver;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -7,6 +8,9 @@ use super::transport::{Machine, Process, receive};
 use super::{Error, Reading, label, limit};
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(8);
+const POLL: Duration = Duration::from_millis(200);
+/// Nimble's sign-in must open ChatGPT's own sign-in page and nothing else.
+const SIGN_IN_PAGE: &str = "https://auth.openai.com/";
 
 pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
     let (mut server, output) = match initialise(machine, true) {
@@ -27,6 +31,12 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
 fn initialise(machine: &Machine, read_only: bool) -> Result<(Process, Receiver<Vec<u8>>), Error> {
     let mut command = machine.command("codex")?;
     command.args(["-c", "analytics.enabled=false"]);
+    if let Some(home) = &machine.codex_home {
+        // Keep the login in this folder, apart from the Codex CLI's own.
+        command
+            .env("CODEX_HOME", home)
+            .args(["-c", "cli_auth_credentials_store=\"file\""]);
+    }
     if read_only {
         command.args(["-s", "read-only", "-a", "never"]);
     }
@@ -68,6 +78,118 @@ fn request(
             return Err(rpc_error(&message["error"]));
         }
     }
+}
+
+/// Signs a Codex profile in through the browser. The app-server opens a
+/// local callback and exchanges the code with OpenAI; Nimble hands the
+/// sign-in page to the system browser and waits for the result.
+pub(in super::super) fn sign_in(
+    machine: &Machine,
+    open: &dyn Fn(&str) -> Result<(), Error>,
+    cancel: &Receiver<()>,
+    limit: Duration,
+) -> Result<(), Error> {
+    let (mut server, output) = initialise(machine, false)?;
+    server.send(&json!({"method": "initialized", "params": {}}))?;
+    let started = request(
+        &mut server,
+        &output,
+        machine.wait(REPLY_TIMEOUT),
+        (2, "account/login/start"),
+        Some(json!({"type": "chatgpt"})),
+    )?;
+    let login = started["loginId"].as_str().unwrap_or_default().to_owned();
+    let page = started["authUrl"]
+        .as_str()
+        .filter(|url| url.starts_with(SIGN_IN_PAGE))
+        .ok_or(Error::InvalidResponse)?;
+    open(page)?;
+    let deadline = Instant::now() + limit;
+    loop {
+        if !matches!(cancel.try_recv(), Err(TryRecvError::Empty)) {
+            let _ = server.send(&json!({
+                "id": 3, "method": "account/login/cancel", "params": {"loginId": login}
+            }));
+            return Err(Error::Cancelled);
+        }
+        let line = match receive(&output, deadline.min(Instant::now() + POLL)) {
+            Err(Error::TimedOut) if Instant::now() < deadline => continue,
+            other => other?,
+        };
+        if let Ok(message) = serde_json::from_slice::<Value>(&line)
+            && message["method"].as_str() == Some("account/login/completed")
+            && message["params"]["loginId"]
+                .as_str()
+                .is_none_or(|id| id == login)
+        {
+            return if message["params"]["success"].as_bool() == Some(true) {
+                Ok(())
+            } else {
+                Err(Error::SignIn)
+            };
+        }
+    }
+}
+
+/// Who a Codex profile is signed in as, read from its saved login without
+/// any network request.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in super::super) struct Identity {
+    pub email: Option<String>,
+    pub account: Option<String>,
+    pub plan: Option<String>,
+}
+
+pub(in super::super) fn identity(home: &Path) -> Result<Identity, Error> {
+    let bytes = std::fs::read(home.join("auth.json")).map_err(|_| Error::SignIn)?;
+    let login: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)?;
+    let tokens = &login["tokens"];
+    if !tokens.is_object() {
+        return Err(Error::SignIn);
+    }
+    let claims = tokens["id_token"]
+        .as_str()
+        .and_then(|token| token.split('.').nth(1))
+        .and_then(base64_url)
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or_default();
+    let auth = &claims["https://api.openai.com/auth"];
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(Identity {
+        email: text(&claims["email"]),
+        account: text(&tokens["account_id"]).or_else(|| text(&auth["chatgpt_account_id"])),
+        plan: text(&auth["chatgpt_plan_type"]).map(|plan| label(&plan)),
+    })
+}
+
+fn base64_url(text: &str) -> Option<Vec<u8>> {
+    let mut bits = 0u32;
+    let mut count = 0;
+    let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
+    for letter in text.bytes().take_while(|&letter| letter != b'=') {
+        let value = match letter {
+            b'A'..=b'Z' => letter - b'A',
+            b'a'..=b'z' => letter - b'a' + 26,
+            b'0'..=b'9' => letter - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(bytes)
 }
 
 fn rpc_error(error: &Value) -> Error {
@@ -192,6 +314,27 @@ mod tests {
         assert_eq!(parse(&usage).unwrap().resets, Some(2));
         usage["rateLimitResetCredits"] = Value::Null;
         assert_eq!(parse(&usage).unwrap().resets, None);
+    }
+
+    #[test]
+    fn reads_who_a_profile_is_signed_in_as_without_the_network() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(identity(folder.path()), Err(Error::SignIn));
+        // {"email":"me@example.com","https://api.openai.com/auth":{"chatgpt_plan_type":"team"}}
+        let claims = "eyJlbWFpbCI6Im1lQGV4YW1wbGUuY29tIiwiaHR0cHM6Ly9hcGkub3BlbmFpLmNvbS9hdXRoIjp7ImNoYXRncHRfcGxhbl90eXBlIjoidGVhbSJ9fQ";
+        let login =
+            json!({"tokens": {"id_token": format!("e30.{claims}.sig"), "account_id": "ws-team"}});
+        std::fs::write(folder.path().join("auth.json"), login.to_string()).unwrap();
+        assert_eq!(
+            identity(folder.path()).unwrap(),
+            Identity {
+                email: Some("me@example.com".into()),
+                account: Some("ws-team".into()),
+                plan: Some("Team".into()),
+            }
+        );
+        assert_eq!(base64_url("aGk"), Some(b"hi".to_vec()));
+        assert_eq!(base64_url("a*"), None);
     }
 
     #[test]

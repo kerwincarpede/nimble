@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager};
 use super::providers::{self, Error, Reading};
 use super::schedule::{Job, Schedule, Trigger};
 use super::state::{Changes, State, Usage};
-use super::{AiUsageSettings, WIDGET};
+use super::{AiUsageSettings, Tracked, WIDGET};
 
 const TICK: Duration = Duration::from_secs(60);
 const CLOCK_HEADROOM: Duration = Duration::from_secs(60 * 60);
@@ -42,6 +42,7 @@ enum Message {
     Visible,
     Panel,
     Refresh,
+    Reconnected(String),
     Checked(Job, Result<Reading, Error>),
 }
 
@@ -92,7 +93,7 @@ pub(in crate::bar) fn start(app: &AppHandle) {
 fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
     let mut schedule = Schedule::default();
     let mut interval = Duration::ZERO;
-    let mut has_providers = false;
+    let mut accounts: Vec<Tracked> = Vec::new();
     let mut next_tick = clock() + TICK;
     let mut message = Ok(Message::Settings);
     shared
@@ -106,42 +107,52 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
         let mut changes = Changes::default();
         let trigger = match message {
             Ok(Message::Settings) => {
-                let settings = settings(app);
-                has_providers = !settings.providers.is_empty();
-                interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
-                schedule.configure(&settings.providers);
-                let mut state = shared.state.lock().unwrap();
-                changes.include(state.configure(&settings, unix));
-                for &id in &settings.providers {
-                    if let Some(at) = state.checked_at(id.id())
-                        && let Ok(age) = u64::try_from(unix - at)
-                        && let Some(checked) = now.checked_sub(Duration::from_secs(age))
-                    {
-                        schedule.checked_before(id, checked);
-                    }
-                }
-                drop(state);
-                Trigger::Interval
+                changes.include(apply_settings(
+                    app,
+                    shared,
+                    &mut schedule,
+                    (&mut accounts, &mut interval),
+                    (now, unix),
+                ));
+                Some(Trigger::Interval)
             }
-            Ok(Message::Panel) => Trigger::Panel,
-            Ok(Message::Refresh) => Trigger::Refresh,
+            Ok(Message::Panel) => Some(Trigger::Panel),
+            Ok(Message::Refresh) => Some(Trigger::Refresh),
+            Ok(Message::Reconnected(account)) => {
+                // Read the settings again first, so the check uses the profile
+                // the settings page just saved.
+                changes.include(apply_settings(
+                    app,
+                    shared,
+                    &mut schedule,
+                    (&mut accounts, &mut interval),
+                    (now, unix),
+                ));
+                changes.include(shared.state.lock().unwrap().reconnected(&account, unix));
+                if let Some((job, profile)) =
+                    reconnect_check(&mut schedule, &accounts, &account, now)
+                {
+                    start_check(shared, job, profile);
+                }
+                None
+            }
             Ok(Message::Checked(job, result)) => {
                 let limited = matches!(result, Err(Error::RateLimited));
                 let succeeded = result.is_ok();
-                if schedule.finish(job, limited, now) {
-                    let retry = schedule.resting_until(job.0).map(|until| {
+                if schedule.finish(&job, limited, now) {
+                    let retry = schedule.resting_until(&job.account).map(|until| {
                         unix + until.saturating_duration_since(now).as_secs().cast_signed()
                     });
                     let mut state = shared.state.lock().unwrap();
-                    changes.include(state.checked(job.0, result, unix));
-                    changes.include(state.set_retry(job.0, retry, unix));
+                    changes.include(state.checked(&job.account, result, unix));
+                    changes.include(state.set_retry(&job.account, retry, unix));
                     if succeeded {
                         save(&saved_path(app), &state.saved());
                     }
                 }
-                Trigger::Interval
+                Some(Trigger::Interval)
             }
-            Ok(Message::Visible) | Err(RecvTimeoutError::Timeout) => Trigger::Interval,
+            Ok(Message::Visible) | Err(RecvTimeoutError::Timeout) => Some(Trigger::Interval),
             Err(RecvTimeoutError::Disconnected) => return,
         };
         let visible = shared.visible.load(Ordering::Relaxed);
@@ -149,14 +160,18 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             changes.include(shared.state.lock().unwrap().recompute(unix));
             next_tick = now + TICK;
         }
-        for job in schedule.start(trigger, visible, interval, now) {
-            start_check(shared, job);
+        let jobs = trigger.map_or_else(Vec::new, |trigger| {
+            schedule.start(trigger, visible, interval, now)
+        });
+        for job in jobs {
+            let profile = profile_of(&accounts, &job.account);
+            start_check(shared, job, profile);
         }
         changes.include(shared.state.lock().unwrap().set_running(schedule.running()));
         if changes.any() {
             deliver(app, changes);
         }
-        message = if visible && has_providers {
+        message = if visible && !accounts.is_empty() {
             let deadline = schedule
                 .next(interval, now)
                 .map_or(next_tick, |at| at.min(next_tick));
@@ -165,6 +180,55 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
     }
+}
+
+fn apply_settings(
+    app: &AppHandle,
+    shared: &Shared,
+    schedule: &mut Schedule,
+    (accounts, interval): (&mut Vec<Tracked>, &mut Duration),
+    (now, unix): (Instant, i64),
+) -> Changes {
+    let settings = settings(app);
+    *accounts = settings.tracked();
+    *interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
+    schedule.configure(
+        &accounts
+            .iter()
+            .map(|account| (account.id.clone(), account.provider))
+            .collect::<Vec<_>>(),
+    );
+    let mut state = shared.state.lock().unwrap();
+    let changes = state.configure(&settings, unix);
+    for account in accounts.iter() {
+        let id = account.id.as_str();
+        if let Some(at) = state.checked_at(id)
+            && let Ok(age) = u64::try_from(unix - at)
+            && let Some(checked) = now.checked_sub(Duration::from_secs(age))
+        {
+            schedule.checked_before(id, checked);
+        }
+    }
+    changes
+}
+
+fn profile_of(accounts: &[Tracked], id: &str) -> Option<PathBuf> {
+    accounts
+        .iter()
+        .find(|account| account.id == id)
+        .and_then(|account| account.profile.clone())
+}
+
+/// The one check a reconnect asks for: only that account, with the profile
+/// it now uses, and not while it waits after a 429.
+fn reconnect_check(
+    schedule: &mut Schedule,
+    accounts: &[Tracked],
+    account: &str,
+    now: Instant,
+) -> Option<(Job, Option<PathBuf>)> {
+    let job = schedule.start_one(account, now)?;
+    Some((job, profile_of(accounts, account)))
 }
 
 fn saved_path(app: &AppHandle) -> PathBuf {
@@ -203,17 +267,18 @@ fn wait_for_check(
     }
 }
 
-fn start_check(shared: &Shared, job: Job) {
+fn start_check(shared: &Shared, job: Job, profile: Option<PathBuf>) {
     let sender = shared.messages.clone();
+    let failed = job.clone();
     if std::thread::Builder::new()
-        .name(format!("bar-ai-{}", job.0.id()))
+        .name(format!("bar-ai-{}", job.provider.id()))
         .spawn(move || {
             let (done, finished) = channel();
-            let id = job.0;
+            let id = job.provider;
             let _ = std::thread::Builder::new()
                 .name(format!("bar-ai-{}-check", id.id()))
                 .spawn(move || {
-                    let _ = done.send(providers::check(id));
+                    let _ = done.send(providers::check(id, profile.as_deref()));
                 });
             let result = wait_for_check(&finished, CHECK_LIMIT);
             let _ = sender.send(Message::Checked(job, result));
@@ -222,7 +287,7 @@ fn start_check(shared: &Shared, job: Job) {
     {
         let _ = shared
             .messages
-            .send(Message::Checked(job, Err(Error::Unavailable)));
+            .send(Message::Checked(failed, Err(Error::Unavailable)));
     }
 }
 
@@ -254,7 +319,7 @@ pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
 }
 
 pub(in crate::bar) fn configured(app: &AppHandle) -> bool {
-    !settings(app).providers.is_empty()
+    !settings(app).tracked().is_empty()
 }
 
 pub(in crate::bar) fn shows_widget(display: &crate::bar::Display) -> bool {
@@ -288,6 +353,16 @@ pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
 pub(in crate::bar) fn catch_up_panel(app: &AppHandle, label: &str) {
     send_current(app, label);
     let _ = shared(app).messages.send(Message::Panel);
+}
+
+/// Checks an account once after the user reconnects it and the settings
+/// page has saved its new profile.
+pub(super) fn reconnected(app: &AppHandle, account: &str) {
+    if let Some(shared) = app.try_state::<Arc<Shared>>() {
+        let _ = shared
+            .messages
+            .send(Message::Reconnected(account.to_owned()));
+    }
 }
 
 pub(super) fn refresh(app: &AppHandle) -> Result<(), String> {
@@ -339,12 +414,12 @@ mod tests {
         assert!(matches!(result, Err(Error::TimedOut)));
 
         let mut schedule = Schedule::default();
-        schedule.configure(&[ProviderId::Claude]);
+        schedule.configure(&[("claude".to_owned(), ProviderId::Claude)]);
         let now = Instant::now();
         let jobs = schedule.start(Trigger::Refresh, true, Duration::from_secs(300), now);
         assert_eq!(jobs.len(), 1);
         assert!(schedule.running());
-        assert!(schedule.finish(jobs[0], false, now));
+        assert!(schedule.finish(&jobs[0], false, now));
         assert!(!schedule.running());
     }
 
@@ -362,5 +437,47 @@ mod tests {
             wait_for_check(&finished, Duration::from_secs(1)),
             Err(Error::SignIn)
         ));
+    }
+
+    #[test]
+    fn a_reconnect_checks_only_that_account_with_its_new_profile_unless_resting() {
+        use crate::bar::ai_usage::Tracked;
+        let now = Instant::now();
+        let tracked = |profile: Option<&str>| Tracked {
+            id: "codex".into(),
+            provider: ProviderId::Codex,
+            name: "Codex".into(),
+            profile: profile.map(PathBuf::from),
+        };
+        let other = Tracked {
+            id: "claude".into(),
+            provider: ProviderId::Claude,
+            name: "Claude".into(),
+            profile: None,
+        };
+        let mut schedule = Schedule::default();
+        schedule.configure(&[
+            ("claude".to_owned(), ProviderId::Claude),
+            ("codex".to_owned(), ProviderId::Codex),
+        ]);
+        let before = schedule.start(Trigger::Interval, true, Duration::from_secs(300), now);
+        for job in &before {
+            assert!(schedule.finish(job, false, now));
+        }
+        // The migrated account used the Codex CLI login; reconnecting gave it a profile.
+        let accounts = [other.clone(), tracked(Some("/data/ai-usage/codex/codex"))];
+        let (job, profile) = reconnect_check(&mut schedule, &accounts, "codex", now).unwrap();
+        assert_eq!(job.account, "codex");
+        assert_eq!(profile, Some(PathBuf::from("/data/ai-usage/codex/codex")));
+        assert!(
+            reconnect_check(&mut schedule, &accounts, "codex", now).is_none(),
+            "one check at a time"
+        );
+        assert!(schedule.finish(&job, true, now));
+        assert!(
+            reconnect_check(&mut schedule, &accounts, "codex", now).is_none(),
+            "a 429 wait is kept"
+        );
+        assert!(reconnect_check(&mut schedule, &[tracked(None)], "gone", now).is_none());
     }
 }

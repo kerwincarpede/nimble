@@ -30,9 +30,9 @@ function Provider({ provider, first }: { provider: AiProvider; first: number }) 
   const stale = provider.status === "stale";
   const resets = provider.resets;
   return (
-    <section className="bar-ai-provider" aria-label={provider.name} data-provider={provider.id} data-status={provider.status}>
+    <section className="bar-ai-provider" aria-label={provider.name} data-provider={provider.provider ?? provider.id} data-status={provider.status}>
       <header className="bar-ai-provider-head">
-        <span className="bar-ai-tile"><ProviderMark id={provider.id} name={provider.name} /></span>
+        <span className="bar-ai-tile"><ProviderMark id={provider.provider ?? provider.id} name={provider.name} /></span>
         <h3>{provider.name}</h3>
         {provider.detail && <span className="bar-ai-plan">{provider.detail}</span>}
         {stale && <span className="bar-ai-stale" title={checkedText(provider.ageMinutes)}>Stale</span>}
@@ -83,7 +83,7 @@ export function AiUsagePanel() {
   const { failure, refresh, openPage } = useRefresh();
   if (!usage) return null;
   const { configured, running }: AiRefresh = usage.refresh;
-  const providers = [...(usage.providers ?? [])].sort((a, b) => providerRank(a.id) - providerRank(b.id));
+  const providers = [...(usage.providers ?? [])].sort((a, b) => providerRank(a.provider ?? a.id) - providerRank(b.provider ?? b.id));
   const ages = providers.flatMap((provider) => provider.ageMinutes === null ? [] : [provider.ageMinutes]);
   const shown = providers.some((provider) => provider.limits.length > 0);
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
@@ -105,7 +105,7 @@ export function AiUsagePanel() {
         {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} />)}
       </div>
       {!configured && (
-        <p className="bar-ai-note">Add providers to check on the{" "}
+        <p className="bar-ai-note">Add accounts to check on the{" "}
           <button type="button" className="bar-ai-link" onClick={openPage}>Bar page</button>.{signInPlace(platform)}</p>
       )}
       {failure && <p className="bar-ai-error" role="alert">{failure}</p>}

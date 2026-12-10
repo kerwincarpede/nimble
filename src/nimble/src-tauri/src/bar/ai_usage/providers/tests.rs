@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::transport::{Machine, http_status};
-use super::{Error, Platform, ProviderId, check, check_on};
+use super::{Error, Platform, ProviderId, check, check_on, codex};
 use ProviderId::{Antigravity, Claude, Codex, Copilot};
 
 const FAKE_CLI: &str = r#"
@@ -32,6 +32,14 @@ if (tool === "helper") {
     require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
       const { id, method } = JSON.parse(line);
       if (method === "initialize") print({ id, result: {} });
+      if (method === "account/login/start") {
+        const authUrl = "https://auth.openai.com/oauth/authorize?fixture";
+        print({ id, result: { type: "chatgpt", loginId: "login-1", authUrl } });
+        if (mode !== "login") return;
+        const tokens = { account_id: "ws-team" };
+        writeFileSync(join(process.env.CODEX_HOME, "auth.json"), JSON.stringify({ tokens }));
+        print({ method: "account/login/completed", params: { loginId: "login-1", success: true } });
+      }
       if (method !== "account/rateLimits/read") return;
       const primary = { usedPercent: 25, windowDurationMins: 300 };
       print(mode === "expired"
@@ -63,6 +71,7 @@ impl Fake {
             path: folder.path().into(),
             fetch: answer,
             longest_wait: Duration::MAX,
+            codex_home: None,
         };
         Self { folder, machine }
     }
@@ -265,7 +274,7 @@ fn live_check() {
         .into_iter()
         .find(|provider| provider.id() == name)
         .expect("set NIMBLE_AI_USAGE_PROVIDER to claude, codex, copilot or antigravity");
-    match check(provider) {
+    match check(provider, None) {
         Ok(reading) => {
             for limit in reading.limits {
                 let group = limit
@@ -280,4 +289,46 @@ fn live_check() {
         }
         Err(error) => panic!("{}", error.message(provider, Platform::current())),
     }
+}
+
+#[test]
+fn browser_sign_in_keeps_the_login_in_its_own_profile_and_can_be_cancelled() {
+    let mut fake = Fake::with_tool("codex", "login");
+    let profile = fake.folder.path().join("profile");
+    fs::create_dir(&profile).unwrap();
+    fake.machine.codex_home = Some(profile.clone());
+    let opened = std::cell::RefCell::new(Vec::new());
+    let (_keep, cancel) = std::sync::mpsc::channel();
+    let open = |url: &str| {
+        opened.borrow_mut().push(url.to_owned());
+        Ok(())
+    };
+    codex::sign_in(&fake.machine, &open, &cancel, Duration::from_secs(20)).unwrap();
+    assert_eq!(
+        opened.into_inner(),
+        ["https://auth.openai.com/oauth/authorize?fixture"]
+    );
+    assert!(
+        fake.args()
+            .contains(&"cli_auth_credentials_store=\"file\"".to_owned())
+    );
+    let identity = codex::identity(&profile).unwrap();
+    assert_eq!(identity.account.as_deref(), Some("ws-team"));
+    assert!(
+        !fake.folder.path().join("auth.json").exists(),
+        "the Codex CLI's own login is untouched"
+    );
+
+    let waiting = Fake::with_tool("codex", "pending");
+    let (stop, cancel) = std::sync::mpsc::channel();
+    stop.send(()).unwrap();
+    assert_eq!(
+        codex::sign_in(
+            &waiting.machine,
+            &|_| Ok(()),
+            &cancel,
+            Duration::from_secs(20)
+        ),
+        Err(Error::Cancelled)
+    );
 }

@@ -15,15 +15,17 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Fetch = fn(&str, &str, &[(&str, &str)]) -> Result<Value, Error>;
 
-pub(super) struct Machine {
+pub(in super::super) struct Machine {
     pub home: Option<PathBuf>,
     pub path: OsString,
     pub fetch: Fetch,
     pub longest_wait: Duration,
+    /// A Nimble-managed or chosen Codex profile folder, passed as `CODEX_HOME`.
+    pub codex_home: Option<PathBuf>,
 }
 
 impl Machine {
-    pub(super) fn current() -> Self {
+    pub(in super::super) fn current() -> Self {
         let home = crate::runtime::config::home_folder();
         Self {
             path: tool_path(
@@ -33,6 +35,7 @@ impl Machine {
             home,
             fetch: get,
             longest_wait: Duration::MAX,
+            codex_home: None,
         }
     }
 
