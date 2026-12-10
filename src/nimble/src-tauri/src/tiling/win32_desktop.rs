@@ -17,7 +17,10 @@ use windows::{
                 DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
                 DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
-            Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+            Gdi::{
+                EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
+                MONITORINFO, MonitorFromWindow,
+            },
         },
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::{
@@ -35,11 +38,12 @@ use windows::{
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
                 GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow,
-                GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
-                HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_RESTORE,
-                SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WM_CLOSE,
-                WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
+                GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+                PostMessageW, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+                WINDOWPLACEMENT, WM_CLOSE, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -72,6 +76,9 @@ pub(crate) struct Win32Desktop {
     /// Names the administrator apps the last scan left floating.
     elevated_note: Option<String>,
     elevated_self: bool,
+    /// Each window's invisible borders when last shown, to report a
+    /// minimised window's restored frame.
+    insets: std::cell::RefCell<BTreeMap<WindowId, win32::Insets>>,
 }
 
 /// The documented virtual desktop manager, opened for one scan on the calling
@@ -113,6 +120,7 @@ impl Win32Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             elevated_note: None,
+            insets: std::cell::RefCell::new(BTreeMap::new()),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
         }
     }
@@ -203,6 +211,49 @@ impl Win32Desktop {
             self.elevated_note = scan.note();
         }
         scan.listed
+    }
+
+    /// The visible frame of a shown window, or the one a minimised window
+    /// will come back to, so a frame Nimble sets reads back the same way
+    /// before and after it minimises the window.
+    fn frame(&self, window: HWND) -> Option<Rect> {
+        let id = id_of(window);
+        if !unsafe { IsIconic(window) }.as_bool() {
+            let outer = outer_frame(window)?;
+            let visible = visible_frame(window).unwrap_or(outer);
+            self.insets
+                .borrow_mut()
+                .insert(id, win32::Insets::between(outer, visible));
+            return Some(visible);
+        }
+        let mut placement = WINDOWPLACEMENT {
+            length: size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        unsafe { GetWindowPlacement(window, &raw mut placement) }.ok()?;
+        let tool = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        let offset = if tool {
+            (0, 0)
+        } else {
+            let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+                return None;
+            }
+            (
+                info.rcWork.left - info.rcMonitor.left,
+                info.rcWork.top - info.rcMonitor.top,
+            )
+        };
+        let insets = self.insets.borrow().get(&id).copied().unwrap_or_default();
+        Some(win32::restored_frame(
+            rectangle(placement.rcNormalPosition),
+            offset,
+            insets,
+        ))
     }
 
     fn handle(&self, id: WindowId) -> Result<HWND, String> {
@@ -324,14 +375,11 @@ impl Desktop for Win32Desktop {
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.insets.get_mut().retain(|id, _| live.contains(id));
         Ok(windows
             .into_iter()
             .filter_map(|(window, known)| {
-                Some(Self::observed(
-                    id_of(window),
-                    &known,
-                    visible_frame(window)?,
-                ))
+                Some(Self::observed(id_of(window), &known, self.frame(window)?))
             })
             .collect())
     }
@@ -371,7 +419,8 @@ impl Desktop for Win32Desktop {
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
-        visible_frame(self.handle(id)?).ok_or_else(|| "Window frame is unavailable.".into())
+        self.frame(self.handle(id)?)
+            .ok_or_else(|| "Window frame is unavailable.".into())
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
@@ -475,7 +524,8 @@ impl Desktop for Win32Desktop {
         ) {
             self.hidden.insert(id);
         }
-        let frame = visible_frame(window)
+        let frame = self
+            .frame(window)
             .ok_or_else(|| IdentityError::Read("Could not read a hidden window's frame.".into()))?;
         Ok(Some((id, frame)))
     }

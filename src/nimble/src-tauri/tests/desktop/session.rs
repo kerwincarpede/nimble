@@ -554,6 +554,24 @@ impl Nimble {
             WORKSPACES,
         )
         .map_err(|error| format!("Could not write the Workspaces. {error}"))?;
+        // Minimised windows are left alone, so minimising everything keeps
+        // the console running the suite out of the cases' layouts.
+        let minimised = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 500",
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("Could not minimise the other windows. {error}"))?;
+        if !minimised.status.success() {
+            return Err(format!(
+                "Could not minimise the other windows. {}",
+                String::from_utf8_lossy(&minimised.stderr)
+            ));
+        }
         let nimble = Self::start_in(home)?;
         let enabled = nimble.cli(&["enable"])?;
         if enabled["ownership"] != "manager" {

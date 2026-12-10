@@ -189,6 +189,48 @@ pub(crate) fn conflict<'a>(processes: impl IntoIterator<Item = &'a str>) -> Opti
     })
 }
 
+/// How far a window's outer rectangle reaches past its visible frame on each
+/// side: the invisible resize borders of Windows 10 and 11.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Insets {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Insets {
+    pub(crate) fn between(outer: Rect, visible: Rect) -> Self {
+        Self {
+            left: visible.x - outer.x,
+            top: visible.y - outer.y,
+            right: (outer.x + outer.width) - (visible.x + visible.width),
+            bottom: (outer.y + outer.height) - (visible.y + visible.height),
+        }
+    }
+
+    fn visible(self, outer: Rect) -> Rect {
+        Rect {
+            x: outer.x + self.left,
+            y: outer.y + self.top,
+            width: outer.width - self.left - self.right,
+            height: outer.height - self.top - self.bottom,
+        }
+    }
+}
+
+/// The visible frame a minimised window comes back to. Windows keeps the
+/// restored outer rectangle in workspace coordinates, which start at the
+/// work area rather than the monitor, so a taskbar on the top or left moves
+/// them; the invisible borders are the ones the window had when last shown.
+pub(crate) fn restored_frame(normal: Rect, workspace_offset: (i32, i32), insets: Insets) -> Rect {
+    insets.visible(Rect {
+        x: normal.x + workspace_offset.0,
+        y: normal.y + workspace_offset.1,
+        ..normal
+    })
+}
+
 /// Whether a window covers at least 32 by 32 pixels of an area.
 pub(crate) fn overlaps(frame: Rect, area: Rect) -> bool {
     let width = (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x);
@@ -453,6 +495,47 @@ mod tests {
         assert_eq!(listing(&window(), true, false), Listing::Skipped);
         assert_eq!(listing(&window(), true, true), Listing::Listed);
         assert_eq!(listing(&window(), false, false), Listing::Listed);
+    }
+
+    #[test]
+    fn a_minimised_window_reports_the_frame_it_will_come_back_to() {
+        let outer = Rect {
+            x: 93,
+            y: 100,
+            width: 814,
+            height: 607,
+        };
+        let visible = Rect {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        };
+        let insets = Insets::between(outer, visible);
+        assert_eq!(
+            insets,
+            Insets {
+                left: 7,
+                top: 0,
+                right: 7,
+                bottom: 7
+            }
+        );
+        // The same window minimised: Windows reports its restored outer
+        // rectangle in workspace coordinates, here under a 48-pixel taskbar
+        // at the top of the display.
+        let normal = Rect { y: 52, ..outer };
+        assert_eq!(restored_frame(normal, (0, 48), insets), visible);
+        assert_eq!(restored_frame(outer, (0, 0), Insets::default()), outer);
+        // Moving to a frame and reading it back agree.
+        let target = Rect {
+            x: 8,
+            y: 8,
+            width: 400,
+            height: 300,
+        };
+        let placed = outer_for(target, outer, visible);
+        assert_eq!(insets.visible(placed), target);
     }
 
     #[test]
