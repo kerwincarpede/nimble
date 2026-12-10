@@ -96,19 +96,19 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     ("terminal commands", terminal_commands),
-    #[cfg(target_os = "windows")]
-    ("Workspace layouts on Windows", workspace_layouts),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    ("Workspace layouts", workspace_layouts),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Workspace switching leaves your minimised windows alone",
         workspace_switching,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "restoring a hidden window shows its Workspace",
         workspace_restored_window,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
     #[cfg(target_os = "windows")]
     ("Workspace bar gallery in light", bar_gallery_light),
@@ -126,20 +126,20 @@ pub const CASES: &[(&str, Case)] = &[
     ),
 ];
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn require(system: &System, number: usize) -> Result<Frame, String> {
     system
         .frame(&title(number))?
         .ok_or_else(|| format!("{} is gone.", title(number)))
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn shown(system: &System, number: usize) -> Result<bool, String> {
     Ok(system.shown(&title(number))? && !system.minimised(&title(number))?)
 }
 
 /// Two windows side by side, level, and not overlapping.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
     let (first, second) = (require(system, 1)?, require(system, 2)?);
     let (left, right) = if first.x <= second.x {
@@ -152,7 +152,7 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
     Ok((level && left.x + left.width <= right.x).then_some([first, second]))
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_layouts() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
@@ -190,7 +190,7 @@ fn workspace_layouts() -> Result<(), String> {
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_switching() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
@@ -238,7 +238,7 @@ fn workspace_switching() -> Result<(), String> {
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_restored_window() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
@@ -265,7 +265,7 @@ fn workspace_restored_window() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_recovery() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;

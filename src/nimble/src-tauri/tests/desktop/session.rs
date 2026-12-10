@@ -189,10 +189,12 @@ pub fn nimble_cli(home: &Path, args: &[&str]) -> Result<Value, String> {
     cli_for(Path::new(env!("CARGO_BIN_EXE_nimble")), home, args)
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn cli_for(binary: &Path, home: &Path, args: &[&str]) -> Result<Value, String> {
-    let output = Command::new(binary)
-        .args(args)
+    let mut command = Command::new(binary);
+    command.args(args);
+    #[cfg(target_os = "linux")]
+    isolate(&mut command, home);
+    let output = command
         .env("HOME", home)
         .env("USERPROFILE", home)
         .output()
@@ -541,10 +543,10 @@ impl Terminal {
 
 /// Live Workspaces "1" and "2" in Tiles with 8-pixel gaps, for the Workspace
 /// cases.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tiles\"\nzoneLayout = \"thirds\"\naccordionPadding = 30\n\n[workspaces]\noverlay = \"\"\n\n[[workspaces.named]]\nname = \"1\"\n\n[[workspaces.named]]\nname = \"2\"\n";
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
@@ -570,7 +572,9 @@ impl Nimble {
         )
         .map_err(|error| format!("Could not write the Workspaces. {error}"))?;
         // Minimised windows are left alone, so minimising everything keeps
-        // the console running the suite out of the cases' layouts.
+        // the console running the suite out of the cases' layouts. The X11
+        // suite runs on its own display, where no other window is open.
+        #[cfg(target_os = "windows")]
         let minimised = Command::new("powershell.exe")
             .args([
                 "-NoProfile",
@@ -581,6 +585,7 @@ impl Nimble {
             .stdin(Stdio::null())
             .output()
             .map_err(|error| format!("Could not minimise the other windows. {error}"))?;
+        #[cfg(target_os = "windows")]
         if !minimised.status.success() {
             return Err(format!(
                 "Could not minimise the other windows. {}",
@@ -617,7 +622,10 @@ impl Nimble {
     }
 
     pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
+        #[cfg(target_os = "windows")]
         let cli = Path::new(env!("CARGO_BIN_EXE_nimble")).with_file_name("nimble-cli.exe");
+        #[cfg(target_os = "linux")]
+        let cli = Path::new(env!("CARGO_BIN_EXE_nimble")).to_path_buf();
         cli_for(&cli, &self.home, args)
     }
 
