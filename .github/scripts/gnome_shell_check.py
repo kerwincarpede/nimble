@@ -188,20 +188,37 @@ def main() -> int:
         refused_without_the_name()
         print("ok: callers without Nimble's name are refused")
 
-        apps = subprocess.Popen([sys.executable, "-c", WINDOWS_APP, *TITLES])
-        windows = wait("three windows", lambda: len(nimble.windows()) == 3 and nimble.windows())
+        # Cairo keeps GTK off the container's missing GPU, so the windows draw
+        # and answer resizes promptly.
+        apps = subprocess.Popen(
+            [sys.executable, "-c", WINDOWS_APP, *TITLES],
+            env={**os.environ, "GSK_RENDERER": "cairo", "LIBGL_ALWAYS_SOFTWARE": "1"},
+        )
+        wait("three windows", lambda: len(nimble.windows()) == 3)
+        # A new window is moved once Mutter places it and it draws its first
+        # frame; wait until the frames stop changing before relying on them.
+        windows = wait("three settled windows", lambda: _settled(nimble))
         original = {w["id"]: w["frame"] for w in windows}
         displays = json.loads(nimble.call("Displays")[0])
         assert displays and displays[0]["primary"], displays
 
         # Layout: three columns.
         targets = columns(3, displays[0]["workArea"])
-        for window, frame in zip(sorted(windows, key=lambda w: w["id"]), targets):
-            nimble.call("Move", "(tiiii)", window["id"], frame["x"], frame["y"], frame["width"], frame["height"])
+        ordered = [w["id"] for w in sorted(windows, key=lambda w: w["id"])]
+        wanted = dict(zip(ordered, targets))
+        for window, frame in wanted.items():
+            nimble.call("Move", "(tiiii)", window, frame["x"], frame["y"], frame["width"], frame["height"])
         def tiled():
-            now = sorted(nimble.windows(), key=lambda w: w["id"])
-            return all(near(w["frame"], f) for w, f in zip(now, targets))
-        wait("three tiled columns", tiled)
+            now = {w["id"]: w["frame"] for w in nimble.windows()}
+            return all(near(now[window], frame) for window, frame in wanted.items())
+        try:
+            wait("three tiled columns", tiled)
+        except AssertionError:
+            for window in nimble.windows():
+                print(f"window {window['id']}: frame {window['frame']}, wanted {wanted.get(window['id'])}, "
+                      f"minimised {window['minimised']}, resizable {window['resizable']}")
+            print(f"work area {displays[0]['workArea']}")
+            raise
         print("ok: three windows tile into columns")
 
         # Workspace switch: hide two windows, then show them again.
@@ -247,6 +264,20 @@ def main() -> int:
             shell.wait(timeout=10)
         except subprocess.TimeoutExpired:
             shell.kill()
+
+
+_last_frames: dict | None = None
+
+
+def _settled(nimble: Nimble):
+    """The windows, once their frames match the previous look."""
+    global _last_frames
+    time.sleep(0.3)
+    windows = nimble.windows()
+    frames = {w["id"]: w["frame"] for w in windows}
+    settled = frames == _last_frames and all(f["width"] > 1 for f in frames.values())
+    _last_frames = frames
+    return windows if settled else None
 
 
 def _ready():
