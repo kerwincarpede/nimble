@@ -186,12 +186,22 @@ fn workspace_switching() -> Result<(), String> {
     })?;
     windows.tell("minimise 3")?;
     wait_until("you minimised window 3", || system.minimised(&title(3)))?;
-    let tiled = side_by_side(&system)?.ok_or("Windows 1 and 2 are not tiled.")?;
-    // Another app in front holds the foreground lock while Nimble switches.
+    // Another app goes to Workspace 2, where it is in front and holds the
+    // foreground lock when Nimble switches back to Workspace 1.
     nimble.open_other_app(&system)?;
+    system.focus(OTHER_WINDOW)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("the other app leaves Workspace 1", || {
+        Ok(system.minimised(OTHER_WINDOW)? && side_by_side(&system)?.is_some())
+    })?;
+    let tiled = side_by_side(&system)?.ok_or("Windows 1 and 2 are not tiled.")?;
     nimble.cli(&["workspace-switch", "2"])?;
     wait_until("Workspace 1's windows are minimised", || {
         Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    system.focus(OTHER_WINDOW)?;
+    wait_until("the other app is in front on Workspace 2", || {
+        Ok(system.focused()? == OTHER_WINDOW)
     })?;
     nimble.cli(&["workspace-switch", "1"])?;
     wait_until("switching back restores both tiles", || {

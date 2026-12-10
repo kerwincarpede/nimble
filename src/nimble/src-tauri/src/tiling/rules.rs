@@ -8,6 +8,49 @@ use super::zones::{ZoneLayout, preset};
 
 const DEFAULT_INNER: i32 = 8;
 
+type DisplayDpi = std::collections::BTreeMap<String, u32>;
+
+/// Each display's DPI by display ID. Only Windows reports one, so gaps keep
+/// their pixel sizes on other systems.
+#[cfg(not(test))]
+static DISPLAY_DPI: std::sync::RwLock<DisplayDpi> = std::sync::RwLock::new(DisplayDpi::new());
+
+// Tests run in parallel threads, so each keeps its own displays.
+#[cfg(test)]
+thread_local! {
+    static DISPLAY_DPI: std::cell::RefCell<DisplayDpi> = const { std::cell::RefCell::new(DisplayDpi::new()) };
+}
+
+/// Remembers the displays' DPI after the display arrangement changes.
+pub(crate) fn set_display_dpi(screens: &[super::Screen]) {
+    let next: DisplayDpi = screens
+        .iter()
+        .filter_map(|screen| Some((screen.id.clone(), screen.dpi?)))
+        .collect();
+    #[cfg(not(test))]
+    if let Ok(mut current) = DISPLAY_DPI.write() {
+        *current = next;
+    }
+    #[cfg(test)]
+    DISPLAY_DPI.with_borrow_mut(|current| *current = next);
+}
+
+fn display_dpi(id: &str) -> Option<u32> {
+    #[cfg(not(test))]
+    return DISPLAY_DPI.read().ok()?.get(id).copied();
+    #[cfg(test)]
+    DISPLAY_DPI.with_borrow(|current| current.get(id).copied())
+}
+
+/// A gap in logical pixels at a display's DPI, so a gap looks the same at
+/// 100% and 200% scaling.
+pub(crate) fn scaled_gap(gap: i32, dpi: u32) -> i32 {
+    if dpi == 0 {
+        return gap;
+    }
+    (i64::from(gap) * i64::from(dpi) / 96) as i32
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum InnerGapInput {
@@ -669,15 +712,27 @@ impl TilingConfig {
 
     pub fn inner_for(&self, id: &str, name: &str) -> InnerGaps {
         let global = self.inner.resolve(InnerGaps::all(DEFAULT_INNER));
-        self.rule(id, name)
+        let gaps = self
+            .rule(id, name)
             .and_then(|rule| rule.inner)
-            .map_or(global, |inner| inner.resolve(global))
+            .map_or(global, |inner| inner.resolve(global));
+        match display_dpi(id) {
+            Some(dpi) => InnerGaps {
+                horizontal: scaled_gap(gaps.horizontal, dpi),
+                vertical: scaled_gap(gaps.vertical, dpi),
+            },
+            None => gaps,
+        }
     }
 
     pub fn tiling_area(&self, id: &str, name: &str, visible: Rect) -> Rect {
         let visible = crate::bar::available_area(id, visible);
         let overrides = self.rule(id, name).map(|rule| &rule.outer);
-        let pick = |side: Option<i32>, default: i32| side.unwrap_or(default).max(0);
+        let dpi = display_dpi(id);
+        let pick = |side: Option<i32>, default: i32| {
+            let gap = side.unwrap_or(default).max(0);
+            dpi.map_or(gap, |dpi| scaled_gap(gap, dpi))
+        };
         let top = pick(overrides.and_then(|o| o.top), self.outer.top);
         let bottom = pick(overrides.and_then(|o| o.bottom), self.outer.bottom);
         let left = pick(overrides.and_then(|o| o.left), self.outer.left);
@@ -705,6 +760,54 @@ fn bounded(first: i32, second: i32, length: i32) -> (i32, i32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gaps_follow_each_displays_scale() {
+        let screen = |id: &str, dpi| super::super::Screen {
+            id: id.into(),
+            name: id.into(),
+            work_area: Rect::default(),
+            primary: false,
+            built_in: false,
+            app_kit_screen_index: None,
+            dpi,
+        };
+        set_display_dpi(&[screen("dpi-200", Some(192)), screen("dpi-none", None)]);
+        let config = TilingConfig {
+            inner: InnerGapInput::All(10),
+            outer: Edges::all(10),
+            ..TilingConfig::default()
+        };
+        assert_eq!(config.inner_for("dpi-200", "dpi-200"), InnerGaps::all(20));
+        assert_eq!(config.inner_for("dpi-none", "dpi-none"), InnerGaps::all(10));
+        let visible = Rect {
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 800,
+        };
+        assert_eq!(
+            config.tiling_area("dpi-200", "dpi-200", visible),
+            Rect {
+                x: 20,
+                y: 20,
+                width: 960,
+                height: 760,
+            }
+        );
+        assert_eq!(
+            config.tiling_area("dpi-none", "dpi-none", visible),
+            Rect {
+                x: 10,
+                y: 10,
+                width: 980,
+                height: 780,
+            }
+        );
+        assert_eq!(scaled_gap(10, 96), 10);
+        assert_eq!(scaled_gap(10, 144), 15);
+        assert_eq!(scaled_gap(10, 0), 10);
+    }
+
     use super::*;
     use serde_json::json;
 

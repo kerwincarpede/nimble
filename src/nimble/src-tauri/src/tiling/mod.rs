@@ -46,6 +46,9 @@ pub struct Screen {
     pub built_in: bool,
     #[serde(default)]
     pub app_kit_screen_index: Option<usize>,
+    /// The display's DPI on Windows, where gaps follow each display's scale.
+    #[serde(default)]
+    pub dpi: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1473,6 +1476,11 @@ pub trait Desktop: Send {
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
         None
     }
+    /// Why some windows are left floating, such as administrator windows
+    /// that Windows does not let Nimble move.
+    fn unmanaged_note(&self) -> Option<String> {
+        None
+    }
 
     fn set_overlay(&mut self, _: &str) {}
     fn stale(&self) -> BTreeSet<WindowId> {
@@ -2896,6 +2904,7 @@ mod tests {
             primary,
             built_in: false,
             app_kit_screen_index: None,
+            dpi: None,
         }
     }
 

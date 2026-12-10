@@ -23,7 +23,7 @@ use windows::{
             },
             Gdi::{
                 DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC,
-                HMONITOR, MONITORINFO, MONITORINFOEXW,
+                HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromRect,
             },
         },
         Storage::{EnhancedStorage::PKEY_AppUserModel_ID, FileSystem::SearchPathW},
@@ -33,8 +33,8 @@ use windows::{
             StructuredStorage::{PropVariantClear, PropVariantToStringAlloc},
         },
         UI::HiDpi::{
-            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-            SetThreadDpiAwarenessContext,
+            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor,
+            MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext,
         },
         UI::Shell::{
             IVirtualDesktopManager,
@@ -325,6 +325,25 @@ impl Drop for Desktop {
     fn drop(&mut self) {
         unsafe { SetThreadDpiAwarenessContext(self.0) };
     }
+}
+
+/// The DPI of the display with this work area, so gaps can follow its scale.
+pub(in crate::workspace) fn display_dpi(work_area: Rect) -> Option<u32> {
+    let area = RECT {
+        left: work_area.x,
+        top: work_area.y,
+        right: work_area.x + work_area.width,
+        bottom: work_area.y + work_area.height,
+    };
+    let (mut x, mut y) = (0, 0);
+    unsafe {
+        let monitor = MonitorFromRect(&raw const area, MONITOR_DEFAULTTONULL);
+        if monitor.is_invalid() {
+            return None;
+        }
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut x, &raw mut y).ok()?;
+    }
+    (x > 0).then_some(x)
 }
 
 fn wide(values: &[u16]) -> String {

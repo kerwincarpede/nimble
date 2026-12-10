@@ -1422,6 +1422,14 @@ pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::ma
                 }
                 value
             };
+            #[cfg(windows)]
+            let value = {
+                let mut value = value;
+                if let Some(dpi) = layout::display_dpi(display.work_area) {
+                    value["dpi"] = serde_json::json!(dpi);
+                }
+                value
+            };
             value
         })
         .collect();

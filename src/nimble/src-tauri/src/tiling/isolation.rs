@@ -1532,6 +1532,7 @@ mod tests {
             primary,
             built_in: primary,
             app_kit_screen_index: None,
+            dpi: None,
         }
     }
 

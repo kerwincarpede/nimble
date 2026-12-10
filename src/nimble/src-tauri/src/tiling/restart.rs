@@ -415,6 +415,7 @@ mod tests {
             primary: true,
             built_in: true,
             app_kit_screen_index: None,
+            dpi: None,
             work_area: Rect {
                 x: 0,
                 y: 0,

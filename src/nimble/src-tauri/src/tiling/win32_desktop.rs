@@ -11,7 +11,7 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, FILETIME, HWND, LPARAM, POINT, RECT, WPARAM},
+        Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
@@ -19,12 +19,16 @@ use windows::{
             },
             Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
         },
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
                 CoUninitialize,
             },
-            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+            Threading::{
+                GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
+                PROCESS_QUERY_LIMITED_INFORMATION,
+            },
         },
         UI::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
@@ -57,6 +61,7 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
+    elevated: bool,
 }
 
 pub(crate) struct Win32Desktop {
@@ -64,6 +69,9 @@ pub(crate) struct Win32Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    /// Apps running as administrator whose windows Nimble leaves floating.
+    elevated_apps: BTreeSet<String>,
+    elevated_self: bool,
 }
 
 /// The documented virtual desktop manager, opened for one scan on the calling
@@ -104,6 +112,8 @@ impl Win32Desktop {
         Self {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            elevated_apps: BTreeSet::new(),
+            elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
         }
     }
 
@@ -125,6 +135,7 @@ impl Win32Desktop {
                 titled: GetWindowTextLengthW(window) > 0,
                 class: class_name(window),
                 own_process: pid == std::process::id(),
+                elevated: false,
             }
         }
     }
@@ -145,6 +156,7 @@ impl Win32Desktop {
             name: app.as_ref().map_or_else(String::new, win32::app_name),
             app,
             class: class_name(window),
+            elevated: !self.elevated_self && pid_elevated(pid),
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -160,17 +172,34 @@ impl Win32Desktop {
             if pid == 0 {
                 continue;
             }
-            let candidate = Self::candidate(&desktops, window, pid);
+            let mut candidate = Self::candidate(&desktops, window, pid);
+            if !candidate.recoverable() {
+                continue;
+            }
+            let Some(known) = self.learn(window, pid) else {
+                continue;
+            };
+            let id = id_of(window);
+            candidate.elevated = known.elevated;
+            if known.elevated {
+                if !recoverable && candidate.normal() {
+                    self.elevated_apps.insert(known.name.clone());
+                }
+                continue;
+            }
             let keep = if recoverable {
                 candidate.recoverable()
             } else {
                 let iconic = unsafe { IsIconic(window) }.as_bool();
                 if !iconic {
-                    self.hidden.remove(&id_of(window));
+                    self.hidden.remove(&id);
                 }
-                candidate.normal() && (!iconic || self.hidden.contains(&id_of(window)))
+                // A window Nimble hid stays listed while it is minimised or
+                // after the user moves it to another virtual desktop.
+                (candidate.normal() && (!iconic || self.hidden.contains(&id)))
+                    || (self.hidden.contains(&id) && candidate.recoverable())
             };
-            if keep && let Some(known) = self.learn(window, pid) {
+            if keep {
                 found.push((window, known));
             }
         }
@@ -280,13 +309,15 @@ impl Desktop for Win32Desktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.elevated_apps.clear();
         let windows = self.scan(false);
         let live: BTreeSet<WindowId> = self
             .scan(true)
             .iter()
             .map(|(window, _)| id_of(*window))
             .collect();
-        self.known.retain(|id, _| live.contains(id));
+        self.known
+            .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         Ok(windows
             .into_iter()
@@ -303,7 +334,7 @@ impl Desktop for Win32Desktop {
     fn focused(&self) -> Result<WindowId, String> {
         let window = unsafe { GetForegroundWindow() };
         let id = id_of(window);
-        if window.is_invalid() || !self.known.contains_key(&id) {
+        if window.is_invalid() || self.known.get(&id).is_none_or(|known| known.elevated) {
             return Err("No eligible focused window.".into());
         }
         Ok(id)
@@ -373,6 +404,10 @@ impl Desktop for Win32Desktop {
         let window = self.handle(id)?;
         unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }
             .map_err(|error| format!("Windows did not close the window. {error}"))
+    }
+
+    fn unmanaged_note(&self) -> Option<String> {
+        win32::elevated_note(self.elevated_apps.iter().map(String::as_str))
     }
 
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -485,7 +520,7 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
         .into_iter()
         .filter_map(|(window, known)| {
             let frame = visible_frame(window)?;
-            win32::overlaps(frame, area).then(|| super::zone_overlay::ZoneReferenceWindow {
+            win32::overlaps(frame, area).then_some(super::zone_overlay::ZoneReferenceWindow {
                 app: known.name,
                 frame,
             })
@@ -577,6 +612,37 @@ fn process_start(pid: u32) -> Option<(u64, u64)> {
     Some(win32::start_time(
         (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
     ))
+}
+
+fn pid_elevated(pid: u32) -> bool {
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        // Windows refuses even a limited query on some protected processes;
+        // treat them like administrator windows and leave them alone.
+        return true;
+    };
+    let elevated = process_elevated(process).unwrap_or(true);
+    let _ = unsafe { CloseHandle(process) };
+    elevated
+}
+
+fn process_elevated(process: HANDLE) -> Option<bool> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &raw mut token).ok()?;
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut length = 0;
+        let result = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &raw mut length,
+        );
+        let _ = CloseHandle(token);
+        result.ok()?;
+        Some(elevation.TokenIsElevated != 0)
+    }
 }
 
 fn display_topology() -> Result<Topology, String> {

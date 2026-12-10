@@ -18,8 +18,8 @@ use windows::Win32::{
             WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WNDCLASSW,
         },
     },
-    core::w,
 };
+use windows::core::w;
 
 /// The event ranges the manager wakes for. Location changes during a drag
 /// are left to the move-and-resize end event, so a window is never laid out

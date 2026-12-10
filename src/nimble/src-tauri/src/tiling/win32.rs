@@ -20,6 +20,8 @@ pub(crate) struct Candidate {
     pub titled: bool,
     pub class: String,
     pub own_process: bool,
+    /// The window's process runs as administrator while Nimble does not.
+    pub elevated: bool,
 }
 
 const SHELL_CLASSES: &[&str] = &[
@@ -37,38 +39,39 @@ impl Candidate {
     /// A normal window: visible, on this virtual desktop, not a tool, popup
     /// or owned dialog, and not part of the shell or Nimble itself.
     pub(crate) fn normal(&self) -> bool {
-        self.visible
-            && self.cloaked == 0
-            && self.on_current_desktop
-            && !self.own_process
-            && !self.child
-            && !self.tool_window
-            && (self.app_window || (!self.owned && !self.no_activate && self.titled))
-            && !SHELL_CLASSES.contains(&self.class.as_str())
+        self.visible && self.cloaked == 0 && self.on_current_desktop && self.normal_shape()
     }
 
-    /// A window Nimble minimised to hide another Workspace can still be found
-    /// again while it is minimised, so recovery keeps it.
+    /// A window recovery can still find: a normal window that may be
+    /// minimised or on another virtual desktop, where the shell cloaks it.
     pub(crate) fn recoverable(&self) -> bool {
-        Self {
-            visible: true,
-            on_current_desktop: true,
-            ..self.clone()
-        }
-        .normal()
-            || (self.visible
-                && self.cloaked == 0
-                && !self.on_current_desktop
-                && self.normal_shape())
+        let elsewhere = !self.on_current_desktop && self.cloaked & !SHELL_CLOAK == 0;
+        self.visible && (self.cloaked == 0 || elsewhere) && self.normal_shape()
     }
 
     fn normal_shape(&self) -> bool {
         !self.own_process
+            && !self.elevated
             && !self.child
             && !self.tool_window
             && (self.app_window || (!self.owned && !self.no_activate && self.titled))
             && !SHELL_CLASSES.contains(&self.class.as_str())
     }
+}
+
+/// `DWM_CLOAKED_SHELL`: the shell cloaks windows on other virtual desktops.
+const SHELL_CLOAK: u32 = 0x2;
+
+/// Why some windows stay floating: Windows does not let an app without
+/// administrator rights move or minimise an administrator's windows.
+pub(crate) fn elevated_note<'a>(apps: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let apps: Vec<&str> = apps.into_iter().collect();
+    (!apps.is_empty()).then(|| {
+        format!(
+            "{} runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them.",
+            apps.join(", ")
+        )
+    })
 }
 
 /// The outer rectangle that makes a window's visible frame land on `target`.
@@ -85,16 +88,6 @@ pub(crate) fn outer_for(target: Rect, outer: Rect, visible: Rect) -> Rect {
         width: (target.width + left + right).max(1),
         height: (target.height + top + bottom).max(1),
     }
-}
-
-/// A gap in logical pixels at a display's DPI, so a gap looks the same at
-/// 100% and 200% scaling.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn scaled(gap: i32, dpi: u32) -> i32 {
-    if dpi == 0 {
-        return gap;
-    }
-    (i64::from(gap) * i64::from(dpi) / 96) as i32
 }
 
 /// Tiling window managers that already move every window on Windows.
@@ -268,12 +261,29 @@ mod tests {
     fn a_window_on_another_virtual_desktop_is_left_alone_but_can_be_recovered() {
         let elsewhere = Candidate {
             on_current_desktop: false,
+            cloaked: SHELL_CLOAK,
             ..window()
         };
         assert!(!elsewhere.normal());
         assert!(elsewhere.recoverable());
+        assert!(window().recoverable());
         assert!(
-            Candidate {
+            !Candidate {
+                cloaked: 1,
+                ..elsewhere.clone()
+            }
+            .recoverable(),
+            "an app's own cloak is not another desktop"
+        );
+        assert!(
+            !Candidate {
+                on_current_desktop: true,
+                ..elsewhere.clone()
+            }
+            .recoverable()
+        );
+        assert!(
+            !Candidate {
                 visible: false,
                 ..window()
             }
@@ -285,6 +295,23 @@ mod tests {
                 ..elsewhere
             }
             .recoverable()
+        );
+    }
+
+    #[test]
+    fn administrator_windows_are_neither_tiled_nor_hidden() {
+        let elevated = Candidate {
+            elevated: true,
+            ..window()
+        };
+        assert!(!elevated.normal());
+        assert!(!elevated.recoverable());
+        assert_eq!(elevated_note([]), None);
+        assert_eq!(
+            elevated_note(["Taskmgr"]).as_deref(),
+            Some(
+                "Taskmgr runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them."
+            )
         );
     }
 
@@ -318,14 +345,6 @@ mod tests {
             }
         );
         assert_eq!(outer_for(target, visible, visible), target);
-    }
-
-    #[test]
-    fn gaps_follow_the_display_scale() {
-        assert_eq!(scaled(10, 96), 10);
-        assert_eq!(scaled(10, 192), 20);
-        assert_eq!(scaled(10, 144), 15);
-        assert_eq!(scaled(10, 0), 10);
     }
 
     #[test]

@@ -217,6 +217,7 @@ impl State {
         let changed = next.displays != self.observation.displays;
         if changed {
             self.screens = crate::tiling::screens(&next.displays);
+            crate::tiling::rules::set_display_dpi(&self.screens);
             if arrangement(&next.displays) == arrangement(&self.observation.displays) {
                 self.isolation.retry_hiding();
             } else {
@@ -1047,7 +1048,8 @@ impl Manager {
                     screens,
                 ) {
                     Ok(note) if tiler.ready_for_isolation() => {
-                        state.isolation_note = note;
+                        state.isolation_note =
+                            join_reasons(&note, &tiler.desktop().unmanaged_note());
                         (
                             Some(topology),
                             join_reasons(&state.isolation_note, &state.isolation_visibility),
@@ -2110,6 +2112,17 @@ impl Manager {
             .isolation_recovery_error
             .clone()
             .map_or(Ok(()), Err)
+    }
+
+    /// Undoes `exit` after an update that did not install, so Nimble manages
+    /// windows again if it did before.
+    fn resume_after_failed_install(&self, managing: bool) -> Result<(), String> {
+        self.state.lock().unwrap().quitting = false;
+        if managing {
+            self.management(true)
+        } else {
+            Ok(())
+        }
     }
 
     fn tick(
@@ -3615,6 +3628,28 @@ pub(crate) async fn prepare_for_restart() {
     }
 }
 
+/// Whether Nimble is managing windows now.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn managing() -> bool {
+    MANAGER
+        .get()
+        .is_some_and(|manager| manager.state.lock().unwrap().requested)
+}
+
+/// Turns window management back on after the windows were brought back for
+/// an update that then failed to install. Returns what to tell the user when
+/// it could not.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn resume_after_failed_install(managing: bool) -> Option<String> {
+    let manager = MANAGER.get()?;
+    manager
+        .resume_after_failed_install(managing)
+        .err()
+        .map(|error| {
+            format!("Nimble brought your windows back for the update and could not turn window management on again ({error}). Turn it on from Workspaces.")
+        })
+}
+
 pub(crate) fn recover_before_exit(
     app: &tauri::AppHandle,
     code: Option<i32>,
@@ -3898,6 +3933,24 @@ mod tests {
                 "{left_on} {login} {opted_in}"
             );
         }
+    }
+
+    #[test]
+    fn a_failed_install_after_recovery_turns_management_back_on() {
+        let manager = Manager::new(observation);
+        manager.management(true).unwrap();
+        manager.exit().unwrap();
+        assert_eq!(snapshot(&manager)["enabled"], false);
+        assert_eq!(manager.management(true), Err("quitting".into()));
+        manager.resume_after_failed_install(true).unwrap();
+        assert_eq!(snapshot(&manager)["enabled"], true);
+        assert_eq!(snapshot(&manager)["ownership"], "manager");
+
+        let manager = Manager::new(observation);
+        manager.exit().unwrap();
+        manager.resume_after_failed_install(false).unwrap();
+        assert_eq!(snapshot(&manager)["enabled"], false);
+        manager.management(true).unwrap();
     }
 
     #[test]

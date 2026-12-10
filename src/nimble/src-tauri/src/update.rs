@@ -245,6 +245,8 @@ pub async fn install_update(
     // On Windows the installer ends Nimble as soon as it starts, so Nimble
     // brings back hidden windows between the download and the install.
     #[cfg(windows)]
+    let mut resume_note = None;
+    #[cfg(windows)]
     let installed = match update
         .download(
             |chunk, length| {
@@ -257,8 +259,13 @@ pub async fn install_update(
         .await
     {
         Ok(bytes) => {
+            let managing = crate::manager::managing();
             crate::manager::prepare_for_restart().await;
-            update.install(bytes)
+            let installed = update.install(bytes);
+            if installed.is_err() {
+                resume_note = crate::manager::resume_after_failed_install(managing);
+            }
+            installed
         }
         Err(error) => Err(error),
     };
@@ -281,7 +288,13 @@ pub async fn install_update(
         }
         Err(err) => {
             pending.put_back(update);
-            Err(format!("The update could not be installed: {err}"))
+            let message = format!("The update could not be installed: {err}");
+            #[cfg(windows)]
+            let message = match resume_note {
+                Some(note) => format!("{message} {note}"),
+                None => message,
+            };
+            Err(message)
         }
     }
 }
