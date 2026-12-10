@@ -1,8 +1,6 @@
-#[cfg(any(test, target_os = "macos"))]
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-#[cfg(any(test, target_os = "macos"))]
 use serde::Serialize;
 use tauri::WebviewWindow;
 
@@ -17,8 +15,7 @@ pub(crate) fn is_open(app: &tauri::AppHandle, id: PanelId) -> bool {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(any(test, target_os = "macos"), derive(Serialize))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum PanelId {
     Overview,
@@ -42,7 +39,7 @@ impl PanelId {
     }
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenPanel {
@@ -55,11 +52,11 @@ pub(super) struct OpenPanel {
     pub overview: Option<super::overview::Overview>,
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Default)]
 pub(super) struct Panels(BTreeMap<String, OpenPanel>);
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Panels {
     pub fn get(&self, label: &str) -> Option<&OpenPanel> {
         self.0.get(label)
@@ -129,7 +126,7 @@ pub(crate) async fn bar_panel_open(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, id, hover);
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(crate::bar::window::UNSUPPORTED.into())
     }
 }
 
@@ -147,7 +144,7 @@ pub(crate) async fn bar_panel_fit(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, session, height);
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(crate::bar::window::UNSUPPORTED.into())
     }
 }
 
@@ -161,7 +158,7 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window;
-        Err("The Workspace bar is only available on macOS.".into())
+        Err(crate::bar::window::UNSUPPORTED.into())
     }
 }
 

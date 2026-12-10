@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { showsBar, useHost } from "../app/platform";
 import { useInstalledApps } from "../workspace/apps";
 import PanelRow from "../leader/PanelRow";
 import WorkspaceRail, { type RailEntry } from "./WorkspaceRail";
@@ -71,7 +71,9 @@ export default function WorkspacesPage({ start = null }: {
   /** Opens with App rules, the bar (the bar's request or a saved Bar view) or the focus highlight (a saved Focus view) selected. */
   start?: Start;
 } = {}) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform, wayland } = host;
+  const barShown = showsBar(host);
   const { snapshot, loading, error, accept: show, reload } = useWorkspaceSnapshot();
   const installed = useInstalledApps();
   const [selection, setSelection] = useState<Selection>(() => initialSelection(start));
@@ -123,7 +125,7 @@ export default function WorkspacesPage({ start = null }: {
   // Bar settings kept for unplugged displays change as displays come and go.
   const connectedIds = (snapshot?.status.displays ?? []).map((display) => display.id).sort().join("\n");
   useEffect(() => {
-    if (platform !== "macos") return;
+    if (!barShown) return;
     let gone = false;
     void barSettings().then((settings) => {
       if (gone) return;
@@ -132,7 +134,7 @@ export default function WorkspacesPage({ start = null }: {
       setHidden(hiddenReadings(settings.displays ?? []));
     }).catch(() => {});
     return () => { gone = true; };
-  }, [platform, barRevision, connectedIds]);
+  }, [barShown, barRevision, connectedIds]);
   useEffect(() => {
     // Map parts are kept across reloads; a Workspace or Behaviour entry opens as it does today.
     rememberSelection(selection && "map" in selection ? selection.map : null);
@@ -351,7 +353,7 @@ export default function WorkspacesPage({ start = null }: {
   </section>;
 
   const tiling = snapshot.tiling;
-  const steps = guideSteps(rows, tiling, platform === "macos", barOn);
+  const steps = guideSteps(rows, tiling, platform === "macos", barOn, barShown);
   const guiding = !hideGuide && steps.some((step) => !step.done);
   const known = noteDisplays(snapshot.status);
   const away = notConnected(known, snapshot.status, tiling, rows, barKept);
@@ -511,7 +513,7 @@ export default function WorkspacesPage({ start = null }: {
         </div>
       </div>}
       <PanelRow panel="workspaces" first={compact ? rail(true) : drawList} folded={rail(false)} compact={compact} second={<div className={`ws-centre${compact && detail ? " sheet" : ""}`}><PanelRow panel="pane" compact={compact} first={
-        <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} selection={asMapSelection(selection)}
+        <DesktopMap status={snapshot.status} rows={rows} tiling={tiling} platform={platform} bar={barShown} selection={asMapSelection(selection)}
           barOn={barOn} paused={!!snapshot.status.paused} onSelect={select} away={away} hiddenReadings={hidden}
           onAction={selectInInspector}
           onCreate={saving || snapshot.problem ? undefined : (prefill) => openDialog({ kind: "create", ...prefill })}
@@ -532,7 +534,7 @@ export default function WorkspacesPage({ start = null }: {
               footer={<div className="ws-card"><p>Changes save to your configuration.</p>{codeButton}</div>}
               onHide={() => { setGuideHidden(true); setHideGuide(true); setSelection(null); }} />
               : paneMap ? <MapPane selection={paneMap} status={snapshot.status} rows={rows} tiling={tiling}
-              macos={platform === "macos"} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
+              macos={barShown} saveStatus={saveStatus} onSelect={selectInInspector} onCreate={(prefill) => openDialog({ kind: "create", ...prefill })}
               barOn={barOn} onBarChanged={() => setBarRevision((n) => n + 1)}
               saveTiling={snapshot.problem ? undefined : (update) => void saveSettings(update)}
               openZones={(display, startOnDisplay) => setZoneEditor({ level: { workspace: null, display }, startOnDisplay })} wayland={wayland}

@@ -1,9 +1,23 @@
 import { createContext, useContext } from "react";
-import type { Platform } from "../runtime/types";
+import type { BarSupport, Platform } from "../runtime/types";
 
 export interface Host {
   platform: Platform;
   wayland: boolean;
+  /** What the bar backend reported, once it has answered. */
+  bar?: BarSupport;
+}
+
+/** Whether the bar can sit over a system menu bar that hides itself. Until
+ * the backend answers, only macOS has one. */
+export function hasMenuBar(host: Host): boolean {
+  return host.bar?.menuBar ?? host.platform === "macos";
+}
+
+/** Whether this system shows the Workspace bar. Until the backend answers,
+ * only macOS does. */
+export function showsBar(host: Host): boolean {
+  return host.bar?.showsBar ?? host.platform === "macos";
 }
 
 export const HostContext = createContext<Host>({ platform: "macos", wayland: false });

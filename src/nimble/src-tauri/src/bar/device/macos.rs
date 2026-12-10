@@ -22,7 +22,7 @@ use super::{
     clock,
     history::{BatteryHistory, BatterySample},
     power,
-    reading::{self, Changes, Refresh},
+    reading::{self, Changes, Refresh, deliver_current},
     reading_types::{Audio, Battery, Clock, DisplayAwake, Snapshot},
 };
 
@@ -223,14 +223,6 @@ pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
     );
 }
 
-pub(in crate::bar) fn deliver_current(
-    label: &str,
-    read: impl FnOnce() -> Snapshot,
-    send: impl FnOnce(&str, &Snapshot),
-) {
-    send(label, &read());
-}
-
 fn send(app: &AppHandle, label: &str, reading: &Snapshot) {
     let _ = app.emit_to(label, &format!("bar://device-reading/{label}"), reading);
 }
@@ -270,7 +262,7 @@ fn update<E>(
         (changes, state.reading.clone())
     };
     if changes.any() {
-        for label in super::super::macos::device_reading_targets(app, &changes) {
+        for label in super::super::registry::device_reading_targets(app, &changes) {
             send(app, &label, &reading);
         }
     }

@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { BackgroundStatus, ConfigSnapshot, PermissionName, Permissions, Platform } from "./types";
+import type { BackgroundStatus, BarSupport, ConfigSnapshot, PermissionName, Permissions, Platform } from "./types";
 
 export type RuntimeRequest =
   | { kind: "platform" }
+  | { kind: "barSupport" }
   | { kind: "load" }
   | { kind: "saveNamespace"; namespace: string; value: unknown; basedOn: string; checkLeaderRevision?: boolean }
   | { kind: "revision" }
@@ -30,6 +31,7 @@ export type RuntimeRequest =
 
 export interface RuntimeResults {
   platform: Platform;
+  barSupport: BarSupport;
   load: ConfigSnapshot;
   saveNamespace: { revision: string };
   revision: string;

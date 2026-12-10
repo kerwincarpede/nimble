@@ -32,12 +32,11 @@ pub(super) use reading_types::Snapshot;
 use reading_types::{BatteryHealth, OutputChoice};
 
 #[cfg(not(target_os = "macos"))]
-pub(super) use desktop::{bar_closed, prepare};
-#[cfg(all(test, target_os = "macos"))]
-pub(super) use macos::deliver_current;
+pub(super) use desktop::{prepare, set_visible};
 #[cfg(target_os = "macos")]
 pub(super) use macos::{prepare, send_current, set_visible};
-#[cfg(target_os = "macos")]
+#[cfg(test)]
+pub(super) use reading::deliver_current;
 pub(super) use reading::{Changes, Interests};
 
 #[cfg_attr(target_os = "windows", allow(dead_code))]

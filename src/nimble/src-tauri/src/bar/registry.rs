@@ -1,0 +1,1257 @@
+//! Which bars exist, what each one shows and which readings reach it. This
+//! is the bar's shared state; the native window code in each backend only
+//! reads and updates it.
+
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::bench::BenchProgress;
+use super::layout::{Layout, Reservation};
+use super::panels::{OpenPanel, PanelId, Panels};
+use super::wing::Presentation;
+use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, system};
+
+/// The bars' shared state, managed on every system. A backend updates it;
+/// the system, device and AI readings read it to decide which bars to
+/// reach, so with no bar showing nothing is sampled or checked.
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) request: AtomicU64,
+    pub(super) registry: Mutex<Registry>,
+}
+
+pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
+    app.manage(State::default());
+}
+
+fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
+    app.try_state::<State>().map_or(none, |state| {
+        read(
+            &state
+                .registry
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()),
+        )
+    })
+}
+
+static VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// Whether any bar is showing.
+pub(crate) fn has_visible_panels() -> bool {
+    VISIBLE.load(Ordering::Relaxed)
+}
+
+/// Starts or stops the system, device and AI readings to match the bars
+/// that show, so nothing is sampled or checked while no bar shows them.
+/// Returns whether any bar started or stopped showing.
+pub(super) fn follow_visibility(app: &AppHandle, any_shown: bool, ai_widget_shown: bool) -> bool {
+    follow(
+        &VISIBLE,
+        any_shown,
+        ai_widget_shown,
+        |shown| ai_usage::set_visible(app, shown),
+        |shown| {
+            system::set_visible(app, shown);
+            device::set_visible(app, shown);
+        },
+    )
+}
+
+fn follow(
+    visible: &AtomicBool,
+    any_shown: bool,
+    ai_widget_shown: bool,
+    ai_usage: impl FnOnce(bool),
+    readings: impl FnOnce(bool),
+) -> bool {
+    ai_usage(ai_widget_shown);
+    if visible.swap(any_shown, Ordering::Relaxed) == any_shown {
+        return false;
+    }
+    readings(any_shown);
+    true
+}
+
+pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
+    read(app, false, |registry| registry.shows_detail(label, id))
+}
+
+pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.ai_usage_targets(changes)
+    })
+}
+
+pub(super) fn device_reading_targets(app: &AppHandle, changes: &device::Changes) -> Vec<String> {
+    read(app, Vec::new(), |registry| {
+        registry.device_reading_targets(changes)
+    })
+}
+
+pub(super) fn has_system_detail(app: &AppHandle, label: &str) -> bool {
+    read(app, false, |registry| registry.shows_system_detail(label))
+}
+
+pub(super) fn system_reading_targets(
+    app: &AppHandle,
+    changes: system::Changes,
+) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.system_reading_targets(changes)
+    })
+}
+
+#[derive(Default)]
+pub(super) struct Registry {
+    pub(super) revision: u64,
+    pub(super) workspaces: Workspaces,
+    pub(super) front_app: Option<front_app::FrontApp>,
+    pub(super) bench: Option<BenchProgress>,
+    pub(super) panels: BTreeMap<String, PanelState>,
+    pub(super) details: Panels,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct PanelState {
+    pub(super) display: Display,
+    pub(super) shown: bool,
+    pub(super) reservation: Reservation,
+    pub(super) wing: Option<Presentation>,
+}
+
+impl PanelState {
+    pub(super) fn interactive(&self) -> bool {
+        self.shown && self.wing.is_none_or(|wing| wing.appeared)
+    }
+
+    pub(super) fn catch_up_device(
+        &self,
+        previous: Option<&Self>,
+        reused: bool,
+        send: impl FnOnce(),
+    ) {
+        if !self.shown || self.display.layout == Layout::NotchTab.name() {
+            return;
+        }
+        if reused
+            || previous.is_some_and(|panel| {
+                !panel.shown
+                    || panel.display.layout == Layout::NotchTab.name()
+                    || device::Interests::from_display(&self.display)
+                        .newly_visible(device::Interests::from_display(&panel.display))
+            })
+        {
+            send();
+        }
+    }
+
+    pub(super) fn notify_after_reconcile(
+        &self,
+        previous: Option<&Self>,
+        reused: bool,
+        geometry_changed: bool,
+        detail_closed: bool,
+        send_snapshot: impl FnOnce(),
+        send_reading: impl FnOnce(),
+    ) {
+        let changed = previous != Some(self);
+        let existing = previous.is_some();
+        if detail_closed || self.shown && (reused || existing && (changed || geometry_changed)) {
+            send_snapshot();
+        }
+        let before = previous
+            .filter(|panel| panel.shown)
+            .map(|panel| &panel.display);
+        if self.shown
+            && (reused || existing && changed)
+            && (system::needs_catch_up(before, &self.display)
+                || ai_usage::needs_catch_up(before, &self.display))
+        {
+            send_reading();
+        }
+    }
+}
+
+impl Workspaces {
+    pub(super) fn has_content(&self, display: &Display) -> bool {
+        !self.managing
+            || self
+                .rows
+                .iter()
+                .any(|row| row.belongs_to(&display.id, display.primary))
+    }
+}
+
+pub(super) fn shows_front_app(display: &Display) -> bool {
+    display.layout != Layout::NotchTab.name()
+        && display
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "frontApp")
+            .is_none_or(|widget| widget.enabled)
+}
+
+pub(super) fn shows_workspaces_panel(display: &Display) -> bool {
+    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+        && super::shows_workspaces(&display.widgets)
+}
+
+pub(super) fn shows_bench_progress(display: &Display) -> bool {
+    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+}
+
+impl Registry {
+    pub(super) fn workspace_tabs_changed(&self, workspaces: &Workspaces) -> bool {
+        self.panels.values().any(|panel| {
+            let display = &panel.display;
+            has_workspace_tab(display)
+                && self.workspaces.has_content(display) != workspaces.has_content(display)
+        })
+    }
+
+    pub(super) fn snapshot(&self, label: &str, display: &Display) -> Snapshot {
+        Snapshot {
+            revision: self.revision,
+            platform: crate::runtime::action::Platform::current(),
+            display: display.clone(),
+            workspaces: super::DisplayWorkspaces {
+                managing: self.workspaces.managing,
+                rows: if shows_workspaces_panel(display) {
+                    super::rows_for_display(&self.workspaces.rows, &display.id, display.primary)
+                } else {
+                    Vec::new()
+                },
+            },
+            front_app: shows_front_app(display)
+                .then(|| self.front_app.clone())
+                .flatten(),
+            panel: self.details.get(label).cloned(),
+            wing: self.panels.get(label).and_then(|panel| panel.wing),
+            bench: shows_bench_progress(display)
+                .then(|| self.bench.clone())
+                .flatten(),
+        }
+    }
+
+    pub(super) fn showing_bench_progress(&self) -> bool {
+        self.panels
+            .values()
+            .any(|panel| panel.shown && shows_bench_progress(&panel.display))
+    }
+
+    pub(super) fn layout_notice_targets(&self, display: &str) -> Vec<String> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| {
+                panel.interactive()
+                    && panel.display.id == display
+                    && !Layout::from_name(panel.display.layout).is_some_and(Layout::is_rail)
+            })
+            .map(|(label, _)| label.clone())
+            .collect()
+    }
+
+    pub(super) fn set_bench(&mut self, next: BenchProgress) -> Vec<(String, Snapshot)> {
+        if self
+            .bench
+            .as_ref()
+            .is_some_and(|current| current == &next || next.sequence < current.sequence)
+        {
+            return Vec::new();
+        }
+        self.bench = Some(next);
+        self.revision += 1;
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && shows_bench_progress(&panel.display))
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect()
+    }
+
+    pub(super) fn set_front_app(
+        &mut self,
+        next: Option<front_app::FrontApp>,
+    ) -> Vec<(String, Snapshot)> {
+        if self.front_app == next {
+            return Vec::new();
+        }
+        self.front_app = next;
+        self.revision += 1;
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && shows_front_app(&panel.display))
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect()
+    }
+
+    pub(super) fn set_workspaces(
+        &mut self,
+        workspaces: Workspaces,
+    ) -> Option<(bool, Vec<(String, Snapshot)>)> {
+        if self.workspaces == workspaces {
+            return None;
+        }
+        let tabs_changed = self.workspace_tabs_changed(&workspaces);
+        let previous = std::mem::replace(&mut self.workspaces, workspaces);
+        self.revision += 1;
+        let managing_changed = previous.managing != self.workspaces.managing;
+        let snapshots = self
+            .panels
+            .iter()
+            .filter(|(label, panel)| {
+                if !panel.shown {
+                    return false;
+                }
+                let shows_ws = shows_workspaces_panel(&panel.display);
+                if !shows_ws && !self.shows_detail(label, PanelId::Overview) {
+                    return false;
+                }
+                if managing_changed {
+                    return true;
+                }
+                shows_ws
+                    && super::rows_for_display(
+                        &previous.rows,
+                        &panel.display.id,
+                        panel.display.primary,
+                    ) != super::rows_for_display(
+                        &self.workspaces.rows,
+                        &panel.display.id,
+                        panel.display.primary,
+                    )
+            })
+            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .collect();
+        Some((tabs_changed, snapshots))
+    }
+
+    /// The bar that takes the keyboard: the one on the `wanted` display,
+    /// preferring a rail's notch tab, or else any bar that takes input.
+    pub(super) fn keyboard_target(&self, wanted: Option<&str>) -> Option<String> {
+        let interactive = |label: &str| self.panels.get(label).is_some_and(PanelState::interactive);
+        wanted
+            .and_then(|id| keyboard_label(id, interactive))
+            .or_else(|| {
+                self.panels
+                    .iter()
+                    .find_map(|(label, panel)| panel.interactive().then(|| label.clone()))
+            })
+    }
+
+    pub(super) fn shows_detail(&self, label: &str, id: PanelId) -> bool {
+        self.details.get(label).is_some_and(|panel| panel.id == id)
+    }
+
+    pub(super) fn shows_system_detail(&self, label: &str) -> bool {
+        self.details
+            .get(label)
+            .is_some_and(|panel| panel.id.is_system())
+    }
+
+    pub(super) fn has_visible_ai_widget(&self) -> bool {
+        self.panels
+            .values()
+            .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
+    }
+
+    pub(super) fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown)
+            .filter_map(|(label, panel)| {
+                let detail_open = self.shows_detail(label, PanelId::AiUsage);
+                let ring = changes.summary && ai_usage::shows_widget(&panel.display);
+                let panel_changed = detail_open && (changes.detail || changes.summary);
+                (ring || panel_changed).then(|| (label.clone(), detail_open))
+            })
+            .collect()
+    }
+
+    pub(super) fn device_reading_targets(&self, changes: &device::Changes) -> Vec<String> {
+        self.panels
+            .iter()
+            .filter(|(label, panel)| {
+                panel.shown
+                    && panel.display.layout != Layout::NotchTab.name()
+                    && changes.affects(
+                        device::Interests::from_display(&panel.display),
+                        self.details
+                            .get(label)
+                            .is_some_and(|panel| panel.id.is_device()),
+                    )
+            })
+            .map(|(label, _)| label.clone())
+            .collect()
+    }
+
+    pub(super) fn system_reading_targets(&self, changes: system::Changes) -> Vec<(String, bool)> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown)
+            .filter_map(|(label, panel)| {
+                let detail_open = self.shows_system_detail(label);
+                let detail_changed =
+                    detail_open && (changes.detail || changes.cpu || changes.memory);
+                (detail_changed || changes.affects(&panel.display))
+                    .then(|| (label.clone(), detail_open))
+            })
+            .collect()
+    }
+}
+
+pub(super) fn label(id: &str) -> String {
+    format!("bar-{id}")
+}
+
+pub(super) fn tab_label(id: &str) -> String {
+    format!("bar-{id}-tab")
+}
+
+pub(super) fn has_workspace_tab(display: &Display) -> bool {
+    Layout::parse(display.layout).is_some_and(Layout::is_rail)
+        && super::shows_workspaces(&display.widgets)
+}
+
+pub(super) fn label_for(display: &Display) -> String {
+    if display.layout == Layout::NotchTab.name() {
+        tab_label(&display.id)
+    } else {
+        label(&display.id)
+    }
+}
+pub(super) fn pass_start(forward: bool) -> &'static str {
+    if forward { "first" } else { "last" }
+}
+
+pub(super) fn keyboard_sibling(label: &str) -> Option<String> {
+    if let Some(bar) = label.strip_suffix("-tab") {
+        return bar.starts_with("bar-").then(|| bar.to_owned());
+    }
+    label.starts_with("bar-").then(|| format!("{label}-tab"))
+}
+
+pub(super) fn display_label_is_bar(label: &str) -> bool {
+    !label.ends_with("-tab")
+}
+
+pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
+    aside.is_some_and(|aside| label == aside || label.strip_suffix("-tab") == Some(aside))
+}
+
+pub(super) fn keyboard_label(id: &str, interactive: impl Fn(&str) -> bool) -> Option<String> {
+    [tab_label(id), label(id)]
+        .into_iter()
+        .find(|label| interactive(label))
+}
+pub(super) fn commit_detail(
+    registry: &Mutex<Registry>,
+    label: &str,
+    detail: OpenPanel,
+    send_device: impl FnOnce(&str),
+) {
+    let catch_up_device = detail.id.is_device();
+    registry.lock().unwrap().details.open(label, detail);
+    if catch_up_device {
+        send_device(label);
+    }
+}
+pub(super) fn reservations(
+    panels: &BTreeMap<String, PanelState>,
+) -> (BTreeMap<String, Reservation>, bool) {
+    let mut reserved: BTreeMap<String, Reservation> = BTreeMap::new();
+    for panel in panels.values() {
+        let entry = reserved.entry(panel.display.id.clone()).or_default();
+        *entry = combine(*entry, panel.reservation);
+    }
+    (reserved, panels.values().any(|panel| panel.shown))
+}
+
+pub(super) fn combine(first: Reservation, second: Reservation) -> Reservation {
+    Reservation {
+        top: first.top.max(second.top),
+        left: first.left.or(second.left),
+        right: first.right.or(second.right),
+    }
+}
+
+#[cfg(test)]
+pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String, PanelState) {
+    let display = Display {
+        id: id.into(),
+        notch_width: 0.0,
+        notch_height: 0.0,
+        notch_offset: 0.0,
+        layout: "full",
+        wing_limit: None,
+        narrow: false,
+        widgets: Vec::new(),
+        preset: super::preset::Preset::default(),
+        primary: false,
+        window_sides: None,
+    };
+    (
+        label(id),
+        PanelState {
+            display,
+            shown,
+            wing: None,
+            reservation: Reservation {
+                top: Some(bottom),
+                ..Reservation::default()
+            },
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_panel as panel;
+    use super::*;
+    use crate::bar::layout::Frame;
+    use crate::bar::{edge, settings};
+
+    fn top(bottom: i32) -> Reservation {
+        Reservation {
+            top: Some(bottom),
+            ..Reservation::default()
+        }
+    }
+
+    #[test]
+    fn notch_tab_content_follows_display_assignments_and_the_management_status() {
+        let (_, panel) = panel("external", true, 32);
+        let mut display = panel.display;
+        let mut workspaces = Workspaces::default();
+        assert!(workspaces.has_content(&display));
+        workspaces.managing = true;
+        assert!(!workspaces.has_content(&display));
+        workspaces.rows.push(super::super::Workspace {
+            name: "Code".into(),
+            display_id: Some("external".into()),
+            showing: false,
+            focused: false,
+            windows: 0,
+        });
+        assert!(workspaces.has_content(&display));
+        workspaces.rows[0].display_id = None;
+        assert!(!workspaces.has_content(&display));
+        display.primary = true;
+        assert!(workspaces.has_content(&display));
+    }
+
+    #[test]
+    fn rail_workspace_tab_changes_only_when_its_display_gains_or_loses_content() {
+        let (label, mut rail) = panel("external", true, 32);
+        rail.display.layout = Layout::RailLeft.name();
+        let mut registry = Registry {
+            workspaces: Workspaces {
+                managing: true,
+                rows: vec![super::super::Workspace {
+                    name: "Code".into(),
+                    display_id: Some("primary".into()),
+                    showing: false,
+                    focused: false,
+                    windows: 0,
+                }],
+            },
+            panels: BTreeMap::from([(label.clone(), rail)]),
+            ..Registry::default()
+        };
+        let mut moved = registry.workspaces.clone();
+        moved.rows[0].windows = 1;
+        assert!(!registry.workspace_tabs_changed(&moved));
+        moved.rows[0].display_id = Some("external".into());
+        assert!(registry.workspace_tabs_changed(&moved));
+        let before = std::mem::replace(&mut registry.workspaces, moved);
+        assert!(registry.workspace_tabs_changed(&before));
+
+        registry.panels.get_mut(&label).unwrap().display.widgets = vec![settings::WidgetSetting {
+            id: "workspaces".into(),
+            enabled: false,
+        }];
+        assert!(!registry.workspace_tabs_changed(&before));
+    }
+
+    #[test]
+    fn only_a_shown_bar_that_is_not_a_rail_shows_bench_progress() {
+        let mut registry = Registry::default();
+        assert!(!registry.showing_bench_progress());
+        let (label, bar) = panel("a", false, 32);
+        registry.panels.insert(label.clone(), bar);
+        assert!(!registry.showing_bench_progress());
+        registry.panels.get_mut(&label).unwrap().shown = true;
+        assert!(registry.showing_bench_progress());
+        registry.panels.get_mut(&label).unwrap().display.layout = Layout::RailLeft.name();
+        assert!(!registry.showing_bench_progress());
+    }
+
+    #[test]
+    fn a_layout_notice_goes_to_the_shown_bar_or_notch_tab_on_its_own_display() {
+        let (bar, other) = (panel("a", true, 32), panel("b", true, 32));
+        let mut registry = Registry {
+            panels: BTreeMap::from([bar, other]),
+            ..Registry::default()
+        };
+        assert_eq!(registry.layout_notice_targets("a"), [label("a")]);
+        assert!(registry.layout_notice_targets("missing").is_empty());
+
+        let rail = registry.panels.get_mut(&label("a")).unwrap();
+        rail.display.layout = Layout::RailLeft.name();
+        let mut tab = rail.clone();
+        tab.display.layout = Layout::NotchTab.name();
+        registry.panels.insert("bar-a-tab".into(), tab);
+        assert_eq!(registry.layout_notice_targets("a"), ["bar-a-tab"]);
+        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
+        assert!(registry.layout_notice_targets("a").is_empty());
+    }
+
+    #[test]
+    fn a_centre_wing_only_takes_input_after_appearing_and_before_folding() {
+        let (_, mut panel) = panel("local", true, 32);
+        assert!(panel.interactive());
+        panel.wing = Some(Presentation {
+            id: 1,
+            appeared: false,
+        });
+        assert!(!panel.interactive());
+        panel.wing.as_mut().unwrap().appeared = true;
+        assert!(panel.interactive());
+        panel.shown = false;
+        assert!(!panel.interactive());
+    }
+
+    #[test]
+    fn closing_a_bar_releases_its_space_and_hiding_does_not() {
+        let mut panels = BTreeMap::from([panel("a", true, 32), panel("b", false, 40)]);
+        let (reserved, visible) = reservations(&panels);
+        assert_eq!(
+            reserved,
+            BTreeMap::from([("a".into(), top(32)), ("b".into(), top(40))])
+        );
+        assert!(visible);
+        panels.remove(&label("a"));
+        let (reserved, visible) = reservations(&panels);
+        assert_eq!(reserved, BTreeMap::from([("b".into(), top(40))]));
+        assert!(!visible);
+        panels.clear();
+        assert_eq!(reservations(&panels), (BTreeMap::new(), false));
+    }
+
+    #[test]
+    fn a_returning_bar_gets_the_reading_it_missed_while_another_bar_stayed_visible() {
+        let (a, shown_a) = panel("a", true, 32);
+        let (b, shown_b) = panel("b", true, 40);
+        let cpu_changed = system::Changes {
+            cpu: true,
+            memory: false,
+            detail: false,
+        };
+        let unchanged = system::Changes {
+            cpu: false,
+            memory: false,
+            detail: false,
+        };
+
+        for reused in [false, true] {
+            let mut registry = Registry::default();
+            let mut received = BTreeMap::from([(a.clone(), 20), (b.clone(), 20)]);
+            registry.panels.insert(b.clone(), shown_b.clone());
+            if !reused {
+                registry.panels.extend([panel("a", false, 32)]);
+            }
+
+            let current_cpu = 35;
+            let targets = registry.system_reading_targets(cpu_changed);
+            assert_eq!(targets, [(b.clone(), false)]);
+            for (target, _) in targets {
+                received.insert(target, current_cpu);
+            }
+            assert_eq!(received[&a], 20);
+            assert_eq!(received[&b], current_cpu);
+
+            let previous = registry.panels.insert(a.clone(), shown_a.clone());
+            assert!(registry.system_reading_targets(unchanged).is_empty());
+            shown_a.notify_after_reconcile(
+                previous.as_ref(),
+                reused,
+                false,
+                false,
+                || {},
+                || {
+                    received.insert(a.clone(), current_cpu);
+                },
+            );
+            assert_eq!(received[&a], current_cpu);
+        }
+    }
+
+    #[test]
+    fn device_changes_skip_uninterested_bars_and_catch_up_on_demand() {
+        let (a, disabled_bar) = {
+            let (label, mut bar) = panel("a", true, 32);
+            bar.display.widgets.push(settings::WidgetSetting {
+                id: "battery".into(),
+                enabled: false,
+            });
+            (label, bar)
+        };
+        let (b, enabled_bar) = panel("b", true, 32);
+        let (hidden, hidden_bar) = panel("hidden", false, 32);
+        let registry = Mutex::new(Registry {
+            panels: BTreeMap::from([
+                (a.clone(), disabled_bar.clone()),
+                (b.clone(), enabled_bar),
+                (hidden, hidden_bar),
+            ]),
+            ..Registry::default()
+        });
+        let changes = device::Changes::battery_only();
+        let mut cache = device::Snapshot::default();
+        cache.revision = 2;
+        let mut received = BTreeMap::from([(a.clone(), 1), (b.clone(), 1)]);
+        let deliver =
+            |label: &str, cache: &device::Snapshot, received: &mut BTreeMap<String, u64>| {
+                device::deliver_current(
+                    label,
+                    || cache.clone(),
+                    |label, reading| {
+                        received.insert(label.to_owned(), reading.revision);
+                    },
+                );
+            };
+        for label in registry.lock().unwrap().device_reading_targets(&changes) {
+            deliver(&label, &cache, &mut received);
+        }
+        assert_eq!(received, BTreeMap::from([(a.clone(), 1), (b.clone(), 2)]));
+
+        commit_detail(
+            &registry,
+            &a,
+            OpenPanel {
+                id: PanelId::Clock,
+                session: 1,
+                width: 440.0,
+                height: 340.0,
+                inset: 0.0,
+                last_start: 100.0,
+                overview: None,
+            },
+            |label| deliver(label, &cache, &mut received),
+        );
+        assert_eq!(received[&a], cache.revision);
+        let mut registry = registry.into_inner().unwrap();
+        assert_eq!(
+            registry.device_reading_targets(&changes),
+            vec![a.clone(), b.clone()]
+        );
+        registry.details.close(&a);
+        assert_eq!(registry.device_reading_targets(&changes), vec![b.clone()]);
+
+        cache.revision = 3;
+        let mut enabled = disabled_bar.clone();
+        enabled.display.widgets[0].enabled = true;
+        enabled.catch_up_device(Some(&disabled_bar), false, || {
+            deliver(&a, &cache, &mut received)
+        });
+        assert_eq!(received[&a], cache.revision);
+        enabled.catch_up_device(Some(&enabled), false, || {
+            panic!("unchanged widget visibility")
+        });
+        registry.panels.insert(a.clone(), enabled);
+        assert_eq!(registry.device_reading_targets(&changes), vec![a, b]);
+    }
+
+    #[test]
+    fn display_awake_reaches_visible_bars_even_without_device_widgets() {
+        let (a, mut shown) = panel("a", true, 32);
+        shown.display.widgets = ["clock", "battery", "volume"]
+            .map(|id| settings::WidgetSetting {
+                id: id.into(),
+                enabled: false,
+            })
+            .to_vec();
+        let (b, other) = panel("b", true, 32);
+        let mut hidden = shown.clone();
+        hidden.shown = false;
+        let registry = Registry {
+            panels: BTreeMap::from([
+                (a.clone(), shown.clone()),
+                (b.clone(), other),
+                ("hidden".into(), hidden.clone()),
+            ]),
+            ..Registry::default()
+        };
+        assert_eq!(
+            registry.device_reading_targets(&device::Changes::display_awake()),
+            vec![a, b]
+        );
+
+        let mut catch_ups = 0;
+        shown.catch_up_device(Some(&hidden), false, || catch_ups += 1);
+        shown.catch_up_device(None, true, || catch_ups += 1);
+        shown.catch_up_device(None, false, || panic!("new bars read on mount"));
+        assert_eq!(catch_ups, 2);
+    }
+
+    #[test]
+    fn memory_only_updates_go_to_bars_that_show_memory() {
+        let (wide, wide_bar) = panel("wide", true, 32);
+        let (narrow, mut narrow_bar) = panel("narrow", true, 32);
+        narrow_bar.display.narrow = true;
+        let (disabled, mut disabled_bar) = panel("disabled", true, 32);
+        disabled_bar.display.widgets.push(settings::WidgetSetting {
+            id: "memory".into(),
+            enabled: false,
+        });
+        let registry = Registry {
+            panels: BTreeMap::from([
+                (wide.clone(), wide_bar),
+                (narrow, narrow_bar),
+                (disabled, disabled_bar),
+            ]),
+            ..Registry::default()
+        };
+
+        let targets = registry.system_reading_targets(system::Changes {
+            cpu: false,
+            memory: true,
+            detail: false,
+        });
+        assert_eq!(targets, [(wide, false)]);
+    }
+
+    #[test]
+    fn a_visible_bar_catches_up_when_it_widens_to_show_memory() {
+        let (target, wide) = panel("a", true, 32);
+        let mut narrow = wide.clone();
+        narrow.display.narrow = true;
+        let mut registry = Registry {
+            panels: BTreeMap::from([(target.clone(), narrow)]),
+            ..Registry::default()
+        };
+        let mut received_memory = 20;
+        let current_memory = 35;
+        let changes = system::Changes {
+            memory: true,
+            ..system::Changes::default()
+        };
+        assert!(registry.system_reading_targets(changes).is_empty());
+        assert_eq!(received_memory, 20);
+
+        let previous = registry.panels.insert(target, wide.clone());
+        wide.notify_after_reconcile(
+            previous.as_ref(),
+            false,
+            false,
+            false,
+            || {},
+            || received_memory = current_memory,
+        );
+        assert_eq!(received_memory, current_memory);
+    }
+
+    #[test]
+    fn a_bar_that_already_shows_its_readings_gets_no_catch_up() {
+        let (_, shown) = panel("a", true, 32);
+        let mut moved = shown.clone();
+        moved.display.layout = "rail-right";
+        moved.reservation = top(40);
+        let mut narrowed = shown.clone();
+        narrowed.display.narrow = true;
+
+        let cases = [
+            (Some(&shown), &shown, false, false),
+            (Some(&shown), &shown, false, true),
+            (Some(&shown), &moved, false, false),
+            (Some(&shown), &narrowed, false, false),
+            (None, &shown, false, false),
+        ];
+        for (previous, next, reused, geometry_changed) in cases {
+            let mut sent = false;
+            next.notify_after_reconcile(
+                previous,
+                reused,
+                geometry_changed,
+                false,
+                || {},
+                || sent = true,
+            );
+            assert!(!sent);
+        }
+    }
+
+    #[test]
+    fn a_rail_and_its_notch_tab_step_under_the_menu_bar_together() {
+        let rail = label("a");
+        let tab = tab_label("a");
+        assert!(display_label_is_bar(&rail));
+        assert!(!display_label_is_bar(&tab));
+        let frame = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1512.0,
+            height: 982.0,
+        };
+        let aside = edge::aside(None, (700.0, 981.0), [(rail.as_str(), frame)]);
+        assert_eq!(aside, Some(rail.as_str()));
+        assert!(steps_aside(&rail, aside));
+        assert!(steps_aside(&tab, aside));
+        assert!(!steps_aside(&tab_label("b"), aside));
+        assert!(!steps_aside(&tab, None));
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_a_rails_notch_tab_where_its_workspaces_are() {
+        let both = |label: &str| label == "bar-a" || label == "bar-a-tab";
+        assert_eq!(keyboard_label("a", both).as_deref(), Some("bar-a-tab"));
+        let bar_only = |label: &str| label == "bar-a";
+        assert_eq!(keyboard_label("a", bar_only).as_deref(), Some("bar-a"));
+        assert_eq!(keyboard_label("b", both), None);
+    }
+
+    #[test]
+    fn the_keyboard_passes_between_a_rail_and_its_notch_tab() {
+        assert_eq!(keyboard_sibling("bar-a-tab").as_deref(), Some("bar-a"));
+        assert_eq!(keyboard_sibling("bar-a").as_deref(), Some("bar-a-tab"));
+        assert_eq!(keyboard_sibling("main"), None);
+        assert_eq!(keyboard_sibling("settings-tab"), None);
+        assert_eq!(pass_start(true), "first");
+        assert_eq!(pass_start(false), "last");
+    }
+
+    #[test]
+    fn a_rail_and_its_notch_tab_combine_their_edges() {
+        let rail = Reservation {
+            top: Some(38),
+            left: Some(48),
+            ..Reservation::default()
+        };
+        let tab = Reservation {
+            top: Some(44),
+            ..Reservation::default()
+        };
+        assert_eq!(
+            combine(rail, tab),
+            Reservation {
+                top: Some(44),
+                left: Some(48),
+                right: None
+            }
+        );
+        assert_eq!(combine(Reservation::default(), rail), rail);
+    }
+
+    #[test]
+    fn notch_tab_receives_no_system_device_or_ai_reading_targets() {
+        use crate::bar::preset::Preset;
+        use crate::bar::settings::WidgetSetting;
+
+        let mut registry = Registry::default();
+        let rail = Display {
+            id: "d1".into(),
+            primary: true,
+            notch_width: 160.0,
+            notch_height: 32.0,
+            notch_offset: 0.0,
+            layout: Layout::RailLeft.name(),
+            wing_limit: None,
+            narrow: false,
+            widgets: vec![
+                WidgetSetting {
+                    id: "cpu".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "memory".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "ai".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "clock".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "battery".into(),
+                    enabled: true,
+                },
+                WidgetSetting {
+                    id: "volume".into(),
+                    enabled: true,
+                },
+            ],
+            preset: Preset::default(),
+            window_sides: None,
+        };
+        let mut tab = rail.clone();
+        tab.layout = Layout::NotchTab.name();
+        registry.panels.insert(
+            "bar-d1".into(),
+            PanelState {
+                display: rail.clone(),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-d1-tab".into(),
+            PanelState {
+                display: tab.clone(),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+
+        let sys_targets = registry.system_reading_targets(system::Changes {
+            cpu: true,
+            memory: true,
+            detail: false,
+        });
+        assert_eq!(sys_targets, vec![("bar-d1".into(), false)]);
+
+        let ai_targets = registry.ai_usage_targets(ai_usage::Changes {
+            summary: true,
+            detail: false,
+        });
+        assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
+
+        assert_eq!(
+            registry.device_reading_targets(&device::Changes::battery_only()),
+            vec!["bar-d1".to_owned()]
+        );
+        assert_eq!(
+            registry.device_reading_targets(&device::Changes::display_awake()),
+            vec!["bar-d1".to_owned()]
+        );
+
+        let tab_only = Registry {
+            panels: BTreeMap::from([(
+                "bar-d1-tab".into(),
+                PanelState {
+                    display: tab.clone(),
+                    reservation: Reservation::default(),
+                    shown: true,
+                    wing: None,
+                },
+            )]),
+            ..Registry::default()
+        };
+        assert!(!tab_only.has_visible_ai_widget());
+        let mut caught_up = false;
+        tab_only.panels["bar-d1-tab"].catch_up_device(None, true, || caught_up = true);
+        assert!(!caught_up);
+    }
+
+    #[test]
+    fn workspace_and_front_app_updates_skip_unchanged_displays_rails_and_tabs_while_preserving_revisions()
+     {
+        use crate::bar::Workspace;
+        use crate::bar::preset::Preset;
+        use crate::bar::settings::WidgetSetting;
+
+        let make_display =
+            |id: &str, primary: bool, layout: Layout, widgets: Vec<WidgetSetting>| Display {
+                id: id.into(),
+                primary,
+                notch_width: 0.0,
+                notch_height: 0.0,
+                notch_offset: 0.0,
+                layout: layout.name(),
+                wing_limit: None,
+                narrow: false,
+                widgets,
+                preset: Preset::default(),
+                window_sides: None,
+            };
+        let mut registry = Registry::default();
+        registry.panels.insert(
+            "bar-a".into(),
+            PanelState {
+                display: make_display("a", true, Layout::RailLeft, Vec::new()),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-a-tab".into(),
+            PanelState {
+                display: make_display("a", true, Layout::NotchTab, Vec::new()),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-b".into(),
+            PanelState {
+                display: make_display(
+                    "b",
+                    false,
+                    Layout::Full,
+                    vec![WidgetSetting {
+                        id: "frontApp".into(),
+                        enabled: false,
+                    }],
+                ),
+                reservation: Reservation::default(),
+                shown: true,
+                wing: None,
+            },
+        );
+        registry.panels.insert(
+            "bar-hidden".into(),
+            PanelState {
+                display: make_display("c", false, Layout::Full, Vec::new()),
+                reservation: Reservation::default(),
+                shown: false,
+                wing: None,
+            },
+        );
+
+        let app = front_app::FrontApp {
+            pid: 42,
+            name: "Zed".into(),
+            bundle_id: Some("dev.zed.Zed".into()),
+            icon: Some("data:image/png;base64,AAA".into()),
+        };
+        let app_events = registry.set_front_app(Some(app.clone()));
+        assert_eq!(app_events.len(), 1);
+        assert_eq!(app_events[0].0, "bar-a");
+        assert_eq!(app_events[0].1.revision, 1);
+        assert_eq!(app_events[0].1.front_app, Some(app.clone()));
+        assert_eq!(
+            registry
+                .snapshot("bar-a-tab", &registry.panels["bar-a-tab"].display)
+                .front_app,
+            None
+        );
+        assert_eq!(
+            registry
+                .snapshot("bar-b", &registry.panels["bar-b"].display)
+                .front_app,
+            None
+        );
+        assert!(registry.set_front_app(Some(app)).is_empty());
+
+        let initial_ws = Workspaces {
+            managing: true,
+            rows: vec![
+                Workspace {
+                    name: "1".into(),
+                    display_id: Some("a".into()),
+                    focused: true,
+                    showing: true,
+                    windows: 1,
+                },
+                Workspace {
+                    name: "2".into(),
+                    display_id: Some("b".into()),
+                    focused: false,
+                    showing: true,
+                    windows: 1,
+                },
+            ],
+        };
+        let (_, first_events) = registry.set_workspaces(initial_ws.clone()).unwrap();
+        let labels: Vec<&str> = first_events.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["bar-a-tab", "bar-b"]);
+        assert_eq!(first_events[0].1.revision, 2);
+        assert!(
+            registry
+                .snapshot("bar-a", &registry.panels["bar-a"].display)
+                .workspaces
+                .rows
+                .is_empty()
+        );
+
+        let mut switched_a = initial_ws;
+        switched_a.rows[0].windows = 2;
+        let (_, second_events) = registry.set_workspaces(switched_a).unwrap();
+        let labels: Vec<&str> = second_events.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["bar-a-tab"]);
+        assert_eq!(second_events[0].1.revision, 3);
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_wanted_display_or_else_any_bar_that_takes_input() {
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", false, 32)]),
+            ..Registry::default()
+        };
+        assert_eq!(
+            registry.keyboard_target(Some("a")).as_deref(),
+            Some("bar-a")
+        );
+        assert_eq!(
+            registry.keyboard_target(Some("b")).as_deref(),
+            Some("bar-a")
+        );
+        assert_eq!(registry.keyboard_target(None).as_deref(), Some("bar-a"));
+        let (tab, mut rail_tab) = panel("a", true, 32);
+        rail_tab.display.layout = Layout::NotchTab.name();
+        registry.panels.insert(format!("{tab}-tab"), rail_tab);
+        assert_eq!(
+            registry.keyboard_target(Some("a")).as_deref(),
+            Some("bar-a-tab")
+        );
+        registry.panels.get_mut("bar-a").unwrap().shown = false;
+        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
+        assert_eq!(registry.keyboard_target(Some("a")), None);
+    }
+
+    #[test]
+    fn the_bar_page_is_told_its_platform() {
+        let (label, bar) = panel("a", true, 32);
+        let registry = Registry::default();
+        let json = serde_json::to_value(registry.snapshot(&label, &bar.display)).unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        };
+        assert_eq!(json["platform"], expected);
+    }
+
+    #[test]
+    fn readings_start_when_a_bar_shows_and_stop_when_the_last_one_hides() {
+        let visible = AtomicBool::new(false);
+        let mut calls = Vec::new();
+        let mut step = |shown: bool, ai: bool| {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let changed = follow(
+                &visible,
+                shown,
+                ai,
+                |ai| seen.borrow_mut().push(format!("ai {ai}")),
+                |on| seen.borrow_mut().push(format!("readings {on}")),
+            );
+            calls.push((changed, seen.into_inner()));
+        };
+        step(false, false);
+        step(true, false);
+        step(true, true);
+        step(false, false);
+        assert_eq!(
+            calls,
+            [
+                (false, vec!["ai false".to_string()]),
+                (true, vec!["ai false".into(), "readings true".into()]),
+                (false, vec!["ai true".into()]),
+                (true, vec!["ai false".into(), "readings false".into()]),
+            ]
+        );
+    }
+}

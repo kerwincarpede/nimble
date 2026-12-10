@@ -539,4 +539,48 @@ mod tests {
         let parsed: WidgetSetting = serde_json::from_value(json!({"id": "clock"})).unwrap();
         assert!(parsed.enabled);
     }
+
+    #[test]
+    fn the_capture_gallery_layout_reaches_the_bar_after_nimble_upgrades_its_settings() {
+        use crate::bar::layout::Layout;
+        use crate::runtime::RuntimeState;
+
+        let app_config = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let folder = crate::runtime::config::default_folder(home.path());
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.toml");
+        std::fs::write(
+            &path,
+            "version = 1\n\n[bar]\nenabled = true\n\n[highlight]\nenabled = true\ncolor = \"#ff0000\"\nwidth = 8\nplacement = \"outside\"\n",
+        )
+        .unwrap();
+        let open = || {
+            RuntimeState::open_in(
+                app_config.path().into(),
+                data.path().into(),
+                data.path().into(),
+                &folder,
+            )
+        };
+        let id = "EEBC8EBB-1747-4179-8CB3-7038F756154C";
+        let connected = [(id.to_string(), "Display".to_string(), false)];
+        let layout_at_launch = || {
+            let runtime = open();
+            let saved: BarSettings = runtime
+                .setting("bar")
+                .and_then(|value| serde_json::from_value(value).ok())
+                .unwrap_or_default();
+            assert!(saved.enabled);
+            Layout::resolve(&saved.choice(id, &connected).layout)
+        };
+        assert_eq!(layout_at_launch(), Layout::Capsules);
+        for wanted in [Layout::Full, Layout::RailLeft, Layout::CentreWing] {
+            let current = std::fs::read_to_string(&path).unwrap();
+            let next = crate::test_build::bar_layout_settings(&current, id, wanted.name()).unwrap();
+            std::fs::write(&path, next).unwrap();
+            assert_eq!(layout_at_launch(), wanted);
+        }
+    }
 }

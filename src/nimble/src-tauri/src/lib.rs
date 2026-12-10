@@ -15,7 +15,7 @@ pub mod main_window;
 pub mod manager;
 pub mod runtime;
 mod startup;
-#[cfg(feature = "simulated-keys")]
+#[cfg(any(test, feature = "simulated-keys"))]
 pub mod test_build;
 pub mod tiling;
 mod update;

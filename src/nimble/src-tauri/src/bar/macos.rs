@@ -5,7 +5,7 @@ use std::sync::{
     Arc, Condvar, Mutex, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -31,13 +31,21 @@ use tauri::{
 
 use super::bench::BenchProgress;
 use super::edge;
-use super::layout::{self, Frame, Geometry, Layout, Reservation};
+use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::overview::Overview;
-use super::panels::{OpenPanel, PanelId, Panels};
+use super::panels::{OpenPanel, PanelId};
+use super::park::{Labels, MAX_PARKED, Monitoring, PARK_TTL, ParkedPool};
+use super::placement;
+use super::registry::{
+    PanelState, State, commit_detail, display_label_is_bar, keyboard_sibling, label_for,
+    pass_start, reservations,
+};
+use super::screens::{self, Screen};
 use super::settings::BarSettings;
+use super::window::{self, BarWindows, DisplayArea};
 use super::wing::{Fold, Presentation};
-use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
+use super::{Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
 const WING_FOLD: &str = "bar://wing-fold";
@@ -45,382 +53,9 @@ const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
 static WING_PRESENTATION: AtomicU64 = AtomicU64::new(0);
-static VISIBLE: AtomicBool = AtomicBool::new(false);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
-
-#[derive(Default)]
-struct State {
-    request: AtomicU64,
-    registry: Mutex<Registry>,
-}
-
-#[derive(Default)]
-struct Registry {
-    revision: u64,
-    workspaces: Workspaces,
-    front_app: Option<front_app::FrontApp>,
-    bench: Option<BenchProgress>,
-    panels: BTreeMap<String, PanelState>,
-    details: Panels,
-}
-
-#[derive(Clone, PartialEq)]
-struct PanelState {
-    display: Display,
-    shown: bool,
-    reservation: Reservation,
-    wing: Option<Presentation>,
-}
-
-impl PanelState {
-    fn interactive(&self) -> bool {
-        self.shown && self.wing.is_none_or(|wing| wing.appeared)
-    }
-
-    fn catch_up_device(&self, previous: Option<&Self>, reused: bool, send: impl FnOnce()) {
-        if !self.shown || self.display.layout == Layout::NotchTab.name() {
-            return;
-        }
-        if reused
-            || previous.is_some_and(|panel| {
-                !panel.shown
-                    || panel.display.layout == Layout::NotchTab.name()
-                    || device::Interests::from_display(&self.display)
-                        .newly_visible(device::Interests::from_display(&panel.display))
-            })
-        {
-            send();
-        }
-    }
-
-    fn notify_after_reconcile(
-        &self,
-        previous: Option<&Self>,
-        reused: bool,
-        geometry_changed: bool,
-        detail_closed: bool,
-        send_snapshot: impl FnOnce(),
-        send_reading: impl FnOnce(),
-    ) {
-        let changed = previous != Some(self);
-        let existing = previous.is_some();
-        if detail_closed || self.shown && (reused || existing && (changed || geometry_changed)) {
-            send_snapshot();
-        }
-        let before = previous
-            .filter(|panel| panel.shown)
-            .map(|panel| &panel.display);
-        if self.shown
-            && (reused || existing && changed)
-            && (system::needs_catch_up(before, &self.display)
-                || ai_usage::needs_catch_up(before, &self.display))
-        {
-            send_reading();
-        }
-    }
-}
-
-impl Workspaces {
-    fn has_content(&self, display: &Display) -> bool {
-        !self.managing
-            || self
-                .rows
-                .iter()
-                .any(|row| row.belongs_to(&display.id, display.primary))
-    }
-}
-
-fn shows_front_app(display: &Display) -> bool {
-    display.layout != Layout::NotchTab.name()
-        && display
-            .widgets
-            .iter()
-            .find(|widget| widget.id == "frontApp")
-            .is_none_or(|widget| widget.enabled)
-}
-
-fn shows_workspaces_panel(display: &Display) -> bool {
-    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
-        && super::shows_workspaces(&display.widgets)
-}
-
-fn shows_bench_progress(display: &Display) -> bool {
-    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
-}
-
-impl Registry {
-    fn workspace_tabs_changed(&self, workspaces: &Workspaces) -> bool {
-        self.panels.values().any(|panel| {
-            let display = &panel.display;
-            has_workspace_tab(display)
-                && self.workspaces.has_content(display) != workspaces.has_content(display)
-        })
-    }
-
-    fn snapshot(&self, label: &str, display: &Display) -> Snapshot {
-        Snapshot {
-            revision: self.revision,
-            display: display.clone(),
-            workspaces: super::DisplayWorkspaces {
-                managing: self.workspaces.managing,
-                rows: if shows_workspaces_panel(display) {
-                    super::rows_for_display(&self.workspaces.rows, &display.id, display.primary)
-                } else {
-                    Vec::new()
-                },
-            },
-            front_app: shows_front_app(display)
-                .then(|| self.front_app.clone())
-                .flatten(),
-            panel: self.details.get(label).cloned(),
-            wing: self.panels.get(label).and_then(|panel| panel.wing),
-            bench: shows_bench_progress(display)
-                .then(|| self.bench.clone())
-                .flatten(),
-        }
-    }
-
-    fn showing_bench_progress(&self) -> bool {
-        self.panels
-            .values()
-            .any(|panel| panel.shown && shows_bench_progress(&panel.display))
-    }
-
-    fn layout_notice_targets(&self, display: &str) -> Vec<String> {
-        self.panels
-            .iter()
-            .filter(|(_, panel)| {
-                panel.interactive()
-                    && panel.display.id == display
-                    && !Layout::from_name(panel.display.layout).is_some_and(Layout::is_rail)
-            })
-            .map(|(label, _)| label.clone())
-            .collect()
-    }
-
-    fn set_bench(&mut self, next: BenchProgress) -> Vec<(String, Snapshot)> {
-        if self
-            .bench
-            .as_ref()
-            .is_some_and(|current| current == &next || next.sequence < current.sequence)
-        {
-            return Vec::new();
-        }
-        self.bench = Some(next);
-        self.revision += 1;
-        self.panels
-            .iter()
-            .filter(|(_, panel)| panel.shown && shows_bench_progress(&panel.display))
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
-            .collect()
-    }
-
-    fn set_front_app(&mut self, next: Option<front_app::FrontApp>) -> Vec<(String, Snapshot)> {
-        if self.front_app == next {
-            return Vec::new();
-        }
-        self.front_app = next;
-        self.revision += 1;
-        self.panels
-            .iter()
-            .filter(|(_, panel)| panel.shown && shows_front_app(&panel.display))
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
-            .collect()
-    }
-
-    fn set_workspaces(
-        &mut self,
-        workspaces: Workspaces,
-    ) -> Option<(bool, Vec<(String, Snapshot)>)> {
-        if self.workspaces == workspaces {
-            return None;
-        }
-        let tabs_changed = self.workspace_tabs_changed(&workspaces);
-        let previous = std::mem::replace(&mut self.workspaces, workspaces);
-        self.revision += 1;
-        let managing_changed = previous.managing != self.workspaces.managing;
-        let snapshots = self
-            .panels
-            .iter()
-            .filter(|(label, panel)| {
-                if !panel.shown {
-                    return false;
-                }
-                let shows_ws = shows_workspaces_panel(&panel.display);
-                if !shows_ws && !self.shows_detail(label, PanelId::Overview) {
-                    return false;
-                }
-                if managing_changed {
-                    return true;
-                }
-                shows_ws
-                    && super::rows_for_display(
-                        &previous.rows,
-                        &panel.display.id,
-                        panel.display.primary,
-                    ) != super::rows_for_display(
-                        &self.workspaces.rows,
-                        &panel.display.id,
-                        panel.display.primary,
-                    )
-            })
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
-            .collect();
-        Some((tabs_changed, snapshots))
-    }
-
-    fn shows_detail(&self, label: &str, id: PanelId) -> bool {
-        self.details.get(label).is_some_and(|panel| panel.id == id)
-    }
-
-    fn shows_system_detail(&self, label: &str) -> bool {
-        self.details
-            .get(label)
-            .is_some_and(|panel| panel.id.is_system())
-    }
-
-    fn has_visible_ai_widget(&self) -> bool {
-        self.panels
-            .values()
-            .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
-    }
-
-    fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
-        self.panels
-            .iter()
-            .filter(|(_, panel)| panel.shown)
-            .filter_map(|(label, panel)| {
-                let detail_open = self.shows_detail(label, PanelId::AiUsage);
-                let ring = changes.summary && ai_usage::shows_widget(&panel.display);
-                let panel_changed = detail_open && (changes.detail || changes.summary);
-                (ring || panel_changed).then(|| (label.clone(), detail_open))
-            })
-            .collect()
-    }
-
-    fn device_reading_targets(&self, changes: &device::Changes) -> Vec<String> {
-        self.panels
-            .iter()
-            .filter(|(label, panel)| {
-                panel.shown
-                    && panel.display.layout != Layout::NotchTab.name()
-                    && changes.affects(
-                        device::Interests::from_display(&panel.display),
-                        self.details
-                            .get(label)
-                            .is_some_and(|panel| panel.id.is_device()),
-                    )
-            })
-            .map(|(label, _)| label.clone())
-            .collect()
-    }
-
-    fn system_reading_targets(&self, changes: system::Changes) -> Vec<(String, bool)> {
-        self.panels
-            .iter()
-            .filter(|(_, panel)| panel.shown)
-            .filter_map(|(label, panel)| {
-                let detail_open = self.shows_system_detail(label);
-                let detail_changed =
-                    detail_open && (changes.detail || changes.cpu || changes.memory);
-                (detail_changed || changes.affects(&panel.display))
-                    .then(|| (label.clone(), detail_open))
-            })
-            .collect()
-    }
-}
-
-const PARK_TTL: Duration = Duration::from_secs(30);
-const MAX_PARKED: usize = 2;
-
-struct ParkedEntry<T> {
-    item: T,
-    parked_at: Instant,
-}
-
-struct ParkedPool<T> {
-    entries: BTreeMap<String, ParkedEntry<T>>,
-}
-
-impl<T> Default for ParkedPool<T> {
-    fn default() -> Self {
-        Self {
-            entries: BTreeMap::new(),
-        }
-    }
-}
-
-impl<T> ParkedPool<T> {
-    fn insert(&mut self, label: String, item: T, now: Instant) {
-        self.entries.insert(
-            label,
-            ParkedEntry {
-                item,
-                parked_at: now,
-            },
-        );
-    }
-
-    fn remove(&mut self, label: &str) -> Option<T> {
-        self.entries.remove(label).map(|entry| entry.item)
-    }
-
-    fn get_mut(&mut self, label: &str) -> Option<&mut T> {
-        self.entries.get_mut(label).map(|entry| &mut entry.item)
-    }
-
-    fn contains_key(&self, label: &str) -> bool {
-        self.entries.contains_key(label)
-    }
-
-    fn evict(
-        &mut self,
-        now: Instant,
-        ttl: Duration,
-        max: usize,
-        can_evict: impl Fn(&T) -> bool,
-    ) -> Vec<(String, T)> {
-        let mut evicted = Vec::new();
-        let expired: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| {
-                can_evict(&entry.item) && now.saturating_duration_since(entry.parked_at) >= ttl
-            })
-            .map(|(label, _)| label.clone())
-            .collect();
-        for label in expired {
-            if let Some(entry) = self.entries.remove(&label) {
-                evicted.push((label, entry.item));
-            }
-        }
-        while self.entries.len() > max {
-            let oldest = self
-                .entries
-                .iter()
-                .filter(|(_, entry)| can_evict(&entry.item))
-                .min_by_key(|(_, entry)| entry.parked_at)
-                .map(|(label, _)| label.clone());
-            let Some(label) = oldest else {
-                break;
-            };
-            if let Some(entry) = self.entries.remove(&label) {
-                evicted.push((label, entry.item));
-            }
-        }
-        evicted
-    }
-
-    fn next_deadline(&self, ttl: Duration, can_evict: impl Fn(&T) -> bool) -> Option<Instant> {
-        self.entries
-            .values()
-            .filter(|entry| can_evict(&entry.item))
-            .map(|entry| entry.parked_at + ttl)
-            .min()
-    }
-}
 
 struct ParkReaper {
     deadline: Mutex<Option<Instant>>,
@@ -587,38 +222,6 @@ struct Pointer {
     local: Option<Retained<AnyObject>>,
 }
 
-struct Monitoring<T> {
-    active: Option<(String, T)>,
-}
-
-impl<T> Default for Monitoring<T> {
-    fn default() -> Self {
-        Self { active: None }
-    }
-}
-
-impl<T> Monitoring<T> {
-    fn start(&mut self, label: String, token: T) -> Option<T> {
-        self.active.replace((label, token)).map(|(_, old)| old)
-    }
-
-    fn stop(&mut self) -> Option<(String, T)> {
-        self.active.take()
-    }
-
-    fn stop_for(&mut self, label: &str) -> Option<(String, T)> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(owner, _)| owner == label)
-        {
-            self.active.take()
-        } else {
-            None
-        }
-    }
-}
-
 struct Held {
     mouse: Option<Retained<AnyObject>>,
     activation: Retained<ProtocolObject<dyn NSObjectProtocol>>,
@@ -696,24 +299,6 @@ fn click_away(app: &AppHandle, session: u64) {
         && let Some(label) = stop_monitor()
     {
         end_interaction(app, &label);
-    }
-}
-
-#[derive(Default)]
-struct Labels(BTreeMap<usize, String>);
-
-impl Labels {
-    fn remember(&mut self, address: usize, label: &str) {
-        self.0.retain(|_, known| known != label);
-        self.0.insert(address, label.to_owned());
-    }
-
-    fn get(&self, address: usize) -> Option<&str> {
-        self.0.get(&address).map(String::as_str)
-    }
-
-    fn forget(&mut self, label: &str) {
-        self.0.retain(|_, known| known != label);
     }
 }
 
@@ -827,10 +412,6 @@ define_class!(
     }
 );
 
-pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
-    app.manage(State::default());
-}
-
 pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     system::start(app);
@@ -939,156 +520,62 @@ fn apply(app: &AppHandle) {
     });
 }
 
-fn label(id: &str) -> String {
-    format!("bar-{id}")
+fn screens(app: &AppHandle, saved: &BarSettings, ai_configured: bool) -> Vec<Screen> {
+    screens::bars(
+        &mut AppKit { app },
+        saved,
+        ai_configured,
+        super::window_sides,
+    )
 }
 
-fn tab_label(id: &str) -> String {
-    format!("bar-{id}-tab")
-}
-
-fn has_workspace_tab(display: &Display) -> bool {
-    Layout::parse(display.layout).is_some_and(Layout::is_rail)
-        && super::shows_workspaces(&display.widgets)
-}
-
-fn label_for(display: &Display) -> String {
-    if display.layout == Layout::NotchTab.name() {
-        tab_label(&display.id)
-    } else {
-        label(&display.id)
-    }
-}
-
-struct Screen {
-    display: Display,
-    name: String,
-    full: NSRect,
-    frame: NSRect,
-    visible: NSRect,
-    wing_limit: Option<Frame>,
-    reservation: Reservation,
-    full_screen: bool,
-}
-
-fn screens(mtm: MainThreadMarker, saved: &BarSettings, ai_configured: bool) -> Vec<Screen> {
+fn display_areas(mtm: MainThreadMarker) -> (Vec<DisplayArea>, f64) {
     let screens = NSScreen::screens(mtm);
     let Some(primary) = screens.firstObject() else {
-        return Vec::new();
+        return (Vec::new(), 0.0);
     };
     let desktop_top = primary.frame().size.height;
-    let preset = saved.active_preset();
-    let inventory: Vec<_> = screens
+    let areas = screens
         .iter()
         .enumerate()
         .filter_map(|(index, screen)| {
             let id = crate::workspace::display_uuid(crate::workspace::screen_number(&screen)?)?;
-            let name = screen.localizedName().to_string();
-            Some((index, screen, (id, name, false)))
-        })
-        .collect();
-    let connected: Vec<_> = inventory
-        .iter()
-        .map(|(_, _, display)| display.clone())
-        .collect();
-    let mut all: Vec<Screen> = inventory
-        .into_iter()
-        .map(|(index, screen, (id, name, _))| {
-            let full = screen.frame();
-            let visible = screen.visibleFrame();
             let notch_height = if objc2::available!(macos = 12.0) {
                 screen.safeAreaInsets().top
             } else {
                 0.0
             };
-            let (notch_width, notch_offset) = if notch_height > 0.0 {
-                let left = screen.auxiliaryTopLeftArea().size.width;
-                let right = screen.auxiliaryTopRightArea().size.width;
+            let (notch_left, notch_right) = if notch_height > 0.0 {
                 (
-                    (full.size.width - left - right).max(0.0),
-                    (left - right) / 2.0,
+                    screen.auxiliaryTopLeftArea().size.width,
+                    screen.auxiliaryTopRightArea().size.width,
                 )
             } else {
                 (0.0, 0.0)
             };
-            let choice = saved.choice(&id, &connected);
-            let id_for_sides = id.clone();
-            let layout = Layout::resolve(&choice.layout);
-            let Geometry { frame, reservation } = layout::geometry_with_row(
-                layout,
-                to_frame(full),
-                to_frame(visible),
-                notch_height,
-                desktop_top,
-                preset.capsule_row(notch_height > 0.0).ceil(),
-            );
-            let wing_limit = (layout == Layout::CentreWing)
-                .then(|| layout::centre_wing_limit(frame, to_frame(visible), notch_offset));
-            let frame = to_rect(frame);
             let full_screen = super::spaces::is_full_screen(&id);
-            let display = Display {
+            Some(DisplayArea {
                 id,
-                notch_width,
+                name: screen.localizedName().to_string(),
+                full: to_frame(screen.frame()),
+                visible: to_frame(screen.visibleFrame()),
                 notch_height,
-                notch_offset,
-                layout: layout.name(),
-                wing_limit: wing_limit.map(|limit| limit.width),
-                narrow: layout::is_narrow(full.size.width),
-                widgets: settings::with_ai_default(choice.widgets, ai_configured),
-                preset: preset.clone(),
+                notch_left,
+                notch_right,
                 primary: index == 0,
-                window_sides: super::window_sides(&id_for_sides, full.origin.x, full.size.width),
-            };
-            Screen {
-                display,
-                name,
-                full,
-                frame,
-                visible,
-                wing_limit,
-                reservation,
                 full_screen,
-            }
+            })
         })
         .collect();
-    let tabs: Vec<Screen> = all
-        .iter()
-        .filter(|screen| has_workspace_tab(&screen.display))
-        .map(|screen| {
-            let notch_height = screen.display.notch_height;
-            let Geometry { frame, reservation } = layout::geometry_with_row(
-                Layout::NotchTab,
-                to_frame(screen.full),
-                to_frame(screen.visible),
-                notch_height,
-                desktop_top,
-                preset.capsule_row(notch_height > 0.0).ceil(),
-            );
-            Screen {
-                display: Display {
-                    layout: Layout::NotchTab.name(),
-                    wing_limit: None,
-                    ..screen.display.clone()
-                },
-                name: screen.name.clone(),
-                full: screen.full,
-                frame: to_rect(frame),
-                visible: screen.visible,
-                wing_limit: None,
-                reservation,
-                full_screen: screen.full_screen,
-            }
-        })
-        .collect();
-    all.extend(tabs);
-    all
+    (areas, desktop_top)
 }
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     let (sender, receiver) = std::sync::mpsc::channel();
+    let handle = app.clone();
     let sent = app.run_on_main_thread(move || {
-        if let Some(mtm) = MainThreadMarker::new() {
-            let found = screens(mtm, &BarSettings::default(), false)
+        if MainThreadMarker::new().is_some() {
+            let found = screens(&handle, &BarSettings::default(), false)
                 .into_iter()
                 .filter(|screen| screen.display.layout != Layout::NotchTab.name())
                 .map(|screen| {
@@ -1119,7 +606,8 @@ pub(super) fn redraw(app: &AppHandle) {
     });
 }
 
-fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
+// The marker proves this runs on the main thread, where AppKit lives.
+fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
     let (enabled, saved, ai_configured, asleep, closed, mut previous, mut parked) = DESKTOP
         .with_borrow_mut(|desktop| {
             (
@@ -1133,6 +621,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             )
         });
 
+    let mut backend = AppKit { app };
     let mut next = BTreeMap::new();
     let mut displays = Vec::new();
     let mut empty_tabs = BTreeSet::new();
@@ -1146,8 +635,9 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             reservation,
             full_screen,
             ..
-        } in screens(mtm, &saved, ai_configured)
+        } in screens(app, &saved, ai_configured)
         {
+            let (frame, visible) = (to_rect(frame), to_rect(visible));
             let label = label_for(&display);
             if closed.contains(&label) {
                 continue;
@@ -1188,7 +678,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             let panel = previous
                 .remove(&label)
                 .or_else(|| parked.remove(&label).inspect(|_| reused = true))
-                .or_else(|| create_panel(app, &label));
+                .or_else(|| backend.create(&label));
             let Some(mut panel) = panel else {
                 remove_panel_state(app, &label);
                 continue;
@@ -1207,7 +697,7 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
                 || panel.wing_limit != wing_limit;
             let detail_closed = (changed || geometry_changed) && forget_detail(app, &label);
             if detail_closed && shown {
-                stop_monitor_for(&label);
+                backend.stop_click_away(&label);
                 give_back(app, &label);
             }
             panel.closed_frame = Some(fitted);
@@ -1227,12 +717,12 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
                 } else {
                     resting_frame(&panel, layout).unwrap_or(fitted)
                 };
-                update_panel(&mut panel, target);
+                window::show_or_hide(&mut backend, &mut panel, true, to_frame(target), false);
             } else {
-                hide(app, &mut panel, !asleep);
+                window::show_or_hide(&mut backend, &mut panel, false, to_frame(fitted), !asleep);
             }
             if shown && display_label_is_bar(&label) {
-                displays.push((label.clone(), to_frame(full)));
+                displays.push((label.clone(), full));
             }
             panel_state.notify_after_reconcile(
                 previous_state.as_ref(),
@@ -1257,9 +747,9 @@ fn reconcile(app: &AppHandle, mtm: MainThreadMarker) {
             emit_snapshot(app, &label);
         }
         remove_panel_state(app, &label);
-        hide(app, &mut panel, !enabled);
+        backend.hide(&mut panel, !enabled);
         let _ = app.emit_to(&label, PARKED, ());
-        if label.ends_with("-tab") && !empty_tabs.contains(&label) && destroy_panel(&panel) {
+        if label.ends_with("-tab") && !empty_tabs.contains(&label) && backend.destroy(&panel) {
             super::glass::forget(&label);
             LABELS.with_borrow_mut(|labels| labels.forget(&label));
             continue;
@@ -1312,7 +802,10 @@ fn refresh_pointer_watch() {
                 .any(|panel| panel.notice_expanded && panel.shown)
         })
     });
-    watch_pointer(POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice);
+    let watch = POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice;
+    if let Some(app) = APP.get() {
+        AppKit { app }.watch_pointer(watch);
+    }
 }
 
 fn watch_pointer(watch: bool) {
@@ -1501,6 +994,10 @@ fn watch_hover_panel(pointer: (f64, f64)) {
 }
 
 fn pass_clicks_below_row(pointer: (f64, f64)) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let mut backend = AppKit { app };
     DESKTOP.with(|desktop| {
         let Ok(desktop) = desktop.try_borrow() else {
             return;
@@ -1518,9 +1015,7 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             let frame = window.frame();
             let pass = room_below_row(panel, frame)
                 .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer));
-            if window.ignoresMouseEvents() != pass {
-                window.setIgnoresMouseEvents(pass);
-            }
+            backend.set_click_through(panel, pass);
         }
     });
 }
@@ -1528,23 +1023,94 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
 fn set_levels() {
     let aside = ASIDE.with_borrow(Clone::clone);
     let above = MENU_BAR_HIDES.get();
+    let Some(app) = APP.get() else {
+        return;
+    };
     DESKTOP.with(|desktop| {
         let Ok(desktop) = desktop.try_borrow() else {
             return;
         };
-        for (label, panel) in &desktop.panels {
-            let level = if above && !steps_aside(label, aside.as_deref()) {
-                ABOVE_MENU_BAR
-            } else {
-                UNDER_MENU_BAR
-            };
-            if let Some(window) = native(&panel.window)
-                && window.level() != level
-            {
-                window.setLevel(level);
-            }
-        }
+        window::apply_levels(
+            &mut AppKit { app },
+            desktop
+                .panels
+                .iter()
+                .map(|(label, panel)| (label.as_str(), panel)),
+            above,
+            aside.as_deref(),
+        );
     });
+}
+
+/// The macOS bar backend: each bar is a non-activating AppKit panel.
+struct AppKit<'a> {
+    app: &'a AppHandle,
+}
+
+impl BarWindows for AppKit<'_> {
+    type Window = Panel;
+
+    fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
+        MainThreadMarker::new().map_or_else(|| (Vec::new(), 0.0), display_areas)
+    }
+
+    fn create(&mut self, label: &str) -> Option<Panel> {
+        create_panel(self.app, label)
+    }
+
+    fn place(&mut self, panel: &mut Panel, frame: Frame) {
+        update_panel(panel, to_rect(frame));
+    }
+
+    fn hide(&mut self, panel: &mut Panel, animate: bool) {
+        hide(self.app, panel, animate);
+    }
+
+    fn destroy(&mut self, panel: &Panel) -> bool {
+        destroy_panel(panel)
+    }
+
+    fn set_level(&mut self, panel: &Panel, level: window::Level) {
+        let level = match level {
+            window::Level::AboveMenuBar => ABOVE_MENU_BAR,
+            window::Level::UnderMenuBar => UNDER_MENU_BAR,
+        };
+        if let Some(window) = native(&panel.window)
+            && window.level() != level
+        {
+            window.setLevel(level);
+        }
+    }
+
+    fn take_keyboard(&mut self, panel: &Panel) -> bool {
+        let Some(window) = native(&panel.window) else {
+            return false;
+        };
+        KEYABLE.store(true, Ordering::Relaxed);
+        window.makeKeyWindow();
+        KEYABLE.store(false, Ordering::Relaxed);
+        true
+    }
+
+    fn watch_pointer(&mut self, watch: bool) {
+        watch_pointer(watch);
+    }
+
+    fn watch_click_away(&mut self, label: &str) {
+        start_monitor(label);
+    }
+
+    fn stop_click_away(&mut self, label: &str) -> bool {
+        stop_monitor_for(label).is_some()
+    }
+
+    fn set_click_through(&mut self, panel: &Panel, through: bool) {
+        if let Some(window) = native(&panel.window)
+            && window.ignoresMouseEvents() != through
+        {
+            window.setIgnoresMouseEvents(through);
+        }
+    }
 }
 
 fn can_destroy(panel: &Panel) -> bool {
@@ -1793,25 +1359,12 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
         let wanted = NSScreen::mainScreen(mtm)
             .and_then(|screen| crate::workspace::screen_number(&screen))
             .and_then(crate::workspace::display_uuid);
-        let target = {
-            let state = handle.state::<State>();
-            let registry = state.registry.lock().unwrap();
-            wanted
-                .and_then(|id| {
-                    keyboard_label(&id, |label| {
-                        registry
-                            .panels
-                            .get(label)
-                            .is_some_and(PanelState::interactive)
-                    })
-                })
-                .or_else(|| {
-                    registry
-                        .panels
-                        .iter()
-                        .find_map(|(label, panel)| panel.interactive().then(|| label.clone()))
-                })?
-        };
+        let target = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .keyboard_target(wanted.as_deref())?;
         take_keyboard(target)
     })?;
     let label = target.ok_or("No Workspace bar is showing.")?;
@@ -1821,12 +1374,14 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 }
 
 fn take_keyboard(target: String) -> Option<String> {
+    let app = APP.get()?;
     DESKTOP.with_borrow(|desktop| {
-        let window = native(&desktop.panels.get(&target)?.window)?;
-        KEYABLE.store(true, Ordering::Relaxed);
-        window.makeKeyWindow();
-        KEYABLE.store(false, Ordering::Relaxed);
-        start_monitor(&target);
+        let panel = desktop.panels.get(&target)?;
+        let mut backend = AppKit { app };
+        if !backend.take_keyboard(panel) {
+            return None;
+        }
+        backend.watch_click_away(&target);
         Some(target)
     })
 }
@@ -1860,31 +1415,6 @@ pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Resul
     app.emit_to(label, super::FOCUS_EVENT, pass_start(forward))
         .map_err(|error| error.to_string())?;
     Ok(true)
-}
-
-fn pass_start(forward: bool) -> &'static str {
-    if forward { "first" } else { "last" }
-}
-
-fn keyboard_sibling(label: &str) -> Option<String> {
-    if let Some(bar) = label.strip_suffix("-tab") {
-        return bar.starts_with("bar-").then(|| bar.to_owned());
-    }
-    label.starts_with("bar-").then(|| format!("{label}-tab"))
-}
-
-fn display_label_is_bar(label: &str) -> bool {
-    !label.ends_with("-tab")
-}
-
-fn steps_aside(label: &str, aside: Option<&str>) -> bool {
-    aside.is_some_and(|aside| label == aside || label.strip_suffix("-tab") == Some(aside))
-}
-
-fn keyboard_label(id: &str, interactive: impl Fn(&str) -> bool) -> Option<String> {
-    [tab_label(id), label(id)]
-        .into_iter()
-        .find(|label| interactive(label))
 }
 
 pub(super) fn release(app: &AppHandle, label: &str) {
@@ -2074,27 +1604,6 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
     Ok(())
 }
 
-fn commit_detail(
-    registry: &Mutex<Registry>,
-    label: &str,
-    detail: OpenPanel,
-    send_device: impl FnOnce(&str),
-) {
-    let catch_up_device = detail.id.is_device();
-    registry.lock().unwrap().details.open(label, detail);
-    if catch_up_device {
-        send_device(label);
-    }
-}
-
-const PANEL_GAP: f64 = 6.0;
-
-const SHADOW_MARGIN: f64 = 24.0;
-
-const PANEL_EDGE: f64 = 10.0;
-
-const INITIAL_PANEL_HEIGHT: f64 = 640.0;
-
 fn detail_frame(
     closed: NSRect,
     visible: NSRect,
@@ -2104,94 +1613,16 @@ fn detail_frame(
     rows: usize,
     fit: Option<f64>,
 ) -> (NSRect, OpenPanel) {
-    let room = if layout == Layout::Capsules {
-        layout::SHADOW_BELOW.min(closed.size.height)
-    } else {
-        0.0
-    };
-    let closed = NSRect::new(
-        NSPoint::new(closed.origin.x, closed.origin.y + room),
-        NSSize::new(closed.size.width, closed.size.height - room),
+    let (frame, panel) = placement::detail_frame(
+        to_frame(closed),
+        to_frame(visible),
+        layout,
+        id,
+        session,
+        rows,
+        fit,
     );
-    const OVERVIEW_CHROME: f64 = 64.0;
-    const OVERVIEW_ROW: f64 = 208.0;
-    const MAX_DISPLAY_ROWS: usize = 2;
-    let origin = closed.origin;
-    let top = origin.y + closed.size.height;
-    let visible_right = visible.origin.x + visible.size.width;
-    let visible_top = visible.origin.y + visible.size.height;
-    let (max_width, desired_height): (f64, f64) = match id {
-        PanelId::Overview => (
-            720.0,
-            OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW,
-        ),
-        PanelId::Cpu => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Memory => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::AiUsage => (400.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Battery => (340.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Volume => (320.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Clock => (312.0, INITIAL_PANEL_HEIGHT),
-    };
-    let desired_height = match (id, fit) {
-        (PanelId::Overview, _) | (_, None) => desired_height,
-        (_, Some(height)) => height.max(1.0),
-    };
-    let mut frame = closed;
-    let (width, height, inset, last_start) = if layout.is_rail() {
-        let available_width = if layout == Layout::RailLeft {
-            visible_right - origin.x - closed.size.width
-        } else {
-            origin.x - visible.origin.x
-        };
-        let width = (available_width - PANEL_GAP - SHADOW_MARGIN).clamp(0.0, max_width);
-        let inset = (top - visible_top).max(0.0);
-        let height = desired_height.min((closed.size.height - inset - SHADOW_MARGIN).max(0.0));
-        frame.size.width += width + PANEL_GAP + SHADOW_MARGIN;
-        if layout == Layout::RailRight {
-            frame.origin.x -= width + PANEL_GAP + SHADOW_MARGIN;
-        }
-        (
-            width,
-            height,
-            inset,
-            closed.size.height - height - SHADOW_MARGIN,
-        )
-    } else {
-        let height =
-            desired_height.min((origin.y - visible.origin.y - PANEL_GAP - SHADOW_MARGIN).max(0.0));
-        let centred = matches!(layout, Layout::CentreWing | Layout::NotchTab);
-        let side = if centred { SHADOW_MARGIN } else { PANEL_EDGE };
-        let width = if centred {
-            let centre = origin.x + closed.size.width / 2.0;
-            let room = 2.0 * (centre - visible.origin.x).min(visible_right - centre);
-            let width = max_width.min((room - 2.0 * side).max(0.0));
-            frame.size.width = closed.size.width.max(width + 2.0 * side);
-            frame.origin.x = centre - frame.size.width / 2.0;
-            width
-        } else {
-            visible.size.width.min(closed.size.width).min(max_width)
-        };
-        frame.origin.y -= height + PANEL_GAP + SHADOW_MARGIN;
-        frame.size.height += height + PANEL_GAP + SHADOW_MARGIN;
-        (
-            width,
-            height,
-            (visible.origin.x - frame.origin.x).max(side),
-            (visible_right - frame.origin.x).min(frame.size.width - side) - width,
-        )
-    };
-    (
-        frame,
-        OpenPanel {
-            id,
-            session,
-            width,
-            height,
-            inset,
-            last_start,
-            overview: None,
-        },
-    )
+    (to_rect(frame), panel)
 }
 
 fn emit_snapshot(app: &AppHandle, label: &str) {
@@ -2375,7 +1806,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         })
         .collect();
     serde_json::json!({
-        "visible": VISIBLE.load(Ordering::Relaxed),
+        "visible": super::registry::has_visible_panels(),
         "panels": panels,
     })
 }
@@ -2441,23 +1872,6 @@ pub(super) fn close(app: &AppHandle, label: &str) {
     update_reservations(app);
 }
 
-fn reservations(panels: &BTreeMap<String, PanelState>) -> (BTreeMap<String, Reservation>, bool) {
-    let mut reserved: BTreeMap<String, Reservation> = BTreeMap::new();
-    for panel in panels.values() {
-        let entry = reserved.entry(panel.display.id.clone()).or_default();
-        *entry = combine(*entry, panel.reservation);
-    }
-    (reserved, panels.values().any(|panel| panel.shown))
-}
-
-fn combine(first: Reservation, second: Reservation) -> Reservation {
-    Reservation {
-        top: first.top.max(second.top),
-        left: first.left.or(second.left),
-        right: first.right.or(second.right),
-    }
-}
-
 fn update_reservations(app: &AppHandle) {
     let state = app.state::<State>();
     let ((reservations, visible), ai_widget_visible) = {
@@ -2467,7 +1881,6 @@ fn update_reservations(app: &AppHandle) {
             registry.has_visible_ai_widget(),
         )
     };
-    ai_usage::set_visible(app, ai_widget_visible);
     {
         let mut current = RESERVATIONS.write().unwrap();
         if *current != reservations {
@@ -2475,62 +1888,13 @@ fn update_reservations(app: &AppHandle) {
             crate::manager::window_settled();
         }
     }
-    if VISIBLE.swap(visible, Ordering::Relaxed) != visible {
-        system::set_visible(app, visible);
-        device::set_visible(app, visible);
+    if super::registry::follow_visibility(app, visible, ai_widget_visible) {
         crate::manager::bar_changed();
     }
 }
 
 pub(super) fn reservation(id: &str) -> Option<Reservation> {
     RESERVATIONS.read().unwrap().get(id).copied()
-}
-
-pub(crate) fn has_visible_panels() -> bool {
-    VISIBLE.load(Ordering::Relaxed)
-}
-
-pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .shows_detail(label, id)
-}
-
-pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> Vec<(String, bool)> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .ai_usage_targets(changes)
-}
-
-pub(super) fn device_reading_targets(app: &AppHandle, changes: &device::Changes) -> Vec<String> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .device_reading_targets(changes)
-}
-
-pub(super) fn has_system_detail(app: &AppHandle, label: &str) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .shows_system_detail(label)
-}
-
-pub(super) fn system_reading_targets(
-    app: &AppHandle,
-    changes: system::Changes,
-) -> Vec<(String, bool)> {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .system_reading_targets(changes)
 }
 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
@@ -2624,344 +1988,8 @@ pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, ov
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn panel(id: &str, shown: bool, bottom: i32) -> (String, PanelState) {
-        let display = Display {
-            id: id.into(),
-            notch_width: 0.0,
-            notch_height: 0.0,
-            notch_offset: 0.0,
-            layout: "full",
-            wing_limit: None,
-            narrow: false,
-            widgets: Vec::new(),
-            preset: super::super::preset::Preset::default(),
-            primary: false,
-            window_sides: None,
-        };
-        (
-            label(id),
-            PanelState {
-                display,
-                shown,
-                wing: None,
-                reservation: Reservation {
-                    top: Some(bottom),
-                    ..Reservation::default()
-                },
-            },
-        )
-    }
-
-    fn top(bottom: i32) -> Reservation {
-        Reservation {
-            top: Some(bottom),
-            ..Reservation::default()
-        }
-    }
-
-    #[test]
-    fn notch_tab_content_follows_display_assignments_and_the_management_status() {
-        let (_, panel) = panel("external", true, 32);
-        let mut display = panel.display;
-        let mut workspaces = Workspaces::default();
-        assert!(workspaces.has_content(&display));
-        workspaces.managing = true;
-        assert!(!workspaces.has_content(&display));
-        workspaces.rows.push(super::super::Workspace {
-            name: "Code".into(),
-            display_id: Some("external".into()),
-            showing: false,
-            focused: false,
-            windows: 0,
-        });
-        assert!(workspaces.has_content(&display));
-        workspaces.rows[0].display_id = None;
-        assert!(!workspaces.has_content(&display));
-        display.primary = true;
-        assert!(workspaces.has_content(&display));
-    }
-
-    #[test]
-    fn rail_workspace_tab_changes_only_when_its_display_gains_or_loses_content() {
-        let (label, mut rail) = panel("external", true, 32);
-        rail.display.layout = Layout::RailLeft.name();
-        let mut registry = Registry {
-            workspaces: Workspaces {
-                managing: true,
-                rows: vec![super::super::Workspace {
-                    name: "Code".into(),
-                    display_id: Some("primary".into()),
-                    showing: false,
-                    focused: false,
-                    windows: 0,
-                }],
-            },
-            panels: BTreeMap::from([(label.clone(), rail)]),
-            ..Registry::default()
-        };
-        let mut moved = registry.workspaces.clone();
-        moved.rows[0].windows = 1;
-        assert!(!registry.workspace_tabs_changed(&moved));
-        moved.rows[0].display_id = Some("external".into());
-        assert!(registry.workspace_tabs_changed(&moved));
-        let before = std::mem::replace(&mut registry.workspaces, moved);
-        assert!(registry.workspace_tabs_changed(&before));
-
-        registry.panels.get_mut(&label).unwrap().display.widgets = vec![settings::WidgetSetting {
-            id: "workspaces".into(),
-            enabled: false,
-        }];
-        assert!(!registry.workspace_tabs_changed(&before));
-    }
-
-    #[test]
-    fn only_a_shown_bar_that_is_not_a_rail_shows_bench_progress() {
-        let mut registry = Registry::default();
-        assert!(!registry.showing_bench_progress());
-        let (label, bar) = panel("a", false, 32);
-        registry.panels.insert(label.clone(), bar);
-        assert!(!registry.showing_bench_progress());
-        registry.panels.get_mut(&label).unwrap().shown = true;
-        assert!(registry.showing_bench_progress());
-        registry.panels.get_mut(&label).unwrap().display.layout = Layout::RailLeft.name();
-        assert!(!registry.showing_bench_progress());
-    }
-
-    #[test]
-    fn a_layout_notice_goes_to_the_shown_bar_or_notch_tab_on_its_own_display() {
-        let (bar, other) = (panel("a", true, 32), panel("b", true, 32));
-        let mut registry = Registry {
-            panels: BTreeMap::from([bar, other]),
-            ..Registry::default()
-        };
-        assert_eq!(registry.layout_notice_targets("a"), [label("a")]);
-        assert!(registry.layout_notice_targets("missing").is_empty());
-
-        let rail = registry.panels.get_mut(&label("a")).unwrap();
-        rail.display.layout = Layout::RailLeft.name();
-        let mut tab = rail.clone();
-        tab.display.layout = Layout::NotchTab.name();
-        registry.panels.insert("bar-a-tab".into(), tab);
-        assert_eq!(registry.layout_notice_targets("a"), ["bar-a-tab"]);
-        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
-        assert!(registry.layout_notice_targets("a").is_empty());
-    }
-
-    #[test]
-    fn a_centre_wing_only_takes_input_after_appearing_and_before_folding() {
-        let (_, mut panel) = panel("local", true, 32);
-        assert!(panel.interactive());
-        panel.wing = Some(Presentation {
-            id: 1,
-            appeared: false,
-        });
-        assert!(!panel.interactive());
-        panel.wing.as_mut().unwrap().appeared = true;
-        assert!(panel.interactive());
-        panel.shown = false;
-        assert!(!panel.interactive());
-    }
-
-    #[test]
-    fn closing_a_bar_releases_its_space_and_hiding_does_not() {
-        let mut panels = BTreeMap::from([panel("a", true, 32), panel("b", false, 40)]);
-        let (reserved, visible) = reservations(&panels);
-        assert_eq!(
-            reserved,
-            BTreeMap::from([("a".into(), top(32)), ("b".into(), top(40))])
-        );
-        assert!(visible);
-        panels.remove(&label("a"));
-        let (reserved, visible) = reservations(&panels);
-        assert_eq!(reserved, BTreeMap::from([("b".into(), top(40))]));
-        assert!(!visible);
-        panels.clear();
-        assert_eq!(reservations(&panels), (BTreeMap::new(), false));
-    }
-
-    #[test]
-    fn a_returning_bar_gets_the_reading_it_missed_while_another_bar_stayed_visible() {
-        let (a, shown_a) = panel("a", true, 32);
-        let (b, shown_b) = panel("b", true, 40);
-        let cpu_changed = system::Changes {
-            cpu: true,
-            memory: false,
-            detail: false,
-        };
-        let unchanged = system::Changes {
-            cpu: false,
-            memory: false,
-            detail: false,
-        };
-
-        for reused in [false, true] {
-            let mut registry = Registry::default();
-            let mut received = BTreeMap::from([(a.clone(), 20), (b.clone(), 20)]);
-            registry.panels.insert(b.clone(), shown_b.clone());
-            if !reused {
-                registry.panels.extend([panel("a", false, 32)]);
-            }
-
-            let current_cpu = 35;
-            let targets = registry.system_reading_targets(cpu_changed);
-            assert_eq!(targets, [(b.clone(), false)]);
-            for (target, _) in targets {
-                received.insert(target, current_cpu);
-            }
-            assert_eq!(received[&a], 20);
-            assert_eq!(received[&b], current_cpu);
-
-            let previous = registry.panels.insert(a.clone(), shown_a.clone());
-            assert!(registry.system_reading_targets(unchanged).is_empty());
-            shown_a.notify_after_reconcile(
-                previous.as_ref(),
-                reused,
-                false,
-                false,
-                || {},
-                || {
-                    received.insert(a.clone(), current_cpu);
-                },
-            );
-            assert_eq!(received[&a], current_cpu);
-        }
-    }
-
-    #[test]
-    fn device_changes_skip_uninterested_bars_and_catch_up_on_demand() {
-        let (a, disabled_bar) = {
-            let (label, mut bar) = panel("a", true, 32);
-            bar.display.widgets.push(settings::WidgetSetting {
-                id: "battery".into(),
-                enabled: false,
-            });
-            (label, bar)
-        };
-        let (b, enabled_bar) = panel("b", true, 32);
-        let (hidden, hidden_bar) = panel("hidden", false, 32);
-        let registry = Mutex::new(Registry {
-            panels: BTreeMap::from([
-                (a.clone(), disabled_bar.clone()),
-                (b.clone(), enabled_bar),
-                (hidden, hidden_bar),
-            ]),
-            ..Registry::default()
-        });
-        let changes = device::Changes::battery_only();
-        let mut cache = device::Snapshot::default();
-        cache.revision = 2;
-        let mut received = BTreeMap::from([(a.clone(), 1), (b.clone(), 1)]);
-        let deliver =
-            |label: &str, cache: &device::Snapshot, received: &mut BTreeMap<String, u64>| {
-                device::deliver_current(
-                    label,
-                    || cache.clone(),
-                    |label, reading| {
-                        received.insert(label.to_owned(), reading.revision);
-                    },
-                );
-            };
-        for label in registry.lock().unwrap().device_reading_targets(&changes) {
-            deliver(&label, &cache, &mut received);
-        }
-        assert_eq!(received, BTreeMap::from([(a.clone(), 1), (b.clone(), 2)]));
-
-        commit_detail(
-            &registry,
-            &a,
-            OpenPanel {
-                id: PanelId::Clock,
-                session: 1,
-                width: 440.0,
-                height: 340.0,
-                inset: 0.0,
-                last_start: 100.0,
-                overview: None,
-            },
-            |label| deliver(label, &cache, &mut received),
-        );
-        assert_eq!(received[&a], cache.revision);
-        let mut registry = registry.into_inner().unwrap();
-        assert_eq!(
-            registry.device_reading_targets(&changes),
-            vec![a.clone(), b.clone()]
-        );
-        registry.details.close(&a);
-        assert_eq!(registry.device_reading_targets(&changes), vec![b.clone()]);
-
-        cache.revision = 3;
-        let mut enabled = disabled_bar.clone();
-        enabled.display.widgets[0].enabled = true;
-        enabled.catch_up_device(Some(&disabled_bar), false, || {
-            deliver(&a, &cache, &mut received)
-        });
-        assert_eq!(received[&a], cache.revision);
-        enabled.catch_up_device(Some(&enabled), false, || {
-            panic!("unchanged widget visibility")
-        });
-        registry.panels.insert(a.clone(), enabled);
-        assert_eq!(registry.device_reading_targets(&changes), vec![a, b]);
-    }
-
-    #[test]
-    fn display_awake_reaches_visible_bars_even_without_device_widgets() {
-        let (a, mut shown) = panel("a", true, 32);
-        shown.display.widgets = ["clock", "battery", "volume"]
-            .map(|id| settings::WidgetSetting {
-                id: id.into(),
-                enabled: false,
-            })
-            .to_vec();
-        let (b, other) = panel("b", true, 32);
-        let mut hidden = shown.clone();
-        hidden.shown = false;
-        let registry = Registry {
-            panels: BTreeMap::from([
-                (a.clone(), shown.clone()),
-                (b.clone(), other),
-                ("hidden".into(), hidden.clone()),
-            ]),
-            ..Registry::default()
-        };
-        assert_eq!(
-            registry.device_reading_targets(&device::Changes::display_awake()),
-            vec![a, b]
-        );
-
-        let mut catch_ups = 0;
-        shown.catch_up_device(Some(&hidden), false, || catch_ups += 1);
-        shown.catch_up_device(None, true, || catch_ups += 1);
-        shown.catch_up_device(None, false, || panic!("new bars read on mount"));
-        assert_eq!(catch_ups, 2);
-    }
-
-    #[test]
-    fn memory_only_updates_go_to_bars_that_show_memory() {
-        let (wide, wide_bar) = panel("wide", true, 32);
-        let (narrow, mut narrow_bar) = panel("narrow", true, 32);
-        narrow_bar.display.narrow = true;
-        let (disabled, mut disabled_bar) = panel("disabled", true, 32);
-        disabled_bar.display.widgets.push(settings::WidgetSetting {
-            id: "memory".into(),
-            enabled: false,
-        });
-        let registry = Registry {
-            panels: BTreeMap::from([
-                (wide.clone(), wide_bar),
-                (narrow, narrow_bar),
-                (disabled, disabled_bar),
-            ]),
-            ..Registry::default()
-        };
-
-        let targets = registry.system_reading_targets(system::Changes {
-            cpu: false,
-            memory: true,
-            detail: false,
-        });
-        assert_eq!(targets, [(wide, false)]);
-    }
+    use crate::bar::registry::Registry;
+    use crate::bar::registry::test_panel as panel;
 
     #[test]
     fn detail_updates_only_go_to_visible_bars_with_system_open() {
@@ -3046,351 +2074,8 @@ mod tests {
         assert!(!registry.has_visible_ai_widget());
     }
 
-    #[test]
-    fn a_visible_bar_catches_up_when_it_widens_to_show_memory() {
-        let (target, wide) = panel("a", true, 32);
-        let mut narrow = wide.clone();
-        narrow.display.narrow = true;
-        let mut registry = Registry {
-            panels: BTreeMap::from([(target.clone(), narrow)]),
-            ..Registry::default()
-        };
-        let mut received_memory = 20;
-        let current_memory = 35;
-        let changes = system::Changes {
-            memory: true,
-            ..system::Changes::default()
-        };
-        assert!(registry.system_reading_targets(changes).is_empty());
-        assert_eq!(received_memory, 20);
-
-        let previous = registry.panels.insert(target, wide.clone());
-        wide.notify_after_reconcile(
-            previous.as_ref(),
-            false,
-            false,
-            false,
-            || {},
-            || received_memory = current_memory,
-        );
-        assert_eq!(received_memory, current_memory);
-    }
-
-    #[test]
-    fn a_bar_that_already_shows_its_readings_gets_no_catch_up() {
-        let (_, shown) = panel("a", true, 32);
-        let mut moved = shown.clone();
-        moved.display.layout = "rail-right";
-        moved.reservation = top(40);
-        let mut narrowed = shown.clone();
-        narrowed.display.narrow = true;
-
-        let cases = [
-            (Some(&shown), &shown, false, false),
-            (Some(&shown), &shown, false, true),
-            (Some(&shown), &moved, false, false),
-            (Some(&shown), &narrowed, false, false),
-            (None, &shown, false, false),
-        ];
-        for (previous, next, reused, geometry_changed) in cases {
-            let mut sent = false;
-            next.notify_after_reconcile(
-                previous,
-                reused,
-                geometry_changed,
-                false,
-                || {},
-                || sent = true,
-            );
-            assert!(!sent);
-        }
-    }
-
     fn rect(x: f64, y: f64) -> NSRect {
         NSRect::new(NSPoint::new(x, y), NSSize::new(1512.0, layout::BAR_HEIGHT))
-    }
-
-    #[test]
-    fn detail_frames_grow_inward_and_keep_clear_of_the_dock() {
-        let visible = NSRect::new(NSPoint::new(80.0, 50.0), NSSize::new(1432.0, 900.0));
-        let top = rect(0.0, 950.0);
-        let (frame, panel) =
-            detail_frame(top, visible, Layout::Full, PanelId::Overview, 1, 2, None);
-        assert_eq!(frame.origin.y + frame.size.height, 982.0);
-        assert_eq!(
-            frame.size.height,
-            top.size.height + PANEL_GAP + panel.height + SHADOW_MARGIN
-        );
-        assert_eq!(frame.size.width, top.size.width);
-        assert_eq!(panel.inset, 80.0);
-        assert_eq!(panel.last_start, 1512.0 - PANEL_EDGE - panel.width);
-
-        let capsules = NSRect::new(
-            NSPoint::new(0.0, 950.0 - layout::SHADOW_BELOW),
-            NSSize::new(1512.0, 32.0 + layout::SHADOW_BELOW),
-        );
-        let flush = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1512.0, 982.0));
-        let (frame, panel) = detail_frame(
-            capsules,
-            flush,
-            Layout::Capsules,
-            PanelId::AiUsage,
-            1,
-            0,
-            None,
-        );
-        assert_eq!(frame.origin.y + frame.size.height, 982.0);
-        assert_eq!(
-            frame.size.height,
-            32.0 + PANEL_GAP + panel.height + SHADOW_MARGIN
-        );
-        assert_eq!(panel.width, 400.0);
-        assert_eq!(panel.inset, PANEL_EDGE);
-        assert_eq!(panel.last_start, 1512.0 - PANEL_EDGE - panel.width);
-
-        let (_, fitted) = detail_frame(
-            capsules,
-            flush,
-            Layout::Capsules,
-            PanelId::Battery,
-            1,
-            0,
-            Some(280.0),
-        );
-        assert_eq!(fitted.height, 280.0);
-        let (_, tall) = detail_frame(
-            capsules,
-            flush,
-            Layout::Capsules,
-            PanelId::Battery,
-            1,
-            0,
-            Some(5_000.0),
-        );
-        assert_eq!(tall.height, 950.0 - PANEL_GAP - SHADOW_MARGIN);
-        let (_, overview) = detail_frame(
-            capsules,
-            flush,
-            Layout::Capsules,
-            PanelId::Overview,
-            1,
-            2,
-            Some(90.0),
-        );
-        assert_ne!(overview.height, 90.0);
-
-        let left = NSRect::new(NSPoint::new(80.0, 50.0), NSSize::new(48.0, 932.0));
-        let right = NSRect::new(NSPoint::new(1464.0, 50.0), left.size);
-        let (frame, panel) = detail_frame(
-            left,
-            visible,
-            Layout::RailLeft,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!(frame.origin, left.origin);
-        assert_eq!(
-            frame.size.width,
-            left.size.width + PANEL_GAP + panel.width + SHADOW_MARGIN
-        );
-        assert_eq!(panel.width, 720.0);
-        assert_eq!(panel.inset, 32.0);
-        assert_eq!(
-            panel.last_start + panel.height + SHADOW_MARGIN,
-            left.size.height
-        );
-        let (frame, panel) = detail_frame(
-            right,
-            visible,
-            Layout::RailRight,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!(frame.origin.x + frame.size.width, 1512.0);
-        assert_eq!(
-            frame.origin.x,
-            right.origin.x - PANEL_GAP - panel.width - SHADOW_MARGIN
-        );
-        assert_eq!(frame.size.height, right.size.height);
-    }
-
-    #[test]
-    fn a_notch_tab_panel_grows_around_the_tab_with_room_for_its_shadow() {
-        let tab = NSRect::new(NSPoint::new(486.0, 938.0), NSSize::new(540.0, 44.0));
-        let visible = NSRect::new(NSPoint::new(0.0, 50.0), NSSize::new(1512.0, 900.0));
-        let (frame, panel) = detail_frame(
-            tab,
-            visible,
-            Layout::NotchTab,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!(panel.width, 720.0);
-        assert_eq!(frame.size.width, 720.0 + 2.0 * SHADOW_MARGIN);
-        assert_eq!(frame.origin.x + frame.size.width / 2.0, 756.0);
-        assert_eq!(panel.inset, SHADOW_MARGIN);
-    }
-
-    #[test]
-    fn a_centre_wing_panel_grows_around_the_same_centre_and_stops_at_the_dock() {
-        let wing = NSRect::new(NSPoint::new(400.0, 950.0), NSSize::new(200.0, 32.0));
-        let visible = NSRect::new(NSPoint::new(180.0, 520.0), NSSize::new(820.0, 430.0));
-        let (frame, panel) = detail_frame(
-            wing,
-            visible,
-            Layout::CentreWing,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!(frame.origin, NSPoint::new(180.0, 520.0));
-        assert_eq!(frame.size, NSSize::new(640.0, 462.0));
-        assert_eq!(panel.width, 640.0 - 2.0 * SHADOW_MARGIN);
-        assert_eq!(panel.height, 430.0 - PANEL_GAP - SHADOW_MARGIN);
-        assert_eq!(
-            (panel.inset, panel.last_start),
-            (SHADOW_MARGIN, SHADOW_MARGIN)
-        );
-    }
-
-    #[test]
-    fn two_display_rows_fit_when_the_screen_has_room_and_scroll_when_it_does_not() {
-        let roomy = NSRect::new(NSPoint::new(0.0, 50.0), NSSize::new(1512.0, 900.0));
-        let short = NSRect::new(NSPoint::new(0.0, 700.0), NSSize::new(1512.0, 250.0));
-        for layout in [
-            Layout::Capsules,
-            Layout::Full,
-            Layout::RailLeft,
-            Layout::RailRight,
-        ] {
-            let closed = |visible: NSRect| {
-                if layout.is_rail() {
-                    let x = if layout == Layout::RailLeft {
-                        0.0
-                    } else {
-                        1464.0
-                    };
-                    NSRect::new(
-                        NSPoint::new(x, visible.origin.y),
-                        NSSize::new(48.0, 982.0 - visible.origin.y),
-                    )
-                } else if layout == Layout::Capsules {
-                    NSRect::new(
-                        NSPoint::new(0.0, 950.0 - layout::SHADOW_BELOW),
-                        NSSize::new(1512.0, layout::BAR_HEIGHT + layout::SHADOW_BELOW),
-                    )
-                } else {
-                    rect(0.0, 950.0)
-                }
-            };
-            let (frame, one) =
-                detail_frame(closed(roomy), roomy, layout, PanelId::Overview, 1, 1, None);
-            let (expanded, two) =
-                detail_frame(closed(roomy), roomy, layout, PanelId::Overview, 1, 2, None);
-            let (_, many) =
-                detail_frame(closed(roomy), roomy, layout, PanelId::Overview, 1, 8, None);
-            let (limited, constrained) =
-                detail_frame(closed(short), short, layout, PanelId::Overview, 1, 2, None);
-            assert_eq!(one.height, 272.0);
-            assert_eq!(two.height, 480.0);
-            assert_eq!(many.height, two.height);
-            if layout.is_rail() {
-                assert_eq!(constrained.height, 250.0 - SHADOW_MARGIN);
-                assert_eq!(expanded.size.height, frame.size.height);
-                assert_eq!(constrained.inset, 32.0);
-                assert_eq!(constrained.last_start, constrained.inset);
-            } else {
-                assert_eq!(constrained.height, 250.0 - PANEL_GAP - SHADOW_MARGIN);
-                assert_eq!(
-                    expanded.size.height,
-                    layout::BAR_HEIGHT + two.height + PANEL_GAP + SHADOW_MARGIN
-                );
-                assert_eq!(limited.origin.y, short.origin.y);
-            }
-        }
-    }
-
-    #[test]
-    fn a_rail_and_its_notch_tab_step_under_the_menu_bar_together() {
-        let rail = label("a");
-        let tab = tab_label("a");
-        assert!(display_label_is_bar(&rail));
-        assert!(!display_label_is_bar(&tab));
-        let frame = Frame {
-            x: 0.0,
-            y: 0.0,
-            width: 1512.0,
-            height: 982.0,
-        };
-        let aside = edge::aside(None, (700.0, 981.0), [(rail.as_str(), frame)]);
-        assert_eq!(aside, Some(rail.as_str()));
-        assert!(steps_aside(&rail, aside));
-        assert!(steps_aside(&tab, aside));
-        assert!(!steps_aside(&tab_label("b"), aside));
-        assert!(!steps_aside(&tab, None));
-    }
-
-    #[test]
-    fn the_keyboard_goes_to_a_rails_notch_tab_where_its_workspaces_are() {
-        let both = |label: &str| label == "bar-a" || label == "bar-a-tab";
-        assert_eq!(keyboard_label("a", both).as_deref(), Some("bar-a-tab"));
-        let bar_only = |label: &str| label == "bar-a";
-        assert_eq!(keyboard_label("a", bar_only).as_deref(), Some("bar-a"));
-        assert_eq!(keyboard_label("b", both), None);
-    }
-
-    #[test]
-    fn the_keyboard_passes_between_a_rail_and_its_notch_tab() {
-        assert_eq!(keyboard_sibling("bar-a-tab").as_deref(), Some("bar-a"));
-        assert_eq!(keyboard_sibling("bar-a").as_deref(), Some("bar-a-tab"));
-        assert_eq!(keyboard_sibling("main"), None);
-        assert_eq!(keyboard_sibling("settings-tab"), None);
-        assert_eq!(pass_start(true), "first");
-        assert_eq!(pass_start(false), "last");
-    }
-
-    #[test]
-    fn a_rail_and_its_notch_tab_combine_their_edges() {
-        let rail = Reservation {
-            top: Some(38),
-            left: Some(48),
-            ..Reservation::default()
-        };
-        let tab = Reservation {
-            top: Some(44),
-            ..Reservation::default()
-        };
-        assert_eq!(
-            combine(rail, tab),
-            Reservation {
-                top: Some(44),
-                left: Some(48),
-                right: None
-            }
-        );
-        assert_eq!(combine(Reservation::default(), rail), rail);
-    }
-
-    #[test]
-    fn a_resigning_panel_finds_its_label_by_address() {
-        let mut labels = Labels::default();
-        labels.remember(0x10, "bar-a");
-        labels.remember(0x20, "bar-b");
-        assert_eq!(labels.get(0x10), Some("bar-a"));
-        assert_eq!(labels.get(0x30), None);
-        labels.remember(0x30, "bar-a");
-        assert_eq!(labels.get(0x10), None);
-        assert_eq!(labels.get(0x30), Some("bar-a"));
-        labels.forget("bar-b");
-        assert_eq!(labels.get(0x20), None);
-        assert_eq!(labels.get(0x30), Some("bar-a"));
     }
 
     #[test]
@@ -3401,305 +2086,5 @@ mod tests {
         assert!(frame_stale(None, top, top));
         assert!(frame_stale(Some(top), moved, top));
         assert!(frame_stale(Some(top), top, moved));
-    }
-
-    #[test]
-    fn only_one_monitor_exists_and_stopping_takes_it_once() {
-        let mut monitoring = Monitoring::<u32>::default();
-        assert_eq!(monitoring.stop(), None);
-        assert_eq!(monitoring.start("bar-a".into(), 1), None);
-        assert_eq!(monitoring.start("bar-b".into(), 2), Some(1));
-        assert_eq!(monitoring.stop(), Some(("bar-b".into(), 2)));
-        assert_eq!(monitoring.stop(), None);
-    }
-
-    #[test]
-    fn hiding_one_bar_keeps_the_monitor_of_the_bar_with_the_keyboard() {
-        let mut monitoring = Monitoring::<u32>::default();
-        assert_eq!(monitoring.stop_for("bar-a"), None);
-        monitoring.start("bar-a".into(), 1);
-        assert_eq!(monitoring.stop_for("bar-b"), None);
-        assert_eq!(monitoring.stop_for("bar-a"), Some(("bar-a".into(), 1)));
-        assert_eq!(monitoring.stop_for("bar-a"), None);
-    }
-
-    #[test]
-    fn parked_pool_respects_ttl_cap_fold_protection_and_reuse() {
-        let t0 = Instant::now();
-        let mut pool = ParkedPool::<bool>::default();
-        pool.insert("bar-a".into(), false, t0);
-        pool.insert("bar-b".into(), false, t0 + Duration::from_secs(5));
-        pool.insert("bar-c".into(), true, t0 + Duration::from_secs(10));
-
-        let evicted = pool.evict(
-            t0 + Duration::from_secs(12),
-            PARK_TTL,
-            MAX_PARKED,
-            |folding| !*folding,
-        );
-        assert_eq!(evicted, vec![("bar-a".into(), false)]);
-        assert!(!pool.contains_key("bar-a"));
-        assert!(pool.contains_key("bar-b"));
-        assert!(pool.contains_key("bar-c"));
-        assert_eq!(
-            pool.next_deadline(PARK_TTL, |folding| !*folding),
-            Some(t0 + Duration::from_secs(5) + PARK_TTL)
-        );
-
-        let expired = pool.evict(
-            t0 + Duration::from_secs(45),
-            PARK_TTL,
-            MAX_PARKED,
-            |folding| !*folding,
-        );
-        assert_eq!(expired, vec![("bar-b".into(), false)]);
-        assert!(pool.contains_key("bar-c"));
-        assert_eq!(pool.next_deadline(PARK_TTL, |folding| !*folding), None);
-
-        *pool.get_mut("bar-c").unwrap() = false;
-        let finished = pool.evict(
-            t0 + Duration::from_secs(45),
-            PARK_TTL,
-            MAX_PARKED,
-            |folding| !*folding,
-        );
-        assert_eq!(finished, vec![("bar-c".into(), false)]);
-        assert!(pool.remove("bar-c").is_none());
-    }
-
-    #[test]
-    fn notch_tab_receives_no_system_device_or_ai_reading_targets() {
-        use crate::bar::preset::Preset;
-        use crate::bar::settings::WidgetSetting;
-
-        let mut registry = Registry::default();
-        let rail = Display {
-            id: "d1".into(),
-            primary: true,
-            notch_width: 160.0,
-            notch_height: 32.0,
-            notch_offset: 0.0,
-            layout: Layout::RailLeft.name(),
-            wing_limit: None,
-            narrow: false,
-            widgets: vec![
-                WidgetSetting {
-                    id: "cpu".into(),
-                    enabled: true,
-                },
-                WidgetSetting {
-                    id: "memory".into(),
-                    enabled: true,
-                },
-                WidgetSetting {
-                    id: "ai".into(),
-                    enabled: true,
-                },
-                WidgetSetting {
-                    id: "clock".into(),
-                    enabled: true,
-                },
-                WidgetSetting {
-                    id: "battery".into(),
-                    enabled: true,
-                },
-                WidgetSetting {
-                    id: "volume".into(),
-                    enabled: true,
-                },
-            ],
-            preset: Preset::default(),
-            window_sides: None,
-        };
-        let mut tab = rail.clone();
-        tab.layout = Layout::NotchTab.name();
-        registry.panels.insert(
-            "bar-d1".into(),
-            PanelState {
-                display: rail.clone(),
-                reservation: Reservation::default(),
-                shown: true,
-                wing: None,
-            },
-        );
-        registry.panels.insert(
-            "bar-d1-tab".into(),
-            PanelState {
-                display: tab.clone(),
-                reservation: Reservation::default(),
-                shown: true,
-                wing: None,
-            },
-        );
-
-        let sys_targets = registry.system_reading_targets(system::Changes {
-            cpu: true,
-            memory: true,
-            detail: false,
-        });
-        assert_eq!(sys_targets, vec![("bar-d1".into(), false)]);
-
-        let ai_targets = registry.ai_usage_targets(ai_usage::Changes {
-            summary: true,
-            detail: false,
-        });
-        assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
-
-        assert_eq!(
-            registry.device_reading_targets(&device::Changes::battery_only()),
-            vec!["bar-d1".to_owned()]
-        );
-        assert_eq!(
-            registry.device_reading_targets(&device::Changes::display_awake()),
-            vec!["bar-d1".to_owned()]
-        );
-
-        let tab_only = Registry {
-            panels: BTreeMap::from([(
-                "bar-d1-tab".into(),
-                PanelState {
-                    display: tab.clone(),
-                    reservation: Reservation::default(),
-                    shown: true,
-                    wing: None,
-                },
-            )]),
-            ..Registry::default()
-        };
-        assert!(!tab_only.has_visible_ai_widget());
-        let mut caught_up = false;
-        tab_only.panels["bar-d1-tab"].catch_up_device(None, true, || caught_up = true);
-        assert!(!caught_up);
-    }
-
-    #[test]
-    fn workspace_and_front_app_updates_skip_unchanged_displays_rails_and_tabs_while_preserving_revisions()
-     {
-        use crate::bar::Workspace;
-        use crate::bar::preset::Preset;
-        use crate::bar::settings::WidgetSetting;
-
-        let make_display =
-            |id: &str, primary: bool, layout: Layout, widgets: Vec<WidgetSetting>| Display {
-                id: id.into(),
-                primary,
-                notch_width: 0.0,
-                notch_height: 0.0,
-                notch_offset: 0.0,
-                layout: layout.name(),
-                wing_limit: None,
-                narrow: false,
-                widgets,
-                preset: Preset::default(),
-                window_sides: None,
-            };
-        let mut registry = Registry::default();
-        registry.panels.insert(
-            "bar-a".into(),
-            PanelState {
-                display: make_display("a", true, Layout::RailLeft, Vec::new()),
-                reservation: Reservation::default(),
-                shown: true,
-                wing: None,
-            },
-        );
-        registry.panels.insert(
-            "bar-a-tab".into(),
-            PanelState {
-                display: make_display("a", true, Layout::NotchTab, Vec::new()),
-                reservation: Reservation::default(),
-                shown: true,
-                wing: None,
-            },
-        );
-        registry.panels.insert(
-            "bar-b".into(),
-            PanelState {
-                display: make_display(
-                    "b",
-                    false,
-                    Layout::Full,
-                    vec![WidgetSetting {
-                        id: "frontApp".into(),
-                        enabled: false,
-                    }],
-                ),
-                reservation: Reservation::default(),
-                shown: true,
-                wing: None,
-            },
-        );
-        registry.panels.insert(
-            "bar-hidden".into(),
-            PanelState {
-                display: make_display("c", false, Layout::Full, Vec::new()),
-                reservation: Reservation::default(),
-                shown: false,
-                wing: None,
-            },
-        );
-
-        let app = front_app::FrontApp {
-            pid: 42,
-            name: "Zed".into(),
-            bundle_id: Some("dev.zed.Zed".into()),
-            icon: Some("data:image/png;base64,AAA".into()),
-        };
-        let app_events = registry.set_front_app(Some(app.clone()));
-        assert_eq!(app_events.len(), 1);
-        assert_eq!(app_events[0].0, "bar-a");
-        assert_eq!(app_events[0].1.revision, 1);
-        assert_eq!(app_events[0].1.front_app, Some(app.clone()));
-        assert_eq!(
-            registry
-                .snapshot("bar-a-tab", &registry.panels["bar-a-tab"].display)
-                .front_app,
-            None
-        );
-        assert_eq!(
-            registry
-                .snapshot("bar-b", &registry.panels["bar-b"].display)
-                .front_app,
-            None
-        );
-        assert!(registry.set_front_app(Some(app)).is_empty());
-
-        let initial_ws = Workspaces {
-            managing: true,
-            rows: vec![
-                Workspace {
-                    name: "1".into(),
-                    display_id: Some("a".into()),
-                    focused: true,
-                    showing: true,
-                    windows: 1,
-                },
-                Workspace {
-                    name: "2".into(),
-                    display_id: Some("b".into()),
-                    focused: false,
-                    showing: true,
-                    windows: 1,
-                },
-            ],
-        };
-        let (_, first_events) = registry.set_workspaces(initial_ws.clone()).unwrap();
-        let labels: Vec<&str> = first_events.iter().map(|(l, _)| l.as_str()).collect();
-        assert_eq!(labels, vec!["bar-a-tab", "bar-b"]);
-        assert_eq!(first_events[0].1.revision, 2);
-        assert!(
-            registry
-                .snapshot("bar-a", &registry.panels["bar-a"].display)
-                .workspaces
-                .rows
-                .is_empty()
-        );
-
-        let mut switched_a = initial_ws;
-        switched_a.rows[0].windows = 2;
-        let (_, second_events) = registry.set_workspaces(switched_a).unwrap();
-        let labels: Vec<&str> = second_events.iter().map(|(l, _)| l.as_str()).collect();
-        assert_eq!(labels, vec!["bar-a-tab"]);
-        assert_eq!(second_events[0].1.revision, 3);
     }
 }

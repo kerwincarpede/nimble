@@ -29,6 +29,7 @@ export interface MapPaneProps {
   status: ManagementStatus;
   rows: NamedWorkspace[];
   tiling: TilingSettings | null;
+  /** This system shows the Workspace bar, so the pane offers its controls. */
   macos: boolean;
   saveStatus: ReactNode;
   onSelect: (selection: Selection) => void;

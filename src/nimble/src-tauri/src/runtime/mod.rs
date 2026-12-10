@@ -232,6 +232,7 @@ pub async fn run_stored(action: Action) -> Result<RunOutcome, String> {
 )]
 pub enum RuntimeRequest {
     Platform,
+    BarSupport,
     Load,
     SaveNamespace {
         namespace: String,
@@ -303,6 +304,7 @@ pub async fn handle<R: Runtime>(
     let state = app.state::<RuntimeState>();
     match request {
         RuntimeRequest::Platform => to_value(Platform::current()),
+        RuntimeRequest::BarSupport => to_value(crate::bar::window::support()),
         RuntimeRequest::Load => {
             let store = state.store();
             to_value(

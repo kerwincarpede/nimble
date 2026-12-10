@@ -6,6 +6,48 @@ pub fn separate<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
     context.package_info_mut().name = NAME.into();
 }
 
+/// `current`, the text of settings.toml, with `layout` saved for `display`
+/// and the AI usage widget on, as the bar's settings page would save it.
+/// After its first launch Nimble moves its settings under `[settings]`
+/// (`version = 2`), so this edits whichever shape the file has and keeps
+/// everything else, which is what both the base and the branch build read.
+pub fn bar_layout_settings(current: &str, display: &str, layout: &str) -> Result<String, String> {
+    use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, value};
+
+    let mut document: DocumentMut = current.parse().map_err(|error| format!("{error}"))?;
+    let root = if document.contains_key("settings") {
+        document["settings"]
+            .as_table_mut()
+            .ok_or("settings is not a table.")?
+    } else {
+        document.as_table_mut()
+    };
+    let bar = root
+        .entry("bar")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_mut()
+        .ok_or("bar is not a table.")?;
+    let displays = bar
+        .entry("displays")
+        .or_insert_with(|| {
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
+        .as_table_mut()
+        .ok_or("bar.displays is not a table.")?;
+    let mut ai = InlineTable::new();
+    ai.insert("id", "ai".into());
+    ai.insert("enabled", true.into());
+    let mut widgets = Array::new();
+    widgets.push(ai);
+    let mut choice = Table::new();
+    choice.insert("layout", value(layout));
+    choice.insert("widgets", value(widgets));
+    displays.insert(display, Item::Table(choice));
+    Ok(document.to_string())
+}
+
 #[cfg(feature = "desktop-tests")]
 pub use probe::{PROBE_PREFIX, PROBE_VAR, start_probe};
 

@@ -45,6 +45,10 @@ mod runner {
     const CASE_LIMIT: Duration = Duration::from_secs(30);
     #[cfg(target_os = "linux")]
     const CASE_LIMIT: Duration = Duration::from_secs(45);
+    /// The light and dark bar and panel gallery relaunches the build for
+    /// every layout, so it runs on its own with a longer limit.
+    #[cfg(target_os = "macos")]
+    const GALLERY_LIMIT: Duration = Duration::from_secs(300);
     const NOT_RUN: &str = "Not run, because an earlier case ran out of time.";
 
     struct Outcome {
@@ -69,15 +73,21 @@ mod runner {
         #[cfg(target_os = "macos")]
         if filter == "--observe-windows" {
             return end_desktop_command(crate::cases::observe_windows());
-        } else if filter == "--capture-comparison" {
+        } else if filter == "--capture-comparison" || filter == "--capture-gallery" {
             let (Some(binary), Some(output), None) = (args.next(), args.next(), args.next()) else {
                 return end_desktop_command(Err(
                     "Supply the app binary and screenshot folder.".into()
                 ));
             };
-            let (result, _) = limited(move || {
-                crate::cases::capture_comparison(Path::new(&binary), Path::new(&output))
-            });
+            let (result, _) = if filter == "--capture-gallery" {
+                limited(GALLERY_LIMIT, move || {
+                    crate::cases::capture_gallery(Path::new(&binary), Path::new(&output))
+                })
+            } else {
+                limited(CASE_LIMIT, move || {
+                    crate::cases::capture_comparison(Path::new(&binary), Path::new(&output))
+                })
+            };
             let (closed, leftovers) = session::close_everything();
             for leftover in &leftovers {
                 eprintln!("{leftover}");
@@ -110,7 +120,7 @@ mod runner {
                 }
             } else {
                 let started = Instant::now();
-                let (result, timed_out) = limited(*case);
+                let (result, timed_out) = limited(CASE_LIMIT, *case);
                 let seconds = started.elapsed().as_secs_f32();
                 let screenshot = screenshot(&folder, name);
                 let (closed, left) = session::close_everything();
@@ -157,6 +167,7 @@ mod runner {
     }
 
     fn limited(
+        limit: Duration,
         case: impl FnOnce() -> Result<(), String> + Send + 'static,
     ) -> (Result<(), String>, bool) {
         let (done, finished) = mpsc::channel();
@@ -165,31 +176,34 @@ mod runner {
                 .unwrap_or_else(|_| Err("The case panicked. See the output above.".into()));
             let _ = done.send(result);
         });
-        match wait_for_case(finished) {
+        match wait_for_case(finished, limit) {
             Ok(result) => (result, false),
             Err(_) => (
-                Err(format!(
-                    "Not finished after {} seconds.",
-                    CASE_LIMIT.as_secs()
-                )),
+                Err(format!("Not finished after {} seconds.", limit.as_secs())),
                 true,
             ),
         }
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
-        finished.recv_timeout(CASE_LIMIT)
+    fn wait_for_case<T>(
+        finished: mpsc::Receiver<T>,
+        limit: Duration,
+    ) -> Result<T, mpsc::RecvTimeoutError> {
+        finished.recv_timeout(limit)
     }
 
     #[cfg(target_os = "macos")]
-    fn wait_for_case<T>(finished: mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+    fn wait_for_case<T>(
+        finished: mpsc::Receiver<T>,
+        limit: Duration,
+    ) -> Result<T, mpsc::RecvTimeoutError> {
         use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
         use objc2::rc::autoreleasepool;
         use objc2_app_kit::NSWorkspace;
 
         autoreleasepool(|_| drop(NSWorkspace::sharedWorkspace()));
-        let deadline = Instant::now() + CASE_LIMIT;
+        let deadline = Instant::now() + limit;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {

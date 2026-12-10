@@ -411,6 +411,11 @@ jobs:
             --capture-comparison "${{ runner.temp }}/nimble-base/nimble-visual" "$report/base" || failed=1
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
             --capture-comparison "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
+          # The light and dark bar and panel gallery has its own, longer limit.
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+            --capture-gallery "${{ runner.temp }}/nimble-base/nimble-visual" "$report/base" || failed=1
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+            --capture-gallery "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
           exit "$failed"
 
       - name: Upload the timing report and screenshots

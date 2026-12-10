@@ -173,27 +173,11 @@ pub(super) fn start(app: &AppHandle) {
 }
 
 fn system_reading_targets(app: &AppHandle, changes: Changes) -> Vec<(String, bool)> {
-    #[cfg(target_os = "macos")]
-    {
-        super::macos::system_reading_targets(app, changes)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, changes);
-        Vec::new()
-    }
+    super::registry::system_reading_targets(app, changes)
 }
 
 fn has_system_detail(app: &AppHandle, label: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        super::macos::has_system_detail(app, label)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, label);
-        false
-    }
+    super::registry::has_system_detail(app, label)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

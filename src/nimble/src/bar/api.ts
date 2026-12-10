@@ -1,6 +1,7 @@
 import type { WorkspaceLayout } from "../live-workspaces/api";
 import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
+import type { Platform } from "../runtime/types";
 
 export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab";
 
@@ -79,6 +80,8 @@ export interface BenchProgress {
 
 export interface BarState {
   revision: number;
+  /** The system the bar runs on. */
+  platform?: Platform;
   display: BarDisplay;
   workspaces: BarWorkspaces;
   frontApp: BarFrontApp | null;

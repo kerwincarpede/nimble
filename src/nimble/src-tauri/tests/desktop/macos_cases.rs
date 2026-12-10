@@ -128,7 +128,7 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     menu.wait_hidden(&system)?;
     let home = allocate_home()?;
     write_base_config(&home, true, "")?;
-    let nimble = Nimble::start_binary(home, binary)?;
+    let nimble = Nimble::start_binary(home.clone(), binary)?;
     wait_until("the comparison build is answering CLI requests", || {
         nimble
             .cli(&["status"])
@@ -194,6 +194,393 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
             shown
         },
     )
+}
+
+/// Captures the light and dark bar and panel gallery from a fresh session.
+/// It relaunches the build for every layout, so the runner gives it a longer
+/// limit than `capture_comparison`.
+pub fn capture_gallery(binary: &Path, dest: &Path) -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
+    let system = System::open()?;
+    menu.wait_hidden(&system)?;
+    let home = allocate_home()?;
+    write_base_config(&home, true, "")?;
+    let nimble = Nimble::start_binary(home.clone(), binary)?;
+    wait_until("the gallery build is answering CLI requests", || {
+        nimble
+            .cli(&["status"])
+            .map(|status| status["host"] == "running")
+    })?;
+    nimble.cli(&["enable"])?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_for_painted_bar(&system)?;
+    fs::create_dir_all(dest).map_err(|error| error.to_string())?;
+    capture_bar_gallery(nimble, binary, &system, &home, dest)
+}
+
+const BAR_LAYOUTS: [&str; 5] = ["capsules", "full", "centre-wing", "rail-left", "rail-right"];
+const BAR_PANELS: [&str; 7] = [
+    "overview", "cpu", "memory", "aiUsage", "battery", "volume", "clock",
+];
+
+/// Captures every bar layout, and every panel from the full bar, in light
+/// and dark, as `bar-<appearance>-<layout>.png` and
+/// `panel-<appearance>-<panel>.png`. Rails also show their notch tab.
+fn capture_bar_gallery(
+    mut nimble: Nimble,
+    binary: &Path,
+    system: &System,
+    home: &Path,
+    dest: &Path,
+) -> Result<(), String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let display = state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
+        .and_then(|panel| panel["displayId"].as_str())
+        .ok_or("No primary Workspace bar to capture.")?
+        .to_owned();
+    let appearance = Appearance::remember()?;
+    let mut missing = Vec::new();
+    for layout in BAR_LAYOUTS {
+        nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, layout)?;
+        for dark in [false, true] {
+            appearance.set(dark)?;
+            prepare_gallery_shot(system)?;
+            let shot = dest.join(format!("bar-{}-{layout}.png", shade(dark)));
+            if let Err(error) = take_gallery_shot(system, &shot) {
+                missing.push(format!("{} {layout} bar: {error}", shade(dark)));
+            }
+        }
+    }
+    nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, "full")?;
+    for dark in [false, true] {
+        appearance.set(dark)?;
+        prepare_gallery_shot(system)?;
+        for panel in BAR_PANELS {
+            let shot = dest.join(format!("panel-{}-{panel}.png", shade(dark)));
+            let opened = nimble
+                .request(&json!({ "probe": "barOpenPanel", "panel": panel }))
+                .and_then(|_| {
+                    wait_stable(&format!("the {panel} panel opens"), || {
+                        let state = nimble.request(&json!({ "probe": "barState" }))?;
+                        Ok(state["panels"]
+                            .as_array()
+                            .is_some_and(|panels| panels.iter().any(|open| open["panel"] == panel)))
+                    })
+                })
+                .and_then(|()| take_gallery_shot(system, &shot));
+            if let Err(error) = opened {
+                if !shot.exists() {
+                    let _ = system.capture_to(&shot);
+                }
+                missing.push(format!("{} {panel} panel: {error}", shade(dark)));
+            }
+            let _ = nimble.request(&json!({ "probe": "barClosePanel" }));
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "Some gallery captures are not trustworthy: {}",
+            missing.join("; ")
+        ));
+    }
+    Ok(())
+}
+
+/// Readies the screen for gallery captures after a relaunch or an
+/// appearance change: the bar holds still, both fixture windows have
+/// repainted, and Test window 1 has focus, so base and branch captures show
+/// the same window focused. Finder comes to the front first, so the fixture
+/// app always activates afresh and the bar's front app widget shows it,
+/// whichever app was in front when the build started.
+fn prepare_gallery_shot(system: &System) -> Result<(), String> {
+    wait_for_settled_bar(system)?;
+    wait_stable_within(
+        Duration::from_secs(30),
+        "both fixture windows repaint",
+        || {
+            let image = system.capture()?;
+            Ok(fixtures_painted(system, &image)?.is_ok())
+        },
+    )
+    .inspect_err(|_| {
+        let _ = system.capture_to(&report_folder().join("gallery-unpainted.png"));
+    })
+    .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    activate_finder(system)?;
+    system.focus(&title(1))?;
+    wait_until("the test app is the front app", || {
+        Ok(system.frontmost_bundle_id().as_deref() == Some(TEST_BUNDLE_A))
+    })?;
+    system.pointer_away_from_bar()?;
+    // Let the bar repaint its front app widget for the activation.
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
+}
+
+fn activate_finder(system: &System) -> Result<(), String> {
+    let status = Command::new("/usr/bin/osascript")
+        .args(["-e", "tell application \"Finder\" to activate"])
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err("Could not bring Finder to the front.".into());
+    }
+    wait_until("Finder is the front app", || {
+        Ok(system.frontmost_bundle_id().as_deref() == Some("com.apple.finder"))
+    })
+}
+
+/// Saves the screen to `shot` once it holds a trustworthy gallery picture:
+/// the menu bar hidden, the bar on screen and painted, both fixture windows
+/// painted rather than hidden under a blank surface, and the focus outline
+/// around Test window 1. The last capture stays at `shot` either way.
+fn take_gallery_shot(system: &System, shot: &Path) -> Result<(), String> {
+    let mut problem = String::new();
+    wait_stable_within(
+        Duration::from_secs(20),
+        &format!("a settled capture for {}", shot.display()),
+        || {
+            let image = system.capture_kept(shot)?;
+            let verdict = gallery_problem(system, &image)?;
+            problem = verdict.clone().unwrap_or_default();
+            Ok(verdict.is_none())
+        },
+    )
+    .map_err(|error| format!("{error} Last problem: {problem}"))
+}
+
+fn gallery_problem(system: &System, image: &Image) -> Result<Option<String>, String> {
+    if system.menu_bar_visible() {
+        return Ok(Some("the menu bar is showing".into()));
+    }
+    let Some(bar) = system.visible_frame("Workspace bar", 1, 1) else {
+        return Ok(Some("the Workspace bar is not on screen".into()));
+    };
+    if !painted(image, bar) {
+        return Ok(Some(format!(
+            "the Workspace bar at {bar:?} is one flat colour"
+        )));
+    }
+    if let Err(problem) = fixtures_painted(system, image)? {
+        return Ok(Some(problem));
+    }
+    let first = require_frame(system, &title(1))?;
+    if outlined_sides(image, first) < 3 {
+        return Ok(Some(format!("{} has no focus outline", title(1))));
+    }
+    Ok(None)
+}
+
+/// Checks that each fixture window shows its blue body in the lower part of
+/// its frame, which no bar panel reaches. A blank surface over the screen,
+/// or a window not yet repainted, fails it.
+fn fixtures_painted(system: &System, image: &Image) -> Result<Result<(), String>, String> {
+    for number in [1, 2] {
+        let name = title(number);
+        let frame = require_frame(system, &name)?;
+        let points = [
+            (frame.x + frame.width / 4, frame.y + frame.height * 3 / 4),
+            (frame.x + frame.width / 2, frame.y + frame.height * 3 / 4),
+            (
+                frame.x + frame.width * 3 / 4,
+                frame.y + frame.height * 3 / 4,
+            ),
+        ];
+        let blue = points.into_iter().all(|(x, y)| {
+            image.pixel(x, y).is_some_and(|[red, green, blue]| {
+                blue > green.saturating_add(20) && green > red.saturating_add(20)
+            })
+        });
+        if !blue {
+            return Ok(Err(format!("{name} at {frame:?} is not painted on screen")));
+        }
+    }
+    Ok(Ok(()))
+}
+
+/// Whether the bar's frame shows anything besides one flat colour. It
+/// scans every point, because a rail layout's top frame is mostly
+/// transparent and holds only the small Workspace pill.
+fn painted(image: &Image, frame: Frame) -> bool {
+    let distance = |a: [u8; 3], b: [u8; 3]| -> u32 {
+        a.iter()
+            .zip(b)
+            .map(|(&one, other)| u32::from(one.abs_diff(other)))
+            .sum()
+    };
+    let mut seen = None;
+    for y in frame.y..frame.y + frame.height {
+        for x in frame.x..frame.x + frame.width {
+            let Some(colour) = image.pixel(x, y) else {
+                continue;
+            };
+            match seen {
+                None => seen = Some(colour),
+                Some(first) if distance(first, colour) > 60 => return true,
+                Some(_) => {}
+            }
+        }
+    }
+    false
+}
+
+/// How many sides of `around` carry the red focus outline. A panel may
+/// cover one side.
+fn outlined_sides(image: &Image, around: Frame) -> usize {
+    let out = HIGHLIGHT_WIDTH / 2;
+    let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);
+    [
+        (middle, around.y - out),
+        (middle, around.y + around.height + out - 1),
+        (around.x - out, centre),
+        (around.x + around.width + out - 1, centre),
+    ]
+    .into_iter()
+    .filter(|&(x, y)| {
+        image
+            .pixel(x, y)
+            .is_some_and(|[red, green, blue]| red > 200 && green < 80 && blue < 80)
+    })
+    .count()
+}
+
+fn shade(dark: bool) -> &'static str {
+    if dark { "dark" } else { "light" }
+}
+
+/// Waits until the bar's window holds still on screen with the menu bar
+/// hidden. Unlike `wait_for_painted_bar`, it checks nothing about the test
+/// windows, which a relaunch may have moved, or about how a layout shows
+/// Workspaces.
+fn wait_for_settled_bar(system: &System) -> Result<(), String> {
+    system.pointer_away_from_bar()?;
+    let mut last = None;
+    wait_stable_within(
+        Duration::from_secs(30),
+        "the Workspace bar holds still on screen",
+        || {
+            if system.menu_bar_visible() {
+                last = None;
+                return Ok(false);
+            }
+            let now = system.visible_frame("Workspace bar", 1, 1);
+            let settled = now.is_some() && now == last;
+            last = now;
+            Ok(settled)
+        },
+    )
+    .inspect_err(|_| {
+        let _ = system.capture_to(&report_folder().join("bar-missing.png"));
+    })
+    .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    // Let the page paint the layout the window has just taken.
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
+}
+
+/// Quits `nimble`, saves `layout` for `display` with the AI usage widget on
+/// so its panel can open, and starts the build again. Nimble has moved its
+/// settings under `[settings]` by now, so the change edits the file it wrote
+/// rather than writing the first-launch shape, which it would reject and
+/// replace with the last good copy. Base and branch builds read it alike. On failure
+/// it saves a screenshot, the settings file and the last bar state.
+fn relaunch_with_layout(
+    nimble: Nimble,
+    binary: &Path,
+    system: &System,
+    home: &Path,
+    dest: &Path,
+    display: &str,
+    layout: &str,
+) -> Result<Nimble, String> {
+    nimble.stop()?;
+    let settings = home.join(".config").join("nimble").join("settings.toml");
+    let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let next = nimble_lib::test_build::bar_layout_settings(&current, display, layout)?;
+    fs::write(&settings, next).map_err(|error| error.to_string())?;
+    let mut nimble = Nimble::start_binary(home.to_owned(), binary)?;
+    wait_until("the relaunched build is answering CLI requests", || {
+        nimble
+            .cli(&["status"])
+            .map(|status| status["host"] == "running")
+    })?;
+    nimble.cli(&["enable"])?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    let mut last = Value::Null;
+    let switched = wait_stable_within(
+        Duration::from_secs(30),
+        &format!("the bar opens in the {layout} layout"),
+        || {
+            last = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(last["panels"].as_array().is_some_and(|panels| {
+                panels
+                    .iter()
+                    .any(|panel| panel["displayId"] == display && panel["layout"] == layout)
+            }))
+        },
+    );
+    if let Err(error) = switched {
+        let _ = system.capture_to(&dest.join(format!("layout-{layout}-missing.png")));
+        let _ = fs::copy(
+            &settings,
+            dest.join(format!("layout-{layout}-settings.toml")),
+        );
+        let _ = fs::write(
+            dest.join(format!("layout-{layout}-bar-state.json")),
+            serde_json::to_string_pretty(&last).unwrap_or_default(),
+        );
+        return Err(error);
+    }
+    Ok(nimble)
+}
+
+/// The system's light or dark appearance, put back when dropped.
+struct Appearance(bool);
+
+impl Appearance {
+    fn remember() -> Result<Self, String> {
+        Ok(Self(Self::dark()?))
+    }
+
+    fn dark() -> Result<bool, String> {
+        let output = Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to tell appearance preferences to get dark mode",
+            ])
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim() == "true")
+    }
+
+    fn set(&self, dark: bool) -> Result<(), String> {
+        let status = Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                &format!(
+                    "tell application \"System Events\" to tell appearance preferences to set dark mode to {dark}"
+                ),
+            ])
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err(format!(
+                "Could not switch to {} mode.",
+                if dark { "dark" } else { "light" }
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        Ok(())
+    }
+}
+
+impl Drop for Appearance {
+    fn drop(&mut self) {
+        let _ = self.set(self.0);
+    }
 }
 
 fn require_frame(system: &System, name: &str) -> Result<Frame, String> {
