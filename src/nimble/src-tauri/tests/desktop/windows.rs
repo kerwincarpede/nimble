@@ -317,8 +317,10 @@ impl System {
         )
     }
 
-    /// Opens a console window titled `name` (or with Windows' administrator
-    /// prefix) and waits for it to show.
+    /// Opens a console window whose title contains `name` and waits for it to
+    /// show. Windows may prefix the title (as for an administrator) or host the
+    /// console differently, so this matches any visible top-level window whose
+    /// title contains `name` and keeps the exact title it found.
     pub fn open_console(&self, name: &str) -> Result<Console, String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NEW_CONSOLE: u32 = 0x10;
@@ -331,15 +333,16 @@ impl System {
             child,
             title: String::new(),
         };
-        let titles = [name.to_owned(), format!("Administrator: {name}")];
         wait_until(&format!("the console {name} shows"), || {
-            for title in &titles {
-                if self.shown(title)? {
-                    console.title.clone_from(title);
-                    return Ok(true);
-                }
+            let titles = visible_titles()?;
+            if let Some(title) = titles.iter().find(|title| title.contains(name)) {
+                console.title.clone_from(title);
+                return Ok(true);
             }
-            Err(format!("{:?} has focus.", self.focused()?))
+            Err(format!(
+                "{:?} has focus. Visible windows: {titles:?}",
+                self.focused()?
+            ))
         })?;
         Ok(console)
     }
@@ -656,6 +659,25 @@ fn keyboard(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
             },
         },
     }
+}
+
+/// Titles of the visible, titled top-level windows, front to back.
+fn visible_titles() -> Result<Vec<String>, String> {
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> windows::core::BOOL {
+        let titles = unsafe { &mut *(data.0 as *mut Vec<String>) };
+        if unsafe { IsWindowVisible(window) }.as_bool() {
+            let mut title = [0u16; 512];
+            let length = unsafe { GetWindowTextW(window, &mut title) };
+            if length > 0 {
+                titles.push(String::from_utf16_lossy(&title[..length as usize]));
+            }
+        }
+        true.into()
+    }
+    let mut titles = Vec::new();
+    unsafe { EnumWindows(Some(collect), LPARAM(&raw mut titles as isize)) }.map_err(text)?;
+    Ok(titles)
 }
 
 /// A console window the case opened, closed when dropped.
