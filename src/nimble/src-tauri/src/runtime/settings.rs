@@ -13,6 +13,7 @@ pub const SETTINGS: &str = "settings";
 pub struct SharedSettings {
     pub text_scale: Option<u8>,
     pub theme: Option<crate::appearance::Theme>,
+    pub tile_nimble: Option<bool>,
     pub menu: Option<crate::leader::menu::MenuSettings>,
     pub hyper: Option<crate::leader::hyper::HyperConfig>,
     pub update_channel: Option<crate::update::UpdateChannel>,

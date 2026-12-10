@@ -774,7 +774,10 @@ fn running_apps(overlay: &str) -> Vec<App> {
             .iter()
             .filter_map(|app| {
                 let pid = app.processIdentifier();
-                if app.isTerminated() || pid <= 0 || pid as u32 == std::process::id() {
+                if app.isTerminated()
+                    || pid <= 0
+                    || (pid as u32 == std::process::id() && !crate::main_window::tiled())
+                {
                     return None;
                 }
                 let bundle_id = app.bundleIdentifier().map(|id| id.to_string());
@@ -953,6 +956,14 @@ impl AxDesktop {
                 AXUIElementSetMessagingTimeout(value.as_CFTypeRef(), APP_TIMEOUT);
                 value
             };
+            if app.pid.unsigned_abs() == std::process::id()
+                && !crate::main_window::tiles(
+                    std::process::id(),
+                    window_number(&window).map_or(0, u64::from),
+                )
+            {
+                continue;
+            }
             listed.push(window.clone());
             let confirmed = !app.overlay
                 && self
@@ -1461,7 +1472,9 @@ impl Desktop for AxDesktop {
                 .frontmostApplication()
                 .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
                 .map(|app| app.processIdentifier())
-                .filter(|pid| u32::try_from(*pid) != Ok(std::process::id()))
+                .filter(|pid| {
+                    u32::try_from(*pid) != Ok(std::process::id()) || crate::main_window::tiled()
+                })
         })?;
         let element = unsafe { AXUIElementCreateApplication(app) };
         if element.is_null() {

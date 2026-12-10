@@ -127,6 +127,8 @@ pub fn run() {
             appearance::step_text_scale,
             appearance::theme,
             appearance::set_theme,
+            main_window::tile_nimble,
+            main_window::set_tile_nimble,
             update::fake_update,
             update::check_update,
             update::install_update,

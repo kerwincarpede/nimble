@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
@@ -186,7 +187,7 @@ function Appearance({ textSize }: { textSize: TextSize }) {
     <>
       <div>
         <h3>Appearance</h3>
-        <p className="sub">How Nimble looks on this computer. The leader menu's own look is under Leader menu.</p>
+        <p className="sub">How Nimble looks and where its window sits on this computer. The leader menu's own look is under Leader menu.</p>
       </div>
       <section className="set-group">
         <ThemeRow />
@@ -194,7 +195,41 @@ function Appearance({ textSize }: { textSize: TextSize }) {
       <section className="set-group">
         <TextSizeRow textSize={textSize} />
       </section>
+      <TileNimbleRow />
     </>
+  );
+}
+
+function TileNimbleRow() {
+  const { platform } = useHost();
+  const [tiled, setTiled] = useState<boolean | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const tiles = platform === "macos" || platform === "windows";
+  useEffect(() => {
+    if (tiles) invoke<boolean>("tile_nimble").then(setTiled).catch(() => setTiled(false));
+  }, [tiles]);
+  if (!tiles) return null;
+  const choose = (enabled: boolean) => {
+    setMessage(null);
+    setTiled(enabled);
+    invoke<boolean>("set_tile_nimble", { enabled }).then(setTiled).catch((e: unknown) => {
+      setTiled(!enabled);
+      setMessage(String(e));
+    });
+  };
+  return (
+    <section className="set-group">
+      <div className="set-row">
+        <div>
+          <b>Tile Nimble’s window</b>
+          <p>{tiled
+            ? "Nimble’s window takes a tile in its Workspace like any other window."
+            : "Nimble’s window floats above your tiles and stays where you put it."}</p>
+        </div>
+        <Switch label="Tile Nimble’s window" checked={tiled ?? false} disabled={tiled === null} onChange={choose} />
+      </div>
+      {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+    </section>
   );
 }
 

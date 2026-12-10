@@ -3213,7 +3213,10 @@ fn run_loop(
         let result = match action {
             Action::ToggleDisplayAwake => crate::bar::device::toggle_display_awake(app),
             Action::ToggleNimble => crate::main_window::toggle(app),
-            Action::Fullscreen if crate::main_window::focused(app) => {
+            Action::Fullscreen
+                if crate::main_window::focused(app)
+                    && !(crate::main_window::tiled() && manager.state.lock().unwrap().tiling()) =>
+            {
                 crate::main_window::toggle_fill(app)
             }
             Action::BarFocus | Action::ChooseLayout => {
