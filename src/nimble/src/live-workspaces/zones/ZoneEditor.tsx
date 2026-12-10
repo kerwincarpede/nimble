@@ -18,7 +18,9 @@ import { useHistory } from "./history";
 import { useZoneEdits } from "./useZoneEdits";
 import { hasDraftChanges, prepareCommit, scopeKey, sharingQuestions, type Sharing, type ZoneCommit } from "./commit";
 import { cancelZoneOverlay, openZoneOverlay } from "./api";
-import { PRESETS, type Zone } from "./presets";
+import { PRESETS, type Zone, type ZoneLayout } from "./presets";
+import GapDiagram from "../GapDiagram";
+import { setSpacing, spacedGaps, spacingValues } from "./spacing";
 import "./zones.css";
 
 export interface ZoneEditorTarget {
@@ -64,11 +66,13 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const shown = level.display ?? (previewId && connectedIds.has(previewId) ? previewId : main?.id ?? null);
   const display = displays.find(({ id }) => id === shown);
   const portrait = isPortrait(display);
-  const gaps = effectiveGaps(tiling ?? {}, display, displays);
+  const resolved = resolveDraft(draft, level, base, displays);
+  const spacing = resolved.zones.spacing;
+  const displayGaps = effectiveGaps(tiling ?? {}, display, displays);
+  const gaps = spacedGaps(displayGaps, spacing);
   const geometry = zoneGeometry(display, gaps);
   const overlayReason = wayland ? "Editing on the display isn’t available on Wayland."
     : !shown || !connectedIds.has(shown) ? "Connect this display to edit zones on it." : undefined;
-  const resolved = resolveDraft(draft, level, base, displays);
   const parent = resolveDraft(draft, level, base, displays, true);
   const patch = readDraft(draft, level);
   const original = originalLevel(level, base, displays);
@@ -124,6 +128,13 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
     edits.clear();
     setLevel(next);
   };
+  const editLayout = (change: Partial<ZoneLayout>) => update({ geometry: { ...resolved.zones, ...change } });
+  const saveAsNew = () => {
+    const names = new Set([...PRESETS, ...(tiling?.zoneLayouts ?? [])].map(({ name }) => name));
+    let name = `${resolved.zones.name} copy`;
+    for (let index = 2; names.has(name); index += 1) name = `${resolved.zones.name} copy ${index}`;
+    editLayout({ id: globalThis.crypto.randomUUID(), name });
+  };
   const choose = (id: string) => {
     update({ zoneLayout: id, geometry: undefined });
     edits.clear();
@@ -145,7 +156,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
     }, (result) => {
       setOverlay(null);
       if (result.kind !== "done") return;
-      const layout = [...PRESETS, ...saved, resolved.zones].find(({ id }) => id === result.layoutId);
+      const layout = [resolved.zones, ...PRESETS, ...saved].find(({ id }) => id === result.layoutId);
       if (!layout) return;
       if (!result.zones) {
         if (layout.id !== resolved.zones.id || own.geometry) choose(layout.id);
@@ -254,12 +265,26 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
           <ZoneCanvas zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select} onSelectMany={edits.selectMany} onMerge={edits.merge}
             onEdit={(next) => { edits.setMessage(""); edits.commit(next); }} onSplit={edits.split} onKeyEdit={edits.keyEdit} />
           {edits.message && <p className="zone-message" role="status">{edits.message}</p>}
-          <p className="zone-area-note">{areaSummary(geometry, gaps, display?.name ?? "the display")}</p>
+          <section className="zone-spacing" aria-label="Spacing">
+            <div className="zone-spacing-head">
+              <Switch label="Own spacing for this layout" checked={!!spacing}
+                onChange={(on) => editLayout({ spacing: on ? {} : undefined })} />
+              <span><b aria-hidden="true">Own spacing for this layout</b>
+                <small>{spacing
+                  ? `Empty fields use ${display?.name ?? "the display"}’s gaps, shown in grey.`
+                  : `${resolved.zones.name} uses ${display?.name ?? "the display"}’s gaps.`}</small>
+              </span>
+            </div>
+            {spacing && <GapDiagram name={resolved.zones.name} label={`Spacing for ${resolved.zones.name}`}
+              values={spacingValues(spacing)} shared={displayGaps}
+              onCommit={(key, value) => editLayout({ spacing: setSpacing(spacing, key, value) })} />}
+            <p className="zone-area-note">{areaSummary(geometry, gaps, display?.name ?? "the display")}</p>
+          </section>
         </div>
       </section>
       <aside className="zone-inspector" aria-label="Selection">
         <ZoneSelection layout={resolved.zones} zones={zones} selected={edits.selected} edited={!!own.geometry}
-          geometry={geometry} onSplit={edits.split} onMerge={edits.merge} onRemove={edits.remove}
+          geometry={geometry} onRename={(name) => editLayout({ name })} onSaveAs={saveAsNew} onSplit={edits.split} onMerge={edits.merge} onRemove={edits.remove}
           onSize={edits.size} onOrder={edits.order} macos={platform === "macos"} />
       </aside>
     </div>

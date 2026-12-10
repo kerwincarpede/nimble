@@ -41,12 +41,36 @@ function SizeInput({ label, size, onCommit }: { label: string; size: number; onC
   </span>;
 }
 
-export default function ZoneSelection({ layout, zones, selected, edited, geometry, onSplit, onMerge, onRemove, onSize, onOrder, macos, compact = false }: {
+function LayoutName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const [value, setValue] = useState<string | null>(null);
+  const commit = (text: string) => {
+    const next = text.trim();
+    setValue(null);
+    if (next && next !== name) onRename(next);
+  };
+  return <input className="zone-layout-name" aria-label="Layout name" value={value ?? name} maxLength={60}
+    onChange={(event) => setValue(event.currentTarget.value)}
+    onBlur={(event) => commit(event.currentTarget.value)}
+    onKeyDown={(event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit(event.currentTarget.value);
+      } else if (event.key === "Escape" && value !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        setValue(null);
+      }
+    }} />;
+}
+
+export default function ZoneSelection({ layout, zones, selected, edited, geometry, onRename, onSaveAs, onSplit, onMerge, onRemove, onSize, onOrder, macos, compact = false }: {
   layout: ZoneLayout;
   zones: Zone[];
   selected: string[];
   edited: boolean;
   geometry: ZoneGeometry;
+  onRename?: (name: string) => void;
+  onSaveAs?: () => void;
   onSplit: (zone: Zone, axis: Axis, fraction: number) => void;
   onMerge: (ids: string[]) => void;
   onRemove: (id: string) => void;
@@ -69,7 +93,11 @@ export default function ZoneSelection({ layout, zones, selected, edited, geometr
     </div>;
   }
   if (!zone) return compact ? null : <div className="zone-selection">
-    {panelHeader(layout.name + (edited ? " · Edited" : ""), `${zones.length} ${zones.length === 1 ? "zone" : "zones"}. Numbers are the order new windows fill.`)}
+    {onRename ? <header className="zone-layout-head">
+      <LayoutName key={layout.id} name={layout.name} onRename={onRename} />
+      <p>{edited && <span className="zone-edited">Edited · </span>}{zones.length} {zones.length === 1 ? "zone" : "zones"}. Numbers are the order new windows fill.</p>
+      {onSaveAs && <button type="button" className="btn sm" onClick={onSaveAs}>Save as a new layout</button>}
+    </header> : panelHeader(layout.name + (edited ? " · Edited" : ""), `${zones.length} ${zones.length === 1 ? "zone" : "zones"}. Numbers are the order new windows fill.`)}
     <ul className="zone-how">
       <li><strong>Click inside a zone</strong> to slice it where the dashed line shows. Hold <kbd className="kc xs">⇧</kbd> to slice the other way.</li>
       <li><strong>Drag across zones</strong> to select them, then choose <strong>Merge</strong>.</li>

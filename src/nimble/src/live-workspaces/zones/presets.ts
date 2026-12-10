@@ -1,4 +1,5 @@
 import type { WorkspaceLayout } from "../api";
+import type { InnerGap, Side } from "../tiling";
 
 export interface ZoneSettings {
   layout?: WorkspaceLayout;
@@ -20,6 +21,12 @@ export interface ZoneLayout {
   id: string;
   name: string;
   zones: Zone[];
+  spacing?: ZoneSpacing;
+}
+
+export interface ZoneSpacing {
+  inner?: InnerGap;
+  outer?: Partial<Record<Side, number>>;
 }
 
 function columns(id: string, name: string, boundaries: number[], order: number[]): ZoneLayout {

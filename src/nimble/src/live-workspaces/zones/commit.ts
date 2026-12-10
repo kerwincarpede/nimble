@@ -101,10 +101,12 @@ export function prepareCommit(draft: ZoneDraft, choices: Record<string, Sharing>
       const key = scopeKey(level);
       const sharedOwner = sharedOwners.get(geometry.id);
       const copy = !existing || choices[key] === "only" || (sharedOwner ? sharedOwner !== key : changedIds.has(geometry.id));
+      const source = existing ?? PRESETS.find(({ id }) => id === geometry.id);
+      const named = !source || geometry.name !== source.name;
       const value = copy ? {
         ...geometry,
         id: globalThis.crypto.randomUUID(),
-        name: uniqueName(`${geometry.name} for ${levelName(level, displays).replace(/^the default$/, "Default")}`, names),
+        name: uniqueName(named ? geometry.name : `${geometry.name} for ${levelName(level, displays).replace(/^the default$/, "Default")}`, names),
       } : geometry;
       changedIds.add(value.id);
       update.layouts.push({ id: value.id, value });

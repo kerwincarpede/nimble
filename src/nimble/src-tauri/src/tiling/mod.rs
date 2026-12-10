@@ -1029,8 +1029,13 @@ impl Engine {
                     } else {
                         self.active_zones.remove(&key);
                     }
-                    let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-                    let inner = config.inner_for(&screen.id, &screen.name);
+                    let spacing = self
+                        .active_zones
+                        .get(&key)
+                        .and_then(|layout| layout.spacing.as_ref());
+                    let area =
+                        config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
+                    let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
                     let placed = (display, area, inner);
                     if self.areas.get(&key) != Some(&placed) {
                         self.areas.insert(key.clone(), placed);
@@ -1750,18 +1755,21 @@ impl Tiler {
         let Some(tree) = engine.trees.get(desk) else {
             return Vec::new();
         };
-        let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-        let inner = config.inner_for(&screen.id, &screen.name);
+        let zones = (tree.mode == tree::Mode::Zones).then(|| {
+            engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
+                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
+            })
+        });
+        let spacing = zones.as_ref().and_then(|layout| layout.spacing.as_ref());
+        let area = config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
+        let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
         let focus = engine
             .tree_focus
             .get(desk)
             .copied()
             .filter(|id| tree.holds(*id));
         let fullscreen = engine.fullscreen.get(desk);
-        let frames = if tree.mode == tree::Mode::Zones {
-            let layout = engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
-                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
-            });
+        let frames = if let Some(layout) = zones {
             let mut assignments = engine
                 .zone_assignments
                 .get(desk)
@@ -4712,6 +4720,48 @@ mod tests {
                 (0.5, 0.0, 0.5, 1.0)
             );
         }
+    }
+
+    #[test]
+    fn a_zone_layout_with_its_own_spacing_frames_its_zones_with_it() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let mut engine = Engine {
+            desks: desks(
+                &[(1, "Docs"), (2, "Docs")],
+                &[("Docs", "A")],
+                &[("A", "Docs")],
+            ),
+            ..Engine::default()
+        };
+        engine
+            .desks
+            .layouts
+            .insert("Docs".into(), tree::Mode::Zones);
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": 0,
+            "zoneLayout": "wide",
+            "zoneLayouts": [{
+                "id": "wide",
+                "name": "Wide",
+                "zones": [
+                    {"id": "left", "x": 0, "y": 0, "width": 5000, "height": 10000},
+                    {"id": "right", "x": 5000, "y": 0, "width": 5000, "height": 10000}
+                ],
+                "spacing": {"inner": 20, "outer": {"top": 100, "left": 10, "right": 10}}
+            }]
+        }))
+        .unwrap();
+        let windows = vec![
+            window(1, "Notes", rect(10, 10, 100, 100)),
+            window(2, "Safari", rect(20, 20, 100, 100)),
+        ];
+        let mut moves = engine.step(&screens, &windows, &config);
+        moves.sort_by_key(|m| m.frame.x);
+        assert_eq!(
+            moves.iter().map(|m| m.frame).collect::<Vec<_>>(),
+            vec![rect(10, 100, 480, 400), rect(510, 100, 480, 400)]
+        );
     }
 
     #[test]

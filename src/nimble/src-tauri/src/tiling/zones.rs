@@ -115,12 +115,23 @@ pub struct Zone {
     pub height: i32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ZoneSpacing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner: Option<super::rules::InnerGapInput>,
+    #[serde(skip_serializing_if = "super::rules::EdgeOverrides::is_empty")]
+    pub outer: super::rules::EdgeOverrides,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneLayout {
     pub id: String,
     pub name: String,
     pub zones: Vec<Zone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<ZoneSpacing>,
 }
 
 pub fn preset(id: &str) -> Option<ZoneLayout> {
@@ -149,6 +160,7 @@ pub fn preset(id: &str) -> Option<ZoneLayout> {
         id: id.into(),
         name: name.into(),
         zones,
+        spacing: None,
     })
 }
 
@@ -414,6 +426,7 @@ mod tests {
                 zone("small", 5000, 0, 5000, 2500),
                 zone("large", 5000, 2500, 5000, 7500),
             ],
+            spacing: None,
         };
         assert_eq!(
             layout.neighbour("left", Direction::Right, Orientation::Horizontal),

@@ -203,3 +203,15 @@
 .zone-layout-saved h4 { margin: 4px 0 6px; font-size: 12px; }
 .zone-layout-saved ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .zone-layout-saved li { display: flex; align-items: center; gap: 7px; padding: 6px; border-radius: 7px; background: var(--surface); }
+.zone-spacing { display: grid; gap: 10px; margin-top: 10px; }
+.zone-spacing-head { display: flex; align-items: flex-start; gap: 10px; }
+.zone-spacing-head > span { display: grid; gap: 2px; }
+.zone-spacing-head small { color: var(--ink-3); font-size: 12px; }
+.zone-spacing .ws-gap-diagram { justify-self: center; width: min(420px, 100%); }
+.zone-spacing .zone-area-note { margin: 0 auto; }
+.zone-layout-head { display: grid; gap: 6px; justify-items: start; }
+.zone-layout-head p { margin: 0; color: var(--ink-3); font-size: 12px; }
+.zone-layout-name { width: 100%; box-sizing: border-box; padding: 4px 6px; margin-left: -6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; }
+.zone-layout-name:hover { border-color: var(--line); }
+.zone-layout-name:focus-visible { border-color: var(--accent); background: var(--sunk); outline: none; }
+.zone-edited { color: var(--ink-2); }

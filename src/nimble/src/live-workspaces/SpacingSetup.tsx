@@ -5,6 +5,7 @@ import { useHost } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { accordionPreview, SAMPLE_WINDOWS, type SampleWindow } from "./accordionPreview";
 import { isPortrait, transpose, zoneFrame, zoneGeometry } from "./zones/geometry";
+import { spacedGaps } from "./zones/spacing";
 import type { ZoneLayout } from "./zones/presets";
 import { layoutTitle, resolveZones } from "./zones/settings";
 import type { WorkspaceLayout } from "./api";
@@ -66,7 +67,7 @@ function SpacingPreview({ display, gaps, layout, offset, front, zones, platform 
         {layout === "accordion" ? accordionPreview(area, offset, front).map(({ window, frame }) => (
           <rect key={window} className={`ws-preview-tile ${window === front ? "front" : "back"}`} {...frame} rx={radius} />
         )) : layout === "zones" ? zones.zones.map((zone) => {
-          const frame = zoneFrame(isPortrait(display) ? transpose(zone) : zone, zoneGeometry(display, gaps));
+          const frame = zoneFrame(isPortrait(display) ? transpose(zone) : zone, zoneGeometry(display, spacedGaps(gaps, zones.spacing)));
           return <rect key={zone.id} className="ws-preview-tile" x={frame.x - (work?.x ?? 0)} y={frame.y - (work?.y ?? 0)}
             width={frame.width} height={frame.height} rx={radius} />;
         }) : <>

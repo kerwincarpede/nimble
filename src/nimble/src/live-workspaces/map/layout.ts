@@ -3,6 +3,7 @@ import { effectiveGaps, innerAxes, ruleFor, type DisplayInfo, type TilingSetting
 
 import type { ZoneLayout } from "../zones/presets";
 import { isPortrait, transpose, zoneFrame, zoneGeometry } from "../zones/geometry";
+import { spacedGaps } from "../zones/spacing";
 
 export const MIN_SCALE = 0.2;
 export const COMPACT_BAR = 230;
@@ -136,7 +137,7 @@ export function displayLayout(tiling: TilingSettings | null, display: DisplayInf
 
 
 export function mapZones(layout: ZoneLayout, display: DisplayInfo, settings: TilingSettings | null, displays: DisplayInfo[], canvas: Rect): { id: string; frame: Rect }[] {
-  const geometry = zoneGeometry(display, effectiveGaps(settings ?? {}, display, displays));
+  const geometry = zoneGeometry(display, spacedGaps(effectiveGaps(settings ?? {}, display, displays), layout.spacing));
   const { available } = geometry;
   const sx = Math.max(0, canvas.width) / Math.max(1, available.width);
   const sy = Math.max(0, canvas.height) / Math.max(1, available.height);

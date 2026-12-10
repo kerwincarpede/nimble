@@ -98,6 +98,58 @@ describe("zone editor", () => {
     expect(onApply.mock.calls[0][1]).toEqual({ layouts: [], levels: [{ workspace: null, display: home.id, settings: { zoneLayout: "whole" } }] });
   });
 
+  it("gives a layout its own spacing over the display’s gaps", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { ...base, tiling: { displays: [{ id: home.id, zoneLayout: "halves" }] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Halves uses Built-in’s gaps.")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Zone 1, 786 by 948 points" })).toBeVisible();
+    await user.click(dialog.getByRole("switch", { name: "Own spacing for this layout" }));
+    const spacing = within(dialog.getByRole("group", { name: "Spacing for Halves" }));
+    expect(spacing.getByRole("spinbutton", { name: "Halves Top" })).toHaveAttribute("placeholder", "10");
+    await replaceText(user, spacing.getByRole("spinbutton", { name: "Halves Top" }), "100");
+    await user.tab();
+    await replaceText(user, spacing.getByRole("spinbutton", { name: "Halves Side by side" }), "20");
+    await user.tab();
+    expect(await dialog.findByRole("button", { name: "Zone 1, 780 by 858 points" })).toBeVisible();
+    expect(dialog.getByText(/100 top, 10 bottom, 10 left and 10 right around the edge; 20 pt side by side and 8 pt stacked between zones\./)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    const [, batch] = onApply.mock.calls[0];
+    expect(batch.layouts[0].value).toMatchObject({ name: "Halves for Built-in", spacing: { inner: { horizontal: 20 }, outer: { top: 100 } } });
+    expect(batch.levels[0].settings.zoneLayout).toBe(batch.layouts[0].id);
+  });
+
+  it("names a layout and saves a copy as a new layout", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { ...base, tiling: { zoneLayouts: [saved], displays: [{ id: home.id, zoneLayout: saved.id }] } };
+    const { unmount } = render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    let dialog = within(screen.getByRole("dialog"));
+    const name = dialog.getByRole("textbox", { name: "Layout name" });
+    await replaceText(user, name, "Coding");
+    await user.keyboard("{Enter}");
+    expect(dialog.getByText("Edited ·")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls[0][1].layouts).toEqual([{ id: saved.id, value: { ...saved, name: "Coding" } }]);
+    unmount();
+
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
+    dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Save as a new layout" }));
+    expect(dialog.getByRole("textbox", { name: "Layout name" })).toHaveValue("Desk copy");
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledTimes(2));
+    const [, batch] = onApply.mock.calls[1];
+    expect(batch.layouts).toHaveLength(1);
+    expect(batch.layouts[0].id).not.toBe(saved.id);
+    expect(batch.layouts[0].value).toMatchObject({ name: "Desk copy", zones: saved.zones });
+    expect(batch.levels).toEqual([{ workspace: null, display: home.id, displayRuleName: undefined, settings: { layout: undefined, zoneLayout: batch.layouts[0].id } }]);
+  });
+
   it("keeps zones a display already has and closes on Apply when nothing changed", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();

@@ -1,5 +1,6 @@
 import { savedLayoutUsages } from "./zones/commit";
-import { HALVES, PRESETS } from "./zones/presets";
+import { HALVES, PRESETS, type ZoneLayout } from "./zones/presets";
+import { Icon } from "../app/icons";
 import ZoneThumbnail from "./zones/ZoneThumbnail";
 import LayoutPicker from "./LayoutPicker";
 import { keyLabel } from "../app/keys";
@@ -11,11 +12,15 @@ import Dropdown from "../app/Dropdown";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
 import { allDisplays, DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
 
-export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys, openZones }: SetupProps & {
+const EVERY_WORKSPACE = "\u0000every";
+
+export default function LayoutSetup({ snapshot, disabled, save, saveStatus, openSpacing, openAppRules, openWindowKeys, openZones, applyZoneLayout, deleteZoneLayout }: SetupProps & {
   openSpacing: () => void;
   openAppRules: () => void;
   openWindowKeys: () => void;
   openZones?: () => void;
+  applyZoneLayout?: (layout: ZoneLayout, workspace: string | null) => void;
+  deleteZoneLayout?: (layout: ZoneLayout) => void;
 }) {
   const { platform } = useHost();
   const managed = snapshot.status.ownership !== "unsupported";
@@ -78,6 +83,12 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
             return <li key={saved.id}>
               <ZoneThumbnail zones={saved.zones} />
               <div><strong>{saved.name}</strong><small>{levels.length ? levels.join(" · ") : "Unused"}</small></div>
+              {applyZoneLayout && <Dropdown label={`Use ${saved.name} for`} className="sm" value="" placeholder="Use for…" disabled={disabled}
+                onChange={(choice) => applyZoneLayout(saved, choice === EVERY_WORKSPACE ? null : choice)}
+                options={[{ value: EVERY_WORKSPACE, label: "Every Workspace" }, ...snapshot.workspaces.map(({ name }) => ({ value: name, label: name }))]} />}
+              {deleteZoneLayout && <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`}
+                title={levels.length ? `In use by ${levels.join(", ")}` : "Delete"} disabled={disabled || levels.length > 0}
+                onClick={() => deleteZoneLayout(saved)}><Icon name="trash" /></button>}
             </li>;
           })}</ul>
         </div>}
