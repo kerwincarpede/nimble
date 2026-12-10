@@ -42,7 +42,7 @@ use windows::{
                 GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
                 PostMessageW, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
                 SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
-                WINDOWPLACEMENT, WM_CLOSE, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+                WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW,
             },
         },
@@ -79,6 +79,8 @@ pub(crate) struct Win32Desktop {
     /// Each window's invisible borders when last shown, to report a
     /// minimised window's restored frame.
     insets: std::cell::RefCell<BTreeMap<WindowId, win32::Insets>>,
+    /// Windows the last scan found filling their monitor without a frame.
+    covering: BTreeSet<WindowId>,
 }
 
 /// The documented virtual desktop manager, opened for one scan on the calling
@@ -121,6 +123,7 @@ impl Win32Desktop {
             hidden: BTreeSet::new(),
             elevated_note: None,
             insets: std::cell::RefCell::new(BTreeMap::new()),
+            covering: BTreeSet::new(),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
         }
     }
@@ -293,6 +296,10 @@ impl Desktop for Win32Desktop {
         }
     }
 
+    fn covering(&self) -> BTreeSet<WindowId> {
+        self.covering.clone()
+    }
+
     fn hiding(&self) -> Hiding {
         Hiding::Minimise
     }
@@ -376,6 +383,12 @@ impl Desktop for Win32Desktop {
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
+        self.covering = windows
+            .iter()
+            .map(|(window, _)| *window)
+            .filter(|window| covers_monitor(*window))
+            .map(id_of)
+            .collect();
         Ok(windows
             .into_iter()
             .filter_map(|(window, known)| {
@@ -626,6 +639,31 @@ fn rectangle(rect: RECT) -> Rect {
         y: rect.top,
         width: rect.right - rect.left,
         height: rect.bottom - rect.top,
+    }
+}
+
+/// Whether `window` fills its monitor without a title bar, as a fullscreen
+/// app does, so the manager leaves it where it is.
+fn covers_monitor(window: HWND) -> bool {
+    let Some(outer) = outer_frame(window) else {
+        return false;
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+            return false;
+        }
+        let style = GetWindowLongW(window, GWL_STYLE) as u32;
+        win32::covers_monitor(
+            style & WS_CAPTION.0 == WS_CAPTION.0,
+            IsIconic(window).as_bool(),
+            outer,
+            rectangle(info.rcMonitor),
+        )
     }
 }
 

@@ -1159,20 +1159,17 @@ static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize
 /// click-through overlays, such as the focus highlight, never do. If anything
 /// brings one to the front, such as the webview focusing itself as it loads or
 /// an overlay shown as Nimble restarts, the keyboard goes straight back to the
-/// app that had it.
-fn keep_app_in_front(front: isize) {
+/// app that had it. `front` must be read while `desktop` is held, so a panel
+/// opening on another thread is never judged against an older foreground.
+fn keep_app_in_front(desktop: &Desktop, front: isize) {
     if front == 0 {
         return;
     }
-    let (is_bar, panel_open) = {
-        let desktop = desktop();
-        let is_bar = desktop
-            .bars
-            .values()
-            .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
-        let panel_open = desktop.bars.values().any(|bar| bar.return_to.is_some());
-        (is_bar, panel_open)
-    };
+    let is_bar = desktop
+        .bars
+        .values()
+        .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
+    let panel_open = desktop.bars.values().any(|bar| bar.return_to.is_some());
     if !is_bar && !is_own_overlay(HWND(front as *mut core::ffi::c_void)) {
         LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
         return;
@@ -1207,31 +1204,33 @@ fn overlay_style(style: isize) -> bool {
 
 /// Closes a clicked panel once another window takes the keyboard, the way a
 /// click away from the bar does. The app clicked keeps the keyboard.
+///
+/// The foreground is read only once the desktop is locked: a panel opening on
+/// another thread sets `return_to` and takes the keyboard under the same lock,
+/// so an older reading would close the panel it just opened.
 fn close_on_click_away(app: &AppHandle) {
-    let front = unsafe { GetForegroundWindow() }.0 as isize;
-    keep_app_in_front(front);
     let away: Vec<String> = {
-        let desktop = desktop();
+        let mut desktop = desktop();
+        let front = unsafe { GetForegroundWindow() }.0 as isize;
+        keep_app_in_front(&desktop, front);
+        let measured = desktop.measured.clone();
         desktop
             .bars
-            .iter()
+            .iter_mut()
             .filter(|(_, bar)| bar.return_to.is_some())
             .filter(|(_, bar)| bar.window.hwnd().is_ok_and(|own| own.0 as isize != front))
-            .map(|(label, _)| label.clone())
+            .map(|(label, bar)| {
+                bar.return_to = None;
+                if close_open_panel(app, label, bar, false)
+                    && let Some(frame) = bar.closed_frame
+                {
+                    resize(bar, resting(bar, frame), &measured, None);
+                }
+                label.clone()
+            })
             .collect()
     };
     for label in away {
-        let mut desktop = desktop();
-        let measured = desktop.measured.clone();
-        if let Some(bar) = desktop.bars.get_mut(&label) {
-            bar.return_to = None;
-            if close_open_panel(app, &label, bar, false)
-                && let Some(frame) = bar.closed_frame
-            {
-                resize(bar, resting(bar, frame), &measured, None);
-            }
-        }
-        drop(desktop);
         emit_snapshot(app, &label);
     }
 }

@@ -567,7 +567,11 @@ fn bar_reserves_space() -> Result<(), String> {
         .map_err(|error| format!("{error} (after Escape closes the panel)"))?;
     // A click inside the grown bar window, beside the open card, reaches
     // the app beneath and closes the panel.
+    // The bar watches the foreground to close a panel once another window
+    // takes the keyboard, so open it only once the app holds focus.
     system.fill_work_area(&title(1))?;
+    expect_lasting_focus(&system, &title(1))
+        .map_err(|error| format!("{error} (after filling the work area)"))?;
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     expect_focus(&system, "Workspace bar")?;
     let point = point_beside_card(&mut nimble)?;
