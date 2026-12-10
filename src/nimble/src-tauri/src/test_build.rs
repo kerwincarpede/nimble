@@ -156,6 +156,17 @@ mod probe {
                 Ok(json!(true))
             }
             #[cfg(target_os = "windows")]
+            "mainWindow" => {
+                let shown = value
+                    .get("shown")
+                    .and_then(Value::as_bool)
+                    .ok_or("Missing shown.")?;
+                let main = app.get_webview_window("main").ok_or("No main window.")?;
+                let result = if shown { main.show() } else { main.hide() };
+                result.map_err(|error| error.to_string())?;
+                Ok(json!(true))
+            }
+            #[cfg(target_os = "windows")]
             "barExpand" => {
                 let expanded = value
                     .get("expanded")

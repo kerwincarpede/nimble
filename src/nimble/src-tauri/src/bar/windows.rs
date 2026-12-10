@@ -85,8 +85,12 @@ struct Bar {
     /// open panel grows from.
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
-    /// The app window that had the keyboard before a panel took it.
+    /// The app window to hand the keyboard back to when a clicked panel
+    /// closes: the last app in front before the click.
     return_to: Option<isize>,
+    /// A clicked panel is open, so the bar never hands the keyboard away
+    /// on its own until the panel closes.
+    clicked: bool,
     /// A clicked panel is open but Windows refused it the keyboard, so the
     /// watch closes it on a click outside the bar or on Escape instead.
     unfocused: bool,
@@ -767,6 +771,7 @@ impl BarWindows for Win32<'_> {
             closed_frame: None,
             visible_frame: None,
             return_to: None,
+            clicked: false,
             unfocused: false,
             armed: std::cell::Cell::new(false),
             layout: Layout::Full,
@@ -1115,6 +1120,9 @@ pub(super) fn open_detail(
     let detail = {
         let mut desktop = desktop();
         let measured = desktop.measured.clone();
+        if !hover {
+            remember_app_in_front(&desktop, unsafe { GetForegroundWindow() }.0 as isize);
+        }
         let bar = desktop
             .bars
             .get_mut(label)
@@ -1154,11 +1162,12 @@ pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
     }
     let mut desktop = desktop();
     let measured = desktop.measured.clone();
+    remember_app_in_front(&desktop, unsafe { GetForegroundWindow() }.0 as isize);
     let bar = desktop
         .bars
         .get_mut(label)
         .ok_or("This window has no Workspace bar.")?;
-    if bar.return_to.is_some() || bar.unfocused {
+    if bar.clicked {
         return Ok(());
     }
     hold_keyboard(app, bar, &measured);
@@ -1169,11 +1178,14 @@ pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
 /// to. When Windows refuses the bar the foreground, the panel stays open and
 /// the watch closes it on a click outside the bar or on Escape instead, so
 /// it is never stuck open. The Overview and the Clock both come this way.
+///
+/// The app to hand back to is the last app in front before the click, not
+/// the foreground now: while Nimble's own main window is in front, the
+/// click itself can already have brought the bar forward.
 fn hold_keyboard(app: &AppHandle, bar: &mut Bar, measured: &[Monitor]) {
-    let front = unsafe { GetForegroundWindow() };
-    let own = bar.window.hwnd().map(|own| own.0 as isize).unwrap_or(0);
-    let previous = (!front.is_invalid() && front.0 as isize != own).then_some(front.0 as isize);
-    bar.return_to = previous;
+    let last = LAST_APP.load(std::sync::atomic::Ordering::Relaxed);
+    bar.return_to = (last != 0).then_some(last);
+    bar.clicked = true;
     let mut backend = Win32 {
         app,
         measured,
@@ -1188,7 +1200,6 @@ fn hold_keyboard(app: &AppHandle, bar: &mut Bar, measured: &[Monitor]) {
                 crate::foreground::front()
             )
         });
-        bar.return_to = None;
         bar.unfocused = true;
         bar.armed.set(false);
     }
@@ -1283,6 +1294,7 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
         .details
         .close(label);
     bar.unfocused = false;
+    bar.clicked = false;
     if let Some(window) = bar.return_to.take()
         && give_back
     {
@@ -1307,18 +1319,10 @@ static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize
 /// app that had it. `front` must be read while `desktop` is held, so a panel
 /// opening on another thread is never judged against an older foreground.
 fn keep_app_in_front(desktop: &Desktop, front: isize) {
-    if front == 0 {
+    if front == 0 || remember_app_in_front(desktop, front) {
         return;
     }
-    let is_bar = desktop
-        .bars
-        .values()
-        .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
-    let panel_open = desktop.bars.values().any(|bar| bar.return_to.is_some());
-    if !is_bar && !is_own_overlay(HWND(front as *mut core::ffi::c_void)) {
-        LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
-        return;
-    }
+    let panel_open = desktop.bars.values().any(|bar| bar.clicked);
     let app = LAST_APP.load(std::sync::atomic::Ordering::Relaxed);
     if panel_open || app == 0 {
         return;
@@ -1327,6 +1331,24 @@ fn keep_app_in_front(desktop: &Desktop, front: isize) {
     unsafe {
         let _ = SetForegroundWindow(HWND(app as *mut core::ffi::c_void));
     }
+}
+
+/// Records `front` as the last app in front unless it is a bar or one of
+/// Nimble's overlays. Nimble's main window counts as an app. Returns whether
+/// `front` is an app.
+fn remember_app_in_front(desktop: &Desktop, front: isize) -> bool {
+    if front == 0 {
+        return false;
+    }
+    let is_bar = desktop
+        .bars
+        .values()
+        .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
+    if is_bar || is_own_overlay(HWND(front as *mut core::ffi::c_void)) {
+        return false;
+    }
+    LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
+    true
 }
 
 /// Whether `window` is one of Nimble's own overlays that let every click
@@ -1351,7 +1373,7 @@ fn overlay_style(style: isize) -> bool {
 /// click away from the bar does. The app clicked keeps the keyboard.
 ///
 /// The foreground is read only once the desktop is locked: a panel opening on
-/// another thread sets `return_to` and takes the keyboard under the same lock,
+/// another thread sets `clicked` and takes the keyboard under the same lock,
 /// so an older reading would close the panel it just opened.
 fn close_on_click_away(app: &AppHandle) {
     let away: Vec<String> = {
@@ -1366,8 +1388,7 @@ fn close_on_click_away(app: &AppHandle) {
                 if bar.unfocused {
                     return pressed_away(bar);
                 }
-                bar.return_to.is_some()
-                    && bar.window.hwnd().is_ok_and(|own| own.0 as isize != front)
+                bar.clicked && bar.window.hwnd().is_ok_and(|own| own.0 as isize != front)
             })
             .map(|(label, bar)| {
                 bar.return_to = None;

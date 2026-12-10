@@ -429,6 +429,32 @@ fn expect_clicked_clock(system: &System, nimble: &mut Nimble, front: &str) -> Re
         .map_err(|error| format!("{error} (after Escape closes the clicked Clock panel)"))
 }
 
+/// Nimble's main window, which the desktop tests otherwise keep hidden.
+#[cfg(target_os = "windows")]
+const MAIN_WINDOW: &str = "Nimble";
+
+/// With Nimble's own main window in front, a click on the bar can bring the
+/// bar forward before its panel opens. A clicked panel must still take the
+/// keyboard, close on Escape or a click away, and leave the main window
+/// with the keyboard rather than staying stuck open.
+#[cfg(target_os = "windows")]
+fn expect_panels_over_main_window(system: &System, nimble: &mut Nimble) -> Result<(), String> {
+    system.fill_work_area(MAIN_WINDOW)?;
+    expect_lasting_focus(system, MAIN_WINDOW)
+        .map_err(|error| format!("{error} (after showing the main window)"))?;
+    expect_clicked_clock(system, nimble, MAIN_WINDOW)?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(system, "Workspace bar")
+        .map_err(|error| format!("{error} (after opening the Clock panel)"))?;
+    let point = point_beside_card(nimble)?;
+    system.click(point)?;
+    wait_until("the panel closes after a click away", || {
+        Ok(open_panel(nimble)?.is_null())
+    })?;
+    expect_lasting_focus(system, MAIN_WINDOW)
+        .map_err(|error| format!("{error} (after a click beside the panel at {point:?})"))
+}
+
 /// Bench progress grows the bar window and puts it back afterwards.
 #[cfg(target_os = "windows")]
 fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
@@ -716,6 +742,11 @@ fn bar_reserves_space() -> Result<(), String> {
     let result = expect_clicked_clock(&system, &mut nimble, &console.title)
         .map_err(|error| format!("{error} (over a console window)"));
     drop(console);
+    result?;
+    nimble.request(&json!({ "probe": "mainWindow", "shown": true }))?;
+    let result = expect_panels_over_main_window(&system, &mut nimble)
+        .map_err(|error| format!("{error} (over Nimble's main window)"));
+    nimble.request(&json!({ "probe": "mainWindow", "shown": false }))?;
     result?;
     system.focus(&title(1))?;
     expect_bench_room(&mut nimble)?;

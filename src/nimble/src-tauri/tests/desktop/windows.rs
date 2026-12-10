@@ -333,13 +333,13 @@ impl System {
         };
         let titles = [name.to_owned(), format!("Administrator: {name}")];
         wait_until(&format!("the console {name} shows"), || {
-            match titles.iter().find(|title| self.shown(title)) {
-                Some(title) => {
+            for title in &titles {
+                if self.shown(title)? {
                     console.title.clone_from(title);
-                    Ok(true)
+                    return Ok(true);
                 }
-                None => Err(format!("{:?} has focus.", self.focused()?)),
             }
+            Err(format!("{:?} has focus.", self.focused()?))
         })?;
         Ok(console)
     }
