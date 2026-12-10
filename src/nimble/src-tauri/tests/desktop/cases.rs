@@ -155,6 +155,12 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_layouts() -> Result<(), String> {
     let system = System::open()?;
+    // A window an earlier case launched closes on its own after a few
+    // seconds; wait for it so it is not tiled with these.
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
     wait_until("two windows share the display in Tiles", || {

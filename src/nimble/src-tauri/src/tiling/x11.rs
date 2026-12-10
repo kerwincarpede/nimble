@@ -55,6 +55,16 @@ impl Candidate {
     }
 }
 
+/// How long a window Nimble asked to minimise counts as hidden by Nimble
+/// before the window manager reports it minimised.
+pub(crate) const MINIMISE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether a window Nimble hid still counts as hidden by Nimble: it is
+/// minimised, or the window manager has not handled the request yet.
+pub(crate) fn still_hidden(minimised: bool, requested_ago: Option<std::time::Duration>) -> bool {
+    minimised || requested_ago.is_some_and(|ago| ago < MINIMISE_GRACE)
+}
+
 /// Window managers that tile on their own; Nimble reports them instead of
 /// fighting them. Each pair is a process name and the name shown.
 const MANAGERS: &[(&str, &str)] = &[
@@ -106,6 +116,34 @@ pub(crate) fn move_resize(frame: Rect, extents: [i32; 4]) -> [u32; 5] {
         (frame.width - left - right).max(1) as u32,
         (frame.height - top - bottom).max(1) as u32,
     ]
+}
+
+/// Whether a window reached its frame, allowing for a few pixels of
+/// rounding and for size hints that keep it a little smaller.
+pub(crate) fn reached(frame: Rect, target: Rect) -> bool {
+    frame.x.abs_diff(target.x) <= 2
+        && frame.y.abs_diff(target.y) <= 2
+        && frame.width.abs_diff(target.width) <= 24
+        && frame.height.abs_diff(target.height) <= 24
+        && frame.width <= target.width + 2
+        && frame.height <= target.height + 2
+}
+
+/// Whether a placement has finished: every window reached its frame, or the
+/// window manager moved the windows and they stopped changing, as when size
+/// hints or a minimum size hold a window elsewhere. Windows that closed are
+/// done.
+pub(crate) fn placed(
+    targets: &[(u32, Rect)],
+    before: &[Option<Rect>],
+    last: &[Option<Rect>],
+    now: &[Option<Rect>],
+) -> bool {
+    let reached = targets
+        .iter()
+        .zip(now)
+        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)));
+    reached || (now != before && now == last)
 }
 
 /// The window's outer frame from its client position on the root window,
@@ -218,6 +256,15 @@ mod tests {
     }
 
     #[test]
+    fn a_window_nimble_just_minimised_stays_hidden_until_the_manager_catches_up() {
+        use std::time::Duration;
+        assert!(still_hidden(true, None));
+        assert!(still_hidden(false, Some(Duration::from_millis(50))));
+        assert!(!still_hidden(false, Some(MINIMISE_GRACE)));
+        assert!(!still_hidden(false, None));
+    }
+
+    #[test]
     fn names_a_tiling_window_manager_from_its_process_or_ewmh_name() {
         assert_eq!(conflict(["bash", "/usr/bin/i3"]), Some("i3".into()));
         assert_eq!(conflict(["xmonad-x86_64-linux"]), Some("xmonad".into()));
@@ -255,6 +302,49 @@ mod tests {
             height: 268,
         };
         assert_eq!(outer_frame(client, extents), frame);
+    }
+
+    #[test]
+    fn a_placement_finishes_when_windows_arrive_or_stop_moving() {
+        let target = Rect {
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 400,
+        };
+        let away = Rect { x: 300, ..target };
+        let hinted = Rect {
+            width: 590,
+            height: 395,
+            ..target
+        };
+        let targets = [(1, target)];
+        assert!(placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(hinted)]
+        ));
+        assert!(!placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(away)]
+        ));
+        let held = Rect { x: 40, ..target };
+        assert!(!placed(
+            &targets,
+            &[Some(away)],
+            &[Some(away)],
+            &[Some(held)]
+        ));
+        assert!(placed(
+            &targets,
+            &[Some(away)],
+            &[Some(held)],
+            &[Some(held)]
+        ));
+        assert!(placed(&targets, &[Some(away)], &[Some(away)], &[None]));
     }
 
     #[test]

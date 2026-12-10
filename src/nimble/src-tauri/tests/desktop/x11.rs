@@ -128,6 +128,12 @@ impl System {
             .find(|window| self.title(*window) == title)
     }
 
+    /// How many windows the window manager lists.
+    pub fn window_count(&self) -> usize {
+        self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
+            .len()
+    }
+
     fn require(&self, title: &str) -> Result<Window, String> {
         self.find(title)
             .ok_or_else(|| format!("No window is titled {title}."))

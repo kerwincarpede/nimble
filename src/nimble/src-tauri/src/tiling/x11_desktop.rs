@@ -6,7 +6,10 @@
 //! taken for the old window. Other Workspaces are hidden by minimising, so a
 //! killed Nimble leaves every window on the taskbar.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 
 use x11rb::{
     CURRENT_TIME,
@@ -77,7 +80,17 @@ pub(crate) struct X11Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    /// When Nimble last asked to minimise each hidden window, since the
+    /// window manager handles the request in its own time.
+    requested: BTreeMap<WindowId, Instant>,
 }
+
+/// How long Nimble waits for the window manager to minimise, restore or
+/// move a window.
+const SETTLE: Duration = Duration::from_millis(600);
+const STEP: Duration = Duration::from_millis(250);
+const POLL: Duration = Duration::from_millis(15);
+const SETTLE_HOLD: Duration = Duration::from_millis(60);
 
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
@@ -205,6 +218,77 @@ impl Connected {
         self.conn.flush().map_err(error)
     }
 
+    fn desktop(&self, window: u32) -> Option<u32> {
+        self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL)
+    }
+
+    /// Waits for the window manager's minimise or restore animation to
+    /// finish, so the frame read next is where the window rests.
+    fn wait_still(&self, window: u32) {
+        let mut last = self.frame(window);
+        crate::backoff::wait_until(
+            || {
+                let still = crate::backoff::holds(|| self.frame(window) == last, SETTLE_HOLD, POLL);
+                last = self.frame(window);
+                still
+            },
+            SETTLE,
+            POLL,
+        );
+    }
+
+    fn wait_minimised(&self, window: u32, minimised: bool, limit: Duration) -> bool {
+        crate::backoff::wait_until(|| self.minimised(window) == minimised, limit, POLL)
+    }
+
+    /// Brings back a minimised window without moving it to another virtual
+    /// desktop or switching the user's desktop. Window managers differ, so
+    /// it asks the EWMH way first, then the ICCCM way, then activates it.
+    fn restore(&self, window: u32) -> Result<(), String> {
+        let current = self.current_desktop();
+        let desktop = self.desktop(window);
+        let _ = self.message(
+            window,
+            self.atoms._NET_WM_STATE,
+            [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
+        );
+        let mut restored = self.wait_minimised(window, false, STEP);
+        if !restored {
+            self.conn.map_window(window).map_err(error)?;
+            self.conn.flush().map_err(error)?;
+            restored = self.wait_minimised(window, false, STEP);
+        }
+        if !restored && (desktop.is_none() || desktop == current) {
+            self.message(
+                window,
+                self.atoms._NET_ACTIVE_WINDOW,
+                [2, CURRENT_TIME, 0, 0, 0],
+            )?;
+            restored = self.wait_minimised(window, false, SETTLE);
+        }
+        // Some window managers move a restored window to the current
+        // desktop or switch to the window's; undo either.
+        if let Some(desktop) = desktop
+            && self.desktop(window) != Some(desktop)
+        {
+            let _ = self.message(window, self.atoms._NET_WM_DESKTOP, [desktop, 2, 0, 0, 0]);
+        }
+        if let Some(current) = current
+            && self.current_desktop() != Some(current)
+        {
+            let _ = self.message(
+                self.root,
+                self.atoms._NET_CURRENT_DESKTOP,
+                [current, CURRENT_TIME, 0, 0, 0],
+            );
+        }
+        if restored {
+            Ok(())
+        } else {
+            Err("The X11 window manager did not bring the window back.".into())
+        }
+    }
+
     fn active(&self) -> Option<u32> {
         self.first(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
             .filter(|&window| window != 0)
@@ -239,6 +323,7 @@ impl X11Desktop {
             x: connect().map(|(conn, root, atoms)| Connected { conn, root, atoms }),
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            requested: BTreeMap::new(),
         }
     }
 
@@ -294,8 +379,13 @@ impl X11Desktop {
         for (window, pid, candidate) in found {
             let id = WindowId::from(window);
             let mut hidden = self.hidden.contains(&id);
-            if hidden && !candidate.hidden {
+            let requested = self.requested.get(&id).map(Instant::elapsed);
+            if candidate.hidden {
+                self.requested.remove(&id);
+            }
+            if hidden && !x11::still_hidden(candidate.hidden, requested) {
                 self.hidden.remove(&id);
+                self.requested.remove(&id);
                 hidden = false;
             }
             let keep = if recoverable {
@@ -367,17 +457,26 @@ impl Desktop for X11Desktop {
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
         let window = self.handle(id)?;
-        let x = self.x()?;
+        let x = self
+            .x
+            .as_ref()
+            .ok_or("Nimble could not reach the X11 display.")?;
         if minimise {
-            // ICCCM asks the window manager to iconify the window.
-            x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
+            // ICCCM asks the window manager to iconify the window, which it
+            // does in its own time.
             self.hidden.insert(id);
+            self.requested.insert(id, Instant::now());
+            x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
+            if !x.wait_minimised(window, true, SETTLE) {
+                return Err("The X11 window manager did not minimise the window.".into());
+            }
+            x.wait_still(window);
+            self.requested.remove(&id);
         } else {
-            // Mapping an iconic window asks for its normal state again
-            // without activating it.
-            x.conn.map_window(window).map_err(error)?;
-            x.conn.flush().map_err(error)?;
+            x.restore(window)?;
+            x.wait_still(window);
             self.hidden.remove(&id);
+            self.requested.remove(&id);
         }
         Ok(())
     }
@@ -410,6 +509,7 @@ impl Desktop for X11Desktop {
             .collect();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.requested.retain(|id, _| live.contains(id));
         let x = self.x()?;
         Ok(windows
             .into_iter()
@@ -592,6 +692,43 @@ impl Desktop for X11Desktop {
         self.x.as_ref().is_some_and(|x| {
             x.clients().contains(&identity.number) && !x.minimised(identity.number)
         })
+    }
+
+    /// Moves the windows, then waits for the window manager to finish so
+    /// frames read back right away are the new ones. A window whose size
+    /// hints keep it from the exact frame stops changing instead.
+    fn place(&mut self, moves: &[Move]) -> Result<(), String> {
+        let windows: Vec<(u32, Rect)> = moves
+            .iter()
+            .filter_map(|change| Some((self.handle(change.id).ok()?, change.frame)))
+            .collect();
+        let frames = |x: &Connected| -> Vec<Option<Rect>> {
+            windows.iter().map(|(window, _)| x.frame(*window)).collect()
+        };
+        let before = frames(self.x()?);
+        // A window manager still settling a restored window can drop the
+        // first request, so it is sent once more if the windows never move.
+        for _ in 0..2 {
+            self.apply(moves);
+            let x = self.x()?;
+            let mut last = before.clone();
+            let done = crate::backoff::wait_until(
+                || {
+                    let now = frames(x);
+                    let done = x11::placed(&windows, &before, &last, &now);
+                    last = now;
+                    done
+                },
+                STEP,
+                POLL,
+            );
+            if done {
+                let settled = frames(x);
+                crate::backoff::holds(|| frames(x) == settled, SETTLE_HOLD, POLL);
+                return Ok(());
+            }
+        }
+        Ok(())
     }
 
     fn apply(&mut self, moves: &[Move]) {
