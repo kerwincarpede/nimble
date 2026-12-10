@@ -215,7 +215,8 @@ pub struct Engine {
     gliding: BTreeSet<WindowId>,
     /// Windows that fill their whole monitor without a frame, as fullscreen
     /// games, videos and presentations do. They keep their place in the tree
-    /// but are never moved or read as a hand resize until they leave.
+    /// but are never moved or read as a hand resize until they leave. A
+    /// window sitting on the tile the engine gave it never counts.
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
@@ -536,6 +537,15 @@ impl Engine {
         config: &TilingConfig,
     ) -> Vec<Move> {
         let released = std::mem::replace(&mut self.held, self.button) && !self.button;
+        // A frame the tiler placed is its own tile, even when it fills the
+        // monitor, so only a window that left its tile counts as covering.
+        self.covering.retain(|id| {
+            let target = self.windows.get(id).and_then(|tracked| tracked.target);
+            !observed.iter().any(|window| {
+                window.id == *id
+                    && target.is_some_and(|target| window.frame.near(target, TOLERANCE))
+            })
+        });
         if screens.is_empty() {
             self.focus_display = None;
             return Vec::new();
@@ -6283,6 +6293,28 @@ mod tests {
         assert_eq!(frames, tiles);
         let (moves, _) = scenario.step();
         assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn a_frameless_window_the_tiler_sized_to_the_whole_display_still_shares_it() {
+        // No taskbar or bar on this display, so its tile is the whole monitor.
+        let area = rect(0, 0, 1000, 600);
+        let screens = vec![screen("A", "Built-in", area, true)];
+        let windows = vec![window(1, "Player", rect(10, 10, 300, 300))];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], area);
+        // The platform sees a frameless window filling its monitor, but the
+        // tiler put it there.
+        scenario.engine.covering = [1].into();
+        scenario
+            .windows
+            .push(window(2, "Editor", rect(20, 20, 300, 300)));
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], rect(0, 0, 500, 600));
+        assert_eq!(frames[&2], rect(500, 0, 500, 600));
     }
 
     #[test]
