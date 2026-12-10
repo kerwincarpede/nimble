@@ -1,40 +1,127 @@
+<div align="center">
+
+<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/favicon.svg" width="96" height="96" alt="Nimble"></a>
+
 # Nimble
 
-Nimble is a cross-platform Bench and leader-key manager for organising applications, window layouts, folders, URLs and startup commands across **macOS**, **Windows** and **Linux**.
+**Every window, right where you want it.**
 
-On the **Benches** page, double-click an app to edit it, use **Show on map** to find its saved window, and open **Recent runs** from the Bench menu. Set preferred displays in order to keep saved windows in place as your monitors change. On macOS, a Bench can choose a different layout for each Workspace it uses.
+Nimble opens what a project needs, puts each window in its place, and keeps it all one key away.<br>
+Free for Windows, macOS and Linux.
 
-On macOS, the **Zones** layout fills numbered areas in order and keeps each area’s space when its window closes. Open **Layout and spacing** in Workspaces and choose **Edit zones…** to set up zones for a display, a Workspace, or both. You can edit and preview zones on Windows and Linux too. Editing directly on a display is available on macOS, Windows and X11.
+[![Latest release](https://img.shields.io/github/v/release/kerwincarpede/nimble?label=release&color=8297ff)](https://github.com/kerwincarpede/nimble/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/kerwincarpede/nimble/ci.yml?branch=main&label=CI)](https://github.com/kerwincarpede/nimble/actions/workflows/ci.yml)
+![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-2b2d30)
 
-On macOS, click the current Workspace in the bar to choose **Tiles**, **Accordion** or **Zones**. Hold `⌘` while dragging a window to see the zones on the display under the pointer. Dropping on the highlighted zone switches that Workspace to **Zones** and leaves it there until you change its layout. Press `⌥ T` to cycle through Tiles, Accordion and Zones. Windows keep their zone order when you switch to Tiles or Accordion. Switching back restores their zone assignments. In Zones, the directional move keys place the window in an empty zone or swap it with the front window in the next zone. Change the drag modifier in **Layout and spacing** or the shortcut in **Keys**.
+[**Website**](https://kerwincarpede.github.io/nimble/) · [**Get started**](https://kerwincarpede.github.io/nimble/get-started/) · [**Install**](#install) · [**Releases**](https://github.com/kerwincarpede/nimble/releases)
 
-On macOS, choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+<br>
 
+<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/social.jpg" width="900" alt="Nimble's home page: a Bench that opens an online shop's windows, the Workspace bar's calendar, and Leader Cuts"></a>
+
+</div>
 
 ## Install
 
-See the [Install page](https://kerwincarpede.github.io/nimble/install/) for every way to install Nimble. On macOS (Apple silicon only) and Linux, one command installs the latest release and opens it, with no Gatekeeper prompt on macOS:
+On macOS and Linux, one command installs the latest Nimble and opens it, with no Gatekeeper prompt on macOS:
 
 ```sh
 curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
 ```
 
-With [Homebrew](https://brew.sh) on macOS (Apple silicon only):
+Or use [Homebrew](https://brew.sh) on macOS:
 
 ```sh
 brew install --cask kerwincarpede/tap/nimble
 ```
 
-Or download the installer for your platform from the [latest release](https://github.com/kerwincarpede/nimble/releases/latest): `.msi` for Windows, `_aarch64.dmg` for macOS, and `.AppImage`, `.deb` or `.rpm` for x86_64 Linux. The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first launch; the Install page shows how to open them.
+| Platform | Download |
+| --- | --- |
+| **Windows** 10 and 11 | `.msi` from the [latest release](https://github.com/kerwincarpede/nimble/releases/latest) |
+| **macOS** on Apple silicon | `_aarch64.dmg` from the [latest release](https://github.com/kerwincarpede/nimble/releases/latest) |
+| **Linux** on x86_64 | `.deb`, `.rpm` or `.AppImage` from the [latest release](https://github.com/kerwincarpede/nimble/releases/latest) |
 
-Installed copies check for updates at startup and every six hours, and ask before installing one. Every merge to `main` is also published as an Edge pre-release on the [releases page](https://github.com/kerwincarpede/nimble/releases); to get those as updates, choose **Edge** under **Update channel** in **Settings → Updates**. The toolbar shows the version you're running and its channel.
+The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn the first time you open one. The [Install page](https://kerwincarpede.github.io/nimble/install/) shows how to get past that, and every other way to install.
 
-On macOS, open **Leader Cuts → Workspace shortcuts** to see and change your Workspace keys or add other actions to the same keyboard. The gear beside it changes or turns off the Workspace key.
+Then follow [your first five minutes](https://kerwincarpede.github.io/nimble/get-started/#your-first-five-minutes).
 
-On Windows and X11, a Leader Cut brings an app's last used window forward or opens the app if it has no window. With **Hide apps already in front** on, pressing the cut while the app is in front minimises its windows. Press it again to restore them.
+## What it does
 
-Leader menus on macOS, Windows and X11 keep your current app focused while you make a choice. On Windows and X11, press `Esc`, click outside the menu, or use a desktop shortcut such as `Alt+Tab` to close it. The menu takes focus when native capture is unavailable, including when an administrator window is active on Windows. On X11, the menu closes after 30 seconds without keyboard or pointer activity.
+### Leader Cuts: tap one key, then one more
+
+Tap your leader key and a menu opens while the app you're in keeps focus. Press a key to open an app, folder or website, run a command, or start a whole Bench. Nothing to memorise: the menu shows you. Pick a list, a key grid, a dock or a ring, and turn `Caps Lock` into a [Hyper key](https://kerwincarpede.github.io/nimble/hyper-key/) while you're at it.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/menu-keyGrid-light.webp">
+  <img src="src/nimble-docs/src/shots/menu-keyGrid-dark.webp" width="640" alt="A leader menu laid out as a key grid, with keys for an agenda, an online shop Bench, photos, code, a browser, music and a server command">
+</picture>
+</p>
+
+[Read about Leader Cuts →](https://kerwincarpede.github.io/nimble/leader-cuts/)
+
+### Benches: sit down to a desk that's already set
+
+A Bench is a saved recipe for a project: its apps, folders, websites and commands, and where each window goes. Save the windows you have open now, then bring them all back with one key, on the right displays even as your monitors change.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/benches-light.webp">
+  <img src="src/nimble-docs/src/shots/benches-dark.webp" width="820" alt="The Benches page, with an online shop Bench that opens a terminal, a browser and code, each in its saved place">
+</picture>
+</p>
+
+[Read about Benches →](https://kerwincarpede.github.io/nimble/benches/)
+
+### Workspaces: windows that arrange themselves
+
+On macOS, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. The Zones editor works on Windows and Linux too.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/layouts-light.webp">
+  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Workspaces page, with four Workspaces across two displays and the choice of Tiles, Accordion or Zones">
+</picture>
+</p>
+
+[Read about Workspaces →](https://kerwincarpede.github.io/nimble/workspaces/) · [Try the Zones editor →](https://kerwincarpede.github.io/nimble/zones/#try-it-here)
+
+### Workspace bar: your Mac at a glance
+
+A bar above your windows switches Workspaces and changes layouts. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
+
+<p align="center">
+  <img src="src/nimble-docs/src/shots/panel-cpu.webp" width="260" alt="The CPU panel, showing every core and the busiest apps">
+  <img src="src/nimble-docs/src/shots/panel-clock.webp" width="260" alt="The clock panel, showing the date, week number and a calendar">
+  <img src="src/nimble-docs/src/shots/panel-ai.webp" width="260" alt="The AI usage panel, showing how much Claude, Codex and Copilot is left">
+</p>
+
+[Try the Workspace bar →](https://kerwincarpede.github.io/nimble/workspace-bar/#try-it-here)
+
+### Focus highlight: always know where you're typing
+
+A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you're typing in, on Windows, macOS and Linux with X11.
+
+[Read about the focus highlight →](https://kerwincarpede.github.io/nimble/focus-highlight/)
+
+## Where each part works
+
+| | macOS | Windows | Linux (X11) | Linux (Wayland) |
+| --- | :---: | :---: | :---: | :---: |
+| Leader Cuts | ✓ | ✓ | ✓ | With a shortcut |
+| Hyper key | ✓ | ✓ | ✓ | — |
+| Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
+| Focus highlight | ✓ | ✓ | ✓ | — |
+| Live Workspaces, tiling, bar and events | ✓ | — | — | — |
+| Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
+| Edit zones directly on a display | ✓ | ✓ | ✓ | — |
+
+## Updates and privacy
+
+Nimble checks for updates when it starts and every six hours, and asks before installing one. Every merge to `main` is published as an Edge pre-release; choose **Edge** under **Update channel** in **Settings → Updates** to get those.
+
+No account, no analytics and no telemetry. Your settings stay on your computer in plain TOML files you can back up or keep with your dotfiles. The [Privacy page](https://kerwincarpede.github.io/nimble/privacy/) lists everything Nimble contacts, and when.
 
 ## Development
 
-See [docs/development.md](docs/development.md) for building, checks, CI and releases.
+Nimble is a [Tauri 2](https://tauri.app) app with a Rust backend and a React and TypeScript frontend. See [docs/development.md](docs/development.md) for building, checks, CI and releases.
