@@ -467,7 +467,7 @@ pub(super) fn open_panel(
             rows,
         )
     };
-    let (window, full, closed, visible, monitor, strip) = BARS
+    let (window, full, closed, visible, strip) = BARS
         .with_borrow(|bars| {
             let bar = bars.get(label)?;
             Some((
@@ -475,7 +475,6 @@ pub(super) fn open_panel(
                 bar.full,
                 bar.closed,
                 bar.visible,
-                bar.monitor,
                 bar.strip,
             ))
         })
@@ -495,16 +494,20 @@ pub(super) fn open_panel(
     if !hover {
         take_keyboard(app, label, true);
     }
-    let handle = app.clone();
-    let owner = label.to_owned();
-    crate::layer_shell::show_click_away(
-        label,
-        Some(monitor),
-        crate::layer_shell::Layer::Top,
-        move || {
-            close_panel(&handle, &owner);
-        },
-    );
+    // Only a clicked panel holds the keyboard and waits for a click away. A
+    // hover panel closes when the pointer leaves, and must not catch the next
+    // click meant for a window.
+    if !hover {
+        let handle = app.clone();
+        let owner = label.to_owned();
+        crate::layer_shell::show_click_away_everywhere(
+            label,
+            crate::layer_shell::Layer::Top,
+            move || {
+                close_panel(&handle, &owner);
+            },
+        );
+    }
     emit_snapshot(app, label);
     Ok(())
 }
@@ -520,7 +523,7 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     if !closed {
         return false;
     }
-    crate::layer_shell::hide_click_away(label);
+    crate::layer_shell::hide_click_away_everywhere(label);
     let resting = BARS.with_borrow(|bars| {
         bars.get(label)
             .map(|bar| (bar.window.clone(), bar.full, bar.closed, bar.strip))

@@ -206,8 +206,8 @@ pub fn available() -> Result<(), Missing> {
 pub use native::click_away_keys;
 #[cfg(target_os = "linux")]
 pub use native::{
-    hide_click_away, map_then_settle, set_exclusive_zone, set_input_region, set_keyboard,
-    set_layer, set_monitor, setup, show_click_away,
+    hide_click_away_everywhere, map_then_settle, set_exclusive_zone, set_input_region,
+    set_keyboard, set_layer, set_monitor, setup, show_click_away_everywhere,
 };
 
 #[cfg(target_os = "linux")]
@@ -454,6 +454,47 @@ mod native {
         });
         window.show_all();
         CLICK_AWAY.with_borrow_mut(|all| all.insert(key.to_owned(), window));
+    }
+
+    /// The key of `owner`'s click-away surface on display `index`.
+    pub fn click_away_key(owner: &str, index: usize) -> String {
+        format!("{owner}@{index}")
+    }
+
+    /// Shows a click-away surface on every display, so a click on any of
+    /// them closes `owner`'s menu or panel and hands the keyboard back.
+    pub fn show_click_away_everywhere(
+        owner: &str,
+        layer: super::Layer,
+        clicked: impl Fn() + 'static,
+    ) {
+        hide_click_away_everywhere(owner);
+        let count = gtk::gdk::Display::default().map_or(1, |display| display.n_monitors().max(1));
+        let clicked = std::rc::Rc::new(clicked);
+        for index in 0..usize::try_from(count).unwrap_or(1) {
+            let clicked = std::rc::Rc::clone(&clicked);
+            show_click_away(
+                &click_away_key(owner, index),
+                Some(index),
+                layer,
+                move || {
+                    clicked();
+                },
+            );
+        }
+    }
+
+    pub fn hide_click_away_everywhere(owner: &str) {
+        let prefix = format!("{owner}@");
+        let keys: Vec<String> = CLICK_AWAY.with_borrow(|all| {
+            all.keys()
+                .filter(|key| key.starts_with(&prefix))
+                .cloned()
+                .collect()
+        });
+        for key in keys {
+            hide_click_away(&key);
+        }
     }
 
     /// Which click-away surfaces are up, for the desktop tests.

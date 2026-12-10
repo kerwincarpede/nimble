@@ -27,7 +27,7 @@ pub const CASES: &[(&str, Case)] = &[
         leader_menu,
     ),
     (
-        "Sway: a bar panel brings a click-away surface and closes",
+        "Sway: a clicked bar panel takes keys, closes on Escape and gives them back",
         bar_panel_click_away,
     ),
 ];
@@ -200,10 +200,43 @@ fn focused() -> Result<Option<String>, String> {
     Ok(find(&swaymsg(&["-r", "-t", "get_tree"])?))
 }
 
-fn open_foot(title: &str) -> Result<(), String> {
-    swaymsg(&["-r", "exec", &format!("foot --title '{title}'")])?;
+/// Opens foot running a shell that appends each line typed into it to
+/// `file`, so a case can prove where the keys went.
+fn open_typing_app(file: &std::path::Path) -> Result<(), String> {
+    let script = format!(
+        "while read x; do echo \"$x\" >> \"{}\"; done",
+        file.display()
+    );
+    swaymsg(&[
+        "-r",
+        "exec",
+        &format!("foot --title '{PREVIOUS}' sh -c '{script}'"),
+    ])?;
     wait_until("the app has focus", || {
-        Ok(focused()?.as_deref() == Some(title))
+        Ok(focused()?.as_deref() == Some(PREVIOUS))
+    })
+}
+
+fn typing_file(name: &str) -> std::path::PathBuf {
+    let file = std::env::temp_dir().join(format!("nimble-sway-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    file
+}
+
+/// Types `word` and Return until the app writes it to `file`: the keyboard
+/// is back with the app. Keys typed while the compositor is still moving
+/// focus may be lost, so it tries again rather than failing on the first.
+fn keys_reach_app(word: &str, file: &std::path::Path) -> Result<(), String> {
+    wait_until("the app receives the typed keys", || {
+        let status = Command::new("wtype")
+            .args([word, "-k", "Return"])
+            .status()
+            .map_err(|error| format!("Could not run wtype. {error}"))?;
+        if !status.success() {
+            return Err("wtype could not type.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Ok(std::fs::read_to_string(file).is_ok_and(|text| text.lines().any(|line| line == word)))
     })
 }
 
@@ -236,7 +269,8 @@ const PREVIOUS: &str = "Previous app";
 
 fn leader_menu() -> Result<(), String> {
     let mut nimble = start("", &[])?;
-    open_foot(PREVIOUS)?;
+    let typed = typing_file("menu");
+    open_typing_app(&typed)?;
     let (centre, side) = ((640, 400), (20, 400));
     // Sway focuses foot before foot's first frame is on screen, so wait for
     // its dark background under both points before reading them.
@@ -267,10 +301,16 @@ fn leader_menu() -> Result<(), String> {
     open(&mut nimble)?;
     key("Escape")?;
     gave_back("Escape")?;
+    keys_reach_app("hello", &typed)?;
+    // Under load the close can still be settling; reopen only once the
+    // click-away surfaces are gone, so the second open starts clean.
+    wait_until("the menu has finished closing", || {
+        Ok(click_away(&mut nimble)?.is_empty())
+    })?;
     // The click-away surface is up only while the menu is open. Clicking it
     // needs a pointer device, which the headless session lacks.
     open(&mut nimble)?;
-    if click_away(&mut nimble)? != ["leader"] {
+    if click_away(&mut nimble)? != ["leader@0"] {
         return Err("No click-away surface sat under the open menu.".into());
     }
     key("Escape")?;
@@ -278,6 +318,7 @@ fn leader_menu() -> Result<(), String> {
     wait_until("the click-away surface goes", || {
         Ok(click_away(&mut nimble)?.is_empty())
     })?;
+    keys_reach_app("again", &typed)?;
     nimble.stop()
 }
 
@@ -289,19 +330,24 @@ fn open_panels(nimble: &mut Nimble) -> Result<usize, String> {
 fn bar_panel_click_away() -> Result<(), String> {
     let mut nimble = start(BAR_ON, &[])?;
     wait_until("the bar reserves space", || Ok(reserved_top()? > 0))?;
-    open_foot(PREVIOUS)?;
+    let typed = typing_file("panel");
+    open_typing_app(&typed)?;
+    // Opened as a click would, so the panel takes the keyboard.
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     wait_until("the panel opens", || Ok(open_panels(&mut nimble)? == 1))?;
     wait_until("a click-away surface sits under the panel", || {
         Ok(click_away(&mut nimble)?.len() == 1)
     })?;
-    nimble.request(&json!({ "probe": "barClosePanel" }))?;
-    wait_until("the panel closes", || Ok(open_panels(&mut nimble)? == 0))?;
+    // Escape reaches the panel only if it holds the keys. The panel takes
+    // them a moment after it opens, so Escape is pressed until it closes.
+    wait_until("the panel closes on Escape", || {
+        key("Escape")?;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        Ok(open_panels(&mut nimble)? == 0)
+    })?;
     wait_until("the click-away surface goes", || {
         Ok(click_away(&mut nimble)?.is_empty())
     })?;
-    if focused()?.as_deref() != Some(PREVIOUS) {
-        return Err("The app under the bar lost focus.".into());
-    }
+    keys_reach_app("panel", &typed)?;
     nimble.stop()
 }

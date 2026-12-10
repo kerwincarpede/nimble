@@ -101,14 +101,14 @@ pub fn take_keyboard<R: Runtime>(overlay: &WebviewWindow<R>, open: bool) {
             if open {
                 // The Overlay layer keeps it above fullscreen apps; the menu, shown
                 // after it, stacks above it.
-                crate::layer_shell::show_click_away(
+                // One per display, so a click on any display closes it.
+                crate::layer_shell::show_click_away_everywhere(
                     CLICK_AWAY,
-                    None,
                     crate::layer_shell::Layer::Overlay,
                     move || super::dismiss(&app),
                 );
             } else {
-                crate::layer_shell::hide_click_away(CLICK_AWAY);
+                crate::layer_shell::hide_click_away_everywhere(CLICK_AWAY);
             }
         });
     }
