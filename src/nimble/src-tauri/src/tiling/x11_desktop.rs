@@ -16,7 +16,10 @@ use x11rb::{
     connection::Connection,
     protocol::{
         randr::ConnectionExt as _,
-        xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, KeyButMask},
+        xproto::{
+            Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
+            KeyButMask,
+        },
     },
     rust_connection::RustConnection,
 };
@@ -185,6 +188,72 @@ impl Connected {
 
     fn class(&self, window: u32) -> String {
         x11::wm_class(&self.bytes(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into()))
+    }
+
+    /// The process and candidate facts for every window, with every request
+    /// sent before any reply is read, so a scan costs one round trip rather
+    /// than several per window.
+    fn facts(&self, windows: &[u32]) -> Vec<(u32, u32, Candidate)> {
+        let request = |window: u32, property: Atom, kind: AtomEnum| {
+            self.conn
+                .get_property(false, window, property, kind, 0, 1024)
+                .ok()
+        };
+        let pending: Vec<_> = windows
+            .iter()
+            .map(|&window| {
+                (
+                    window,
+                    request(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL),
+                    request(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM),
+                    request(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM),
+                    request(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW),
+                    request(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL),
+                )
+            })
+            .collect();
+        let values = |cookie: Option<x11rb::cookie::Cookie<'_, _, GetPropertyReply>>| -> Vec<u32> {
+            cookie
+                .and_then(|cookie| cookie.reply().ok())
+                .and_then(|reply| reply.value32().map(Iterator::collect))
+                .unwrap_or_default()
+        };
+        pending
+            .into_iter()
+            .filter_map(|(window, pid, kinds, states, transient, desktop)| {
+                let pid = values(pid).first().copied().unwrap_or_default();
+                let kinds = values(kinds);
+                let states = values(states);
+                let transient = values(transient);
+                let desktop = values(desktop).first().copied();
+                (pid != 0).then(|| {
+                    (
+                        window,
+                        pid,
+                        self.candidate_from(pid, &kinds, &states, &transient, desktop),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    fn candidate_from(
+        &self,
+        pid: u32,
+        kinds: &[u32],
+        states: &[u32],
+        transient: &[u32],
+        desktop: Option<u32>,
+    ) -> Candidate {
+        Candidate {
+            normal_type: kinds.is_empty() || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL),
+            transient: transient.first().is_some_and(|owner| *owner != 0),
+            skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
+            fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
+            hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
+            desktop,
+            own_process: pid == std::process::id(),
+        }
     }
 
     fn candidate(&self, window: u32, pid: u32) -> Candidate {
@@ -397,22 +466,16 @@ impl X11Desktop {
         Some(known)
     }
 
-    /// Every window recovery can find when `recoverable`, on any virtual
-    /// desktop; otherwise the windows to tile on the current one.
-    fn scan(&mut self, recoverable: bool) -> Vec<(u32, Known)> {
+    /// One pass over the client list: the windows to tile on the current
+    /// virtual desktop, and every window recovery can find on any desktop.
+    fn scan(&mut self) -> (Vec<(u32, Known)>, BTreeSet<WindowId>) {
         let Some(x) = self.x.as_ref() else {
-            return Vec::new();
+            return (Vec::new(), BTreeSet::new());
         };
         let current = x.current_desktop();
-        let found: Vec<(u32, u32, Candidate)> = x
-            .clients()
-            .into_iter()
-            .filter_map(|window| {
-                let pid = x.pid(window);
-                (pid != 0).then(|| (window, pid, x.candidate(window, pid)))
-            })
-            .collect();
+        let found = x.facts(&x.clients());
         let mut listed = Vec::new();
+        let mut live = BTreeSet::new();
         for (window, pid, candidate) in found {
             let id = WindowId::from(window);
             let mut hidden = self.hidden.contains(&id);
@@ -425,16 +488,18 @@ impl X11Desktop {
                 self.requested.remove(&id);
                 hidden = false;
             }
-            let keep = if recoverable {
-                candidate.recoverable()
-            } else {
-                candidate.listed(current, hidden)
+            if !candidate.recoverable() {
+                continue;
+            }
+            let Some(known) = self.learn(window, pid) else {
+                continue;
             };
-            if keep && let Some(known) = self.learn(window, pid) {
+            live.insert(id);
+            if candidate.listed(current, hidden) {
                 listed.push((window, known));
             }
         }
-        listed
+        (listed, live)
     }
 
     fn handle(&self, id: WindowId) -> Result<u32, String> {
@@ -538,12 +603,7 @@ impl Desktop for X11Desktop {
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
         self.x()?;
-        let windows = self.scan(false);
-        let live: BTreeSet<WindowId> = self
-            .scan(true)
-            .iter()
-            .map(|(window, _)| WindowId::from(*window))
-            .collect();
+        let (windows, live) = self.scan();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
@@ -808,7 +868,7 @@ impl Desktop for X11Desktop {
 /// them as a reference.
 pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::ZoneReferenceWindow> {
     let mut desktop = X11Desktop::new();
-    let windows = desktop.scan(false);
+    let (windows, _) = desktop.scan();
     let Some(x) = desktop.x.as_ref() else {
         return Vec::new();
     };

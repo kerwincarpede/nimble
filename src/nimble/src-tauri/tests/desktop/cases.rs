@@ -159,30 +159,35 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
     };
     let level =
         left.y.abs_diff(right.y) <= TOLERANCE && left.height.abs_diff(right.height) <= TOLERANCE;
-    Ok((level && left.x + left.width <= right.x).then_some([first, second]))
+    // Windows frames can overlap a pixel or two at their invisible borders.
+    let apart = left.x + left.width <= right.x + TOLERANCE as i32;
+    Ok((level && apart).then_some([first, second]))
 }
 
-/// Two windows Nimble tiled: side by side with the Workspaces' 8-pixel
-/// gaps. The test app opens its windows side by side too, further apart,
-/// so a busy machine can show them before Nimble tiles them.
+/// Two windows Nimble tiled: side by side, near the display's left edge
+/// and close together, as the Workspaces' 8-pixel gaps put them. The test
+/// app opens its windows side by side too, 40 pixels in and 60 apart, so a
+/// busy machine can show them before Nimble tiles them. The limits leave
+/// room for display scaling and Windows' invisible borders.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
     let Some(pair) = side_by_side(system)? else {
         return Ok(None);
     };
-    #[cfg(target_os = "linux")]
-    {
-        let (left, right) = if pair[0].x <= pair[1].x {
-            (pair[0], pair[1])
-        } else {
-            (pair[1], pair[0])
-        };
-        let gap = right.x - (left.x + left.width);
-        if left.x.abs_diff(8) > TOLERANCE || gap.abs_diff(8) > TOLERANCE {
-            return Ok(None);
-        }
-    }
-    Ok(Some(pair))
+    let (left, right) = if pair[0].x <= pair[1].x {
+        (pair[0], pair[1])
+    } else {
+        (pair[1], pair[0])
+    };
+    let gap = right.x - (left.x + left.width);
+    Ok((left.x < 30 && gap < 30).then_some(pair))
+}
+
+/// The two windows' frames, to explain a layout that never arrived.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> String {
+    let now = (system.frame(&title(1)), system.frame(&title(2)));
+    format!("{error} Windows now: {now:?}. Tiles baseline: {tiles:?}.")
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -198,7 +203,8 @@ fn workspace_layouts() -> Result<(), String> {
     let _windows = nimble.open_windows(&system, 2)?;
     wait_until("two windows share the display in Tiles", || {
         Ok(tiled(&system)?.is_some())
-    })?;
+    })
+    .map_err(|error| frames_note(&system, error, None))?;
     let tiles = tiled(&system)?.ok_or("The tiles moved.")?;
     nimble.cli(&["cycle-layout"])?;
     wait_until(
@@ -209,7 +215,8 @@ fn workspace_layouts() -> Result<(), String> {
                 (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);
             Ok(overlap > 0 && first.width.abs_diff(tiles[0].width) > TOLERANCE)
         },
-    )?;
+    )
+    .map_err(|error| frames_note(&system, error, Some(tiles)))?;
     nimble.cli(&["cycle-layout"])?;
     wait_until("Zones put the windows in the first two thirds", || {
         Ok(side_by_side(&system)?.is_some_and(|zones| {
@@ -218,7 +225,8 @@ fn workspace_layouts() -> Result<(), String> {
                 .zip(&tiles)
                 .all(|(zone, tile)| zone.width * 4 < tile.width * 3)
         }))
-    })?;
+    })
+    .map_err(|error| frames_note(&system, error, Some(tiles)))?;
     nimble.cli(&["cycle-layout"])?;
     wait_until("Tiles come back", || {
         Ok(side_by_side(&system)?.is_some_and(|now| {
@@ -227,6 +235,7 @@ fn workspace_layouts() -> Result<(), String> {
                 .all(|(now, before)| now.near(*before, TOLERANCE))
         }))
     })
+    .map_err(|error| frames_note(&system, error, Some(tiles)))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

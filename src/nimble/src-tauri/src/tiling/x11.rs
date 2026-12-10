@@ -65,6 +65,37 @@ pub(crate) fn still_hidden(minimised: bool, requested_ago: Option<std::time::Dur
     minimised || requested_ago.is_some_and(|ago| ago < MINIMISE_GRACE)
 }
 
+/// How long windows must stop moving or resizing before the manager looks
+/// again, the way a drag's end is reported on Windows.
+pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Coalesces bursts of move and resize events into one wake once they stop.
+#[derive(Debug, Default)]
+pub(crate) struct Quiet {
+    last: Option<std::time::Instant>,
+}
+
+impl Quiet {
+    pub(crate) fn note(&mut self, now: std::time::Instant) {
+        self.last = Some(now);
+    }
+
+    /// How long to wait for the burst to end, or `None` with nothing pending.
+    pub(crate) fn wait(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        self.last
+            .map(|last| (last + QUIET).saturating_duration_since(now))
+    }
+
+    /// Whether the burst has ended; it then counts as handled.
+    pub(crate) fn due(&mut self, now: std::time::Instant) -> bool {
+        let due = self.last.is_some_and(|last| now >= last + QUIET);
+        if due {
+            self.last = None;
+        }
+        due
+    }
+}
+
 /// Window managers that tile on their own; Nimble reports them instead of
 /// fighting them. Each pair is a process name and the name shown.
 const MANAGERS: &[(&str, &str)] = &[
@@ -279,6 +310,25 @@ mod tests {
         assert!(still_hidden(false, Some(Duration::from_millis(50))));
         assert!(!still_hidden(false, Some(MINIMISE_GRACE)));
         assert!(!still_hidden(false, None));
+    }
+
+    #[test]
+    fn a_burst_of_moves_wakes_the_manager_once_after_it_stops() {
+        let start = std::time::Instant::now();
+        let mut quiet = Quiet::default();
+        assert_eq!(quiet.wait(start), None);
+        assert!(!quiet.due(start));
+        for step in 0..10 {
+            let now = start + std::time::Duration::from_millis(step * 16);
+            quiet.note(now);
+            assert!(!quiet.due(now));
+        }
+        let last = start + std::time::Duration::from_millis(144);
+        assert_eq!(quiet.wait(last), Some(QUIET));
+        assert!(!quiet.due(last + QUIET / 2));
+        assert!(quiet.due(last + QUIET));
+        assert!(!quiet.due(last + QUIET * 2));
+        assert_eq!(quiet.wait(last + QUIET * 2), None);
     }
 
     #[test]
