@@ -6,7 +6,7 @@ use super::layout::{self, Frame, Reservation};
 use crate::tiling::Rect;
 
 /// What bar commands return on a system without a bar backend.
-pub(crate) const UNSUPPORTED: &str = "The Workspace bar is only available on macOS.";
+pub(crate) const UNSUPPORTED: &str = "The Workspace bar is only available on macOS and Windows.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +23,7 @@ pub(crate) struct Support {
 }
 
 impl Support {
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
     pub(crate) const NONE: Self = Self {
         shows_bar: false,
         reserves_space: false,
@@ -41,7 +41,15 @@ pub(crate) const fn support() -> Support {
         notch: true,
         menu_bar: true,
     };
-    #[cfg(not(target_os = "macos"))]
+    // Windows takes an app bar's strip out of the work area itself.
+    #[cfg(target_os = "windows")]
+    return Support {
+        shows_bar: true,
+        reserves_space: true,
+        notch: false,
+        menu_bar: false,
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     Support::NONE
 }
 
@@ -301,9 +309,14 @@ mod tests {
     }
 
     #[test]
-    fn only_the_macos_backend_shows_the_bar_for_now() {
-        assert_eq!(support().shows_bar, cfg!(target_os = "macos"));
-        assert!(!support().reserves_space);
+    fn macos_and_windows_show_the_bar_and_only_windows_reserves_its_space() {
+        assert_eq!(
+            support().shows_bar,
+            cfg!(any(target_os = "macos", target_os = "windows"))
+        );
+        assert_eq!(support().reserves_space, cfg!(target_os = "windows"));
+        assert_eq!(support().notch, cfg!(target_os = "macos"));
+        assert_eq!(support().menu_bar, cfg!(target_os = "macos"));
     }
 
     fn window(label: &str) -> FakeWindow {

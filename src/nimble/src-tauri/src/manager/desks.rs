@@ -493,7 +493,7 @@ impl Desks {
             .collect()
     }
 
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     pub(super) fn bar_rows(&self, screens: &[Screen]) -> Vec<crate::bar::Workspace> {
         let showing: BTreeSet<_> = screens
             .iter()

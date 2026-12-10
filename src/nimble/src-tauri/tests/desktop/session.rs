@@ -673,7 +673,33 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
+        Self::start_home(new_home()?)
+    }
+
+    /// Starts Nimble with the Workspace bar turned on.
+    #[cfg(target_os = "windows")]
+    pub fn start_with_bar() -> Result<Self, String> {
         let home = new_home()?;
+        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+            .map_err(|error| error.to_string())?;
+        Self::start_home(home)
+    }
+
+    /// Kills this Nimble without letting it clean up, as a crash would.
+    #[cfg(target_os = "windows")]
+    pub fn kill(self) {
+        let mut open = lock(&OPEN);
+        if let Some(index) = open.iter().position(|(_, child)| child.id() == self.pid) {
+            let (_, mut child) = open.remove(index);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn start_home(home: PathBuf) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command

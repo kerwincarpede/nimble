@@ -105,6 +105,47 @@ impl System {
         }))
     }
 
+    /// Makes the window cover its whole monitor without a frame, the way a
+    /// fullscreen game or video does.
+    pub fn cover_monitor(&self, title: &str) -> Result<(), String> {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongPtrW, HWND_TOP, SWP_FRAMECHANGED, SWP_SHOWWINDOW,
+            SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_THICKFRAME,
+        };
+        let window = self.require(title)?;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+                return Err(format!("Windows did not report the monitor under {title}."));
+            }
+            let style = GetWindowLongPtrW(window, GWL_STYLE);
+            SetWindowLongPtrW(
+                window,
+                GWL_STYLE,
+                style & !((WS_CAPTION.0 | WS_THICKFRAME.0) as isize),
+            );
+            let bounds = info.rcMonitor;
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            )
+            .map_err(text)?;
+        }
+        self.focus(title)
+    }
+
     pub fn minimised(&self, title: &str) -> Result<bool, String> {
         Ok(unsafe { IsIconic(self.require(title)?) }.as_bool())
     }

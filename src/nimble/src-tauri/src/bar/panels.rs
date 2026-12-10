@@ -123,7 +123,17 @@ pub(crate) async fn bar_panel_open(
             hover.unwrap_or(false),
         )
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::open_detail(
+            window.app_handle(),
+            window.label(),
+            id,
+            hover.unwrap_or(false),
+        )
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (window, id, hover);
         Err(crate::bar::window::UNSUPPORTED.into())
@@ -141,7 +151,12 @@ pub(crate) async fn bar_panel_fit(
         use tauri::Manager;
         super::macos::fit_detail(window.app_handle(), window.label(), session, height)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::fit_detail(window.app_handle(), window.label(), session, height)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (window, session, height);
         Err(crate::bar::window::UNSUPPORTED.into())
@@ -155,7 +170,12 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
         use tauri::Manager;
         super::macos::close_detail_command(window.app_handle(), window.label())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::close_detail_command(window.app_handle(), window.label())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = window;
         Err(crate::bar::window::UNSUPPORTED.into())

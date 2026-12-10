@@ -110,6 +110,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     ("a killed Nimble gets every window back", workspace_recovery),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
+        bar_reserves_space,
+    ),
 ];
 
 #[cfg(target_os = "windows")]
@@ -280,6 +285,55 @@ fn workspace_recovery() -> Result<(), String> {
     wait_until("Bring all windows back shows both windows", || {
         Ok(shown(&system, 1)? && shown(&system, 2)?)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn shown_bars(nimble: &mut Nimble) -> Result<Value, String> {
+    let mut state = Value::Null;
+    wait_until("the Workspace bar shows and its space is reserved", || {
+        state = nimble.request(&json!({ "probe": "barState" }))?;
+        let panels = state["panels"].as_array().cloned().unwrap_or_default();
+        Ok(!panels.is_empty()
+            && panels
+                .iter()
+                .all(|panel| panel["shown"] == true && panel["reserved"] == true))
+    })
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    Ok(state)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_reserves_space() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut nimble)?;
+    if state["leftover"] != false {
+        return Err(format!("Space is reserved that no bar holds: {state}"));
+    }
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    expect_lasting_focus(&system, &title(1))?;
+    nimble.kill();
+    let mut restarted = Nimble::start_with_bar()?;
+    let state = shown_bars(&mut restarted)?;
+    if state["leftover"] != false {
+        return Err(format!("A killed Nimble left space reserved: {state}"));
+    }
+    expect_lasting_focus(&system, &title(1))?;
+    system.cover_monitor(&title(1))?;
+    let mut last = Value::Null;
+    wait_until("the bar steps aside for a fullscreen app", || {
+        last = restarted.request(&json!({ "probe": "barState" }))?;
+        Ok(last["panels"]
+            .as_array()
+            .is_some_and(|panels| panels.iter().any(|panel| panel["shown"] == false)))
+    })
+    .map_err(|error| format!("{error} Last bar state: {last}"))?;
+    expect_lasting_focus(&system, &title(1))
 }
 
 #[cfg(target_os = "windows")]

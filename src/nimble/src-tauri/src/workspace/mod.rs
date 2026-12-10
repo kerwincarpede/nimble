@@ -450,9 +450,9 @@ impl Hooks {
 }
 
 fn run_response(app: &AppHandle, run: Option<activation::Activation>) -> Value {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let in_bar = crate::bar::showing_bench_progress(app);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let in_bar = {
         let _ = app;
         false
@@ -466,7 +466,7 @@ fn run_response(app: &AppHandle, run: Option<activation::Activation>) -> Value {
 
 fn announce(app: &AppHandle) {
     let _ = app.emit(ACTIVATION_EVENT, ());
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
         progress.current_icon = current_app.as_ref().and_then(crate::app_icon::cached);
         if ACTIVATIONS.is_current_sequence(progress.sequence) {
@@ -476,14 +476,14 @@ fn announce(app: &AppHandle) {
 }
 
 fn publish_bench_blocking(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
         progress.current_icon = current_app.as_ref().and_then(crate::app_icon::of);
         if ACTIVATIONS.is_current_sequence(progress.sequence) {
             crate::bar::publish_bench(app, progress);
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = app;
 }
 

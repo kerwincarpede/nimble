@@ -33,20 +33,6 @@ impl ScreenRect {
     }
 }
 
-/// The bar's height in pixels on a monitor with `scale` (1.0 at 96 DPI),
-/// never less than one pixel so the shell always has a strip to place.
-pub(super) fn height_in_pixels(height: f64, scale: f64) -> i32 {
-    let scale = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
-    };
-    // Bar heights are a few dozen pixels, far inside i32.
-    #[allow(clippy::cast_possible_truncation)]
-    let pixels = (height * scale).round() as i32;
-    pixels.max(1)
-}
-
 /// The strip a bar asks the shell for: the full width of its monitor, at the
 /// top, `pixels` tall.
 pub(super) const fn request(monitor: ScreenRect, pixels: i32) -> ScreenRect {
@@ -72,6 +58,24 @@ pub(super) fn settle(monitor: ScreenRect, answer: ScreenRect, pixels: i32) -> Sc
     }
 }
 
+/// The work area as it would be without Nimble's own strips, which the
+/// shell has already taken from it. A bar placed against the plain work area
+/// would sit below its own strip and push itself down on every pass.
+pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRect]) -> ScreenRect {
+    let mut top = work.top;
+    loop {
+        let Some(strip) = own.iter().find(|strip| {
+            strip.top < top
+                && strip.bottom == top
+                && strip.left < monitor.right
+                && strip.right > monitor.left
+        }) else {
+            return ScreenRect { top, ..work };
+        };
+        top = strip.top.max(monitor.top);
+    }
+}
+
 /// Whether the front window fills its monitor the way fullscreen games,
 /// videos and presentations do, so the bar steps out of the way. The desktop
 /// and the shell's own windows also cover the monitor but are never
@@ -87,23 +91,36 @@ pub(super) fn is_fullscreen(window: ScreenRect, monitor: ScreenRect, shell_windo
 /// Whether the work area still has a strip taken from the top that no
 /// running bar asked for: what Explorer can keep after Nimble is killed,
 /// until another app bar changes. `bars` are the strips this Nimble holds.
+///
+/// Pass `taskbar` only when the taskbar sits at the top and reserves space;
+/// an auto-hide taskbar reserves none, so it is passed as `None`. The band
+/// between the monitor top and the work area top counts as explained only
+/// when the strips cover all of it together; overlapping strips count once.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn leftover_reservation(
     monitor: ScreenRect,
     work: ScreenRect,
     taskbar: Option<ScreenRect>,
     bars: &[ScreenRect],
 ) -> bool {
-    let taken = work.top - monitor.top;
-    if taken <= 0 {
+    if work.top <= monitor.top {
         return false;
     }
-    let explained: i32 = taskbar
+    let mut spans: Vec<(i32, i32)> = taskbar
         .into_iter()
         .chain(bars.iter().copied())
-        .filter(|strip| strip.top <= work.top && strip.bottom > monitor.top)
-        .map(|strip| strip.bottom.min(work.top) - strip.top.max(monitor.top))
-        .sum();
-    explained < taken
+        .map(|strip| (strip.top.max(monitor.top), strip.bottom.min(work.top)))
+        .filter(|(top, bottom)| top < bottom)
+        .collect();
+    spans.sort_unstable();
+    let mut covered = monitor.top;
+    for (top, bottom) in spans {
+        if top > covered {
+            return true;
+        }
+        covered = covered.max(bottom);
+    }
+    covered < work.top
 }
 
 #[cfg(test)]
@@ -123,16 +140,6 @@ mod tests {
         right: 4480,
         bottom: 880,
     };
-
-    #[test]
-    fn height_follows_the_monitor_scale() {
-        assert_eq!(height_in_pixels(32.0, 1.0), 32);
-        assert_eq!(height_in_pixels(32.0, 1.5), 48);
-        assert_eq!(height_in_pixels(33.0, 1.25), 41);
-        assert_eq!(height_in_pixels(32.0, 0.0), 32);
-        assert_eq!(height_in_pixels(32.0, f64::NAN), 32);
-        assert_eq!(height_in_pixels(0.0, 2.0), 1);
-    }
 
     #[test]
     fn a_bar_asks_for_the_top_of_its_own_monitor() {
@@ -190,6 +197,20 @@ mod tests {
     }
 
     #[test]
+    fn nimbles_own_strip_is_given_back_before_placing_its_bar() {
+        let taskbar_and_bar = ScreenRect { top: 80, ..MONITOR };
+        let bar = ScreenRect {
+            top: 48,
+            bottom: 80,
+            ..MONITOR
+        };
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[bar]).top, 48);
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[]).top, 80);
+        let elsewhere = request(SECOND, 32);
+        assert_eq!(without_own(MONITOR, taskbar_and_bar, &[elsewhere]).top, 80);
+    }
+
+    #[test]
     fn only_an_app_covering_the_whole_monitor_is_fullscreen() {
         assert!(is_fullscreen(MONITOR, MONITOR, false));
         let borderless = ScreenRect {
@@ -233,5 +254,28 @@ mod tests {
         assert!(!leftover_reservation(MONITOR, work, Some(taskbar), &[bar]));
         assert!(leftover_reservation(MONITOR, work, Some(taskbar), &[]));
         assert!(!leftover_reservation(MONITOR, MONITOR, None, &[]));
+    }
+
+    #[test]
+    fn an_auto_hide_taskbar_does_not_hide_space_a_killed_bar_left() {
+        let work = ScreenRect { top: 32, ..MONITOR };
+        assert!(leftover_reservation(MONITOR, work, None, &[]));
+        let bar = request(MONITOR, 32);
+        let overlapping = request(MONITOR, 20);
+        let deeper = ScreenRect { top: 64, ..MONITOR };
+        assert!(leftover_reservation(
+            MONITOR,
+            deeper,
+            Some(bar),
+            &[overlapping]
+        ));
+        let gap = ScreenRect {
+            top: 40,
+            bottom: 64,
+            ..MONITOR
+        };
+        assert!(leftover_reservation(MONITOR, deeper, Some(bar), &[gap]));
+        let joined = ScreenRect { top: 32, ..gap };
+        assert!(!leftover_reservation(MONITOR, deeper, Some(bar), &[joined]));
     }
 }

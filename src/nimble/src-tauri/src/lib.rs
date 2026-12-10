@@ -156,6 +156,7 @@ pub fn run() {
                 }
                 tauri::RunEvent::Exit => {
                     bar::device::shutdown(app);
+                    bar::shutdown();
                     leader::hyper::restore(app);
                     highlight::stop();
                 }

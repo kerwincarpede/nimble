@@ -137,7 +137,7 @@ enum Event {
     Key(u32, bool),
     Command(Action, std::sync::mpsc::Sender<Result<(), String>>),
     Wake,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     BarChanged,
 }
 
@@ -629,7 +629,7 @@ impl Manager {
     }
     fn notify_changed(&self) {
         self.changed.notify_all();
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if crate::bar::has_visible_panels()
             && let Some(tx) = self.events.get()
         {
@@ -655,7 +655,7 @@ impl Manager {
             .collect()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn bar_workspaces(&self) -> crate::bar::Workspaces {
         let state = self.state.lock().unwrap();
         if state.ownership() != "manager" {
@@ -727,7 +727,7 @@ impl Manager {
         Overview { displays }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn set_bar_workspace_layout(
         &self,
         workspace: &str,
@@ -2906,7 +2906,7 @@ enum LoopStep {
 struct LoopQueue {
     inputs: std::collections::VecDeque<Event>,
     wake_pending: bool,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     bar_dirty: bool,
     inputs_since_due_tick: usize,
     tick_due_since: Option<std::time::Instant>,
@@ -2920,7 +2920,7 @@ impl LoopQueue {
         Self {
             inputs: std::collections::VecDeque::new(),
             wake_pending: true,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             bar_dirty: true,
             inputs_since_due_tick: 0,
             tick_due_since: None,
@@ -2935,7 +2935,7 @@ impl LoopQueue {
                 self.wake_pending = true;
                 self.tick_at = self.tick_at.min(now);
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             Event::BarChanged => {
                 self.bar_dirty = true;
             }
@@ -3007,7 +3007,7 @@ impl LoopQueue {
         self.tick_at = next_tick;
         self.tick_due_since = None;
         self.inputs_since_due_tick = 0;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             self.bar_dirty = true;
         }
@@ -3022,7 +3022,7 @@ impl LoopQueue {
     }
 
     fn mark_bar_dirty(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             self.bar_dirty = true;
         }
@@ -3047,7 +3047,7 @@ fn run_loop(
     };
     let mut hooks = hooks::Hooks::default();
     let mut queue = LoopQueue::new(Instant::now());
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let mut bar_workspaces = None;
     #[cfg(target_os = "macos")]
     let mut bar_overview = None;
@@ -3105,6 +3105,19 @@ fn run_loop(
                         bar_overview = Some(next);
                     }
                 }
+            }
+        }
+        #[cfg(target_os = "windows")]
+        if queue.bar_dirty {
+            queue.bar_dirty = false;
+            if crate::bar::has_visible_panels() {
+                let next = manager.bar_workspaces();
+                if bar_workspaces.as_ref() != Some(&next) {
+                    crate::bar::publish(app, next.clone());
+                    bar_workspaces = Some(next);
+                }
+            } else {
+                bar_workspaces = None;
             }
         }
         use shortcuts::Binding;
@@ -3242,7 +3255,7 @@ impl Drop for Recipe {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn bar_changed() {
     if let Some(tx) = MANAGER.get().and_then(|manager| manager.events.get()) {
         let _ = tx.send(Event::BarChanged);
@@ -3269,7 +3282,7 @@ pub(crate) fn knows_window(element: &crate::tiling::WindowHandle) -> bool {
         })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn set_bar_workspace_layout(
     workspace: &str,
     mode: Option<crate::tiling::tree::Mode>,

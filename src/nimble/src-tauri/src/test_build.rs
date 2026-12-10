@@ -123,9 +123,9 @@ mod probe {
                         .map_err(|error| error.to_string())?;
                 tauri::async_runtime::block_on(crate::leader::leader_request(app.clone(), request))
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             "barState" => Ok(crate::bar::probe_state(app)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             "barOpenPanel" => {
                 let panel: crate::bar::panels::PanelId =
                     serde_json::from_value(value.get("panel").cloned().unwrap_or(Value::Null))
@@ -133,7 +133,7 @@ mod probe {
                 crate::bar::probe_open_panel(app, panel)?;
                 Ok(json!(true))
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             "barClosePanel" => {
                 crate::bar::probe_close_panel(app)?;
                 Ok(json!(true))
