@@ -875,6 +875,17 @@ impl Nimble {
         Self::start_home(new_home()?, env)
     }
 
+    /// Starts Nimble with the Workspace bar turned on from the first frame.
+    #[cfg(target_os = "linux")]
+    pub fn start_with_bar(env: &[(&str, &str)]) -> Result<Self, String> {
+        let home = new_home()?;
+        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+            .map_err(|error| error.to_string())?;
+        Self::start_home(home, env)
+    }
+
     /// The settings file this Nimble reads.
     #[cfg(target_os = "windows")]
     pub fn settings_path(&self) -> PathBuf {
@@ -1003,15 +1014,6 @@ impl Nimble {
         command.env("NIMBLE_TEST_WINDOW_PREFIX", "Other window");
         start("The other app", command)?;
         wait_until("the other app is open", seen)
-    }
-
-    /// Turns on the Workspace bar in this Nimble's settings.
-    #[cfg(target_os = "linux")]
-    pub fn enable_bar(&self) -> Result<(), String> {
-        let path = self.home.join(".config/nimble/settings.toml");
-        let mut settings = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        settings.push_str("\n[bar]\nenabled = true\n");
-        fs::write(&path, settings).map_err(|error| error.to_string())
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

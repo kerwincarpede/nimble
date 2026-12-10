@@ -197,10 +197,9 @@ fn bar_panel(nimble: &mut Nimble) -> Result<Value, String> {
 #[cfg(target_os = "linux")]
 fn x11_bar() -> Result<(), String> {
     let system = System::open()?;
-    let mut nimble = Nimble::start()?;
+    let mut nimble = Nimble::start_with_bar(&[])?;
     let _windows = nimble.open_windows(&system, 1)?;
     system.focus(&title(1))?;
-    nimble.enable_bar()?;
     wait_until("the bar shows with a top strut", || {
         Ok(system.viewable(BAR)
             && system
@@ -233,10 +232,21 @@ fn x11_bar() -> Result<(), String> {
     wait_until("the clock panel opens again", || {
         Ok(bar_panel(&mut nimble)? == json!("clock"))
     })?;
-    system.click(system.client_fraction(&title(1), 0.5, 0.5)?)?;
-    wait_until("clicking the app closes the panel", || {
-        Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1))
-    })?;
+    // A click can land before the window manager is ready for it, so this
+    // clicks until one closes the panel.
+    let mut closed = Err(String::new());
+    for _ in 0..4 {
+        system.click(system.client_fraction(&title(1), 0.5, 0.5)?)?;
+        closed = wait_within(
+            Duration::from_secs(2),
+            "clicking the app closes the panel",
+            || Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1)),
+        );
+        if closed.is_ok() {
+            break;
+        }
+    }
+    closed?;
 
     system.set_fullscreen(&title(1), true)?;
     wait_until("a fullscreen app hides the bar", || {
@@ -2329,32 +2339,37 @@ fn bar_panels(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
 #[cfg(target_os = "linux")]
 fn x11_bar_inner_edge() -> Result<(), String> {
     let system = System::open()?;
-    let mut nimble = Nimble::start_with_env(&[("NIMBLE_TEST_X11_SPLIT", "1")])?;
-    nimble.enable_bar()?;
+    let mut nimble = Nimble::start_with_bar(&[("NIMBLE_TEST_X11_SPLIT", "1")])?;
     wait_until("both displays show a bar", || {
         let panels = bar_panels(&mut nimble)?;
         Ok(panels.len() == 2 && panels.iter().all(|panel| panel["shown"] == json!(true)))
     })?;
-    let panels = bar_panels(&mut nimble)?;
-    let find = |id: &str| {
-        panels
-            .iter()
-            .find(|panel| panel["displayId"] == json!(id))
-            .cloned()
-            .ok_or_else(|| format!("No bar on {id}: {panels:?}"))
-    };
-    let (top, bottom) = (find("TEST-TOP")?, find("TEST-BOTTOM")?);
-    if top["strut"][2].as_u64().unwrap_or(0) == 0 || !top["tilingTop"].is_null() {
-        return Err(format!(
-            "The top bar does not reserve its outer edge: {top}"
-        ));
-    }
-    if !bottom["strut"].is_null() || bottom["tilingTop"].is_null() {
-        return Err(format!(
-            "The lower bar must leave its inner edge to tiling: {bottom}"
-        ));
-    }
+    wait_until("only the top bar reserves its edge", || {
+        let panels = bar_panels(&mut nimble)?;
+        let find = |id: &str| {
+            panels
+                .iter()
+                .find(|panel| panel["displayId"] == json!(id))
+                .cloned()
+                .ok_or_else(|| format!("No bar on {id}: {panels:?}"))
+        };
+        let (top, bottom) = (find("TEST-TOP")?, find("TEST-BOTTOM")?);
+        let top_reserves = top["strut"][2].as_u64().unwrap_or(0) > 0 && top["tilingTop"].is_null();
+        let bottom_leaves = bottom["strut"].is_null() && !bottom["tilingTop"].is_null();
+        if top_reserves && bottom_leaves {
+            Ok(true)
+        } else {
+            Err(format!(
+                "The top bar must reserve its outer edge and the lower bar leave its inner edge to tiling: {top} {bottom}"
+            ))
+        }
+    })?;
     wait_until("only the outer edge has a strut on the desktop", || {
-        Ok(system.struts(BAR).len() == 1)
+        let struts = system.struts(BAR);
+        if struts.len() == 1 {
+            Ok(true)
+        } else {
+            Err(format!("The bar windows have these struts: {struts:?}"))
+        }
     })
 }

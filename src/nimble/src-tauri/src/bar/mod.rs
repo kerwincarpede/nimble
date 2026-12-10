@@ -414,7 +414,9 @@ pub(crate) async fn bar_wing_update(
     }
     #[cfg(target_os = "macos")]
     return macos::wing_update(window.app_handle(), window.label(), presentation, width);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return session::wing_update(window.app_handle(), window.label(), presentation, width);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (presentation, width);
         Ok(())

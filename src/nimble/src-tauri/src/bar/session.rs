@@ -152,6 +152,19 @@ pub(super) fn release(app: &AppHandle, label: &str) -> bool {
     shown
 }
 
+pub(super) fn wing_update(
+    app: &AppHandle,
+    label: &str,
+    presentation: u64,
+    width: Option<f64>,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::wing_update(app, label, presentation, width)
+    } else {
+        Ok(())
+    }
+}
+
 pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> {
     if !x11::available() || snapshot(app, label).is_none() {
         return None;
