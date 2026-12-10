@@ -84,7 +84,6 @@ const ACCESSIBILITY: &str =
     "Allow Nimble in System Settings → Privacy & Security → Accessibility, then try again.";
 
 const DISPLAY_REUSE: Duration = Duration::from_secs(3);
-const MANAGER_CHECK: Duration = Duration::from_secs(2);
 
 static DISPLAY_CHANGES: AtomicU64 = AtomicU64::new(0);
 static WATCH_DISPLAYS: Once = Once::new();
@@ -667,42 +666,33 @@ impl WindowAccess for Desktop {
     }
 }
 
-pub(in crate::workspace) fn manager_apps() -> (Option<String>, Option<String>) {
+pub(in crate::workspace) fn focused_app() -> Option<String> {
     autoreleasepool(|_| {
-        let workspace = NSWorkspace::sharedWorkspace();
-        let focused = workspace
+        NSWorkspace::sharedWorkspace()
             .frontmostApplication()
             .and_then(|app| app.bundleIdentifier())
-            .map(|id| id.to_string());
-        let aerospace = workspace.runningApplications().iter().any(|app| {
-            app.bundleIdentifier()
-                .is_some_and(|id| id.to_string() == "bobko.aerospace")
-        });
-        let conflict = if aerospace {
-            Some("AeroSpace".into())
-        } else {
-            yabai_conflict()
-        };
-        (focused, conflict)
+            .map(|id| id.to_string())
     })
 }
 
-static YABAI: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
-
-fn yabai_conflict() -> Option<String> {
-    let mut checked = YABAI.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((at, conflict)) = checked.as_ref()
-        && at.elapsed() < MANAGER_CHECK
-    {
-        return conflict.clone();
+pub(in crate::workspace) fn window_manager_conflict() -> Option<String> {
+    let aerospace = autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .any(|app| {
+                app.bundleIdentifier()
+                    .is_some_and(|id| id.to_string() == "bobko.aerospace")
+            })
+    });
+    if aerospace {
+        return Some("AeroSpace".into());
     }
-    let conflict = match yabai_running() {
+    match yabai_running() {
         Some(true) => Some("yabai".into()),
         Some(false) => None,
         None => Some("Cannot determine whether yabai is running".into()),
-    };
-    *checked = Some((Instant::now(), conflict.clone()));
-    conflict
+    }
 }
 
 fn yabai_running() -> Option<bool> {

@@ -6,12 +6,11 @@ import { useOpenSettings } from "../app/openSettings";
 import type { Management, ManagementStatus } from "./api";
 import { SHAPES, stripState } from "./managementState";
 
-export default function ManagementStrip({ status, empty, busy, manage, refresh, openCode, openKeys, showGuide }: {
+export default function ManagementStrip({ status, empty, busy, manage, openCode, openKeys, showGuide }: {
   status: ManagementStatus;
   empty: boolean;
   busy: boolean;
   manage: (action: Management) => void;
-  refresh: () => void;
   openCode: () => void;
   openKeys: () => void;
   /** Brings back the setup guide after Not now. */
@@ -46,8 +45,6 @@ export default function ManagementStrip({ status, empty, busy, manage, refresh, 
           <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open permissions</button>
           {!status.enabled && <button className="btn" type="button" disabled aria-describedby={reasonId}>Turn on</button>}
         </>;
-      case "check":
-        return <button className="btn" type="button" onClick={refresh}>Check again</button>;
       case "code":
         return <button className="btn" type="button" onClick={openCode}>Open configuration</button>;
       default:

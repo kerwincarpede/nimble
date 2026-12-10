@@ -2450,7 +2450,6 @@ display = \"built-in\"
                 super::super::Observation {
                     supported: true,
                     permission: true,
-                    conflict: None,
                     focused: None,
                     displays: json!([
                         {

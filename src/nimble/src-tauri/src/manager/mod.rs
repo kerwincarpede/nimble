@@ -152,13 +152,13 @@ use std::sync::{Condvar, Mutex};
 pub(crate) struct Observation {
     pub supported: bool,
     pub permission: bool,
-    pub conflict: Option<String>,
     pub focused: Option<String>,
     pub displays: Value,
 }
 
 struct State {
     observation: Observation,
+    conflict: Option<String>,
     support: Support,
     screens: Vec<Screen>,
     focused_window_app: Option<FocusedWindowApp>,
@@ -238,7 +238,7 @@ impl State {
             "unsupported"
         } else if !self.requested || self.quitting {
             "disabled"
-        } else if self.observation.conflict.is_some() {
+        } else if self.conflict.is_some() {
             "conflict"
         } else if !self.observation.permission {
             "permissionRequired"
@@ -295,7 +295,7 @@ impl State {
                 "layout":env.supported && support.layout,"drag":env.supported && support.drag,
                 "animation":env.supported && support.animation,"automation":env.supported && support.automation},
             "permission":if env.supported {Some(env.permission)} else {None},
-            "enabled":self.requested,"ownership":self.ownership(),"conflict":env.conflict,
+            "enabled":self.requested,"ownership":self.ownership(),"conflict":self.conflict,
             "shortcutError":self.shortcut_error,"keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
             "recoveryError":self.isolation_recovery_error.as_ref().or(self.recovery_error.as_ref()),
             "pendingExclusionReleases":self.pending_exclusion_releases,
@@ -328,6 +328,8 @@ type KnownDisplaysReader =
 
 type ChoiceWriter = Box<dyn Fn(bool) + Send + Sync>;
 
+type ConflictCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
 struct Manager {
     state: Mutex<State>,
     changed: Condvar,
@@ -346,6 +348,7 @@ struct Manager {
     action_debounce: std::time::Duration,
     command_log: Option<command_log::Log>,
     remember_choice: Option<ChoiceWriter>,
+    conflict_check: ConflictCheck,
 }
 
 fn join_reasons(note: &Option<String>, visibility: &Option<String>) -> Option<String> {
@@ -384,6 +387,7 @@ impl Manager {
         Self {
             state: Mutex::new(State {
                 observation,
+                conflict: None,
                 support,
                 screens,
                 focused_window_app: None,
@@ -441,6 +445,25 @@ impl Manager {
             action_debounce: actions::DEBOUNCE,
             command_log: None,
             remember_choice: None,
+            conflict_check: Box::new(|| None),
+        }
+    }
+
+    fn with_conflict_check(
+        mut self,
+        check: impl Fn() -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.conflict_check = Box::new(check);
+        self
+    }
+
+    fn check_conflict(&self) {
+        let conflict = (self.conflict_check)();
+        let mut state = self.state.lock().unwrap();
+        if state.conflict != conflict {
+            state.conflict = conflict;
+            state.revision += 1;
+            self.notify_changed();
         }
     }
 
@@ -778,6 +801,9 @@ impl Manager {
     }
 
     fn management(&self, enable: bool) -> Result<(), String> {
+        if enable {
+            self.check_conflict();
+        }
         let mut state = self.state.lock().unwrap();
         if enable {
             if state.workspace_edit_pending {
@@ -789,7 +815,7 @@ impl Manager {
             if !state.observation.supported {
                 return Err("unsupported".into());
             }
-            if state.observation.conflict.is_some() {
+            if state.conflict.is_some() {
                 return Err("conflict".into());
             }
             if !state.observation.permission {
@@ -900,7 +926,7 @@ impl Manager {
             state.isolation_recovery_error = Some(reason.into());
             return Err(reason.into());
         }
-        if state.observation.conflict.is_some() || state.recipes > 0 {
+        if state.conflict.is_some() || state.recipes > 0 {
             let reason = "Workspace recovery is waiting for exclusive placement access.";
             state.pending_exclusion_releases = state.isolation.pending_for_excluded(
                 |app| state.tiling_config.excludes(app),
@@ -952,7 +978,7 @@ impl Manager {
             Ok(())
         } else if !state.observation.permission {
             Err("Workspace recovery needs Accessibility permission.".into())
-        } else if state.observation.conflict.is_some() || state.recipes > 0 {
+        } else if state.conflict.is_some() || state.recipes > 0 {
             Err("Workspace recovery is waiting for exclusive placement access.".into())
         } else {
             state.isolation_visibility =
@@ -1202,6 +1228,7 @@ impl Manager {
         opted_in: bool,
     ) {
         self.refresh();
+        self.check_conflict();
         self.update(|state| {
             let reason = match (login_launch, start_at_login) {
                 (true, Err(error)) => Some(format!("Could not check Start at login: {error}")),
@@ -1214,7 +1241,7 @@ impl Manager {
                     Some("Window management needs Accessibility permission.".into())
                 }
                 _ => {
-                    if let Some(app) = &state.observation.conflict {
+                    if let Some(app) = &state.conflict {
                         Some(format!("Another window manager was running: {app}."))
                     } else if state.recipes > 0 {
                         Some("A Bench was running.".into())
@@ -1988,7 +2015,7 @@ impl Manager {
             if state.recipes > 0 {
                 return Err("A Bench is running.".into());
             }
-            if state.observation.conflict.is_some() {
+            if state.conflict.is_some() {
                 return Err("Another window manager owns placement.".into());
             }
             let config = state.tiling_config.clone();
@@ -2493,7 +2520,8 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 .with_tiling(read_tiling)
                 .with_last_good_tiling(last_good_tiling)
                 .with_bench(run_bench)
-                .with_known_displays(known_displays);
+                .with_known_displays(known_displays)
+                .with_conflict_check(crate::workspace::window_manager_conflict);
         {
             use tauri::Manager as _;
             let folder = app.state::<crate::runtime::RuntimeState>().logs_folder();
@@ -3667,7 +3695,6 @@ mod tests {
         Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: json!([]),
         }
@@ -3912,10 +3939,7 @@ mod tests {
             "Window management needs Accessibility permission."
         );
 
-        let competitor = Manager::new(|| Observation {
-            conflict: Some("yabai".into()),
-            ..observation()
-        });
+        let competitor = Manager::new(observation).with_conflict_check(|| Some("yabai".into()));
         competitor.manage_at_launch(false, Ok(true), true);
         assert_eq!(snapshot(&competitor)["ownership"], "disabled");
         assert_eq!(
@@ -3956,10 +3980,7 @@ mod tests {
 
     #[test]
     fn login_management_leaves_placement_with_other_managers_and_recipes() {
-        let competitor = Manager::new(|| Observation {
-            conflict: Some("AeroSpace".into()),
-            ..observation()
-        });
+        let competitor = Manager::new(observation).with_conflict_check(|| Some("AeroSpace".into()));
         competitor.manage_at_launch(true, Ok(true), true);
         assert_eq!(snapshot(&competitor)["ownership"], "disabled");
         assert!(
@@ -4061,16 +4082,49 @@ mod tests {
         environment.lock().unwrap().permission = true;
         manager.refresh();
         assert_eq!(snapshot(&manager)["ownership"], "manager");
-        environment.lock().unwrap().conflict = Some("AeroSpace".into());
         manager.refresh();
-        assert_eq!(snapshot(&manager)["ownership"], "conflict");
-        assert_eq!(snapshot(&manager)["revision"], 4);
-        environment.lock().unwrap().conflict = None;
+        assert_eq!(snapshot(&manager)["revision"], 3);
+    }
+
+    #[test]
+    fn another_window_manager_is_checked_at_launch_and_on_turn_on_but_not_on_refresh() {
+        let running = Arc::new(Mutex::new(Some("yabai".to_owned())));
+        let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let manager = {
+            let running = running.clone();
+            let checks = checks.clone();
+            Manager::new(observation).with_conflict_check(move || {
+                checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                running.lock().unwrap().clone()
+            })
+        };
+        let count = || checks.load(std::sync::atomic::Ordering::SeqCst);
+        manager.manage_at_launch(false, Ok(false), false);
+        assert_eq!(count(), 1);
+        assert_eq!(snapshot(&manager)["ownership"], "disabled");
+        assert_eq!(snapshot(&manager)["conflict"], "yabai");
+        assert_eq!(
+            snapshot(&manager)["loginManagementReason"],
+            "Another window manager was running: yabai."
+        );
+        for _ in 0..3 {
+            manager.refresh();
+        }
+        assert_eq!(count(), 1);
+        assert_eq!(manager.management(true), Err("conflict".into()));
+        assert_eq!(count(), 2);
+        assert_eq!(snapshot(&manager)["enabled"], false);
+        *running.lock().unwrap() = None;
         manager.refresh();
+        assert_eq!(snapshot(&manager)["conflict"], "yabai");
+        assert_eq!(manager.management(true), Ok(()));
+        assert_eq!(count(), 3);
+        assert_eq!(snapshot(&manager)["conflict"], Value::Null);
         assert_eq!(snapshot(&manager)["ownership"], "manager");
-        assert_eq!(snapshot(&manager)["revision"], 5);
+        *running.lock().unwrap() = Some("AeroSpace".into());
         manager.refresh();
-        assert_eq!(snapshot(&manager)["revision"], 5);
+        assert_eq!(count(), 3);
+        assert_eq!(snapshot(&manager)["ownership"], "manager");
     }
 
     struct Fake(Arc<Mutex<Vec<crate::tiling::Move>>>);
@@ -4782,7 +4836,7 @@ mod tests {
                 state.requested = requested;
                 state.paused = paused;
                 state.observation.permission = permission;
-                state.observation.conflict = conflict.map(str::to_owned);
+                state.conflict = conflict.map(str::to_owned);
                 state.observation.supported = supported;
                 true
             });
@@ -8229,7 +8283,6 @@ mod tests {
                 permission: true,
                 displays: isolated_displays(),
                 focused: Some("com.mitchellh.ghostty".into()),
-                conflict: None,
             },
             || Ok(desks::Config::legacy()),
             Box::new(IsolatedFake(desktop.clone())),
@@ -8326,7 +8379,6 @@ mod tests {
                 permission: true,
                 displays: isolated_displays(),
                 focused: Some("com.mitchellh.ghostty".into()),
-                conflict: None,
             },
             || Ok(desks::Config::legacy()),
             Box::new(IsolatedFake(desktop.clone())),
@@ -8791,7 +8843,6 @@ mod tests {
             permission: true,
             displays: isolated_displays(),
             focused: Some("com.mitchellh.ghostty".into()),
-            conflict: None,
         }));
         let tiling_state = Arc::new(Mutex::new(
             crate::tiling::TilingConfig::from_namespace(Some(&json!({
@@ -9116,7 +9167,6 @@ mod tests {
             || Observation {
                 supported: true,
                 permission: true,
-                conflict: None,
                 focused: None,
                 displays: isolated_displays(),
             },
@@ -9152,7 +9202,6 @@ mod tests {
             || Observation {
                 supported: true,
                 permission: true,
-                conflict: None,
                 focused: None,
                 displays: isolated_displays(),
             },

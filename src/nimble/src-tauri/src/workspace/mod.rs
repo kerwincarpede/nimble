@@ -1383,9 +1383,9 @@ pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tili
 pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::manager::Observation {
     let info = layout::inspect(app);
     #[cfg(target_os = "macos")]
-    let (focused, conflict) = layout::manager_apps();
+    let focused = layout::focused_app();
     #[cfg(not(target_os = "macos"))]
-    let (focused, conflict) = (None, None);
+    let focused = None;
     let displays = info
         .displays
         .iter()
@@ -1410,9 +1410,18 @@ pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::ma
         supported,
         permission: info.unavailable.is_none(),
         focused,
-        conflict,
         displays,
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn window_manager_conflict() -> Option<String> {
+    layout::window_manager_conflict()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn window_manager_conflict() -> Option<String> {
+    None
 }
 
 #[cfg(test)]

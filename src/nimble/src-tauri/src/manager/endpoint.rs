@@ -259,7 +259,6 @@ mod tests {
         Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: json!([]),
         }))
@@ -497,12 +496,17 @@ mod tests {
             manager().state.lock().unwrap().observation.clone(),
         ));
         let observed = environment.clone();
-        let manager = Arc::new(Manager::new(move || observed.lock().unwrap().clone()));
+        let running = Arc::new(std::sync::Mutex::new(None::<String>));
+        let check = running.clone();
+        let manager = Arc::new(
+            Manager::new(move || observed.lock().unwrap().clone())
+                .with_conflict_check(move || check.lock().unwrap().clone()),
+        );
         assert_eq!(
             response(&mut request(manager.clone(), 2, "enable"))["error"],
             "incompatibleVersion"
         );
-        environment.lock().unwrap().conflict = Some("yabai".into());
+        *running.lock().unwrap() = Some("yabai".into());
         let denied = response(&mut request(manager.clone(), 1, "enable"));
         assert_eq!(denied["error"], "conflict");
         assert_eq!(denied["enabled"], false);
@@ -551,7 +555,6 @@ mod tests {
         let manager = Arc::new(Manager::new(move || Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: observed.lock().unwrap().clone(),
         }));
@@ -634,7 +637,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: Some("app.frontmost".into()),
             displays: displays(),
         }));
@@ -727,7 +729,6 @@ mod tests {
             || Observation {
                 supported: true,
                 permission: true,
-                conflict: None,
                 focused: None,
                 displays: displays(),
             },
@@ -797,7 +798,6 @@ mod tests {
             move || Observation {
                 supported: true,
                 permission: true,
-                conflict: None,
                 focused: Some(format!("app.{}", observed_focus.load(Ordering::SeqCst))),
                 displays: displays(),
             },
@@ -857,7 +857,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: Some("app.editor".into()),
             displays: displays(),
         }));
@@ -890,7 +889,6 @@ mod tests {
             Manager::new(|| Observation {
                 supported: false,
                 permission: false,
-                conflict: None,
                 focused: None,
                 displays: json!([]),
             })
@@ -981,7 +979,6 @@ mod tests {
         let manager = Arc::new(Manager::new(|| Observation {
             supported: true,
             permission: true,
-            conflict: None,
             focused: None,
             displays: displays(),
         }));

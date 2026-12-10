@@ -4,7 +4,18 @@ export interface StripState {
   shape: "on" | "off" | "paused" | "working" | "attention";
   heading: string;
   reason: string;
-  primary?: "enable" | "resume" | "recover" | "permissions" | "check" | "code";
+  primary?: "enable" | "resume" | "recover" | "permissions" | "code";
+}
+
+export function otherManager(conflict: string | null | undefined): string | null {
+  return conflict && !conflict.startsWith("Cannot ") ? conflict : null;
+}
+
+export function conflictNotice(conflict: string): string {
+  const name = otherManager(conflict);
+  return name
+    ? `Window management is off because ${name} is running.`
+    : "Window management is off because another window manager may be running.";
 }
 
 export const SHAPES: Record<StripState["shape"], string> = { on: "●", off: "○", paused: "‖", working: "◌", attention: "⚠" };
@@ -24,9 +35,10 @@ export function stripState(status: ManagementStatus, empty: boolean): StripState
     return { shape: "attention", heading: "Needs Accessibility access", reason: "macOS must allow Nimble to move windows. Nothing moves until it does.", primary: "permissions" };
   }
   if (status.ownership === "conflict" || status.conflict) {
+    const name = otherManager(status.conflict);
     return {
-      shape: "attention", heading: `${status.conflict ?? "Another window manager"} is managing windows`, primary: "check",
-      reason: "Nimble stays out of the way while it runs. Quit it to use Workspaces.",
+      shape: "attention", heading: name ? `${name} is running` : "Another window manager may be running", primary: "enable",
+      reason: `Nimble keeps window management off so the two don’t move the same windows. Quit ${name ?? "it"}, then turn window management on.`,
     };
   }
   const settings = status.tilingError ?? status.workspaceError;
