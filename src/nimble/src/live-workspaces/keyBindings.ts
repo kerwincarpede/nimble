@@ -36,8 +36,13 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "toggle-fullscreen": "Inside the edge gaps; press again to go back", flatten: "Puts every window back in one row",
   "bar-focus": "Arrows move, Return switches, Esc leaves",
   "toggle-display-awake": "Press again to let the display sleep",
-  "toggle-nimble": "Built in on macOS, and works with management off",
+  "toggle-nimble": "Works with management off",
 };
+
+/** A window command's hint, with what only macOS adds. */
+export function windowHint(command: WindowCommand, platform: Platform): string | undefined {
+  return command === "toggle-nimble" && platform === "macos" ? "Built in on macOS, and works with management off" : WINDOW_HINTS[command];
+}
 
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";
@@ -131,17 +136,18 @@ const RESERVED: Record<Platform, Record<string, string>> = {
     "control+super+q": "⌃ ⌘ Q", "shift+super+3": "⌘ ⇧ 3", "shift+super+4": "⌘ ⇧ 4", "shift+super+5": "⌘ ⇧ 5",
   },
   windows: {
-    "alt+tab": "Alt+Tab", "shift+alt+tab": "Alt+Shift+Tab", "alt+f4": "Alt+F4", "control+alt+delete": "Ctrl+Alt+Delete",
+    "alt+tab": "Alt+Tab", "shift+alt+tab": "Alt+Shift+Tab", "alt+f4": "Alt+F4", "alt+space": "Alt+Space", "control+alt+delete": "Ctrl+Alt+Delete",
     "super+l": "Win+L", "super+d": "Win+D", "super+tab": "Win+Tab", "control+shift+escape": "Ctrl+Shift+Esc",
   },
   linux: {
-    "alt+tab": "Alt+Tab", "shift+alt+tab": "Alt+Shift+Tab", "alt+f4": "Alt+F4", "control+alt+delete": "Ctrl+Alt+Delete",
+    "alt+tab": "Alt+Tab", "shift+alt+tab": "Alt+Shift+Tab", "alt+f4": "Alt+F4", "alt+space": "Alt+Space", "control+alt+delete": "Ctrl+Alt+Delete",
     "super+l": "Super+L", "control+alt+t": "Ctrl+Alt+T",
   },
 };
 
 export function reservedBy(chord: string, platform: Platform): string | null {
   const id = chordId(chord);
+  if (platform === "windows" && !(id in RESERVED.windows) && id.split("+").includes("super")) return "Windows keeps Windows-key shortcuts. Pick another.";
   if (!(id in RESERVED[platform])) return null;
   return { macos: "macOS", windows: "Windows", linux: "Your desktop" }[platform] + ` keeps ${RESERVED[platform][id]}. Pick another.`;
 }

@@ -218,7 +218,7 @@ fn last_app() -> Option<apps::InstalledApp> {
         })
     }
     #[cfg(not(target_os = "macos"))]
-    None
+    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
 }
 
 fn manages_workspaces() -> bool {
@@ -1240,7 +1240,6 @@ pub(crate) fn focus_cut_app(
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn check_apps(apps: &[AppId]) -> Vec<bool> {
     apps::check(apps)
 }

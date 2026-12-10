@@ -13,7 +13,7 @@ import { useRuleNames } from "./useRuleNames";
 import type { ManagementStatus } from "./api";
 import {
   PLACEMENT,
-  RULE_HINTS,
+  ruleHint,
   RULE_NAMES,
   SHORT_RULE_NAMES,
   filterRows,
@@ -101,7 +101,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
               ref={row.kind === option ? currentRule : undefined}
               onChange={() => setChoice(option)} />
             <Icon name={option === "layout" ? "tiles" : option} />
-            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : RULE_HINTS[option]}</small></span>
+            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : ruleHint(option, platform)}</small></span>
           </label>
         ))}
       </fieldset>
@@ -159,8 +159,8 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick">
-          {platform === "macos" && <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={() => setChoosing(false)}
-            onPick={(_, app) => choose(app.kind === "bundleId" ? app.id : overlay)} />}
+          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={() => setChoosing(false)}
+            onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
           <OverlayText platform={platform} onSet={choose} />
         </div>
       )}
@@ -168,12 +168,18 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
   );
 }
 
+const OVERLAY_ENTRY: Record<Platform, string> = {
+  macos: "Or enter its name or bundle ID",
+  windows: "Or enter its executable or AUMID",
+  linux: "Or enter its desktop ID",
+};
+
 function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: string) => void }) {
   const [text, setText] = useState("");
   return (
     <div className="ar-manual">
       <label className="ws-field">
-        <span>{platform === "macos" ? "Or enter its name or bundle ID" : "The app’s name or bundle ID on your Mac"}</span>
+        <span>{OVERLAY_ENTRY[platform]}</span>
         <input className="mono" value={text} autoComplete="off" spellCheck={false} onChange={(event) => setText(event.currentTarget.value)} />
       </label>
       <button type="button" className="btn" disabled={!text.trim()} onClick={() => onSet(text.trim())}>Use this app</button>
@@ -343,7 +349,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
           </p>
           <dl className="ar-legend">
             {(["layout", "float", "exclude"] as const).map((option) => (
-              <div key={option}><dt><Icon name={option === "layout" ? "tiles" : option} />{RULE_NAMES[option]}</dt><dd>{RULE_HINTS[option]}</dd></div>
+              <div key={option}><dt><Icon name={option === "layout" ? "tiles" : option} />{RULE_NAMES[option]}</dt><dd>{ruleHint(option, platform)}</dd></div>
             ))}
           </dl>
         </>

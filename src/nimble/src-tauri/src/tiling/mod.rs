@@ -249,10 +249,7 @@ impl Engine {
     }
 
     fn is_overlay(&self, window: &Observed, config: &TilingConfig) -> bool {
-        !self.is_excluded(window, config)
-            && !self.overlay.is_empty()
-            && (window.app_name.eq_ignore_ascii_case(&self.overlay)
-                || window.bundle_id.as_deref() == Some(self.overlay.as_str()))
+        !self.is_excluded(window, config) && rules::names_overlay(&self.overlay, window.app())
     }
 
     fn is_floating(&self, window: &Observed, config: &TilingConfig) -> bool {
@@ -1556,7 +1553,7 @@ pub fn system_support() -> Support {
     let support = Support::ALL;
     #[cfg(not(target_os = "macos"))]
     let support = Unsupported.support();
-    support.on(cfg!(target_os = "macos"))
+    support.managed()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

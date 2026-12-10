@@ -52,8 +52,15 @@ export const SHORT_RULE_NAMES: Record<RuleChoice, string> = {
 export const RULE_HINTS: Record<RuleChoice, string> = {
   layout: "Tiles or Accordion, like any app. Same as no rule.",
   float: "Stays where you put it, hides with its Workspace.",
-  exclude: "Skips automatic placement. On macOS, you can still send its windows to another Workspace.",
+  exclude: "Skips automatic placement.",
 };
+
+/** A rule's hint, with what only macOS adds. */
+export function ruleHint(choice: RuleChoice, platform: Platform): string {
+  return choice === "exclude" && platform === "macos"
+    ? `${RULE_HINTS.exclude} On macOS, you can still send its windows to another Workspace.`
+    : RULE_HINTS[choice];
+}
 
 export const PLACEMENT: Record<RuleChoice, AppPlacementRule> = {
   layout: "useWorkspaceLayout",

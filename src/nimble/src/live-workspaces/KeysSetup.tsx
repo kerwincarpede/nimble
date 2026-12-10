@@ -9,7 +9,7 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, WINDOW_NAMES, windowHint, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -135,7 +135,7 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 const RECORD_FOR_MS = 14_000;
 
 export default function KeysSetup({ snapshot, disabled, save, saveStatus }: SetupProps) {
-  const { platform } = useHost();
+  const { platform, wayland } = useHost();
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
   const [recording, setRecording] = useState<string | null>(null);
@@ -150,7 +150,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const wrapDisabled = wrap === null ? "Set a Previous or Next key first."
     : disabled ? "Fix the configuration first." : undefined;
   const refused = refusedChords(snapshot.status.shortcutError);
-  const mac = platform === "macos";
+  const works = platform === "macos" || !!snapshot.status.capabilities?.automation;
 
   const [armed, setArmed] = useState(0);
   const holding = useRef(false);
@@ -253,9 +253,10 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
         <h2>Keys</h2>
         {saveStatus}
       </header>
-      <p className="ws-muted">{mac ? "These work anywhere while Nimble manages windows." : "Saved here and used on your Mac, where Nimble manages windows."}{" "}
+      <p className="ws-muted">{works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."}{" "}
         Choose a key, then press the keys you want. Esc cancels; Backspace clears.</p>
-      {mac && !workspaceLayer(tiling).enabled && <p className="ws-muted">The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</p>}
+      {works && wayland && <p className="ws-muted">On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</p>}
+      {works && !workspaceLayer(tiling).enabled && <p className="ws-muted">The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</p>}
       <div className="ws-actions ws-wrap">
         <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
         {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
@@ -365,7 +366,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
               <div key={command} className="ws-step">
                 <span>{WINDOW_NAMES[command]}</span>
                 <ChordButton {...cellProps(cell)} />
-                {WINDOW_HINTS[command] && <small className="ws-muted">{WINDOW_HINTS[command]}</small>}
+                {windowHint(command, platform) && <small className="ws-muted">{windowHint(command, platform)}</small>}
                 {inline(cell)}
               </div>
             );

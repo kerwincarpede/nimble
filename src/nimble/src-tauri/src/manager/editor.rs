@@ -878,7 +878,7 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
         }
         Request::RunHook { hook, saved } => {
             if !crate::tiling::system_support().automation {
-                return Err("Events run on macOS. They're saved here for your Mac.".into());
+                return Err("Events run while Nimble manages windows.".into());
             }
             let tiling = runtime
                 .store()

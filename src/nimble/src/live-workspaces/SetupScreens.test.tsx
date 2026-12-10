@@ -88,6 +88,17 @@ const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it.each(["windows", "linux"] as const)("sets keys that work on %s where the backend manages windows", async (platform) => {
+    const user = userEvent.setup();
+    backend({ status: { capabilities: { management: true, automation: true } } });
+    page(platform, platform === "linux");
+    await open(user, /^Keys/);
+    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toBeVisible();
+    expect(screen.getByText("Works with management off")).toBeVisible();
+    expect(screen.queryByText(/Built in on macOS/)).toBeNull();
+    expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
+  });
+
   it("records, saves and reloads every Workspace's key pair", async () => {
     const user = userEvent.setup();
     const { saves, snapshot } = backend();
@@ -260,12 +271,12 @@ describe("Keys", () => {
     expect(saves).toHaveLength(1);
   });
 
-  it("says keys are kept for the Mac elsewhere", async () => {
+  it("says keys are kept for the computers that manage windows elsewhere", async () => {
     const user = userEvent.setup();
     backend({ status: { ownership: "unsupported" } });
     page("windows");
     await open(user, /^Keys/);
-    expect(screen.getByText(/Saved here and used on your Mac/)).toBeVisible();
+    expect(screen.getByText(/Saved here and used where Nimble manages windows/)).toBeVisible();
     expect(screen.getByText("Window management is available on macOS")).toBeVisible();
   });
 });
@@ -505,9 +516,10 @@ describe("Events", () => {
       deskChanged: "sketchybar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"",
     });
 
-    const fix = focus.getByRole("textbox", { name: "Command" });
+    const focused = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    const fix = focused.getByRole("textbox", { name: "Command" });
     await replaceText(user, fix, "sketchybar --trigger front_app_switched");
-    await user.click(focus.getByRole("button", { name: "Run now" }));
+    await user.click(focused.getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(hookRuns).toHaveBeenCalledTimes(1));
     expect(saves).toHaveLength(2);
     expect(calls.find((call) => JSON.stringify(call.payload).includes("runHook"))?.payload).toMatchObject({ request: { hook: "focusChanged", saved: true } });
@@ -523,13 +535,33 @@ describe("Events", () => {
     expect(await screen.findByRole("button", { name: "Rename Mail" })).toBeVisible();
   });
 
-  it("runs only on macOS", async () => {
+  it("runs only where Nimble manages windows", async () => {
     const user = userEvent.setup();
     backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
     page("linux");
     await open(user, /^Events/);
-    expect(screen.getByText(/Events run on macOS/)).toBeVisible();
+    expect(screen.getByText(/Events run where Nimble manages windows/)).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeDisabled();
+  });
+
+  it.each(["windows", "linux"] as const)("runs events on %s where the backend manages windows", async (platform) => {
+    const user = userEvent.setup();
+    backend({ tiling: { hooks: { focusChanged: "echo hi" } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform);
+    await open(user, /^Events/);
+    expect(screen.getByText(/Run your own command when something changes/)).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeEnabled();
+    expect(screen.queryByText(/SketchyBar/)).toBeNull();
+    const shell = platform === "windows" ? "cmd /C" : "sh -c";
+    expect(screen.getByText(shell, { selector: "code" })).toBeVisible();
+    expect(screen.getByText(platform === "windows" ? /the executable or AUMID of the focused app/ : /the desktop ID of the focused app/)).toBeVisible();
+    const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
+    const command = workspace.getByRole("textbox", { name: "Command" });
+    expect(command.getAttribute("placeholder")).not.toContain("sketchybar");
+    await replaceText(user, command, "echo ");
+    const variable = platform === "windows" ? "%NIMBLE_FOCUSED_WORKSPACE%" : "$NIMBLE_FOCUSED_WORKSPACE";
+    await user.click(workspace.getByRole("button", { name: `Insert ${variable}` }));
+    expect(command).toHaveValue(platform === "windows" ? "echo %NIMBLE_FOCUSED_WORKSPACE%" : "echo \"$NIMBLE_FOCUSED_WORKSPACE\"");
   });
 
   it("can't run hooks on Windows and shows a save that lost a race", async () => {
@@ -537,7 +569,7 @@ describe("Events", () => {
     backend({ saveError: "tiling.toml changed on disk. Reload before saving." });
     page("windows");
     await open(user, /^Events/);
-    expect(screen.getByText(/Commands saved here are kept for your Mac/)).toBeVisible();
+    expect(screen.getByText(/Commands saved here are kept for the computers that do/)).toBeVisible();
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
     await replaceText(user, command, "echo hi");
     expect(screen.getAllByRole("button", { name: "Run now" })[0]).toBeDisabled();

@@ -4,7 +4,7 @@ import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HostContext, useHost } from "../app/platform";
-import type { WorkspaceSnapshot } from "../live-workspaces/api";
+import type { ManagementStatus, WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
 import { choose } from "../test/choose";
@@ -15,12 +15,12 @@ import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspac
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
-function backend(saveError?: string) {
+function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"]) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [{ name: "Mail", color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
     tiling: { shortcuts: { direct: { "Alt+4": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back" } } },
-    leaderKeys: [{ name: "Launcher", key: "Alt+L" }], status: { ownership: "manager", displays: [] },
+    leaderKeys: [{ name: "Launcher", key: "Alt+L" }], status: { ownership: "manager", displays: [], capabilities },
   };
   const saves: TilingSettings[] = [];
   const recording: string[] = [];
@@ -50,11 +50,12 @@ function backend(saveError?: string) {
 function Parts() {
   const draft = useState<WorkspaceLayerDraft | null>(null);
   const { platform } = useHost();
-  const editor = useWorkspaceLayerEditor(useWorkspaceSnapshot(platform === "macos"), draft);
+  const editor = useWorkspaceLayerEditor(useWorkspaceSnapshot(), draft);
   const [editing, setEditing] = useState(false);
+  const manages = platform === "macos" || !!editor.snapshot?.status.capabilities?.management;
   return <>
     <WorkspaceMap editor={editor} leaders={[]} onEditKey={() => setEditing(true)} />
-    {editor.snapshot && <>
+    {editor.snapshot && manages && <>
       <WorkspaceTree editor={editor} onEditKey={() => setEditing(true)} />
       <aside aria-label="Inspector"><WorkspaceInspector editor={editor} /></aside>
     </>}
@@ -283,10 +284,20 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("does not offer live Workspace bindings on an unsupported desktop", () => {
+  it("does not offer live Workspace bindings on an unsupported desktop", async () => {
     const { calls } = backend();
     render(<Editor platform="linux" />);
-    expect(screen.getByText(/Workspace shortcuts run on macOS/)).toBeVisible();
-    expect(calls).toHaveLength(0);
+    expect(await screen.findByText(/Workspace shortcuts work where Nimble manages windows/)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Keyboard map" })).not.toBeInTheDocument();
+    expect(calls.every((call) => (call.payload as { request: { kind: string } }).request.kind === "load")).toBe(true);
+  });
+
+  it.each(["windows", "linux"] as const)("edits Workspace shortcuts on %s where Nimble manages windows", async (platform) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    render(<Editor platform={platform} />);
+    expect(await screen.findByRole("heading", { name: "Keyboard map" })).toBeVisible();
+    await user.click(key(/^4, Switch to Mail/));
+    expect(inspector().getByRole("button", { name: "Does" })).toBeVisible();
   });
 });
