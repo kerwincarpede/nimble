@@ -43,10 +43,14 @@ impl Candidate {
     }
 
     /// A window recovery can still find: a normal window that may be
-    /// minimised or on another virtual desktop, where the shell cloaks it.
-    pub(crate) fn recoverable(&self) -> bool {
+    /// minimised or on another virtual desktop, where the shell cloaks it. A
+    /// window Nimble hid also stays findable after its app hides it, as apps
+    /// that minimise to the tray do.
+    pub(crate) fn recoverable(&self, hidden_by_nimble: bool) -> bool {
         let elsewhere = !self.on_current_desktop && self.cloaked & !SHELL_CLOAK == 0;
-        self.visible && (self.cloaked == 0 || elsewhere) && self.normal_shape()
+        (self.visible || hidden_by_nimble)
+            && (self.cloaked == 0 || elsewhere)
+            && self.normal_shape()
     }
 
     fn normal_shape(&self) -> bool {
@@ -56,6 +60,83 @@ impl Candidate {
             && !self.tool_window
             && (self.app_window || (!self.owned && !self.no_activate && self.titled))
             && !SHELL_CLASSES.contains(&self.class.as_str())
+    }
+}
+
+/// What a window scan does with one window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Listing {
+    /// Listed for tiling and Workspaces.
+    Listed,
+    /// A normal window of an administrator app: left floating and named in
+    /// the note.
+    Elevated,
+    Skipped,
+}
+
+/// Lists normal windows that are not minimised, and windows Nimble hid while
+/// they stay minimised, hidden or on another virtual desktop. Windows you
+/// minimised yourself are skipped.
+pub(crate) fn listing(window: &Candidate, iconic: bool, hidden_by_nimble: bool) -> Listing {
+    if window.elevated {
+        let shape = Candidate {
+            elevated: false,
+            ..window.clone()
+        };
+        return if shape.normal() && !iconic {
+            Listing::Elevated
+        } else {
+            Listing::Skipped
+        };
+    }
+    if (window.normal() && !iconic) || (hidden_by_nimble && window.recoverable(true)) {
+        Listing::Listed
+    } else {
+        Listing::Skipped
+    }
+}
+
+/// Whether a window Nimble hid is still out of sight: minimised, or hidden by
+/// its app.
+pub(crate) fn still_hidden(iconic: bool, visible: bool) -> bool {
+    iconic || !visible
+}
+
+/// The windows one scan lists, and the administrator apps it left floating.
+pub(crate) struct Scan<T> {
+    pub listed: Vec<T>,
+    elevated: std::collections::BTreeSet<String>,
+}
+
+impl<T> Default for Scan<T> {
+    fn default() -> Self {
+        Self {
+            listed: Vec::new(),
+            elevated: std::collections::BTreeSet::new(),
+        }
+    }
+}
+
+impl<T> Scan<T> {
+    pub(crate) fn add(
+        &mut self,
+        app: &str,
+        item: T,
+        window: &Candidate,
+        iconic: bool,
+        hidden_by_nimble: bool,
+    ) {
+        match listing(window, iconic, hidden_by_nimble) {
+            Listing::Listed => self.listed.push(item),
+            Listing::Elevated => {
+                self.elevated.insert(app.to_owned());
+            }
+            Listing::Skipped => {}
+        }
+    }
+
+    pub(crate) fn note(&self) -> Option<String> {
+        elevated_note(self.elevated.iter().map(String::as_str))
     }
 }
 
@@ -265,14 +346,14 @@ mod tests {
             ..window()
         };
         assert!(!elsewhere.normal());
-        assert!(elsewhere.recoverable());
-        assert!(window().recoverable());
+        assert!(elsewhere.recoverable(false));
+        assert!(window().recoverable(false));
         assert!(
             !Candidate {
                 cloaked: 1,
                 ..elsewhere.clone()
             }
-            .recoverable(),
+            .recoverable(false),
             "an app's own cloak is not another desktop"
         );
         assert!(
@@ -280,21 +361,21 @@ mod tests {
                 on_current_desktop: true,
                 ..elsewhere.clone()
             }
-            .recoverable()
+            .recoverable(false)
         );
         assert!(
             !Candidate {
                 visible: false,
                 ..window()
             }
-            .recoverable()
+            .recoverable(false)
         );
         assert!(
             !Candidate {
                 tool_window: true,
                 ..elsewhere
             }
-            .recoverable()
+            .recoverable(false)
         );
     }
 
@@ -305,7 +386,7 @@ mod tests {
             ..window()
         };
         assert!(!elevated.normal());
-        assert!(!elevated.recoverable());
+        assert!(!elevated.recoverable(false));
         assert_eq!(elevated_note([]), None);
         assert_eq!(
             elevated_note(["Taskmgr"]).as_deref(),
@@ -313,6 +394,65 @@ mod tests {
                 "Taskmgr runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them."
             )
         );
+    }
+
+    #[test]
+    fn an_administrator_window_reaches_the_note_but_not_the_layout() {
+        let elevated = Candidate {
+            elevated: true,
+            ..window()
+        };
+        assert_eq!(listing(&elevated, false, false), Listing::Elevated);
+        assert_eq!(listing(&elevated, true, false), Listing::Skipped);
+        assert_eq!(
+            listing(
+                &Candidate {
+                    tool_window: true,
+                    ..elevated
+                },
+                false,
+                false
+            ),
+            Listing::Skipped
+        );
+        let mut scan = Scan::default();
+        scan.add(
+            "Taskmgr",
+            "Taskmgr",
+            &Candidate {
+                elevated: true,
+                ..window()
+            },
+            false,
+            false,
+        );
+        scan.add("Notepad", "Notepad", &window(), false, false);
+        assert_eq!(scan.listed, ["Notepad"]);
+        assert_eq!(
+            scan.note().as_deref(),
+            Some(
+                "Taskmgr runs as administrator, so its windows stay floating: Windows doesn't let Nimble move them."
+            )
+        );
+    }
+
+    #[test]
+    fn a_window_nimble_hid_stays_listed_when_its_app_hides_it() {
+        let tray = Candidate {
+            visible: false,
+            ..window()
+        };
+        assert!(tray.recoverable(true));
+        assert!(!tray.recoverable(false));
+        assert_eq!(listing(&tray, true, true), Listing::Listed);
+        assert_eq!(listing(&tray, false, true), Listing::Listed);
+        assert_eq!(listing(&tray, false, false), Listing::Skipped);
+        assert!(still_hidden(true, true));
+        assert!(still_hidden(false, false));
+        assert!(!still_hidden(false, true));
+        assert_eq!(listing(&window(), true, false), Listing::Skipped);
+        assert_eq!(listing(&window(), true, true), Listing::Listed);
+        assert_eq!(listing(&window(), false, false), Listing::Listed);
     }
 
     #[test]

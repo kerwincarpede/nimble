@@ -69,8 +69,8 @@ pub(crate) struct Win32Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
-    /// Apps running as administrator whose windows Nimble leaves floating.
-    elevated_apps: BTreeSet<String>,
+    /// Names the administrator apps the last scan left floating.
+    elevated_note: Option<String>,
     elevated_self: bool,
 }
 
@@ -112,7 +112,7 @@ impl Win32Desktop {
         Self {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
-            elevated_apps: BTreeSet::new(),
+            elevated_note: None,
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
         }
     }
@@ -162,48 +162,47 @@ impl Win32Desktop {
         Some(known)
     }
 
+    /// Every window recovery can find when `recoverable`; otherwise the
+    /// windows to tile, which also records the administrator apps left
+    /// floating.
     fn scan(&mut self, recoverable: bool) -> Vec<(HWND, Known)> {
         let mut windows: Vec<HWND> = Vec::new();
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
         let desktops = VirtualDesktops::open();
-        let mut found = Vec::new();
+        let mut scan = win32::Scan::default();
         for window in windows {
             let pid = window_pid(window);
             if pid == 0 {
                 continue;
             }
+            let id = id_of(window);
             let mut candidate = Self::candidate(&desktops, window, pid);
-            if !candidate.recoverable() {
+            let mut hidden = self.hidden.contains(&id);
+            if !candidate.recoverable(hidden) {
                 continue;
             }
             let Some(known) = self.learn(window, pid) else {
                 continue;
             };
-            let id = id_of(window);
             candidate.elevated = known.elevated;
-            if known.elevated {
-                if !recoverable && candidate.normal() {
-                    self.elevated_apps.insert(known.name.clone());
+            if recoverable {
+                if !known.elevated {
+                    scan.listed.push((window, known));
                 }
                 continue;
             }
-            let keep = if recoverable {
-                candidate.recoverable()
-            } else {
-                let iconic = unsafe { IsIconic(window) }.as_bool();
-                if !iconic {
-                    self.hidden.remove(&id);
-                }
-                // A window Nimble hid stays listed while it is minimised or
-                // after the user moves it to another virtual desktop.
-                (candidate.normal() && (!iconic || self.hidden.contains(&id)))
-                    || (self.hidden.contains(&id) && candidate.recoverable())
-            };
-            if keep {
-                found.push((window, known));
+            let iconic = unsafe { IsIconic(window) }.as_bool();
+            if hidden && !win32::still_hidden(iconic, candidate.visible) {
+                self.hidden.remove(&id);
+                hidden = false;
             }
+            let app = known.name.clone();
+            scan.add(&app, (window, known), &candidate, iconic, hidden);
         }
-        found
+        if !recoverable {
+            self.elevated_note = scan.note();
+        }
+        scan.listed
     }
 
     fn handle(&self, id: WindowId) -> Result<HWND, String> {
@@ -248,7 +247,14 @@ impl Desktop for Win32Desktop {
     }
 
     fn minimised(&self, id: WindowId) -> Result<bool, String> {
-        Ok(unsafe { IsIconic(self.handle(id)?) }.as_bool())
+        let window = self.handle(id)?;
+        let (iconic, visible) = unsafe {
+            (
+                IsIconic(window).as_bool(),
+                IsWindowVisible(window).as_bool(),
+            )
+        };
+        Ok(win32::still_hidden(iconic, visible))
     }
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
@@ -309,7 +315,6 @@ impl Desktop for Win32Desktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
-        self.elevated_apps.clear();
         let windows = self.scan(false);
         let live: BTreeSet<WindowId> = self
             .scan(true)
@@ -407,7 +412,7 @@ impl Desktop for Win32Desktop {
     }
 
     fn unmanaged_note(&self) -> Option<String> {
-        win32::elevated_note(self.elevated_apps.iter().map(String::as_str))
+        self.elevated_note.clone()
     }
 
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -455,16 +460,19 @@ impl Desktop for Win32Desktop {
             || window_pid(window) != pid
             || process_start(pid) != Some(identity.started)
             || class_name(window) != identity.identifier
-            || !Self::candidate(&VirtualDesktops::open(), window, pid).recoverable()
+            || !Self::candidate(&VirtualDesktops::open(), window, pid).recoverable(true)
         {
             return Ok(None);
         }
         let Some(_) = self.learn(window, pid) else {
             return Ok(None);
         };
-        // A window recovery recorded and still minimised is one Nimble hid,
-        // including after a restart.
-        if unsafe { IsIconic(window) }.as_bool() {
+        // A window recovery recorded and still out of sight is one Nimble
+        // hid, including after a restart.
+        if win32::still_hidden(
+            unsafe { IsIconic(window) }.as_bool(),
+            unsafe { IsWindowVisible(window) }.as_bool(),
+        ) {
             self.hidden.insert(id);
         }
         let frame = visible_frame(window)
