@@ -175,6 +175,11 @@ pub const CASES: &[(&str, Case)] = &[
         "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",
         x11_bar,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar beside another display leaves the inner edge to tiling",
+        x11_bar_inner_edge,
+    ),
 ];
 
 #[cfg(target_os = "linux")]
@@ -205,6 +210,14 @@ fn x11_bar() -> Result<(), String> {
     })?;
     wait_until("showing the bar leaves the app in front", || {
         Ok(system.focused()? == title(1))
+    })?;
+    // The default Capsules layout leaves shadow room under its row, which
+    // must let clicks reach the app beneath.
+    wait_until("clicks pass through the room under the capsule row", || {
+        Ok(system
+            .input_heights(BAR)
+            .iter()
+            .any(|&(height, input)| input > 0 && input + 20 <= height))
     })?;
 
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
@@ -2303,4 +2316,45 @@ fn leader_app_arguments() -> Result<(), String> {
     })?;
     system.close(SECOND_LAUNCHED_WINDOW)?;
     system.close(LAUNCHED_WINDOW)
+}
+
+#[cfg(target_os = "linux")]
+fn bar_panels(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    Ok(state["panels"].as_array().cloned().unwrap_or_default())
+}
+
+/// Xvfb has one screen, so Nimble measures it as two displays stacked one
+/// above the other: the lower bar's top edge is an inner edge.
+#[cfg(target_os = "linux")]
+fn x11_bar_inner_edge() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_env(&[("NIMBLE_TEST_X11_SPLIT", "1")])?;
+    nimble.enable_bar()?;
+    wait_until("both displays show a bar", || {
+        let panels = bar_panels(&mut nimble)?;
+        Ok(panels.len() == 2 && panels.iter().all(|panel| panel["shown"] == json!(true)))
+    })?;
+    let panels = bar_panels(&mut nimble)?;
+    let find = |id: &str| {
+        panels
+            .iter()
+            .find(|panel| panel["displayId"] == json!(id))
+            .cloned()
+            .ok_or_else(|| format!("No bar on {id}: {panels:?}"))
+    };
+    let (top, bottom) = (find("TEST-TOP")?, find("TEST-BOTTOM")?);
+    if top["strut"][2].as_u64().unwrap_or(0) == 0 || !top["tilingTop"].is_null() {
+        return Err(format!(
+            "The top bar does not reserve its outer edge: {top}"
+        ));
+    }
+    if !bottom["strut"].is_null() || bottom["tilingTop"].is_null() {
+        return Err(format!(
+            "The lower bar must leave its inner edge to tiling: {bottom}"
+        ));
+    }
+    wait_until("only the outer edge has a strut on the desktop", || {
+        Ok(system.struts(BAR).len() == 1)
+    })
 }

@@ -181,6 +181,31 @@ impl System {
             .collect()
     }
 
+    /// The heights of every window titled `title` and of the area at its top
+    /// that takes clicks, from its X input shape.
+    pub fn input_heights(&self, title: &str) -> Vec<(u16, u16)> {
+        use x11rb::protocol::shape::{ConnectionExt as _, SK};
+        self.find_any(title)
+            .into_iter()
+            .filter_map(|window| {
+                let height = self.conn.get_geometry(window).ok()?.reply().ok()?.height;
+                let shape = self
+                    .conn
+                    .shape_get_rectangles(window, SK::INPUT)
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                let input = shape
+                    .rectangles
+                    .iter()
+                    .map(|rect| rect.y.max(0) as u16 + rect.height)
+                    .max()
+                    .unwrap_or(0);
+                Some((height, input))
+            })
+            .collect()
+    }
+
     /// True when a window titled `title` is mapped and viewable.
     pub fn viewable(&self, title: &str) -> bool {
         self.find_any(title).into_iter().any(|window| {

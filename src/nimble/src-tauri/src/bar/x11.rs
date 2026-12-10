@@ -37,6 +37,8 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(750);
 x11rb::atom_manager! {
     Atoms: AtomCookies {
         _NET_ACTIVE_WINDOW,
+        _NET_CLIENT_LIST,
+        _NET_WM_STATE_HIDDEN,
         _NET_WM_PID,
         _NET_WM_STATE,
         _NET_WM_STATE_FULLSCREEN,
@@ -349,7 +351,7 @@ fn scale_reservation(reservation: Reservation, scale: f64) -> Reservation {
 struct Measured {
     outputs: Vec<(String, Bounds, bool)>,
     struts: Vec<[u32; 12]>,
-    fullscreen: Option<Bounds>,
+    fullscreen: Vec<Bounds>,
     desktop: (i32, i32),
 }
 
@@ -420,6 +422,8 @@ fn read_x11() -> Option<Measured> {
         {
             first.2 = true;
         }
+        #[cfg(feature = "desktop-tests")]
+        split_for_tests(&mut outputs);
         outputs.sort_by_key(|(_, _, primary)| !primary);
         let own = std::process::id();
         let mut struts = Vec::new();
@@ -452,7 +456,7 @@ fn read_x11() -> Option<Measured> {
                 }
             }
         }
-        let fullscreen = active_fullscreen(x);
+        let fullscreen = fullscreen_windows(x);
         Some(Measured {
             outputs,
             struts,
@@ -551,46 +555,97 @@ fn update_front_app(app: &AppHandle) {
     }
 }
 
-/// The bounds of the active window when it is fullscreen.
-fn active_fullscreen(x: &Connected) -> Option<Bounds> {
+/// The desktop tests run on one Xvfb screen. With `NIMBLE_TEST_X11_SPLIT`
+/// set, its first output is measured as two displays stacked one above the
+/// other, so a bar sits on an inner edge.
+#[cfg(feature = "desktop-tests")]
+fn split_for_tests(outputs: &mut Vec<(String, Bounds, bool)>) {
+    if std::env::var_os("NIMBLE_TEST_X11_SPLIT").is_none() {
+        return;
+    }
+    let Some((_, bounds, _)) = outputs.first().cloned() else {
+        return;
+    };
+    let half = bounds.height / 2;
+    *outputs = vec![
+        (
+            "TEST-TOP".into(),
+            Bounds {
+                height: half,
+                ..bounds
+            },
+            true,
+        ),
+        (
+            "TEST-BOTTOM".into(),
+            Bounds {
+                y: bounds.y + half,
+                height: bounds.height - half,
+                ..bounds
+            },
+            false,
+        ),
+    ];
+}
+
+/// The bounds of every shown client window that is fullscreen, on any
+/// display, so a fullscreen app keeps its bar hidden when focus moves to
+/// another display.
+fn fullscreen_windows(x: &Connected) -> Vec<Bounds> {
+    use x11rb::protocol::xproto::MapState;
     let conn = &x.conn;
-    let active = conn
+    let clients: Vec<u32> = conn
         .get_property(
             false,
             x.root,
-            x.atoms._NET_ACTIVE_WINDOW,
+            x.atoms._NET_CLIENT_LIST,
             AtomEnum::WINDOW,
             0,
-            1,
+            4096,
         )
-        .ok()?
-        .reply()
-        .ok()?
-        .value32()?
-        .next()
-        .filter(|window| *window != 0)?;
-    let states: Vec<u32> = conn
-        .get_property(false, active, x.atoms._NET_WM_STATE, AtomEnum::ATOM, 0, 32)
-        .ok()?
-        .reply()
-        .ok()?
-        .value32()?
-        .collect();
-    if !states.contains(&x.atoms._NET_WM_STATE_FULLSCREEN) {
-        return None;
-    }
-    let geometry = conn.get_geometry(active).ok()?.reply().ok()?;
-    let origin = conn
-        .translate_coordinates(active, x.root, 0, 0)
-        .ok()?
-        .reply()
-        .ok()?;
-    Some(Bounds {
-        x: i32::from(origin.dst_x),
-        y: i32::from(origin.dst_y),
-        width: i32::from(geometry.width),
-        height: i32::from(geometry.height),
-    })
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .and_then(|reply| reply.value32().map(Iterator::collect))
+        .unwrap_or_default();
+    clients
+        .into_iter()
+        .filter_map(|window| {
+            let states: Vec<u32> = conn
+                .get_property(false, window, x.atoms._NET_WM_STATE, AtomEnum::ATOM, 0, 32)
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()?
+                .collect();
+            if !states.contains(&x.atoms._NET_WM_STATE_FULLSCREEN)
+                || states.contains(&x.atoms._NET_WM_STATE_HIDDEN)
+            {
+                return None;
+            }
+            // Windows on other virtual desktops are unmapped.
+            let shown = conn.get_window_attributes(window).ok()?.reply().ok()?;
+            if shown.map_state != MapState::VIEWABLE {
+                return None;
+            }
+            let geometry = conn.get_geometry(window).ok()?.reply().ok()?;
+            let origin = conn
+                .translate_coordinates(window, x.root, 0, 0)
+                .ok()?
+                .reply()
+                .ok()?;
+            Some(Bounds {
+                x: i32::from(origin.dst_x),
+                y: i32::from(origin.dst_y),
+                width: i32::from(geometry.width),
+                height: i32::from(geometry.height),
+            })
+        })
+        .collect()
+}
+
+/// True when any of the fullscreen `windows` sits on `display`.
+pub(super) fn has_fullscreen(display: Bounds, windows: &[Bounds]) -> bool {
+    windows.iter().any(|window| covers(display, *window))
 }
 
 /// True when a fullscreen window's centre lies on `display`.
@@ -618,9 +673,7 @@ fn measure(scale: f64) -> Option<(Vec<DisplayArea>, Measured)> {
             notch_left: 0.0,
             notch_right: 0.0,
             primary: *primary,
-            full_screen: measured
-                .fullscreen
-                .is_some_and(|window| covers(*bounds, window)),
+            full_screen: has_fullscreen(*bounds, &measured.fullscreen),
         })
         .collect();
     Some((areas, measured))
@@ -877,12 +930,16 @@ fn take_keyboard(bar: &Bar) -> bool {
     .is_some()
 }
 
-/// Hands the keyboard back to `to`, the app that had it before the bar.
-fn return_focus(window: &WebviewWindow, to: Option<u32>) {
+fn stop_accepting_focus(window: &WebviewWindow) {
     if let Ok(gtk_window) = window.gtk_window() {
         use gtk::prelude::GtkWindowExt;
         gtk_window.set_accept_focus(false);
     }
+}
+
+/// Hands the keyboard back to `to`, the app that had it before the bar.
+fn return_focus(window: &WebviewWindow, to: Option<u32>) {
+    stop_accepting_focus(window);
     let Some(to) = to else {
         return;
     };
@@ -1074,14 +1131,42 @@ fn on_main<T: Send + 'static>(
 }
 
 /// Takes the keyboard for `label`, remembering which app to give it back to.
-fn hold_keyboard(bar: &Bar, label: &str) -> bool {
-    let before = active_window().filter(|window| Some(*window) != xid(&bar.window));
+fn hold_keyboard(bar: &Bar, label: &str, carried: Option<Option<u32>>) -> bool {
+    let active = active_window();
+    let ours = active.is_some_and(is_nimble_window);
+    let before = return_target(carried, active, ours);
     let mut held = lock(&RETURN_TO);
     if !take_keyboard(bar) {
         return false;
     }
     held.entry(label.to_owned()).or_insert(before);
     true
+}
+
+/// The app to give the keyboard back to: the one another bar was holding it
+/// for, else the active window unless it is one of Nimble's own.
+pub(super) fn return_target(
+    carried: Option<Option<u32>>,
+    active: Option<u32>,
+    active_is_nimble: bool,
+) -> Option<u32> {
+    carried.unwrap_or_else(|| active.filter(|_| !active_is_nimble))
+}
+
+fn is_nimble_window(window: u32) -> bool {
+    with_connection(|x| {
+        Some(
+            x.conn
+                .get_property(false, window, x.atoms._NET_WM_PID, AtomEnum::CARDINAL, 0, 1)
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()
+                .and_then(|mut values| values.next())
+                == Some(std::process::id()),
+        )
+    })
+    .unwrap_or(false)
 }
 
 /// Gives the keyboard back from `label`, if it holds it, and tells its page.
@@ -1140,7 +1225,18 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         .filter(|owner| *owner != label)
         .cloned()
         .collect();
+    // The keyboard moves straight from the other bar to this one, so this
+    // bar inherits the app the other bar would have given it back to.
+    let mut carried = None;
     for other in others {
+        if let Some(to) = lock(&RETURN_TO).remove(&other) {
+            carried = carried.or(Some(to));
+            desktop(|desktop| {
+                if let Some(bar) = desktop.bars.get(&other) {
+                    stop_accepting_focus(&bar.window);
+                }
+            });
+        }
         close_detail(app, &other);
     }
     let fitted = lock(&FITTED).get(&id).copied();
@@ -1155,7 +1251,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
             rows,
             fitted,
         );
-        if !hover && !hold_keyboard(bar, label) {
+        if !hover && !hold_keyboard(bar, label, carried) {
             return None;
         }
         move_bar(bar, frame);
@@ -1311,7 +1407,7 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             .keyboard_target(None)?;
         desktop(|desktop| {
             let bar = desktop.bars.get(&target)?;
-            hold_keyboard(bar, &target).then_some(target)
+            hold_keyboard(bar, &target, None).then_some(target)
         })
     })?;
     let label = target.ok_or("No Workspace bar is showing.")?;
@@ -1321,6 +1417,13 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 
 #[cfg(feature = "desktop-tests")]
 pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
+    let struts: BTreeMap<String, Option<[u32; 12]>> = desktop(|desktop| {
+        desktop
+            .bars
+            .iter()
+            .map(|(label, bar)| (label.clone(), bar.strut))
+            .collect()
+    });
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     let panels: Vec<_> = registry
@@ -1334,6 +1437,8 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "layout": panel.display.layout,
                 "shown": panel.shown,
                 "panel": registry.details.get(label).map(|detail| detail.id),
+                "strut": struts.get(label).copied().flatten(),
+                "tilingTop": reservation(&panel.display.id).and_then(|rest| rest.top),
             })
         })
         .collect();
@@ -1584,5 +1689,23 @@ mod tests {
         assert!(covers(LEFT, LEFT));
         assert!(!covers(RIGHT, LEFT));
         assert!(covers(RIGHT, RIGHT));
+    }
+
+    #[test]
+    fn a_fullscreen_app_keeps_its_bar_hidden_while_another_display_has_focus() {
+        // A fullscreen video on LEFT, while the active window is on RIGHT.
+        let fullscreen = [LEFT];
+        assert!(has_fullscreen(LEFT, &fullscreen));
+        assert!(!has_fullscreen(RIGHT, &fullscreen));
+        assert!(has_fullscreen(RIGHT, &[LEFT, RIGHT]));
+        assert!(!has_fullscreen(LEFT, &[]));
+    }
+
+    #[test]
+    fn a_bar_never_hands_the_keyboard_back_to_nimble() {
+        assert_eq!(return_target(Some(Some(7)), Some(9), false), Some(7));
+        assert_eq!(return_target(None, Some(9), false), Some(9));
+        assert_eq!(return_target(None, Some(9), true), None);
+        assert_eq!(return_target(Some(None), Some(9), false), None);
     }
 }

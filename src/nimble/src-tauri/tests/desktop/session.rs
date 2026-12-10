@@ -848,7 +848,7 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
-        Self::start_home(new_home()?)
+        Self::start_home(new_home()?, &[])
     }
 
     #[cfg(target_os = "linux")]
@@ -866,7 +866,13 @@ impl Nimble {
         let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
         fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
             .map_err(|error| error.to_string())?;
-        Self::start_home(home)
+        Self::start_home(home, &[])
+    }
+
+    /// Starts Nimble with extra environment variables.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn start_with_env(env: &[(&str, &str)]) -> Result<Self, String> {
+        Self::start_home(new_home()?, env)
     }
 
     /// The settings file this Nimble reads.
@@ -890,9 +896,10 @@ impl Nimble {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    fn start_home(home: PathBuf) -> Result<Self, String> {
+    fn start_home(home: PathBuf, env: &[(&str, &str)]) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
+        command.envs(env.iter().copied());
         command
             .env(test_build::PROBE_VAR, "1")
             .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")
