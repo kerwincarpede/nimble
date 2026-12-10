@@ -1,41 +1,115 @@
-use std::{fs, hint::black_box};
+//! Benchmarks for the paths people use most: tiling windows, moving focus and
+//! windows, switching Workspaces and loading the configuration. Run them with
+//! `./build.sh perf` from the repository root; see docs/development.md.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    hint::black_box,
+    sync::{Arc, Mutex},
+};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use nimble_lib::runtime::config::ConfigStore;
-use nimble_lib::tiling::{Engine, Observed, Rect, Screen, TilingConfig};
+use nimble_lib::tiling::actions::{Action, Direction};
+use nimble_lib::tiling::{
+    Command, DeskView, Desktop, Engine, Move, Observed, Rect, Screen, Tiler, TilingConfig, WindowId,
+};
 
-fn tiling_step(criterion: &mut Criterion) {
-    let area = Rect {
-        x: 0,
-        y: 0,
-        width: 3840,
-        height: 2160,
-    };
-    let screen = Screen {
+const AREA: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 3840,
+    height: 2160,
+};
+
+fn screen() -> Screen {
+    Screen {
         id: "built-in".into(),
         name: "Built-in".into(),
-        work_area: area,
+        work_area: AREA,
         primary: true,
         built_in: true,
         app_kit_screen_index: None,
-    };
+    }
+}
+
+fn windows(ids: impl Iterator<Item = WindowId>) -> Vec<Observed> {
+    ids.enumerate()
+        .map(|(index, id)| Observed {
+            app_ids: Vec::new(),
+            id,
+            bundle_id: Some("com.example.Editor".into()),
+            app_name: "Editor".into(),
+            frame: Rect {
+                x: 80 + (index % 20) as i32 * 48,
+                y: 80 + (index / 20) as i32 * 48,
+                width: 800,
+                height: 600,
+            },
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct DesktopState {
+    windows: Vec<Observed>,
+    focused: WindowId,
+}
+
+/// A desktop that moves and focuses windows at once, so the benchmarks
+/// measure Nimble's own work rather than the system's.
+struct FakeDesktop(Arc<Mutex<DesktopState>>);
+
+impl Desktop for FakeDesktop {
+    fn windows(&mut self) -> Result<Vec<Observed>, String> {
+        Ok(self.0.lock().unwrap().windows.clone())
+    }
+    fn focused(&self) -> Result<WindowId, String> {
+        Ok(self.0.lock().unwrap().focused)
+    }
+    fn focus(&self, id: WindowId) -> Result<(), String> {
+        self.0.lock().unwrap().focused = id;
+        Ok(())
+    }
+    fn apply(&mut self, moves: &[Move]) {
+        let mut state = self.0.lock().unwrap();
+        for movement in moves {
+            if let Some(window) = state.windows.iter_mut().find(|w| w.id == movement.id) {
+                window.frame = movement.frame;
+            }
+        }
+    }
+}
+
+/// A tiler that has tiled `count` windows and settled, with the first focused.
+fn settled_tiler(
+    count: u64,
+    config: &TilingConfig,
+    desks: Option<DeskView>,
+) -> (Tiler, Arc<Mutex<DesktopState>>) {
+    let state = Arc::new(Mutex::new(DesktopState {
+        windows: windows(1..=count),
+        focused: 1,
+    }));
+    let mut tiler = Tiler::new(Box::new(FakeDesktop(state.clone())));
+    if let Some(desks) = desks {
+        tiler.set_desks(desks);
+    }
+    for _ in 0..4 {
+        tiler
+            .run(Command::Tick { active: true }, &[screen()], config)
+            .expect("tile the benchmark windows");
+    }
+    (tiler, state)
+}
+
+fn tiling_step(criterion: &mut Criterion) {
+    let screen = screen();
     let config = TilingConfig::default();
     let mut group = criterion.benchmark_group("tiling-step");
     for count in [10, 50, 200] {
-        let windows: Vec<_> = (0..count)
-            .map(|index| Observed {
-                app_ids: Vec::new(),
-                id: index + 1,
-                bundle_id: Some("com.example.Editor".into()),
-                app_name: "Editor".into(),
-                frame: Rect {
-                    x: 80 + (index % 20) as i32 * 48,
-                    y: 80 + (index / 20) as i32 * 48,
-                    width: 800,
-                    height: 600,
-                },
-            })
-            .collect();
+        let windows = windows(1..=count);
         group.bench_with_input(
             BenchmarkId::from_parameter(count),
             &windows,
@@ -53,6 +127,109 @@ fn tiling_step(criterion: &mut Criterion) {
                 );
             },
         );
+    }
+    group.finish();
+}
+
+/// Moves focus right and back, or moves the focused window right and back, so
+/// each pair of steps ends where it started.
+fn window_actions(criterion: &mut Criterion) {
+    let config = TilingConfig::default();
+    let screens = [screen()];
+    for (name, there, back) in [
+        (
+            "focus-move",
+            Action::Focus(Direction::Right),
+            Action::Focus(Direction::Left),
+        ),
+        (
+            "window-move",
+            Action::Move(Direction::Right),
+            Action::Move(Direction::Left),
+        ),
+    ] {
+        let mut group = criterion.benchmark_group(name);
+        for count in [10, 50] {
+            let (mut tiler, _state) = settled_tiler(count, &config, None);
+            for action in [there, back] {
+                tiler
+                    .action(action, &screens, &config)
+                    .unwrap_or_else(|error| panic!("{name} with {count} windows: {error}"));
+            }
+            group.bench_function(BenchmarkId::from_parameter(count), |b| {
+                b.iter(|| {
+                    for action in [there, back] {
+                        tiler
+                            .action(black_box(action), &screens, &config)
+                            .expect("run the window action");
+                    }
+                });
+            });
+        }
+        group.finish();
+    }
+}
+
+/// Switches the display between two Workspaces of `count` windows each, the
+/// way the manager does: a new desk view, then one retile.
+fn workspace_switch(criterion: &mut Criterion) {
+    let config = TilingConfig::default();
+    let screens = [screen()];
+    let view = |count: u64, selected: &str| DeskView {
+        members: (1..=2 * count)
+            .map(|id| (id, if id <= count { "Code" } else { "Review" }.to_owned()))
+            .collect(),
+        displays: ["Code", "Review"]
+            .map(|desk| (desk.to_owned(), "built-in".to_owned()))
+            .into(),
+        selected: BTreeMap::from([("built-in".to_owned(), selected.to_owned())]),
+        ..DeskView::default()
+    };
+    let mut group = criterion.benchmark_group("workspace-switch");
+    for count in [10, 50] {
+        let (mut tiler, state) = settled_tiler(2 * count, &config, Some(view(count, "Code")));
+        let views = [view(count, "Review"), view(count, "Code")];
+        // Tiled windows sit side by side on screen; the starting cascade overlaps.
+        let tiled = |ids: std::ops::RangeInclusive<u64>| {
+            let state = state.lock().unwrap();
+            let frames: Vec<Rect> = state
+                .windows
+                .iter()
+                .filter(|w| ids.contains(&w.id))
+                .map(|w| w.frame)
+                .collect();
+            let overlap = |a: &Rect, b: &Rect| {
+                a.x < b.x + b.width
+                    && b.x < a.x + a.width
+                    && a.y < b.y + b.height
+                    && b.y < a.y + a.height
+            };
+            frames.iter().all(|f| AREA.contains(f.x, f.y))
+                && frames
+                    .iter()
+                    .enumerate()
+                    .all(|(i, a)| frames[i + 1..].iter().all(|b| !overlap(a, b)))
+        };
+        let code = 1..=count;
+        let review = count + 1..=2 * count;
+        assert!(tiled(code.clone()) && !tiled(review.clone()));
+        for (desks, shown) in [(&views[0], review), (&views[1], code)] {
+            tiler.set_desks(desks.clone());
+            tiler
+                .retile(&screens, Some(&config))
+                .expect("switch Workspaces");
+            assert!(tiled(shown), "the Workspace switched to is tiled");
+        }
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                for desks in &views {
+                    tiler.set_desks(black_box(desks.clone()));
+                    tiler
+                        .retile(&screens, Some(&config))
+                        .expect("switch Workspaces");
+                }
+            });
+        });
     }
     group.finish();
 }
@@ -134,5 +311,11 @@ targets = { macos = { type = "app", app = { kind = "bundleId", id = "com.example
     });
 }
 
-criterion_group!(benches, tiling_step, config_load);
+criterion_group!(
+    benches,
+    tiling_step,
+    window_actions,
+    workspace_switch,
+    config_load
+);
 criterion_main!(benches);
