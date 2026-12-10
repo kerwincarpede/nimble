@@ -621,6 +621,7 @@ fn begin_activate(
                     None,
                     profile.landing_desk.as_deref(),
                 );
+                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
                 let state = app.state::<RuntimeState>();
                 let outcome = finalize_layout(
                     &plan,
@@ -674,6 +675,22 @@ fn focus_switch_target<D: WindowAccess>(
             None
         })
         .flatten()
+}
+
+/// Runs after any landing, even when the run was cancelled part way: a Bench may have sent the
+/// focused window to a hidden Workspace, so focus moves to a window you can see. A run that
+/// another one replaced leaves focus to the newer run.
+fn keep_focus_visible<D: WindowAccess>(
+    activations: &Activations,
+    plan: &LayoutPlan<'_, D>,
+    run_id: u32,
+    generation: u64,
+) {
+    if let LayoutPlan::Selected { desktop, .. } = plan
+        && activations.is_current_run(run_id, generation)
+    {
+        desktop.focus_visible();
+    }
 }
 
 fn check_switch_placement(
@@ -830,6 +847,7 @@ fn begin_switch(
                     focus_target.borrow().as_ref(),
                     profile.landing_desk.as_deref(),
                 );
+                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
                 let state = app.state::<RuntimeState>();
                 let outcome = finalize_layout(
                     &plan,
@@ -1024,6 +1042,8 @@ async fn begin_restore(
                     generation,
                     cancelled,
                 );
+                // Reapply and Restore never land on the Landing Workspace.
+                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
                 let state = app.state::<RuntimeState>();
                 let outcome = finalize_layout(
                     &plan,
@@ -1746,6 +1766,106 @@ mod tests {
             Some("dev"),
         );
         assert_eq!(*desktop.0.borrow(), [42, 99, 777]);
+    }
+
+    #[test]
+    fn every_run_moves_focus_off_a_hidden_window_after_any_landing() {
+        use std::cell::RefCell;
+
+        use crate::runtime::action::{Action, PlatformTargets, Target};
+
+        struct Calls(RefCell<Vec<String>>);
+        impl WindowAccess for Calls {
+            type Handle = u32;
+
+            fn windows(&self, _: &AppId) -> Result<Vec<layout::Window<Self::Handle>>, String> {
+                Ok(Vec::new())
+            }
+
+            fn place(&self, _: &Self::Handle, _: &AppId, _: layout::Rect) -> Result<(), String> {
+                Ok(())
+            }
+
+            fn focus(&self, window: &Self::Handle, _: &AppId) -> Result<(), String> {
+                self.0.borrow_mut().push(format!("focus {window}"));
+                Ok(())
+            }
+
+            fn select_desk(&self, desk: &str) -> Result<(), String> {
+                self.0.borrow_mut().push(format!("land {desk}"));
+                Ok(())
+            }
+
+            fn focus_visible(&self) {
+                self.0.borrow_mut().push("visible".into());
+            }
+        }
+
+        let mut bench = profile("a", "Bench A");
+        bench.items.push(Action {
+            id: "docs".into(),
+            label: "Docs".into(),
+            targets: PlatformTargets {
+                linux: Target::Url {
+                    url: "https://example.com".into(),
+                },
+                ..PlatformTargets::default()
+            },
+        });
+        let plan = LayoutPlan::Selected {
+            desktop: Calls(RefCell::new(Vec::new())),
+            displays: Vec::new(),
+            placements: &[],
+            ambiguous: Default::default(),
+            exact_topology: true,
+            tiling: Default::default(),
+        };
+        let LayoutPlan::Selected { desktop, .. } = &plan else {
+            unreachable!()
+        };
+        let calls = || desktop.0.take();
+
+        // A run without a Landing Workspace.
+        let activations = Activations::default();
+        let (run, generation) = activations.start_activate_run(&bench).unwrap();
+        focus_switch_target(&activations, &plan, run.id, generation, false, None, None);
+        keep_focus_visible(&activations, &plan, run.id, generation);
+        assert_eq!(calls(), ["visible"]);
+
+        // A run with one lands first.
+        let activations = Activations::default();
+        let (run, generation) = activations.start_switch_run(&bench).unwrap();
+        let target = (AppId::DesktopId { id: "ed".into() }, 7);
+        focus_switch_target(
+            &activations,
+            &plan,
+            run.id,
+            generation,
+            false,
+            Some(&target),
+            Some("dev"),
+        );
+        keep_focus_visible(&activations, &plan, run.id, generation);
+        assert_eq!(calls(), ["land dev", "visible"]);
+
+        // Reapply never lands, but still moves focus off a hidden window, even when the
+        // run was cancelled after it hid the focused one.
+        let activations = Activations::default();
+        let (run, generation) = activations.start_restore_run(&bench, &bench.items).unwrap();
+        keep_focus_visible(&activations, &plan, run.id, generation);
+        assert_eq!(calls(), ["visible"]);
+        activations.cancel(run.id);
+        keep_focus_visible(&activations, &plan, run.id, generation);
+        assert_eq!(calls(), ["visible"]);
+
+        // A run another one replaced leaves focus to the newer run.
+        let activations = Activations::default();
+        let (old, old_generation) = activations.start_switch_run(&bench).unwrap();
+        let (new, new_generation) = activations.start_switch_run(&bench).unwrap();
+        keep_focus_visible(&activations, &plan, old.id, old_generation);
+        assert!(calls().is_empty());
+        keep_focus_visible(&activations, &plan, new.id, new_generation);
+        assert_eq!(calls(), ["visible"]);
     }
 
     #[test]

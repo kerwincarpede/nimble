@@ -346,7 +346,7 @@ jobs:
       # the same there.
       - name: Cache macOS base build
         id: base-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/nimble-base
           key: nimble-macos-base-${{ steps.base.outputs.sha }}-${{ steps.base.outputs.rust }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py', '.github/scripts/build_macos_base.sh') }}

@@ -192,7 +192,7 @@ Two Cargo features make the test build:
 | `simulated-keys` | On Windows and macOS, accepts keys and modifier states posted by another program, which Nimble otherwise ignores. Everywhere, uses the identifier `com.kerwincarpede.nimble.test`, so app data and the webview profile stay apart from an installed Nimble. A release build with this feature fails |
 | `desktop-tests` | Adds `simulated-keys`, the built frontend and the test connection. With `NIMBLE_DESKTOP_PROBE` set, Nimble hides its main window, answers Bench and macOS regression probe requests as JSON lines on standard input, and quits when the input closes |
 
-To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and webview profile then stay in there, so deleting the folder removes everything.
+To try the test build by hand after a run, start `src-tauri/target/debug/nimble` (`nimble.exe` on Windows) with `HOME` or `USERPROFILE` pointing at a new folder. On Windows, first create `AppData\Roaming` and `AppData\Local` in that folder, or Nimble stops at startup. Its app data and, on Windows and Linux, its webview profile then stay in there, so deleting the folder removes them. On macOS, WebKit may ignore the new `HOME`, so deleting the folder can leave WebKit data in `~/Library`.
 
 On Windows, the `terminal commands` case also leaves the test build's `nimble.com` beside `nimble.exe`. To make it without running the tests, from `src/nimble/`:
 

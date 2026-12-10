@@ -61,6 +61,31 @@ class MacosTccTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(macos_tcc.main([]), 2)
 
+    def test_fails_with_the_database_error_when_grants_cannot_be_written(self):
+        env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
+        csrutil = mock.Mock(stdout="", returncode=0)
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(macos_tcc.sys, "platform", "darwin"),
+            mock.patch.object(macos_tcc.subprocess, "run", return_value=csrutil),
+            mock.patch.object(
+                macos_tcc,
+                "grant_clients",
+                side_effect=PermissionError("Error: attempt to write a readonly database"),
+            ),
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(macos_tcc.main([]), 1)
+        output = " ".join(str(arg) for call in printed.call_args_list for arg in call.args)
+        self.assertIn("::error::", output)
+        self.assertIn("attempt to write a readonly database", output)
+
+    def test_sudo_write_failure_reports_sqlite_stderr(self):
+        failed = mock.Mock(returncode=1, stdout="", stderr="Error: unable to open database file")
+        with mock.patch.object(macos_tcc.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(PermissionError, "unable to open database file"):
+                macos_tcc.grant_clients(["com.kerwincarpede.nimble.test"], db_path=Path("/nowhere/TCC.db"))
+
 
 if __name__ == "__main__":
     unittest.main()

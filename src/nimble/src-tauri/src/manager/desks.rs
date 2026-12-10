@@ -711,19 +711,8 @@ impl Desks {
         let history = self.last.get(&shown).cloned().unwrap_or_default();
         let recency = |id: &WindowId| history.iter().position(|h| h == id);
         raise.sort_by_key(|id| std::cmp::Reverse(recency(id).unwrap_or(usize::MAX)));
-        let eligible = windows
-            .iter()
-            .filter(|w| self.members.get(&w.id) == Some(&shown) && !(stay && Some(w.id) == focused))
-            .map(|w| w.id);
-        let focus = preferred
-            .filter(|preferred| eligible.clone().any(|id| id == *preferred))
-            .or_else(|| {
-                eligible
-                    .clone()
-                    .filter(|id| recency(id).is_some())
-                    .min_by_key(|id| recency(id))
-            })
-            .or_else(|| eligible.clone().next());
+        let away = if stay { focused } else { None };
+        let focus = self.focus_in(&shown, windows, away, preferred);
         raise.retain(|id| Some(*id) != focus);
         if !stay {
             self.select(&shown, screens);
@@ -737,6 +726,54 @@ impl Desks {
             raise,
             focus,
         }))
+    }
+
+    /// The window to focus in `desk`: `preferred` when it is there, otherwise the most
+    /// recently focused one, otherwise the first. `away` is never chosen.
+    fn focus_in(
+        &self,
+        desk: &str,
+        windows: &[Observed],
+        away: Option<WindowId>,
+        preferred: Option<WindowId>,
+    ) -> Option<WindowId> {
+        let history = self.last.get(desk).map(Vec::as_slice).unwrap_or_default();
+        let recency = |id: &WindowId| history.iter().position(|h| h == id);
+        let eligible = windows
+            .iter()
+            .filter(|w| {
+                self.members.get(&w.id).is_some_and(|member| member == desk) && Some(w.id) != away
+            })
+            .map(|w| w.id);
+        preferred
+            .filter(|preferred| eligible.clone().any(|id| id == *preferred))
+            .or_else(|| {
+                eligible
+                    .clone()
+                    .filter(|id| recency(id).is_some())
+                    .min_by_key(|id| recency(id))
+            })
+            .or_else(|| eligible.clone().next())
+    }
+
+    /// When `focused` sits in a hidden Workspace, returns the window that sending it there
+    /// with `desk-send` would focus: the most recent other window in the current Workspace.
+    /// Returns `None` when `focused` is visible or the current Workspace has no other window.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn focus_away_from_hidden(
+        &mut self,
+        focused: WindowId,
+        windows: &[Observed],
+        screens: &[Screen],
+    ) -> Option<WindowId> {
+        let home = self.members.get(&focused)?;
+        if self.config.index(home).is_none() || self.is_selected(home, screens) {
+            return None;
+        }
+        let current = self.current().to_owned();
+        let focus = self.focus_in(&current, windows, Some(focused), None)?;
+        self.remember(&current, focus);
+        Some(focus)
     }
 
     fn remember(&mut self, desk: &str, id: WindowId) {
@@ -1088,6 +1125,60 @@ mod tests {
                 .is_empty()
         );
         assert!(desks.pending.is_empty());
+    }
+
+    #[test]
+    fn a_window_left_in_a_hidden_workspace_hands_focus_to_the_one_desk_send_would_pick() {
+        let windows = [
+            window(1, "Editor", 10),
+            window(2, "Editor", 20),
+            window(3, "Editor", 30),
+            window(4, "Mail", 1100),
+        ];
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(1), &screens);
+        desks.observe(&windows, Some(3), &screens);
+        desks.observe(&windows, Some(2), &screens);
+        let mut by_bench = desks.clone();
+        by_bench.assign(2, "2");
+        let mut by_hand = desks.clone();
+        let sent = by_hand
+            .switch("desk-send", Some("2"), false, &windows, Some(2), &screens)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            by_bench.focus_away_from_hidden(2, &windows, &screens),
+            sent.focus
+        );
+        assert_eq!(sent.focus, Some(3));
+        assert_eq!(by_bench.current(), "1", "focus never switches Workspaces");
+        assert_eq!(by_bench.last["1"].first(), Some(&3));
+
+        assert_eq!(
+            by_bench.focus_away_from_hidden(3, &windows, &screens),
+            None,
+            "a visible window keeps focus"
+        );
+        assert_eq!(
+            by_bench.focus_away_from_hidden(4, &windows, &screens),
+            None,
+            "a window on another display's selected Workspace is visible"
+        );
+        assert_eq!(by_bench.focus_away_from_hidden(9, &windows, &screens), None);
+
+        let mut emptied = by_bench.clone();
+        emptied.assign(1, "2");
+        emptied.assign(3, "3");
+        assert_eq!(
+            emptied.focus_away_from_hidden(3, &windows, &screens),
+            None,
+            "an empty visible Workspace leaves focus where it is"
+        );
     }
 
     #[test]

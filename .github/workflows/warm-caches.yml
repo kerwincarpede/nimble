@@ -76,7 +76,7 @@ jobs:
         run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       # Keep the path and key the same as in ci.yml.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: base-cache
         with:
           path: ${{ runner.temp }}/nimble-base

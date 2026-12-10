@@ -493,6 +493,10 @@ impl WindowAccess for Desktop {
         crate::manager::set_bench_layout(desk, mode).map_err(explain)
     }
 
+    fn focus_visible(&self) {
+        crate::manager::focus_visible_after_bench();
+    }
+
     fn manages_desks(&self) -> bool {
         crate::manager::desks_unavailable().is_none()
     }

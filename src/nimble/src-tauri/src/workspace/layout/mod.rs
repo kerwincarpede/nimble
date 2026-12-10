@@ -867,6 +867,8 @@ pub(super) trait WindowAccess {
     ) -> Result<(), String> {
         self.place(window, app, rect)
     }
+    /// Moves focus to a visible window when the focused one sits in a hidden Workspace.
+    fn focus_visible(&self) {}
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         Err(format!(
             "Landing workspace '{desk}' is not supported on this platform."
@@ -920,6 +922,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)
+    }
+    fn focus_visible(&self) {
+        self.desktop.focus_visible();
     }
     fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
         self.desktop.set_desk_layout(desk, mode)
