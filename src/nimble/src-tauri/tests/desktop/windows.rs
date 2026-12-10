@@ -320,8 +320,10 @@ impl System {
     /// Opens a console window whose title contains `name` and waits for it to
     /// show. Windows may prefix the title (as for an administrator) or host the
     /// console differently, so this matches any visible top-level window whose
-    /// title contains `name` and keeps the exact title it found.
-    pub fn open_console(&self, name: &str) -> Result<Console, String> {
+    /// title contains `name` and keeps the exact title it found. Returns `None`
+    /// when no console window appears, as on GitHub's Windows runner, which
+    /// shows none.
+    pub fn open_console(&self, name: &str) -> Result<Option<Console>, String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NEW_CONSOLE: u32 = 0x10;
         let child = std::process::Command::new("cmd.exe")
@@ -333,18 +335,20 @@ impl System {
             child,
             title: String::new(),
         };
-        wait_until(&format!("the console {name} shows"), || {
-            let titles = visible_titles()?;
+        let mut titles = Vec::new();
+        let shown = wait_until(&format!("the console {name} shows"), || {
+            titles = visible_titles()?;
             if let Some(title) = titles.iter().find(|title| title.contains(name)) {
                 console.title.clone_from(title);
                 return Ok(true);
             }
-            Err(format!(
-                "{:?} has focus. Visible windows: {titles:?}",
-                self.focused()?
-            ))
-        })?;
-        Ok(console)
+            Ok(false)
+        });
+        if shown.is_err() {
+            eprintln!("No console window {name} appeared. Visible windows: {titles:?}");
+            return Ok(None);
+        }
+        Ok(Some(console))
     }
 
     /// Moves the pointer without clicking, as a person resting on a widget.

@@ -738,11 +738,14 @@ fn bar_reserves_space() -> Result<(), String> {
     expect_clicked_clock(&system, &mut nimble, &title(1))?;
     // A console in front is where Windows most often refused the bar the
     // keyboard.
-    let console = system.open_console("Nimble bar console")?;
-    let result = expect_clicked_clock(&system, &mut nimble, &console.title)
-        .map_err(|error| format!("{error} (over a console window)"));
-    drop(console);
-    result?;
+    if let Some(console) = system.open_console("Nimble bar console")? {
+        let result = expect_clicked_clock(&system, &mut nimble, &console.title)
+            .map_err(|error| format!("{error} (over a console window)"));
+        drop(console);
+        result?;
+    } else {
+        eprintln!("Skipped the Clock panel over a console: this desktop shows no console window.");
+    }
     nimble.request(&json!({ "probe": "mainWindow", "shown": true }))?;
     let result = expect_panels_over_main_window(&system, &mut nimble)
         .map_err(|error| format!("{error} (over Nimble's main window)"));
