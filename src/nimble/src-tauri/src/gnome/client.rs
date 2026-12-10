@@ -43,6 +43,33 @@ fn off_runtime<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     })
 }
 
+/// How long Nimble waits for the extension, which answers at once.
+const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Runs `listener` for every event on a thread of its own, while this thread
+/// keeps taking events from `source` whatever the listener does.
+///
+/// zbus holds every message on the connection, method replies included,
+/// while a signal stream's queue is full. Following the signals on the same
+/// thread as the listener would let one slow listener stop every reply to
+/// Nimble, and with it any caller holding a lock, such as the manager.
+pub(crate) fn forward<I>(source: I, listener: impl Fn(Event) + Send + 'static)
+where
+    I: IntoIterator<Item = Event>,
+{
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for event in receive {
+            listener(event);
+        }
+    });
+    for event in source {
+        if send.send(event).is_err() {
+            return;
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Shell {
     connection: Connection,
@@ -58,7 +85,10 @@ impl Shell {
             return Ok(shell.clone());
         }
         let connection = off_runtime(|| {
-            let connection = Connection::session()
+            // A reply that never comes must not hold Nimble's locks for good.
+            let connection = zbus::blocking::connection::Builder::session()
+                .map(|builder| builder.method_timeout(CALL_TIMEOUT))
+                .and_then(zbus::blocking::connection::Builder::build)
                 .map_err(|error| format!("Could not reach the session bus. {error}"))?;
             connection
                 .request_name(OWNER)
@@ -107,16 +137,13 @@ impl Shell {
             zbus::blocking::MessageIterator::for_match_rule(rule, &self.connection, Some(64))
                 .map_err(|error| format!("Could not follow GNOME's changes. {error}"))?;
         std::thread::spawn(move || {
-            for message in messages.flatten() {
+            let events = messages.flatten().filter_map(|message| {
                 let header = message.header();
-                let Some(member) = header.member() else {
-                    continue;
-                };
+                let member = header.member()?;
                 let focus = || message.body().deserialize::<WindowId>().unwrap_or(0);
-                if let Some(event) = Event::from_signal(member.as_str(), focus) {
-                    listener(event);
-                }
-            }
+                Event::from_signal(member.as_str(), focus)
+            });
+            forward(events, listener);
         });
         Ok(())
     }
@@ -267,6 +294,37 @@ impl Extension for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stuck_listener_does_not_stop_the_signal_reader() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        };
+        // The listener waits, as one waiting on the manager's lock would.
+        let (release, stuck) = mpsc::channel::<()>();
+        let stuck = Mutex::new(stuck);
+        let read = Arc::new(AtomicUsize::new(0));
+        let counted = read.clone();
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            // Far more than zbus's 64-message queue.
+            let source = (0..1000).map(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Event::WindowsChanged
+            });
+            forward(source, move |_| {
+                let _ = stuck.lock().unwrap().recv();
+            });
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the reader stopped behind a stuck listener");
+        assert_eq!(read.load(Ordering::SeqCst), 1000);
+        drop(release);
+    }
 
     #[test]
     fn signals_become_events() {

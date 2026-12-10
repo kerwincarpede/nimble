@@ -27,8 +27,12 @@ const IDLE: Duration = Duration::from_secs(2);
 const ACCENT: &str = "#3584e4";
 const AUTO_RADIUS: i32 = 12;
 
+/// The extension draws the highlight. While it is turned on in GNOME but not
+/// answering yet, as just after Nimble starts, it is still the drawer: the
+/// drawing thread keeps asking, and Nimble's full-screen Wayland overlay
+/// would only take focus on GNOME.
 pub(super) fn available() -> bool {
-    crate::gnome::ready()
+    crate::gnome::ready() || (crate::gnome::in_gnome_wayland() && crate::gnome::install::enabled())
 }
 
 /// Called from the extension's FocusChanged and WindowsChanged signals.

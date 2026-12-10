@@ -80,11 +80,32 @@ pub fn ready() -> bool {
     {
         return ready;
     }
-    let ready = client::Shell::shared()
-        .and_then(|shell| shell.protocol())
-        .is_ok_and(|protocol| protocol == PROTOCOL);
+    let ready = speaks_protocol(
+        || client::Shell::shared().and_then(|shell| shell.protocol()),
+        || std::thread::sleep(Duration::from_millis(50)),
+    );
     *cache = Some((ready, Instant::now()));
     ready
+}
+
+/// The extension answers with this protocol. Right after Nimble takes its
+/// bus name, the extension may not have seen the new owner yet and refuses
+/// the call, so a refusal is asked again for a moment rather than read as
+/// "not running" — which turned the first highlight of a session into
+/// Nimble's full-screen Wayland overlay.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn speaks_protocol(
+    mut protocol: impl FnMut() -> Result<u32, String>,
+    mut pause: impl FnMut(),
+) -> bool {
+    for _ in 0..20 {
+        match protocol() {
+            Ok(answer) => return answer == PROTOCOL,
+            Err(error) if error.contains(".Error.Denied") => pause(),
+            Err(_) => return false,
+        }
+    }
+    false
 }
 
 #[cfg(target_os = "linux")]
@@ -509,6 +530,30 @@ mod tests {
         assert_eq!(reaction(Event::WindowsChanged), (true, true));
         assert_eq!(reaction(Event::DisplaysChanged), (true, true));
         assert_eq!(reaction(Event::FocusChanged(3)), (true, false));
+    }
+
+    #[test]
+    fn a_refusal_while_the_extension_learns_the_new_owner_is_asked_again() {
+        let mut answers = vec![
+            Ok(PROTOCOL),
+            Err("io.github.kerwincarpede.Nimble.Shell1.Error.Denied: Only…".into()),
+        ];
+        let mut pauses = 0;
+        assert!(speaks_protocol(|| answers.pop().unwrap(), || pauses += 1));
+        assert_eq!(pauses, 1);
+        // Any other failure, or a different protocol, is a plain no.
+        assert!(!speaks_protocol(|| Err("no reply".into()), || {}));
+        assert!(!speaks_protocol(|| Ok(PROTOCOL + 1), || {}));
+        // Refused for good: gives up after a moment.
+        let mut asked = 0;
+        assert!(!speaks_protocol(
+            || {
+                asked += 1;
+                Err("x.Error.Denied".into())
+            },
+            || {}
+        ));
+        assert_eq!(asked, 20);
     }
 
     #[test]

@@ -279,10 +279,12 @@ impl WindowAccess for Desktop {
     }
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
+        // A window the user minimised, as a Leader Cut hide does, is still
+        // the Bench's to place; app_windows() already leaves out the ones
+        // Nimble hid for another Workspace.
         Ok(self
             .app_windows(app)?
             .iter()
-            .filter(|window| !window.minimised)
             .map(|window| Window {
                 handle: handle(window),
                 title: window.title.clone(),
@@ -293,10 +295,11 @@ impl WindowAccess for Desktop {
 
     fn place(&self, window: &Self::Handle, app: &AppId, target: Rect) -> Result<(), String> {
         let found = self.verify(window, app)?;
-        if found.fullscreen || found.minimised {
-            return Err(
-                "Leave full screen or restore the minimised window, then try again.".into(),
-            );
+        if found.fullscreen {
+            return Err("Leave full screen, then try again.".into());
+        }
+        if found.minimised {
+            self.shell.set_minimised(found.id, false)?;
         }
         // A new window can still resize itself after its first frame, so ask
         // again if it has not landed half way through the wait.
@@ -553,6 +556,28 @@ mod tests {
         assert!(desktop.windows(&calculator).unwrap().is_empty());
         fake.windows.lock().unwrap()[0].shown = Some(true);
         assert_eq!(desktop.windows(&calculator).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_bench_shows_and_places_a_window_a_leader_cut_hid() {
+        let (fake, desktop) = desktop(vec![window(1, "org.gnome.Calculator", true)]);
+        let calculator = app("org.gnome.Calculator");
+        let selected = desktop.leader_windows(&calculator).unwrap()[0];
+        desktop.set_leader_minimised(selected, true).unwrap();
+        let windows = desktop.windows(&calculator).unwrap();
+        assert_eq!(windows.len(), 1);
+        let target = Rect {
+            x: 0,
+            y: 32,
+            width: 500,
+            height: 768,
+        };
+        desktop
+            .place(&windows[0].handle, &calculator, target)
+            .unwrap();
+        let now = fake.windows.lock().unwrap()[0].clone();
+        assert!(!now.minimised);
+        assert_eq!(rect(now.frame), target);
     }
 
     #[test]

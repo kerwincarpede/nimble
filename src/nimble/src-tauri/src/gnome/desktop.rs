@@ -99,8 +99,13 @@ impl Desktop for GnomeDesktop {
         Ok(self
             .refresh()?
             .values()
+            // As on Windows, windows Nimble hid for another Workspace stay
+            // observed, at the frame they come back to, so switching to their
+            // Workspace can focus them. Windows the user minimised do not.
             .filter(|window| {
-                window.manageable() && !window.minimised && window.on_current_workspace()
+                window.manageable()
+                    && (!window.minimised || window.hidden_by_nimble)
+                    && window.on_current_workspace()
             })
             .map(Window::observed)
             .collect())
@@ -280,17 +285,21 @@ mod tests {
             };
             Ok(())
         }
+        // Like the extension: focusing shows a window and clears Nimble's
+        // mark, and Workspace hiding sets it.
         fn focus(&self, id: WindowId) -> Result<(), String> {
             *self.focused.lock().unwrap() = id;
+            if let Some(window) = self.windows.lock().unwrap().iter_mut().find(|w| w.id == id) {
+                window.minimised = false;
+                window.hidden_by_nimble = false;
+            }
             Ok(())
         }
         fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
             let mut windows = self.windows.lock().unwrap();
-            windows
-                .iter_mut()
-                .find(|w| w.id == id)
-                .ok_or("gone")?
-                .minimised = minimised;
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            window.minimised = minimised;
+            window.hidden_by_nimble = minimised;
             Ok(())
         }
         fn close(&self, id: WindowId) -> Result<(), String> {
@@ -298,7 +307,11 @@ mod tests {
             Ok(())
         }
         fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
-            self.set_minimised(id, true)
+            let mut windows = self.windows.lock().unwrap();
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            window.minimised = true;
+            window.hidden_by_nimble = false;
+            Ok(())
         }
         fn process_start(&self, pid: i32) -> Option<u64> {
             self.starts.get(&pid).copied()
@@ -428,7 +441,23 @@ mod tests {
         assert_eq!(app.name.as_deref(), Some("terminal"));
         desktop.set_minimised(1, true).unwrap();
         assert!(desktop.minimised(1).unwrap());
-        assert_eq!(desktop.windows().unwrap().len(), 1);
+        // Hidden for another Workspace, it stays observed so a switch back
+        // can focus it; a window the user hid is not.
+        assert_eq!(desktop.windows().unwrap().len(), 2);
+        assert_eq!(desktop.live_frame(1).unwrap(), target);
+        fake.hide_for_user(2).unwrap();
+        assert_eq!(
+            desktop
+                .windows()
+                .unwrap()
+                .iter()
+                .map(|w| w.id)
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
+        desktop.focus(1).unwrap();
+        assert!(!desktop.minimised(1).unwrap());
+        fake.windows.lock().unwrap()[1].minimised = false;
         desktop.close(2).unwrap();
         assert!(desktop.live_frame(2).is_err());
         assert_eq!(fake.moves.lock().unwrap().len(), 1);
