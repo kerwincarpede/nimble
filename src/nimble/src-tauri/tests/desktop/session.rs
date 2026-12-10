@@ -189,7 +189,7 @@ pub fn nimble_cli(home: &Path, args: &[&str]) -> Result<Value, String> {
     cli_for(Path::new(env!("CARGO_BIN_EXE_nimble")), home, args)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn cli_for(binary: &Path, home: &Path, args: &[&str]) -> Result<Value, String> {
     let output = Command::new(binary)
         .args(args)
@@ -536,6 +536,70 @@ impl Terminal {
                 String::from_utf8_lossy(&quit.stderr)
             ))
         }
+    }
+}
+
+/// Live Workspaces "1" and "2" in Tiles with 8-pixel gaps, for the Workspace
+/// cases.
+#[cfg(target_os = "windows")]
+pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tiles\"\nzoneLayout = \"thirds\"\naccordionPadding = 30\n\n[workspaces]\noverlay = \"\"\n\n[[workspaces.named]]\nname = \"1\"\n\n[[workspaces.named]]\nname = \"2\"\n";
+
+#[cfg(target_os = "windows")]
+impl Nimble {
+    /// Starts Nimble with two Workspaces and turns window management on.
+    pub fn start_managed() -> Result<Self, String> {
+        let home = new_home()?;
+        fs::write(
+            home.join(".config").join("nimble").join("tiling.toml"),
+            WORKSPACES,
+        )
+        .map_err(|error| format!("Could not write the Workspaces. {error}"))?;
+        let nimble = Self::start_in(home)?;
+        let enabled = nimble.cli(&["enable"])?;
+        if enabled["ownership"] != "manager" {
+            return Err(format!("Nimble did not manage windows: {enabled}"));
+        }
+        wait_until("Workspace hiding is ready", || {
+            let status = nimble.cli(&["status"])?;
+            Ok(status["ownership"] == "manager" && status["workspaceMode"] == "isolated")
+        })?;
+        Ok(nimble)
+    }
+
+    pub fn start_in(home: PathBuf) -> Result<Self, String> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
+        isolate(&mut command, &home);
+        command
+            .env(test_build::PROBE_VAR, "1")
+            .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")
+            .env("NIMBLE_TEST_WINDOW_SECONDS", "5");
+        let (pid, output) = start("Nimble", command)?;
+        let mut nimble = Self {
+            pid,
+            output: BufReader::new(output),
+            home,
+        };
+        nimble.reply()?;
+        Ok(nimble)
+    }
+
+    pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
+        let cli = Path::new(env!("CARGO_BIN_EXE_nimble")).with_file_name("nimble-cli.exe");
+        cli_for(&cli, &self.home, args)
+    }
+
+    /// Kills Nimble without letting it bring windows back, as a crash would.
+    pub fn force_quit(self) -> Result<PathBuf, String> {
+        let home = self.home;
+        let mut open = lock(&OPEN);
+        if let Some(index) = open.iter().position(|(_, child)| child.id() == self.pid) {
+            let (_, mut child) = open.remove(index);
+            child
+                .kill()
+                .map_err(|error| format!("Could not kill Nimble. {error}"))?;
+            let _ = child.wait();
+        }
+        Ok(home)
     }
 }
 

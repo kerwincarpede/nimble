@@ -2647,6 +2647,10 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                     .map_or(true, |state| state.tiling())
             });
         }
+        #[cfg(windows)]
+        if support.management {
+            crate::tiling::win32_watch::start();
+        }
         #[cfg(target_os = "macos")]
         let login_item = crate::background::prepare_login_item(&app);
         #[cfg(target_os = "macos")]

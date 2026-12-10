@@ -1,0 +1,628 @@
+//! Window management on Windows through documented Win32 calls.
+//!
+//! Windows are identified by their handle, which stays valid for the window's
+//! lifetime. Each handle is checked against its process and the process start
+//! time, so a reused handle is never taken for the old window.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem::size_of,
+};
+
+use windows::{
+    Win32::{
+        Foundation::{CloseHandle, FILETIME, HWND, LPARAM, POINT, RECT, WPARAM},
+        Graphics::{
+            Dwm::{
+                DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
+                DwmGetWindowAttribute, DwmSetWindowAttribute,
+            },
+            Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+        },
+        System::{
+            Com::{
+                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+                CoUninitialize,
+            },
+            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+        UI::{
+            Shell::{IVirtualDesktopManager, VirtualDesktopManager},
+            WindowsAndMessaging::{
+                EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
+                GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow,
+                GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
+                HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SW_RESTORE,
+                SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WM_CLOSE,
+                WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            },
+        },
+    },
+    core::BOOL,
+};
+
+use super::{
+    Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, WindowHandle,
+    isolation::{Identity, IdentityError, Topology},
+    tree::{Rect, WindowId},
+    win32::{self, Candidate},
+};
+use crate::runtime::action::AppId;
+
+#[derive(Clone)]
+struct Known {
+    pid: u32,
+    started: (u64, u64),
+    app: Option<AppId>,
+    name: String,
+    class: String,
+}
+
+pub(crate) struct Win32Desktop {
+    known: BTreeMap<WindowId, Known>,
+    /// Windows Nimble minimised to hide another Workspace. They stay in the
+    /// window list while minimised; windows the user minimised do not.
+    hidden: BTreeSet<WindowId>,
+}
+
+/// The documented virtual desktop manager, opened for one scan on the calling
+/// thread, since the manager's tiler is used from more than one thread.
+struct VirtualDesktops {
+    manager: Option<IVirtualDesktopManager>,
+    entered: bool,
+}
+
+impl VirtualDesktops {
+    fn open() -> Self {
+        let entered = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let manager =
+            unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }.ok();
+        Self { manager, entered }
+    }
+
+    fn current(&self, window: HWND) -> bool {
+        self.manager.as_ref().is_none_or(|desktops| unsafe {
+            desktops
+                .IsWindowOnCurrentVirtualDesktop(window)
+                .map_or(true, |current| current.as_bool())
+        })
+    }
+}
+
+impl Drop for VirtualDesktops {
+    fn drop(&mut self) {
+        self.manager = None;
+        if self.entered {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+impl Win32Desktop {
+    pub(crate) fn new() -> Self {
+        Self {
+            known: BTreeMap::new(),
+            hidden: BTreeSet::new(),
+        }
+    }
+
+    fn candidate(desktops: &VirtualDesktops, window: HWND, pid: u32) -> Candidate {
+        unsafe {
+            let style = GetWindowLongW(window, GWL_STYLE) as u32;
+            let extended = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+            let parent = GetAncestor(window, GA_PARENT);
+            Candidate {
+                visible: IsWindowVisible(window).as_bool(),
+                cloaked: cloak(window),
+                on_current_desktop: desktops.current(window),
+                owned: GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid()),
+                tool_window: extended & WS_EX_TOOLWINDOW.0 != 0,
+                no_activate: extended & WS_EX_NOACTIVATE.0 != 0,
+                app_window: extended & WS_EX_APPWINDOW.0 != 0,
+                child: style & WS_CHILD.0 != 0
+                    || (!parent.is_invalid() && parent != GetDesktopWindow()),
+                titled: GetWindowTextLengthW(window) > 0,
+                class: class_name(window),
+                own_process: pid == std::process::id(),
+            }
+        }
+    }
+
+    fn learn(&mut self, window: HWND, pid: u32) -> Option<Known> {
+        let id = id_of(window);
+        let started = process_start(pid)?;
+        if let Some(known) = self.known.get(&id)
+            && known.pid == pid
+            && known.started == started
+        {
+            return Some(known.clone());
+        }
+        let app = crate::workspace::app_of_pid(pid);
+        let known = Known {
+            pid,
+            started,
+            name: app.as_ref().map_or_else(String::new, win32::app_name),
+            app,
+            class: class_name(window),
+        };
+        self.known.insert(id, known.clone());
+        Some(known)
+    }
+
+    fn scan(&mut self, recoverable: bool) -> Vec<(HWND, Known)> {
+        let mut windows: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
+        let desktops = VirtualDesktops::open();
+        let mut found = Vec::new();
+        for window in windows {
+            let pid = window_pid(window);
+            if pid == 0 {
+                continue;
+            }
+            let candidate = Self::candidate(&desktops, window, pid);
+            let keep = if recoverable {
+                candidate.recoverable()
+            } else {
+                let iconic = unsafe { IsIconic(window) }.as_bool();
+                if !iconic {
+                    self.hidden.remove(&id_of(window));
+                }
+                candidate.normal() && (!iconic || self.hidden.contains(&id_of(window)))
+            };
+            if keep && let Some(known) = self.learn(window, pid) {
+                found.push((window, known));
+            }
+        }
+        found
+    }
+
+    fn handle(&self, id: WindowId) -> Result<HWND, String> {
+        let window = hwnd(id);
+        let known = self
+            .known
+            .get(&id)
+            .ok_or("The window is no longer known.")?;
+        if !unsafe { IsWindow(Some(window)) }.as_bool()
+            || window_pid(window) != known.pid
+            || process_start(known.pid) != Some(known.started)
+        {
+            return Err("The window closed.".into());
+        }
+        Ok(window)
+    }
+
+    fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
+        Observed {
+            id,
+            bundle_id: None,
+            app_ids: known.app.iter().cloned().collect(),
+            app_name: known.name.clone(),
+            frame,
+        }
+    }
+}
+
+impl Desktop for Win32Desktop {
+    fn support(&self) -> Support {
+        Support {
+            management: true,
+            layout: true,
+            drag: false,
+            animation: false,
+            automation: true,
+        }
+    }
+
+    fn hiding(&self) -> Hiding {
+        Hiding::Minimise
+    }
+
+    fn minimised(&self, id: WindowId) -> Result<bool, String> {
+        Ok(unsafe { IsIconic(self.handle(id)?) }.as_bool())
+    }
+
+    fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
+        let window = self.handle(id)?;
+        // Skip the animation for this window only. The system-wide setting
+        // would stay changed if Nimble were killed.
+        let off = BOOL::from(true);
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                window,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&raw const off).cast(),
+                size_of::<BOOL>() as u32,
+            )
+        };
+        let _ = unsafe {
+            ShowWindow(
+                window,
+                if minimise {
+                    SW_SHOWMINNOACTIVE
+                } else {
+                    SW_SHOWNOACTIVATE
+                },
+            )
+        };
+        if minimise {
+            self.hidden.insert(id);
+        } else {
+            self.hidden.remove(&id);
+            let on = BOOL::from(false);
+            let _ = unsafe {
+                DwmSetWindowAttribute(
+                    window,
+                    DWMWA_TRANSITIONS_FORCEDISABLED,
+                    (&raw const on).cast(),
+                    size_of::<BOOL>() as u32,
+                )
+            };
+        }
+        Ok(())
+    }
+
+    fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
+        self.known
+            .keys()
+            .map(|&id| (id, WindowHandle::new(id)))
+            .collect()
+    }
+
+    fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
+        let id = *window
+            .native::<WindowId>()
+            .ok_or("Window identity is unavailable.")?;
+        let pid = u32::try_from(pid).map_err(|_| "Window identity is unavailable.")?;
+        self.learn(hwnd(id), pid)
+            .ok_or("Window identity is unavailable.")?;
+        Ok(id)
+    }
+
+    fn windows(&mut self) -> Result<Vec<Observed>, String> {
+        let windows = self.scan(false);
+        let live: BTreeSet<WindowId> = self
+            .scan(true)
+            .iter()
+            .map(|(window, _)| id_of(*window))
+            .collect();
+        self.known.retain(|id, _| live.contains(id));
+        self.hidden.retain(|id| live.contains(id));
+        Ok(windows
+            .into_iter()
+            .filter_map(|(window, known)| {
+                Some(Self::observed(
+                    id_of(window),
+                    &known,
+                    visible_frame(window)?,
+                ))
+            })
+            .collect())
+    }
+
+    fn focused(&self) -> Result<WindowId, String> {
+        let window = unsafe { GetForegroundWindow() };
+        let id = id_of(window);
+        if window.is_invalid() || !self.known.contains_key(&id) {
+            return Err("No eligible focused window.".into());
+        }
+        Ok(id)
+    }
+
+    fn focused_window_app(&self) -> Option<FocusedWindowApp> {
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_invalid() {
+            return None;
+        }
+        let id = id_of(window);
+        let known = self.known.get(&id);
+        let app = known.map_or_else(
+            || crate::workspace::app_of_pid(window_pid(window)),
+            |known| known.app.clone(),
+        );
+        Some(FocusedWindowApp {
+            window: known.map(|_| id),
+            name: app.as_ref().map(win32::app_name),
+            bundle_id: None,
+            app_ids: app.into_iter().collect(),
+        })
+    }
+
+    fn pointer(&self) -> Option<(i32, i32)> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&raw mut point) }.ok()?;
+        Some((point.x, point.y))
+    }
+
+    fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
+        visible_frame(self.handle(id)?).ok_or_else(|| "Window frame is unavailable.".into())
+    }
+
+    fn focus(&self, id: WindowId) -> Result<(), String> {
+        let window = self.handle(id)?;
+        if unsafe { IsIconic(window) }.as_bool() {
+            let _ = unsafe { ShowWindow(window, SW_RESTORE) };
+        }
+        // Windows may refuse focus while another app holds the foreground
+        // lock; `activate` uses the documented ways around it and reports
+        // whether the window came to the front.
+        if crate::foreground::activate(window) {
+            Ok(())
+        } else {
+            Err("Windows kept another window in front.".into())
+        }
+    }
+
+    fn raise(&self, id: WindowId) -> Result<(), String> {
+        let window = self.handle(id)?;
+        unsafe {
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            )
+        }
+        .map_err(|error| format!("Windows did not raise the window. {error}"))
+    }
+
+    fn close(&self, id: WindowId) -> Result<(), String> {
+        let window = self.handle(id)?;
+        unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+            .map_err(|error| format!("Windows did not close the window. {error}"))
+    }
+
+    fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
+        Some(self.known.keys().copied().collect())
+    }
+
+    fn isolation_topology(&self) -> Result<Topology, String> {
+        display_topology()
+    }
+
+    fn isolation_identity(&self, id: WindowId) -> Result<Identity, IdentityError> {
+        let known = self.known.get(&id).ok_or(IdentityError::Window {
+            number: None,
+            reason: "This window has no recoverable identity.",
+        })?;
+        let number = u32::try_from(id).map_err(|_| IdentityError::Window {
+            number: None,
+            reason: "This window has no recoverable identity.",
+        })?;
+        self.handle(id).map_err(|_| IdentityError::Window {
+            number: Some(number),
+            reason: "The window closed.",
+        })?;
+        Ok(Identity {
+            pid: known.pid as i32,
+            started: known.started,
+            bundle_id: known
+                .app
+                .as_ref()
+                .map(crate::workspace::app_key)
+                .unwrap_or_default(),
+            identifier: known.class.clone(),
+            number,
+        })
+    }
+
+    fn resolve_isolation(
+        &mut self,
+        identity: &Identity,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        let id = WindowId::from(identity.number);
+        let window = hwnd(id);
+        let pid = u32::try_from(identity.pid).unwrap_or_default();
+        if !unsafe { IsWindow(Some(window)) }.as_bool()
+            || window_pid(window) != pid
+            || process_start(pid) != Some(identity.started)
+            || class_name(window) != identity.identifier
+            || !Self::candidate(&VirtualDesktops::open(), window, pid).recoverable()
+        {
+            return Ok(None);
+        }
+        let Some(_) = self.learn(window, pid) else {
+            return Ok(None);
+        };
+        // A window recovery recorded and still minimised is one Nimble hid,
+        // including after a restart.
+        if unsafe { IsIconic(window) }.as_bool() {
+            self.hidden.insert(id);
+        }
+        let frame = visible_frame(window)
+            .ok_or_else(|| IdentityError::Read("Could not read a hidden window's frame.".into()))?;
+        Ok(Some((id, frame)))
+    }
+
+    fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {
+        let window = hwnd(WindowId::from(identity.number));
+        unsafe {
+            IsWindow(Some(window)).as_bool()
+                && IsWindowVisible(window).as_bool()
+                && !IsIconic(window).as_bool()
+        }
+    }
+
+    fn apply(&mut self, moves: &[Move]) {
+        for change in moves {
+            let Ok(window) = self.handle(change.id) else {
+                continue;
+            };
+            if unsafe { IsZoomed(window) }.as_bool() {
+                let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+            }
+            let Some(outer) = outer_frame(window) else {
+                continue;
+            };
+            let visible = visible_frame(window).unwrap_or(outer);
+            let target = win32::outer_for(change.frame, outer, visible);
+            // Nimble runs unelevated, so Windows refuses to move an
+            // administrator's window; that window stays where it is.
+            let _ = unsafe {
+                SetWindowPos(
+                    window,
+                    None,
+                    target.x,
+                    target.y,
+                    target.width,
+                    target.height,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                )
+            };
+        }
+    }
+}
+
+/// The normal windows on the zone editor's display, front to back, so the
+/// editor can draw them as a reference.
+pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::ZoneReferenceWindow> {
+    let mut desktop = Win32Desktop::new();
+    desktop
+        .scan(false)
+        .into_iter()
+        .filter_map(|(window, known)| {
+            let frame = visible_frame(window)?;
+            win32::overlaps(frame, area).then(|| super::zone_overlay::ZoneReferenceWindow {
+                app: known.name,
+                frame,
+            })
+        })
+        .take(128)
+        .collect()
+}
+
+fn id_of(window: HWND) -> WindowId {
+    window.0 as usize as WindowId
+}
+
+fn hwnd(id: WindowId) -> HWND {
+    HWND(id as usize as *mut _)
+}
+
+fn window_pid(window: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    pid
+}
+
+fn class_name(window: HWND) -> String {
+    let mut name = [0u16; 256];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+fn cloak(window: HWND) -> u32 {
+    let mut cloaked = 0u32;
+    let _ = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    cloaked
+}
+
+fn rectangle(rect: RECT) -> Rect {
+    Rect {
+        x: rect.left,
+        y: rect.top,
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+    }
+}
+
+fn outer_frame(window: HWND) -> Option<Rect> {
+    let mut bounds = RECT::default();
+    unsafe { GetWindowRect(window, &raw mut bounds) }.ok()?;
+    Some(rectangle(bounds))
+}
+
+fn visible_frame(window: HWND) -> Option<Rect> {
+    let mut bounds = RECT::default();
+    unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut bounds).cast(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .ok()
+    .map(|()| rectangle(bounds))
+    .or_else(|| outer_frame(window))
+}
+
+fn process_start(pid: u32) -> Option<(u64, u64)> {
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    let read = unsafe {
+        GetProcessTimes(
+            process,
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    };
+    let _ = unsafe { CloseHandle(process) };
+    read.ok()?;
+    Some(win32::start_time(
+        (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
+    ))
+}
+
+fn display_topology() -> Result<Topology, String> {
+    let mut monitors: Vec<HMONITOR> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect_monitor),
+            LPARAM(&raw mut monitors as isize),
+        )
+    }
+    .ok()
+    .map_err(|error| format!("Could not read every connected display. {error}"))?;
+    let mut topology = Vec::new();
+    for monitor in monitors {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+            return Err("Could not read a connected display.".into());
+        }
+        let bounds = rectangle(info.rcMonitor);
+        topology.push((monitor.0 as usize as u32, bounds));
+    }
+    if topology.is_empty() {
+        return Err("No display is available for Workspace recovery.".into());
+    }
+    topology.sort_unstable_by_key(|&(id, _)| id);
+    Ok(topology)
+}
+
+unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
+    let windows = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+    windows.push(window);
+    true.into()
+}
+
+unsafe extern "system" fn collect_monitor(
+    monitor: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
+    let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
+    monitors.push(monitor);
+    true.into()
+}

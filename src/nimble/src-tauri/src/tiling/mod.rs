@@ -15,6 +15,12 @@ pub mod zones;
 pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
+#[cfg(any(windows, test))]
+pub(crate) mod win32;
+#[cfg(windows)]
+mod win32_desktop;
+#[cfg(windows)]
+pub(crate) mod win32_watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1523,10 +1529,10 @@ pub trait Desktop: Send {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 struct Unsupported;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 impl Desktop for Unsupported {
     fn support(&self) -> Support {
         Support::NONE
@@ -1542,7 +1548,11 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     {
         Box::new(macos::AxDesktop::new(_app.clone()))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Box::new(win32_desktop::Win32Desktop::new())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Box::new(Unsupported)
     }
@@ -1551,7 +1561,9 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
 pub fn system_support() -> Support {
     #[cfg(target_os = "macos")]
     let support = Support::ALL;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let support = win32_desktop::Win32Desktop::new().support();
+    #[cfg(not(any(target_os = "macos", windows)))]
     let support = Unsupported.support();
     support.managed()
 }

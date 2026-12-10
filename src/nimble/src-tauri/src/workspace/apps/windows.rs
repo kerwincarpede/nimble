@@ -203,6 +203,33 @@ pub(super) fn same_path(left: &str, right: &str) -> bool {
     unsafe { CompareStringOrdinal(&wide(left), &wide(right), true) == CSTR_EQUAL }
 }
 
+/// The tiling window manager already running in this session, if any.
+pub(in crate::workspace) fn window_manager_conflict() -> Option<String> {
+    let session = session_of(std::process::id())?;
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return Some("Cannot determine whether another window manager is running".into());
+    };
+    let snapshot = ProcessHandle(snapshot);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..PROCESSENTRY32W::default()
+    };
+    let mut names = Vec::new();
+    let mut found = unsafe { Process32FirstW(snapshot.0, &mut entry) };
+    while found.is_ok() {
+        if session_of(entry.th32ProcessID) == Some(session) {
+            let name = &entry.szExeFile;
+            let length = name
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(name.len());
+            names.push(String::from_utf16_lossy(&name[..length]));
+        }
+        found = unsafe { Process32NextW(snapshot.0, &mut entry) };
+    }
+    crate::tiling::win32::conflict(names.iter().map(String::as_str))
+}
+
 pub(super) fn is_running(app: &AppId) -> bool {
     let Some(session) = session_of(std::process::id()) else {
         return false;

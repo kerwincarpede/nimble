@@ -1,12 +1,12 @@
 ---
 title: Workspaces
-description: Group live windows on macOS, switch between groups, and let Nimble arrange them.
+description: Group live windows on macOS and Windows, switch between groups, and let Nimble arrange them.
 ---
 
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">A Workspace holds the windows for one job. Switch to it and your other windows wait their turn.</p>
-<p class="only">macOS only</p>
+<p class="only">macOS and Windows</p>
 
 <Shot name="workspaces" alt="The Workspaces page, with a map of two displays and four Workspaces" />
 
@@ -18,6 +18,8 @@ import Shot from '../../components/Shot.astro';
 4. With the [suggested keys](/nimble/workspace-shortcuts/), press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it.
 
 Drag a Workspace under another display on the map to move it. Select a Workspace to change its colour, preferred display, layout or number keys. Its action menu also lets you rename or remove it. When you remove a Workspace, Nimble lists what uses it, including app cuts that open on it, and moves them to the Workspace you choose. Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+
+On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
 
 ## Workspace IDs
 
