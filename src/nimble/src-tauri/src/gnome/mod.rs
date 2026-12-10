@@ -405,6 +405,11 @@ pub struct Window {
     pub nimble: bool,
     /// On the GNOME workspace the user is on. Older replies leave it out.
     pub current_workspace: Option<bool>,
+    /// Mutter has shown the window and placed it. Older replies leave it out.
+    pub shown: Option<bool>,
+    /// Nimble minimised it for another Workspace and has not shown it since,
+    /// even if the app unminimised it itself.
+    pub hidden_by_nimble: bool,
 }
 
 impl Window {
@@ -413,6 +418,12 @@ impl Window {
     /// other GNOME workspaces are left alone but stay known.
     pub fn on_current_workspace(&self) -> bool {
         self.current_workspace.unwrap_or(true)
+    }
+
+    /// A new window is moved only once Mutter has shown it: Mutter places it
+    /// as it first shows, undoing any earlier move.
+    pub fn shown(&self) -> bool {
+        self.shown.unwrap_or(true)
     }
 
     pub fn manageable(&self) -> bool {
@@ -642,9 +653,14 @@ mod tests {
             r#"[{"id":12,"pid":40,"title":"Notes","wmClass":"gedit","appId":"org.gnome.TextEditor",
                 "frame":{"x":1,"y":2,"width":300,"height":200},"normal":true},
                {"id":13,"wmClass":"nimble","normal":true,"nimble":true},
-               {"id":14,"wmClass":"dialog","normal":true,"transient":true}]"#,
+               {"id":14,"wmClass":"dialog","normal":true,"transient":true},
+               {"id":15,"wmClass":"calc","normal":true,"shown":false,"hiddenByNimble":true}]"#,
         )
         .unwrap();
+        // Older extensions leave out `shown` and `hiddenByNimble`.
+        assert!(windows[0].shown() && !windows[0].hidden_by_nimble);
+        assert!(!windows[3].shown() && windows[3].hidden_by_nimble);
+        let windows = &windows[..3];
         let manageable: Vec<_> = windows.iter().filter(|w| w.manageable()).collect();
         assert_eq!(manageable.len(), 1);
         let observed = manageable[0].observed();

@@ -10,6 +10,7 @@ GNOME 49 removed nested mode, so this starts `gnome-shell --headless
 It cannot prove real monitor behaviour. It checks, the way Nimble calls it:
 
 - callers that don't own Nimble's bus name are refused;
+- the focus highlight draws a visible border in the colour Nimble sends;
 - three windows tile into columns (a layout);
 - hiding a Workspace minimises its windows and showing it brings them back;
 - turning the extension off puts every window back, and on again works;
@@ -199,6 +200,7 @@ def main() -> int:
         # frame; wait until the frames stop changing before relying on them.
         windows = wait("three settled windows", lambda: _settled(nimble))
         original = {w["id"]: w["frame"] for w in windows}
+        assert all(w["shown"] for w in windows), "settled windows are reported as not shown yet"
         displays = json.loads(nimble.call("Displays")[0])
         assert displays and displays[0]["primary"], displays
 
@@ -221,15 +223,35 @@ def main() -> int:
             raise
         print("ok: three windows tile into columns")
 
+        # Highlight: Nimble sends #rrggbbaa. The extension fails the call when
+        # St's theme node reads the border as transparent, so success means
+        # the border is drawn.
+        frame = wanted[ordered[0]]
+        for colour in ("#3584e4ff", "#ff880080", "#3584e4"):
+            nimble.call("Highlight", "(biiiiiis)", True, frame["x"], frame["y"],
+                        frame["width"], frame["height"], 4, 8, colour)
+        try:
+            nimble.call("Highlight", "(biiiiiis)", True, 0, 0, 10, 10, 2, 0, "red")
+            raise AssertionError("the extension accepted a colour that is not #rrggbb")
+        except RuntimeError as error:
+            assert "not a #rrggbb colour" in str(error), error
+        nimble.call("Highlight", "(biiiiiis)", False, 0, 0, 0, 0, 0, 0, "#3584e4ff")
+        print("ok: the highlight draws a visible border")
+
         # Workspace switch: hide two windows, then show them again.
         hidden = [w["id"] for w in windows[1:]]
         for window in hidden:
             nimble.call("SetMinimised", "(tb)", window, True)
         wait("hidden windows", lambda: all(w["minimised"] for w in nimble.windows() if w["id"] in hidden))
+        assert all(w["hiddenByNimble"] == (w["id"] in hidden) for w in nimble.windows())
         nimble.call("Focus", "(t)", windows[0]["id"])
         for window in hidden:
             nimble.call("SetMinimised", "(tb)", window, False)
         wait("shown windows", lambda: not any(w["minimised"] for w in nimble.windows()))
+        assert not any(w["hiddenByNimble"] for w in nimble.windows())
+        # Focus takes effect outside any input event, as from the command line.
+        nimble.call("Focus", "(t)", windows[1]["id"])
+        wait("the focused window", lambda: nimble.call("Focused")[0] == windows[1]["id"])
         print("ok: Workspace switching minimises and restores windows")
 
         # Extension off puts everything back; on again answers again.

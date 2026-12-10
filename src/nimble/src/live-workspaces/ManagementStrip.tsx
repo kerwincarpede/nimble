@@ -42,7 +42,7 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
         return <button className="btn ink" type="button" disabled={busy} onClick={() => manage("recover")}>Bring all windows back</button>;
       case "permissions":
         return <>
-          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open permissions</button>
+          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>{status.access === "gnomeExtension" ? "Open Settings" : "Open permissions"}</button>
           {!status.enabled && <button className="btn" type="button" disabled aria-describedby={reasonId}>Turn on</button>}
         </>;
       case "code":

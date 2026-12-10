@@ -4,6 +4,7 @@ import { Icon } from "../../app/icons";
 import type { Platform } from "../../runtime/types";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { displayState, plateStyle } from "../presentation";
+import { gnomeExtensionOff } from "../managementState";
 import { BAR_PART_NAMES, type BarPart, type Selection } from "../selection";
 import { allDisplays, type TilingSettings } from "../tiling";
 import WorkspaceKeys from "./WorkspaceKeys";
@@ -138,7 +139,7 @@ export default function DesktopMap({ status, rows, tiling, platform, bar, select
           if (panned.current) panned.current = false;
           else onSelect({ kind: "desktop" });
         }}>
-      {!placed.length && <p className="ws-muted">No connected displays were reported.</p>}
+      {!placed.length && <p className="ws-muted">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : "No connected displays were reported."}</p>}
       <div className="map-stage" data-scale={Math.round(scale * 100)}>
         <div className="map-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
           {placed.map(({ display, rect, portrait, bar, labels, stand }) => {

@@ -46,6 +46,9 @@ pub(super) const POLL: Duration = Duration::from_millis(125);
 
 pub(super) const WAYLAND_GUIDANCE: &str = "Native window placement is unavailable on Wayland. Configure a compositor command to arrange windows.";
 
+pub(super) const GNOME_EXTENSION_OFF: &str =
+    "Nimble's GNOME extension is off. Turn it on in Nimble's Settings or GNOME's Extensions app.";
+
 pub(super) const WAYLAND_CAPTURE: &str =
     "Wayland doesn't let Nimble see other apps' windows. Start blank instead.";
 
@@ -364,6 +367,18 @@ pub(super) fn gnome_ready() -> bool {
     }
 }
 
+/// GNOME on Wayland, where Nimble's extension does the placing.
+fn gnome_session() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::gnome::in_gnome_wayland()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 fn session_wayland() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -385,7 +400,11 @@ pub(super) fn inspect(app: &AppHandle) -> Displays {
             displays: Vec::new(),
             wayland,
             wayland_session: true,
-            unavailable: Some(WAYLAND_GUIDANCE.into()),
+            unavailable: Some(if gnome_session() {
+                GNOME_EXTENSION_OFF.into()
+            } else {
+                WAYLAND_GUIDANCE.into()
+            }),
         };
     }
     let result = Desktop::open(app).and_then(|desktop| {

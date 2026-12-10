@@ -52,6 +52,21 @@ fn shell_rect(rect: Rect) -> crate::tiling::Rect {
     }
 }
 
+/// Checks per placement request, 60 ms apart.
+const PLACE_CHECKS: usize = 8;
+
+/// The window is where it was asked to go. Apps with size steps or a fixed
+/// size, such as Calculator, may stop a little short, as on X11.
+fn landed(frame: Rect, target: Rect) -> bool {
+    frame.near(target, 2)
+        || (frame.x.abs_diff(target.x) <= 2
+            && frame.y.abs_diff(target.y) <= 2
+            && frame.width <= target.width
+            && frame.height <= target.height
+            && frame.width.abs_diff(target.width) <= 24
+            && frame.height.abs_diff(target.height) <= 24)
+}
+
 fn handle(window: &ShellWindow) -> (u32, String) {
     (
         u32::try_from(window.id).unwrap_or(u32::MAX),
@@ -85,7 +100,12 @@ impl Desktop {
         Ok(self
             .all()?
             .into_iter()
-            .filter(|window| window.manageable() && window.on_current_workspace())
+            .filter(|window| {
+                window.manageable()
+                    && window.on_current_workspace()
+                    && window.shown()
+                    && !window.hidden_by_nimble
+            })
             .filter(|window| belongs(window, app))
             .collect())
     }
@@ -278,15 +298,22 @@ impl WindowAccess for Desktop {
                 "Leave full screen or restore the minimised window, then try again.".into(),
             );
         }
-        self.shell.move_window(found.id, shell_rect(target))?;
-        for _ in 0..5 {
-            if self
-                .window(found.id)
-                .is_some_and(|now| rect(now.frame).near(target, 2))
-            {
-                return Ok(());
+        // A new window can still resize itself after its first frame, so ask
+        // again if it has not landed half way through the wait.
+        for attempt in 0..2 {
+            self.shell.move_window(found.id, shell_rect(target))?;
+            for _ in 0..PLACE_CHECKS {
+                if self
+                    .window(found.id)
+                    .is_some_and(|now| landed(rect(now.frame), target))
+                {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(60));
             }
-            thread::sleep(Duration::from_millis(60));
+            if attempt == 0 && self.verify(window, app)?.minimised {
+                break;
+            }
         }
         Err("GNOME or the application did not accept the requested placement. Leave full screen and check its minimum window size.".into())
     }
@@ -466,6 +493,59 @@ mod tests {
         assert!(desktop.focus_leader_window(stranger).is_err());
         *fake.focused.lock().unwrap() = 3;
         assert_eq!(desktop.recent_windows(&editor).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bench_waits_until_gnome_has_shown_a_new_window() {
+        let mut new = window(1, "org.gnome.Calculator", true);
+        new.shown = Some(false);
+        let (fake, desktop) = desktop(vec![new]);
+        let calculator = app("org.gnome.Calculator");
+        assert!(desktop.windows(&calculator).unwrap().is_empty());
+        fake.windows.lock().unwrap()[0].shown = Some(true);
+        assert_eq!(desktop.windows(&calculator).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bench_leaves_windows_hidden_for_another_workspace() {
+        // Hidden for Beta, then unminimised by the app as it was launched again.
+        let mut hidden = window(1, "org.gnome.Calculator", true);
+        hidden.hidden_by_nimble = true;
+        let (_, desktop) = desktop(vec![hidden, window(2, "org.gnome.TextEditor", true)]);
+        assert!(
+            desktop
+                .windows(&app("org.gnome.Calculator"))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            desktop.windows(&app("org.gnome.TextEditor")).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_window_that_stops_a_little_short_counts_as_placed() {
+        let target = Rect {
+            x: 0,
+            y: 32,
+            width: 500,
+            height: 400,
+        };
+        let short = Rect {
+            width: 490,
+            height: 380,
+            ..target
+        };
+        assert!(landed(short, target));
+        assert!(!landed(Rect { x: 40, ..target }, target));
+        assert!(!landed(
+            Rect {
+                width: 520,
+                ..target
+            },
+            target
+        ));
     }
 
     #[test]

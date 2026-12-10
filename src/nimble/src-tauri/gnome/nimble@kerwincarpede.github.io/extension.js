@@ -78,7 +78,17 @@ const XML = `<node>
   </interface>
 </node>`;
 
-const COLOUR = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+const COLOUR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})?$/;
+
+// St reads #rrggbb and rgba() but not #rrggbbaa, which it draws as transparent.
+function stColour(colour) {
+    const match = COLOUR.exec(colour);
+    if (!match)
+        throw new Error(`"${colour}" is not a #rrggbb colour.`);
+    const [r, g, b] = match.slice(1, 4).map(hex => parseInt(hex, 16));
+    const alpha = match[4] === undefined ? 1 : parseInt(match[4], 16) / 255;
+    return {css: `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`, visible: alpha > 0};
+}
 
 function rect(r) {
     return {x: r.x, y: r.y, width: r.width, height: r.height};
@@ -114,6 +124,9 @@ export default class NimbleExtension extends Extension {
         this._minimisedByNimble = new Set();
         this._surfaces = new Map();
         this._noFocus = new Set();
+        // New windows Mutter has not shown yet: it places them as they first
+        // show, so a move before then is lost. Window id -> timeout source.
+        this._pending = new Map();
         this._lastFocus = 0;
         this._changeSource = 0;
         this._signals = [];
@@ -129,6 +142,7 @@ export default class NimbleExtension extends Extension {
 
         this._connect(global.display, 'window-created', (_d, win) => {
             this._track(win);
+            this._waitShown(win);
             this._changed();
         });
         this._connect(global.display, 'notify::focus-window', () => this._focusChanged());
@@ -164,6 +178,9 @@ export default class NimbleExtension extends Extension {
                 win.disconnect(id);
         }
         this._windowSignals.clear();
+        for (const source of this._pending.values())
+            GLib.source_remove(source);
+        this._pending.clear();
         if (this._watch)
             Gio.bus_unwatch_name(this._watch);
         this._watch = 0;
@@ -249,12 +266,39 @@ export default class NimbleExtension extends Extension {
                 for (const id of tracked)
                     win.disconnect(id);
                 this._windowSignals.delete(win);
+                this._shown(win.get_id());
                 this._original?.delete(win.get_id());
                 this._minimisedByNimble?.delete(win.get_id());
                 this._changed();
             }),
         ];
         this._windowSignals.set(win, ids);
+    }
+
+    _waitShown(win) {
+        const id = win.get_id();
+        if (this._pending.has(id))
+            return;
+        // A window created minimised never shows; stop waiting after a while.
+        this._pending.set(id, GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => {
+            this._pending.delete(id);
+            this._changed();
+            return GLib.SOURCE_REMOVE;
+        }));
+        // Disconnected with the window's other signals.
+        this._windowSignals.get(win)?.push(win.connect('shown', () => {
+            if (!this._pending.has(id))
+                return;
+            this._shown(id);
+            this._changed();
+        }));
+    }
+
+    _shown(id) {
+        const source = this._pending.get(id);
+        if (source)
+            GLib.source_remove(source);
+        this._pending.delete(id);
     }
 
     _emit(name, params = null) {
@@ -385,6 +429,10 @@ export default class NimbleExtension extends Extension {
                 fullscreen: win.is_fullscreen(),
                 nimble: Boolean(this._ownerPid) && win.get_pid() === this._ownerPid,
                 currentWorkspace: this._onCurrentWorkspace(win),
+                shown: !this._pending.has(win.get_id()),
+                // Hidden for another Nimble Workspace, even if the app has
+                // since unminimised it itself; Nimble clears it on showing.
+                hiddenByNimble: this._minimisedByNimble.has(win.get_id()),
             }));
             return new GLib.Variant('(s)', [JSON.stringify(windows)]);
         });
@@ -416,7 +464,11 @@ export default class NimbleExtension extends Extension {
     FocusAsync([id], invocation) {
         this._run(invocation, () => {
             const win = this._require(id);
-            Main.activateWindow(win, global.get_current_time());
+            this._minimisedByNimble.delete(win.get_id());
+            // Outside an input event global.get_current_time() is stale or 0,
+            // and Mutter then refuses to take focus from a window the user
+            // clicked since, such as Nimble's own. Ask the display for now.
+            Main.activateWindow(win, global.display.get_current_time_roundtrip());
         });
     }
 
@@ -502,15 +554,18 @@ export default class NimbleExtension extends Extension {
                 this._highlight.hide();
                 return;
             }
-            if (!COLOUR.test(colour))
-                throw new Error(`"${colour}" is not a #rrggbb colour.`);
+            const paint = stColour(colour);
             const border = Math.max(1, Math.min(thickness, 32));
             const round = Math.max(0, Math.min(radius, 64));
             this._highlight.set_style(
-                `border: ${border}px solid ${colour}; border-radius: ${round}px; background-color: transparent;`);
+                `border: ${border}px solid ${paint.css}; border-radius: ${round}px; background-color: transparent;`);
             this._highlight.set_position(x - border, y - border);
             this._highlight.set_size(width + 2 * border, height + 2 * border);
             this._highlight.show();
+            // Fail loudly rather than draw nothing if St did not read the colour.
+            const drawn = this._highlight.get_theme_node().get_border_color(St.Side.TOP);
+            if (paint.visible && (drawn.alpha ?? drawn.get_alpha_byte?.()) === 0)
+                throw new Error(`GNOME drew "${colour}" as transparent.`);
         });
     }
 

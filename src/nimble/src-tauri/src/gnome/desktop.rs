@@ -106,10 +106,21 @@ impl Desktop for GnomeDesktop {
             .collect())
     }
 
+    /// Like Windows and X11, Nimble's own windows, dialogs and other windows
+    /// it does not tile are not an eligible focus.
     fn focused(&self) -> Result<WindowId, String> {
         match self.shell.focused()? {
             0 => Err("No eligible focused window.".into()),
-            id => Ok(id),
+            id if self
+                .known
+                .get(&id)
+                .cloned()
+                .or_else(|| self.fresh(id).ok())
+                .is_some_and(|window| window.manageable()) =>
+            {
+                Ok(id)
+            }
+            _ => Err("No eligible focused window.".into()),
         }
     }
 
@@ -422,6 +433,12 @@ mod tests {
         *fake.focused.lock().unwrap() = 0;
         assert!(desktop.focused().is_err());
         assert!(desktop.focused_window_app().is_none());
+        // Nimble's own window is never the focus a Workspace remembers.
+        let mut own = window(9, 50, "nimble");
+        own.nimble = true;
+        fake.windows.lock().unwrap().push(own);
+        *fake.focused.lock().unwrap() = 9;
+        assert!(desktop.focused().is_err());
     }
 
     #[test]
