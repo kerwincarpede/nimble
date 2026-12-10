@@ -783,6 +783,12 @@ impl System {
         decode_png(temp.path())
     }
 
+    /// Saves a screenshot to `path` and returns it decoded.
+    pub fn capture_kept(&self, path: &Path) -> Result<Image, String> {
+        self.capture_to(path)?;
+        decode_png(path)
+    }
+
     pub fn capture_to(&self, path: &Path) -> Result<(), String> {
         let status = Command::new("/usr/sbin/screencapture")
             .args(["-x", "-t", "png"])

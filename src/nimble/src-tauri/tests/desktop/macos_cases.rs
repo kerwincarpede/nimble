@@ -243,14 +243,17 @@ fn capture_bar_gallery(
         nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, layout)?;
         for dark in [false, true] {
             appearance.set(dark)?;
-            wait_for_settled_bar(system)?;
-            system.capture_to(&dest.join(format!("bar-{}-{layout}.png", shade(dark))))?;
+            prepare_gallery_shot(system)?;
+            let shot = dest.join(format!("bar-{}-{layout}.png", shade(dark)));
+            if let Err(error) = take_gallery_shot(system, &shot) {
+                missing.push(format!("{} {layout} bar: {error}", shade(dark)));
+            }
         }
     }
     nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, "full")?;
     for dark in [false, true] {
         appearance.set(dark)?;
-        wait_for_settled_bar(system)?;
+        prepare_gallery_shot(system)?;
         for panel in BAR_PANELS {
             let shot = dest.join(format!("panel-{}-{panel}.png", shade(dark)));
             let opened = nimble
@@ -262,18 +265,154 @@ fn capture_bar_gallery(
                             .as_array()
                             .is_some_and(|panels| panels.iter().any(|open| open["panel"] == panel)))
                     })
-                });
-            system.capture_to(&shot)?;
+                })
+                .and_then(|()| take_gallery_shot(system, &shot));
             if let Err(error) = opened {
-                missing.push(format!("{} {panel}: {error}", shade(dark)));
+                if !shot.exists() {
+                    let _ = system.capture_to(&shot);
+                }
+                missing.push(format!("{} {panel} panel: {error}", shade(dark)));
             }
             let _ = nimble.request(&json!({ "probe": "barClosePanel" }));
         }
     }
     if !missing.is_empty() {
-        return Err(format!("Some panels did not open: {}", missing.join("; ")));
+        return Err(format!(
+            "Some gallery captures are not trustworthy: {}",
+            missing.join("; ")
+        ));
     }
     Ok(())
+}
+
+/// Readies the screen for gallery captures after a relaunch or an
+/// appearance change: the bar holds still, both fixture windows have
+/// repainted, and Test window 1 has focus, so base and branch captures show
+/// the same window focused.
+fn prepare_gallery_shot(system: &System) -> Result<(), String> {
+    wait_for_settled_bar(system)?;
+    wait_stable_within(
+        Duration::from_secs(30),
+        "both fixture windows repaint",
+        || {
+            let image = system.capture()?;
+            Ok(fixtures_painted(system, &image)?.is_ok())
+        },
+    )
+    .inspect_err(|_| {
+        let _ = system.capture_to(&report_folder().join("gallery-unpainted.png"));
+    })
+    .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    system.focus(&title(1))?;
+    system.pointer_away_from_bar()
+}
+
+/// Saves the screen to `shot` once it holds a trustworthy gallery picture:
+/// the menu bar hidden, the bar on screen and painted, both fixture windows
+/// painted rather than hidden under a blank surface, and the focus outline
+/// around Test window 1. The last capture stays at `shot` either way.
+fn take_gallery_shot(system: &System, shot: &Path) -> Result<(), String> {
+    let mut problem = String::new();
+    wait_stable_within(
+        Duration::from_secs(20),
+        &format!("a settled capture for {}", shot.display()),
+        || {
+            let image = system.capture_kept(shot)?;
+            let verdict = gallery_problem(system, &image)?;
+            problem = verdict.clone().unwrap_or_default();
+            Ok(verdict.is_none())
+        },
+    )
+    .map_err(|error| format!("{error} Last problem: {problem}"))
+}
+
+fn gallery_problem(system: &System, image: &Image) -> Result<Option<String>, String> {
+    if system.menu_bar_visible() {
+        return Ok(Some("the menu bar is showing".into()));
+    }
+    let Some(bar) = system.visible_frame("Workspace bar", 1, 1) else {
+        return Ok(Some("the Workspace bar is not on screen".into()));
+    };
+    if !painted(image, bar) {
+        return Ok(Some(format!(
+            "the Workspace bar at {bar:?} is one flat colour"
+        )));
+    }
+    if let Err(problem) = fixtures_painted(system, image)? {
+        return Ok(Some(problem));
+    }
+    let first = require_frame(system, &title(1))?;
+    if outlined_sides(image, first) < 3 {
+        return Ok(Some(format!("{} has no focus outline", title(1))));
+    }
+    Ok(None)
+}
+
+/// Checks that each fixture window shows its blue body in the lower part of
+/// its frame, which no bar panel reaches. A blank surface over the screen,
+/// or a window not yet repainted, fails it.
+fn fixtures_painted(system: &System, image: &Image) -> Result<Result<(), String>, String> {
+    for number in [1, 2] {
+        let name = title(number);
+        let frame = require_frame(system, &name)?;
+        let points = [
+            (frame.x + frame.width / 4, frame.y + frame.height * 3 / 4),
+            (frame.x + frame.width / 2, frame.y + frame.height * 3 / 4),
+            (
+                frame.x + frame.width * 3 / 4,
+                frame.y + frame.height * 3 / 4,
+            ),
+        ];
+        let blue = points.into_iter().all(|(x, y)| {
+            image.pixel(x, y).is_some_and(|[red, green, blue]| {
+                blue > green.saturating_add(20) && green > red.saturating_add(20)
+            })
+        });
+        if !blue {
+            return Ok(Err(format!("{name} at {frame:?} is not painted on screen")));
+        }
+    }
+    Ok(Ok(()))
+}
+
+/// Whether the bar's frame shows more than one colour on a coarse grid.
+fn painted(image: &Image, frame: Frame) -> bool {
+    let mut seen = None;
+    for row in 1..8 {
+        for column in 1..16 {
+            let x = frame.x + frame.width * column / 16;
+            let y = frame.y + frame.height * row / 8;
+            let Some(colour) = image.pixel(x, y) else {
+                continue;
+            };
+            match seen {
+                None => seen = Some(colour),
+                Some(first) if first != colour => return true,
+                Some(_) => {}
+            }
+        }
+    }
+    false
+}
+
+/// How many sides of `around` carry the red focus outline. A panel may
+/// cover one side.
+fn outlined_sides(image: &Image, around: Frame) -> usize {
+    let out = HIGHLIGHT_WIDTH / 2;
+    let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);
+    [
+        (middle, around.y - out),
+        (middle, around.y + around.height + out - 1),
+        (around.x - out, centre),
+        (around.x + around.width + out - 1, centre),
+    ]
+    .into_iter()
+    .filter(|&(x, y)| {
+        image
+            .pixel(x, y)
+            .is_some_and(|[red, green, blue]| red > 200 && green < 80 && blue < 80)
+    })
+    .count()
 }
 
 fn shade(dark: bool) -> &'static str {
