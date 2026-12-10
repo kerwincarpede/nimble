@@ -129,19 +129,21 @@ fn fullscreen_covers_bar() -> Result<(), String> {
             .contains("Fullscreen app"))
     })?;
     swaymsg(&["-r", "[title=\"Fullscreen app\"] fullscreen enable"])?;
-    wait_until("the fullscreen app covers the top edge", || {
+    wait_until("Sway makes the app fullscreen", || {
         let tree = swaymsg(&["-r", "-t", "get_tree"])?.to_string();
         Ok(tree.contains("\"fullscreen_mode\":1"))
     })?;
-    let top = pixel(10, 5)?;
+    // Sway reports fullscreen before it draws the next frame and before foot
+    // sends its resized buffer, so keep reading the top edge until it turns.
+    // foot's default background is dark; the bar's glass is lighter.
+    let mut top = [0; 3];
+    let covered = wait_until("the fullscreen app covers the top edge", || {
+        top = pixel(10, 5)?;
+        Ok(top.iter().all(|&c| c < 40))
+    });
     swaymsg(&["-r", "[title=\"Fullscreen app\"] kill"])?;
     nimble.stop()?;
-    // foot's default background is dark; the bar's glass is lighter.
-    if top.iter().all(|&c| c < 40) {
-        Ok(())
-    } else {
-        Err(format!("The top edge was {top:?}, not the fullscreen app."))
-    }
+    covered.map_err(|_| format!("The top edge was {top:?}, not the fullscreen app."))
 }
 
 fn fixed_frame() -> Result<(), String> {
@@ -236,6 +238,12 @@ fn leader_menu() -> Result<(), String> {
     let mut nimble = start("", &[])?;
     open_foot(PREVIOUS)?;
     let (centre, side) = ((640, 400), (20, 400));
+    // Sway focuses foot before foot's first frame is on screen, so wait for
+    // its dark background under both points before reading them.
+    wait_until("the app is drawn", || {
+        let dark = |[r, g, b]: [u8; 3]| r < 40 && g < 40 && b < 40;
+        Ok(dark(pixel(centre.0, centre.1)?) && dark(pixel(side.0, side.1)?))
+    })?;
     let closed = pixel(centre.0, centre.1)?;
     let edge = pixel(side.0, side.1)?;
     let open = |nimble: &mut Nimble| -> Result<(), String> {

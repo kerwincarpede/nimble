@@ -361,23 +361,28 @@ mod native {
     /// GTK paints a new layer surface only when the compositor's first
     /// configure changes its size, which never happens for a surface that
     /// asks for its own size, so it would never map. This maps the surface
-    /// covering its display (transparent, reserving nothing), then once it is
-    /// mapped settles it on `anchors` with `zone` at its requested size.
+    /// covering its display (transparent, reserving nothing), then once the
+    /// compositor has sized it to the display settles it on `anchors` with
+    /// `zone` at its requested size.
     pub fn map_then_settle(window: &gtk::ApplicationWindow, anchors: super::Anchors, zone: i32) {
         use gtk::prelude::{GtkWindowExt, WidgetExt};
         set_anchors(window, super::FULL);
         set_exclusive_zone(window, 0);
+        // Until the compositor's first configure arrives, GTK lays the window
+        // out at the size it already has.
+        let built = window.size();
         let window = window.clone();
         let mut ticks = 0;
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
-            // The window may be shown just after this; give up after 2 s.
+            // GTK maps the window as soon as it is shown, but on a busy system
+            // the compositor's first configure can come several ticks later.
+            // Settling before GTK has laid the window out at that size leaves
+            // a surface that never maps and reserves nothing. After 10 s,
+            // settle anyway in case the display was the size it already had.
             ticks += 1;
-            if !window.is_mapped() {
-                return if ticks < 100 {
-                    gtk::glib::ControlFlow::Continue
-                } else {
-                    gtk::glib::ControlFlow::Break
-                };
+            let laid_out = (window.allocated_width(), window.allocated_height());
+            if !(window.is_mapped() && laid_out != built) && ticks < 500 {
+                return gtk::glib::ControlFlow::Continue;
             }
             let (width, height) = window.size_request();
             set_anchors(&window, anchors);
