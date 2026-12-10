@@ -722,7 +722,7 @@ impl Nimble {
 
     /// Starts Nimble in a home an earlier Nimble used, as a relaunch would.
     pub fn start_in(home: PathBuf) -> Result<Self, String> {
-        Self::start_home(home)
+        Self::start_home(home, &[])
     }
 
     pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
