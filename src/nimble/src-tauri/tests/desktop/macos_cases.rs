@@ -124,7 +124,7 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
     menu.wait_hidden(&system)?;
     let home = allocate_home()?;
     write_base_config(&home, true, "")?;
-    let mut nimble = Nimble::start_binary(home.clone(), binary)?;
+    let nimble = Nimble::start_binary(home.clone(), binary)?;
     wait_until("the comparison build is answering CLI requests", || {
         nimble
             .cli(&["status"])
@@ -190,7 +190,7 @@ pub fn capture_comparison(binary: &Path, dest: &Path) -> Result<(), String> {
             shown
         },
     )?;
-    capture_bar_gallery(&mut nimble, &system, &home, dest)
+    capture_bar_gallery(nimble, binary, &system, &home, dest)
 }
 
 const BAR_LAYOUTS: [&str; 5] = ["capsules", "full", "centre-wing", "rail-left", "rail-right"];
@@ -202,7 +202,8 @@ const BAR_PANELS: [&str; 7] = [
 /// and dark, as `bar-<appearance>-<layout>.png` and
 /// `panel-<appearance>-<panel>.png`. Rails also show their notch tab.
 fn capture_bar_gallery(
-    nimble: &mut Nimble,
+    mut nimble: Nimble,
+    binary: &Path,
     system: &System,
     home: &Path,
     dest: &Path,
@@ -216,18 +217,20 @@ fn capture_bar_gallery(
         .to_owned();
     let appearance = Appearance::remember()?;
     let mut missing = Vec::new();
+    for layout in BAR_LAYOUTS {
+        nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, layout)?;
+        for dark in [false, true] {
+            appearance.set(dark)?;
+            wait_for_settled_bar(system)?;
+            system.capture_to(&dest.join(format!("bar-{}-{layout}.png", shade(dark))))?;
+        }
+    }
+    nimble = relaunch_with_layout(nimble, binary, system, home, dest, &display, "full")?;
     for dark in [false, true] {
         appearance.set(dark)?;
-        let shade = if dark { "dark" } else { "light" };
-        for layout in BAR_LAYOUTS {
-            show_bar_layout(nimble, home, &display, layout)?;
-            wait_for_settled_bar(system)?;
-            system.capture_to(&dest.join(format!("bar-{shade}-{layout}.png")))?;
-        }
-        show_bar_layout(nimble, home, &display, "full")?;
         wait_for_settled_bar(system)?;
         for panel in BAR_PANELS {
-            let shot = dest.join(format!("panel-{shade}-{panel}.png"));
+            let shot = dest.join(format!("panel-{}-{panel}.png", shade(dark)));
             let opened = nimble
                 .request(&json!({ "probe": "barOpenPanel", "panel": panel }))
                 .and_then(|_| {
@@ -240,7 +243,7 @@ fn capture_bar_gallery(
                 });
             system.capture_to(&shot)?;
             if let Err(error) = opened {
-                missing.push(format!("{shade} {panel}: {error}"));
+                missing.push(format!("{} {panel}: {error}", shade(dark)));
             }
             let _ = nimble.request(&json!({ "probe": "barClosePanel" }));
         }
@@ -249,6 +252,10 @@ fn capture_bar_gallery(
         return Err(format!("Some panels did not open: {}", missing.join("; ")));
     }
     Ok(())
+}
+
+fn shade(dark: bool) -> &'static str {
+    if dark { "dark" } else { "light" }
 }
 
 /// Waits until the bar's window holds still on screen with the menu bar
@@ -281,37 +288,65 @@ fn wait_for_settled_bar(system: &System) -> Result<(), String> {
     Ok(())
 }
 
-/// Saves `layout` for `display`, with the AI usage widget on so its panel can
-/// open without a configured account, and waits for the bar to take it.
-fn show_bar_layout(
-    nimble: &mut Nimble,
+/// Quits `nimble`, saves `layout` for `display` with the AI usage widget on
+/// so its panel can open, and starts the build again. Every build reads its
+/// settings at launch, so this works the same on the base build. On failure
+/// it saves a screenshot, the settings file and the last bar state.
+fn relaunch_with_layout(
+    nimble: Nimble,
+    binary: &Path,
+    system: &System,
     home: &Path,
+    dest: &Path,
     display: &str,
     layout: &str,
-) -> Result<(), String> {
+) -> Result<Nimble, String> {
+    nimble.stop()?;
     let settings = home.join(".config").join("nimble").join("settings.toml");
-    let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-    let kept = current
-        .split("\n[bar.displays.")
-        .next()
-        .unwrap_or(&current)
-        .trim_end()
-        .to_owned();
+    write_base_config(home, true, "")?;
+    let base = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
     fs::write(
         &settings,
         format!(
-            "{kept}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\nwidgets = [{{ id = \"ai\", enabled = true }}]\n"
+            "{}\n\n[bar.displays.\"{display}\"]\nlayout = \"{layout}\"\nwidgets = [{{ id = \"ai\", enabled = true }}]\n",
+            base.trim_end()
         ),
     )
     .map_err(|error| error.to_string())?;
-    wait_stable(&format!("the bar switches to the {layout} layout"), || {
-        let state = nimble.request(&json!({ "probe": "barState" }))?;
-        Ok(state["panels"].as_array().is_some_and(|panels| {
-            panels
-                .iter()
-                .any(|panel| panel["displayId"] == display && panel["layout"] == layout)
-        }))
-    })
+    let mut nimble = Nimble::start_binary(home.to_owned(), binary)?;
+    wait_until("the relaunched build is answering CLI requests", || {
+        nimble
+            .cli(&["status"])
+            .map(|status| status["host"] == "running")
+    })?;
+    nimble.cli(&["enable"])?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    let mut last = Value::Null;
+    let switched = wait_stable_within(
+        Duration::from_secs(30),
+        &format!("the bar opens in the {layout} layout"),
+        || {
+            last = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(last["panels"].as_array().is_some_and(|panels| {
+                panels
+                    .iter()
+                    .any(|panel| panel["displayId"] == display && panel["layout"] == layout)
+            }))
+        },
+    );
+    if let Err(error) = switched {
+        let _ = system.capture_to(&dest.join(format!("layout-{layout}-missing.png")));
+        let _ = fs::copy(
+            &settings,
+            dest.join(format!("layout-{layout}-settings.toml")),
+        );
+        let _ = fs::write(
+            dest.join(format!("layout-{layout}-bar-state.json")),
+            serde_json::to_string_pretty(&last).unwrap_or_default(),
+        );
+        return Err(error);
+    }
+    Ok(nimble)
 }
 
 /// The system's light or dark appearance, put back when dropped.

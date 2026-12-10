@@ -560,6 +560,35 @@ fn new_home() -> Result<PathBuf, String> {
 }
 
 impl Nimble {
+    /// Quits this Nimble the way the suite does at the end, by closing its
+    /// input, and kills it if it has not quit within the usual wait.
+    #[cfg(target_os = "macos")]
+    pub fn stop(self) -> Result<(), String> {
+        let taken = {
+            let mut open = lock(&OPEN);
+            open.iter()
+                .position(|(_, child)| child.id() == self.pid)
+                .map(|index| open.remove(index))
+        };
+        let Some((name, mut child)) = taken else {
+            return Ok(());
+        };
+        drop(child.stdin.take());
+        let deadline = Instant::now() + CLOSE_WAIT;
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return Ok(());
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(format!(
+            "{name} did not close within {} seconds and was killed.",
+            CLOSE_WAIT.as_secs()
+        ))
+    }
+
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
         let home = new_home()?;
