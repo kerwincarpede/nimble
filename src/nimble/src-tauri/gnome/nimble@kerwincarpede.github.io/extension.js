@@ -259,13 +259,10 @@ export default class NimbleExtension extends Extension {
         const ids = [
             win.connect('position-changed', changed),
             win.connect('size-changed', changed),
-            win.connect('notify::minimized', () => {
-                // Shown again by the app or the user: no longer Nimble's to
-                // restore, and visible to Benches again.
-                if (!win.minimized)
-                    this._minimisedByNimble?.delete(win.get_id());
-                changed();
-            }),
+            // An app unminimising its own window, as launching it again can,
+            // keeps Nimble's mark: the window still belongs to a hidden
+            // Workspace until Nimble shows or focuses it.
+            win.connect('notify::minimized', changed),
             win.connect('notify::title', changed),
             win.connect('workspace-changed', changed),
             win.connect('unmanaged', () => {

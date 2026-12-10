@@ -404,13 +404,12 @@ mod tests {
     }
 
     impl Fake {
-        /// The app shows its window again, as activating it does.
+        /// The app shows its window again, as activating it does. Like the
+        /// extension, this keeps any mark Nimble's Workspace hiding left.
         fn app_shows(&self, id: WindowId) {
             let mut windows = self.windows.lock().unwrap();
             let window = windows.iter_mut().find(|w| w.id == id).unwrap();
             window.minimised = false;
-            // The extension drops the mark when a window is unminimised.
-            window.hidden_by_nimble = false;
         }
 
         fn hidden_by_nimble(&self, id: WindowId) -> bool {
@@ -558,10 +557,14 @@ mod tests {
 
     #[test]
     fn bench_leaves_windows_hidden_for_another_workspace() {
+        let (fake, desktop) = desktop(vec![
+            window(1, "org.gnome.Calculator", true),
+            window(2, "org.gnome.TextEditor", true),
+        ]);
         // Hidden for Beta, then unminimised by the app as it was launched again.
-        let mut hidden = window(1, "org.gnome.Calculator", true);
-        hidden.hidden_by_nimble = true;
-        let (_, desktop) = desktop(vec![hidden, window(2, "org.gnome.TextEditor", true)]);
+        fake.set_minimised(1, true).unwrap();
+        fake.app_shows(1);
+        assert!(fake.hidden_by_nimble(1));
         assert!(
             desktop
                 .windows(&app("org.gnome.Calculator"))
@@ -570,6 +573,12 @@ mod tests {
         );
         assert_eq!(
             desktop.windows(&app("org.gnome.TextEditor")).unwrap().len(),
+            1
+        );
+        // Showing it from Nimble, as switching to Beta does, clears the mark.
+        fake.set_minimised(1, false).unwrap();
+        assert_eq!(
+            desktop.windows(&app("org.gnome.Calculator")).unwrap().len(),
             1
         );
     }
