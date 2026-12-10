@@ -3,42 +3,42 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager as _, Runtime, WebviewWindow};
 
-pub const TILE_SETTING: &str = "tileNimble";
+pub const MANAGE_SETTING: &str = "manageNimble";
 
-static TILED: AtomicBool = AtomicBool::new(false);
+static MANAGED: AtomicBool = AtomicBool::new(false);
 static HANDLE: AtomicU64 = AtomicU64::new(0);
 
-pub fn tiled() -> bool {
-    TILED.load(Ordering::Relaxed)
+pub fn managed() -> bool {
+    MANAGED.load(Ordering::Relaxed)
 }
 
-pub fn tiles(pid: u32, window: u64) -> bool {
+pub fn manages(pid: u32, window: u64) -> bool {
     pid != std::process::id()
-        || (tiled() && window != 0 && HANDLE.load(Ordering::Relaxed) == window)
+        || (managed() && window != 0 && HANDLE.load(Ordering::Relaxed) == window)
 }
 
 pub fn reload<R: Runtime>(app: &AppHandle<R>) {
     let saved = app
         .try_state::<crate::runtime::RuntimeState>()
-        .and_then(|runtime| runtime.setting(TILE_SETTING))
+        .and_then(|runtime| runtime.setting(MANAGE_SETTING))
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
-    TILED.store(saved, Ordering::Relaxed);
+    MANAGED.store(saved, Ordering::Relaxed);
 }
 
 #[tauri::command]
-pub fn tile_nimble() -> bool {
-    tiled()
+pub fn manage_nimble() -> bool {
+    managed()
 }
 
 #[tauri::command]
-pub fn set_tile_nimble(app: AppHandle, enabled: bool) -> Result<bool, String> {
+pub fn set_manage_nimble(app: AppHandle, enabled: bool) -> Result<bool, String> {
     if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() {
         runtime
-            .set_setting(TILE_SETTING, serde_json::json!(enabled))
+            .set_setting(MANAGE_SETTING, serde_json::json!(enabled))
             .map_err(|err| format!("Could not save the setting: {err}"))?;
     }
-    TILED.store(enabled, Ordering::Relaxed);
+    MANAGED.store(enabled, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window(crate::background::MAIN) {
         let _ = app.run_on_main_thread(move || remember(&window));
     }
@@ -199,7 +199,7 @@ pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// Toggles Nimble's own window between filling its tiling area and its
-/// previous frame. Unless Nimble's window is tiled, the tiler leaves it
+/// previous frame. Unless Nimble manages its own window, the tiler leaves it
 /// alone, so the fullscreen key lands here when it has focus.
 pub fn toggle_fill<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let window = app
@@ -293,7 +293,7 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
 static MOVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn settle<R: Runtime>(app: &AppHandle<R>) {
-    if tiled() {
+    if managed() {
         return;
     }
     let generation = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
@@ -494,14 +494,14 @@ mod tests {
     fn only_nimbles_own_window_joins_the_tiles_and_only_when_asked() {
         let own = std::process::id();
         HANDLE.store(42, Ordering::Relaxed);
-        TILED.store(false, Ordering::Relaxed);
-        assert!(tiles(own + 1, 7));
-        assert!(!tiles(own, 42));
-        TILED.store(true, Ordering::Relaxed);
-        assert!(tiles(own, 42));
-        assert!(!tiles(own, 43));
-        assert!(!tiles(own, 0));
-        TILED.store(false, Ordering::Relaxed);
+        MANAGED.store(false, Ordering::Relaxed);
+        assert!(manages(own + 1, 7));
+        assert!(!manages(own, 42));
+        MANAGED.store(true, Ordering::Relaxed);
+        assert!(manages(own, 42));
+        assert!(!manages(own, 43));
+        assert!(!manages(own, 0));
+        MANAGED.store(false, Ordering::Relaxed);
     }
 
     #[test]

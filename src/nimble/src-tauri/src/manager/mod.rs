@@ -3215,7 +3215,8 @@ fn run_loop(
             Action::ToggleNimble => crate::main_window::toggle(app),
             Action::Fullscreen
                 if crate::main_window::focused(app)
-                    && !(crate::main_window::tiled() && manager.state.lock().unwrap().tiling()) =>
+                    && !(crate::main_window::managed()
+                        && manager.state.lock().unwrap().tiling()) =>
             {
                 crate::main_window::toggle_fill(app)
             }

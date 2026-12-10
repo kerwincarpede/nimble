@@ -21,6 +21,53 @@ use super::animation::{Action, AnimationConfig, Animator};
 use super::isolation::{Identity, IdentityError, Topology};
 use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId};
 
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C" fn(*mut c_void),
+    );
+}
+
+const OWN_WINDOW_WAIT: Duration = Duration::from_millis(250);
+
+struct MainJob(Box<dyn FnOnce()>);
+
+unsafe impl Send for MainJob {}
+
+extern "C" fn run_main_job(context: *mut c_void) {
+    let job = unsafe { Box::from_raw(context.cast::<MainJob>()) };
+    (job.0)();
+}
+
+fn own_element(element: &CFType) -> bool {
+    if !crate::main_window::managed() {
+        return false;
+    }
+    let mut pid = 0;
+    let read = unsafe { AXUIElementGetPid(element.as_CFTypeRef(), &raw mut pid) };
+    read == 0 && pid.unsigned_abs() == std::process::id()
+}
+
+fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
+    if !own_element(element) || objc2::MainThreadMarker::new().is_some() {
+        return write();
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let job = Box::new(MainJob(Box::new(move || {
+        let _ = sender.send(write());
+    })));
+    unsafe {
+        dispatch_async_f(
+            std::ptr::addr_of!(_dispatch_main_q),
+            Box::into_raw(job).cast(),
+            run_main_job,
+        );
+    }
+    receiver.recv_timeout(OWN_WINDOW_WAIT).unwrap_or(-1)
+}
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
@@ -593,7 +640,14 @@ fn settable(element: &CFType, name: &str) -> bool {
     result == 0 && settable != 0
 }
 
-fn set_geometry<T>(element: &CFType, name: &str, kind: u32, data: &T) -> i32 {
+fn set_geometry<T: Copy + 'static>(element: &CFType, name: &str, kind: u32, data: &T) -> i32 {
+    let (target, name, data) = (element.clone(), name.to_owned(), *data);
+    ax_write(element, move || {
+        set_geometry_now(&target, &name, kind, &data)
+    })
+}
+
+fn set_geometry_now<T>(element: &CFType, name: &str, kind: u32, data: &T) -> i32 {
     let name = CFString::new(name);
     let value = unsafe { AXValueCreate(kind, (data as *const T).cast()) };
     if value.is_null() {
@@ -776,7 +830,7 @@ fn running_apps(overlay: &str) -> Vec<App> {
                 let pid = app.processIdentifier();
                 if app.isTerminated()
                     || pid <= 0
-                    || (pid as u32 == std::process::id() && !crate::main_window::tiled())
+                    || (pid as u32 == std::process::id() && !crate::main_window::managed())
                 {
                     return None;
                 }
@@ -957,7 +1011,7 @@ impl AxDesktop {
                 value
             };
             if app.pid.unsigned_abs() == std::process::id()
-                && !crate::main_window::tiles(
+                && !crate::main_window::manages(
                     std::process::id(),
                     window_number(&window).map_or(0, u64::from),
                 )
@@ -1378,21 +1432,34 @@ impl Desktop for AxDesktop {
         autoreleasepool(|_| {
             let app = NSRunningApplication::runningApplicationWithProcessIdentifier(known.pid)
                 .ok_or("The application has closed.")?;
-            if !front_window(known.pid, &known.element) {
+            let activate = !front_window(known.pid, &known.element);
+            let pid = known.pid;
+            let element = known.element.clone();
+            if activate && !own_element(&known.element) {
                 #[allow(deprecated)]
                 app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
             }
-            let raised = unsafe {
+            let raised = ax_write(&known.element, move || unsafe {
+                if activate
+                    && pid.unsigned_abs() == std::process::id()
+                    && let Some(app) =
+                        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                {
+                    #[allow(deprecated)]
+                    app.activateWithOptions(
+                        NSApplicationActivationOptions::ActivateIgnoringOtherApps,
+                    );
+                }
                 AXUIElementSetAttributeValue(
-                    known.element.as_CFTypeRef(),
+                    element.as_CFTypeRef(),
                     CFString::new("AXMain").as_concrete_TypeRef(),
                     CFBoolean::true_value().as_CFTypeRef(),
                 );
                 AXUIElementPerformAction(
-                    known.element.as_CFTypeRef(),
+                    element.as_CFTypeRef(),
                     CFString::new("AXRaise").as_concrete_TypeRef(),
                 )
-            };
+            });
             if raised == API_DISABLED {
                 return Err(ACCESSIBILITY.into());
             }
@@ -1421,12 +1488,13 @@ impl Desktop for AxDesktop {
                 },
             );
         }
-        let result = unsafe {
+        let element = known.element.clone();
+        let result = ax_write(&known.element, move || unsafe {
             AXUIElementPerformAction(
-                known.element.as_CFTypeRef(),
+                element.as_CFTypeRef(),
                 CFString::new("AXRaise").as_concrete_TypeRef(),
             )
-        };
+        });
         match result {
             0 => Ok(()),
             API_DISABLED => Err(ACCESSIBILITY.into()),
@@ -1473,7 +1541,7 @@ impl Desktop for AxDesktop {
                 .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
                 .map(|app| app.processIdentifier())
                 .filter(|pid| {
-                    u32::try_from(*pid) != Ok(std::process::id()) || crate::main_window::tiled()
+                    u32::try_from(*pid) != Ok(std::process::id()) || crate::main_window::managed()
                 })
         })?;
         let element = unsafe { AXUIElementCreateApplication(app) };
@@ -1550,12 +1618,13 @@ impl Desktop for AxDesktop {
             .flatten()
             .ok_or("Window has no close button.")?;
         set_timeout(&button)?;
-        let result = unsafe {
+        let target = button.clone();
+        let result = ax_write(&button, move || unsafe {
             AXUIElementPerformAction(
-                button.as_CFTypeRef(),
+                target.as_CFTypeRef(),
                 CFString::new("AXPress").as_concrete_TypeRef(),
             )
-        };
+        });
         (result == 0)
             .then_some(())
             .ok_or_else(|| "Window refused to close.".into())
@@ -1663,13 +1732,14 @@ fn enhanced_interface(pid: i32) -> Option<CFType> {
 }
 
 fn set_enhanced(app: &CFType, on: bool) {
-    unsafe {
+    let target = app.clone();
+    ax_write(app, move || unsafe {
         AXUIElementSetAttributeValue(
-            app.as_CFTypeRef(),
+            target.as_CFTypeRef(),
             CFString::new("AXEnhancedUserInterface").as_concrete_TypeRef(),
             CFBoolean::from(on).as_CFTypeRef(),
-        );
-    }
+        )
+    });
 }
 
 fn place_window(pid: i32, element: &CFType, frame: Rect) -> Result<Option<String>, String> {

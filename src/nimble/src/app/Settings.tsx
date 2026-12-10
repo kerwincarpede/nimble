@@ -195,25 +195,25 @@ function Appearance({ textSize }: { textSize: TextSize }) {
       <section className="set-group">
         <TextSizeRow textSize={textSize} />
       </section>
-      <TileNimbleRow />
+      <ManageNimbleRow />
     </>
   );
 }
 
-function TileNimbleRow() {
+function ManageNimbleRow() {
   const { platform } = useHost();
-  const [tiled, setTiled] = useState<boolean | null>(null);
+  const [managed, setManaged] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const tiles = platform === "macos" || platform === "windows";
+  const manages = platform === "macos" || platform === "windows";
   useEffect(() => {
-    if (tiles) invoke<boolean>("tile_nimble").then(setTiled).catch(() => setTiled(false));
-  }, [tiles]);
-  if (!tiles) return null;
+    if (manages) invoke<boolean>("manage_nimble").then(setManaged).catch(() => setManaged(false));
+  }, [manages]);
+  if (!manages) return null;
   const choose = (enabled: boolean) => {
     setMessage(null);
-    setTiled(enabled);
-    invoke<boolean>("set_tile_nimble", { enabled }).then(setTiled).catch((e: unknown) => {
-      setTiled(!enabled);
+    setManaged(enabled);
+    invoke<boolean>("set_manage_nimble", { enabled }).then(setManaged).catch((e: unknown) => {
+      setManaged(!enabled);
       setMessage(String(e));
     });
   };
@@ -221,12 +221,12 @@ function TileNimbleRow() {
     <section className="set-group">
       <div className="set-row">
         <div>
-          <b>Tile Nimble’s window</b>
-          <p>{tiled
-            ? "Nimble’s window takes a tile in its Workspace like any other window."
-            : "Nimble’s window floats above your tiles and stays where you put it."}</p>
+          <b>Manage Nimble’s window</b>
+          <p>{managed
+            ? "Nimble arranges its own window in its Workspace’s layout like any other window."
+            : "Nimble’s window floats above your layout and stays where you put it."}</p>
         </div>
-        <Switch label="Tile Nimble’s window" checked={tiled ?? false} disabled={tiled === null} onChange={choose} />
+        <Switch label="Manage Nimble’s window" checked={managed ?? false} disabled={managed === null} onChange={choose} />
       </div>
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
     </section>
