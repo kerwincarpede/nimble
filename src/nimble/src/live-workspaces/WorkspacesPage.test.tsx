@@ -518,6 +518,17 @@ describe("Workspaces", () => {
     expect(enter.getByRole("menuitem", { name: "Run a command" })).toBeEnabled();
   });
 
+  it("explains on Linux why the bar is missing", async () => {
+    backend([second]);
+    const unavailable = "Install gtk-layer-shell (package gtk-layer-shell or libgtk-layer-shell0) and restart Nimble to use the bar.";
+    render(
+      <HostContext.Provider value={{ platform: "linux", wayland: true, bar: { showsBar: false, reservesSpace: false, unavailable } }}>
+        <WorkspacesPage />
+      </HostContext.Provider>,
+    );
+    expect(await screen.findByRole("note")).toHaveTextContent(unavailable);
+  });
+
   it.each([
     ["windows", "C:\\Tools\\code.exe"],
     ["linux", "org.gnome.Calculator"],

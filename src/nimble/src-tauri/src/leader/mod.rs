@@ -735,6 +735,7 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
         if !first || non_activating {
             menu::place(&app, overlay);
         }
+        panel::take_keyboard(overlay, !non_activating);
         let _ = overlay.show();
         let window = overlay.clone();
         std::thread::spawn(move || {

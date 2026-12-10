@@ -656,7 +656,7 @@ fn new_home() -> Result<PathBuf, String> {
 impl Nimble {
     /// Quits this Nimble the way the suite does at the end, by closing its
     /// input, and kills it if it has not quit within the usual wait.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn stop(self) -> Result<(), String> {
         let taken = {
             let mut open = lock(&OPEN);
@@ -681,6 +681,32 @@ impl Nimble {
             "{name} did not close within {} seconds and was killed.",
             CLOSE_WAIT.as_secs()
         ))
+    }
+
+    /// Starts Nimble with `extra` added to its settings and `vars` set, for
+    /// the Sway cases.
+    #[cfg(target_os = "linux")]
+    pub fn start_with(extra: &str, vars: &[(&str, &str)]) -> Result<Self, String> {
+        use std::io::Write;
+        let home = new_home()?;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(home.join(".config").join("nimble").join("settings.toml"))
+            .and_then(|mut file| file.write_all(extra.as_bytes()))
+            .map_err(|error| format!("Could not write the settings. {error}"))?;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
+        isolate(&mut command, &home);
+        command
+            .env(test_build::PROBE_VAR, "1")
+            .envs(vars.iter().copied());
+        let (pid, output) = start("Nimble", command)?;
+        let mut nimble = Self {
+            pid,
+            output: BufReader::new(output),
+            home,
+        };
+        nimble.reply()?;
+        Ok(nimble)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

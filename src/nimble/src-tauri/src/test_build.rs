@@ -181,6 +181,29 @@ mod probe {
                 crate::bar::probe_expand(app, expanded)?;
                 Ok(json!(true))
             }
+            #[cfg(target_os = "linux")]
+            "barSupport" => serde_json::to_value(crate::bar::window::report())
+                .map_err(|error| error.to_string()),
+            #[cfg(target_os = "linux")]
+            "highlightFrame" => {
+                let number = |key: &str| value.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+                crate::highlight::report_frame(
+                    app,
+                    Some(crate::highlight::Focused {
+                        rect: crate::highlight::Rect {
+                            x: number("x"),
+                            y: number("y"),
+                            width: number("width"),
+                            height: number("height"),
+                        },
+                        app: "Fixed frame".into(),
+                        title: "Fixed frame".into(),
+                        window: 1,
+                        ..crate::highlight::Focused::default()
+                    }),
+                );
+                Ok(json!(true))
+            }
             _ => Err(format!("Unknown desktop probe request: {kind}.")),
         }
     }

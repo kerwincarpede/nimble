@@ -445,7 +445,11 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
     let (width, height) = overlay_size(settings.style, zoom);
     if wayland() {
         let _ = overlay.set_size(LogicalSize::new(width, height));
-        let _ = overlay.center();
+        // A layer surface with no anchors is centred on the active display by
+        // the compositor; an ordinary window is centred as best GTK can.
+        if !super::panel::is_layer() {
+            let _ = overlay.center();
+        }
         return;
     }
     let main = app.primary_monitor().ok().flatten();

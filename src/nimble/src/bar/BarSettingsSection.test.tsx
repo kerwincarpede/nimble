@@ -6,6 +6,7 @@ import { expect, it, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
 import { mockCommands } from "../test/mockCommands";
 import BarSettingsSection from "./BarSettingsSection";
+import { HostContext } from "../app/platform";
 
 it("reads the macOS preference and persists the Workspace bar switch", async () => {
   const user = userEvent.setup();
@@ -225,4 +226,21 @@ it("shows Default without re-rendering forever when the status lists no presets"
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth/);
   errors.mockRestore();
+});
+
+it("offers only top-edge layouts on Linux and leaves out the macOS menu bar", async () => {
+  const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
+  mockCommands({
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays }),
+  });
+  render(
+    <HostContext.Provider value={{ platform: "linux", wayland: true, bar: { showsBar: true, reservesSpace: true, notch: false, menuBar: false } }}>
+      <BarSettingsSection />
+    </HostContext.Provider>,
+  );
+  const display = await screen.findByRole("region", { name: "DP-1 bar" });
+  expect(within(display).getByText("Capsules by default, along the top of the display.")).toBeVisible();
+  expect(within(display).getByRole("radio", { name: "Full bar" })).toBeVisible();
+  expect(within(display).queryByRole("radio", { name: "Left rail" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
 });

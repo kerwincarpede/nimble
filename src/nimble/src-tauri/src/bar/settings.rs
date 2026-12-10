@@ -181,7 +181,7 @@ impl BarSettings {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
     use tauri::Manager;
     let runtime = app.state::<crate::runtime::RuntimeState>();
@@ -253,7 +253,12 @@ pub(crate) async fn bar_settings(
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
     }
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    if !super::window::support().shows_bar {
+        let _ = open_menu_bar_settings;
+        return Ok(unavailable());
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
         use tauri::Manager;
         let app = window.app_handle().clone();
@@ -329,7 +334,10 @@ pub(crate) async fn bar_settings(
                 .collect();
             Ok(Status {
                 enabled: saved.enabled,
+                #[cfg(target_os = "macos")]
                 menu_bar_auto_hide: menu_bar_auto_hide(),
+                #[cfg(not(target_os = "macos"))]
+                menu_bar_auto_hide: false,
                 displays,
                 kept,
                 preset: preset::active_name(&saved.preset, &saved.presets).into(),
@@ -340,7 +348,7 @@ pub(crate) async fn bar_settings(
         .await
         .map_err(|error| error.to_string())?
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (
             enabled,
@@ -350,15 +358,21 @@ pub(crate) async fn bar_settings(
             forget,
             layout_notice,
         );
-        Ok(Status {
-            enabled: false,
-            menu_bar_auto_hide: false,
-            displays: Vec::new(),
-            kept: Vec::new(),
-            preset: preset::DEFAULT_NAME.into(),
-            presets: preset::entries(&BTreeMap::new()),
-            layout_notice: LayoutNoticeSettings::default(),
-        })
+        Ok(unavailable())
+    }
+}
+
+/// What Settings reads on a system that can't show the bar.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn unavailable() -> Status {
+    Status {
+        enabled: false,
+        menu_bar_auto_hide: false,
+        displays: Vec::new(),
+        kept: Vec::new(),
+        preset: preset::DEFAULT_NAME.into(),
+        presets: preset::entries(&BTreeMap::new()),
+        layout_notice: LayoutNoticeSettings::default(),
     }
 }
 

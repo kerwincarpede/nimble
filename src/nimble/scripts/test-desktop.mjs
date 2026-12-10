@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createThrowawayFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
@@ -68,6 +68,33 @@ async function virtualDesktop() {
   return { ...real, XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus };
 }
 
+// A headless Sway session for the layer-shell cases. Sway runs one command
+// once it is ready, which writes the Wayland and IPC socket names.
+async function swayDesktop() {
+  throwaway = createThrowawayFolder();
+  const real = { ...process.env };
+  for (const name of ['DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']) delete real[name];
+  const isolated = { ...real, ...throwaway.env, XDG_RUNTIME_DIR: throwaway.runtime };
+  const bus = await serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
+  const ready = join(throwaway.path, 'sway-ready');
+  const config = join(throwaway.path, 'sway-config');
+  writeFileSync(config, [
+    'output HEADLESS-1 resolution 1280x800 bg #3a6ea5 solid_color',
+    'xwayland disable',
+    `exec sh -c 'echo "$WAYLAND_DISPLAY $SWAYSOCK" > "${ready}"'`,
+    '',
+  ].join('\n'));
+  const env = { ...isolated, DBUS_SESSION_BUS_ADDRESS: bus, WLR_BACKENDS: 'headless', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' };
+  const sway = start('sway', ['--config', config], { env });
+  const deadline = Date.now() + 20000;
+  while (!existsSync(ready) || !readFileSync(ready, 'utf8').trim()) {
+    if (Date.now() > deadline) throw new Error('Sway did not start within 20 seconds.');
+    await Promise.race([new Promise((resolve) => setTimeout(resolve, 100)), sway.failed]);
+  }
+  const [wayland, socket] = readFileSync(ready, 'utf8').trim().split(' ');
+  return { ...env, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
+}
+
 function stop() {
   stopping ??= (async () => {
     const children = [...running].reverse();
@@ -102,7 +129,8 @@ try {
   }
   const companion = windows ? ['--bin', 'nimble-cli'] : [];
   await run('cargo', ['build', ...cargo, '--bin', 'nimble', ...companion, '--example', 'test-windows', '--test', 'desktop']);
-  const env = process.platform === 'linux' ? await virtualDesktop() : process.env;
+  const sway = process.env.NIMBLE_DESKTOP_SESSION === 'sway';
+  const env = process.platform !== 'linux' ? process.env : sway ? await swayDesktop() : await virtualDesktop();
   await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...process.argv.slice(2)], { env });
 } catch (error) {
   console.error(error.message);

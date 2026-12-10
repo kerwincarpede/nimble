@@ -133,7 +133,28 @@ pub(crate) async fn bar_panel_open(
             hover.unwrap_or(false),
         )
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        let app = window.app_handle().clone();
+        let label = window.label().to_owned();
+        let (reply, mut received) = tauri::async_runtime::channel(1);
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = reply.try_send(super::linux::open_panel(
+                &handle,
+                &label,
+                id,
+                hover.unwrap_or(false),
+            ));
+        })
+        .map_err(|error| error.to_string())?;
+        received
+            .recv()
+            .await
+            .unwrap_or_else(|| Err("The Workspace bar closed.".into()))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, id, hover);
         Err(crate::bar::window::UNSUPPORTED.into())
@@ -175,7 +196,21 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
         use tauri::Manager;
         super::windows::close_detail_command(window.app_handle(), window.label())
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        let app = window.app_handle().clone();
+        let label = window.label().to_owned();
+        if super::linux::snapshot(&app, &label).is_none() {
+            return Err("This window has no Workspace bar.".into());
+        }
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            super::linux::close_panel(&handle, &label);
+        })
+        .map_err(|error| error.to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = window;
         Err(crate::bar::window::UNSUPPORTED.into())
