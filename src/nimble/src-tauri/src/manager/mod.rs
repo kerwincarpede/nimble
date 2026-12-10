@@ -84,6 +84,8 @@ mod actions;
 #[cfg(windows)]
 mod console;
 mod endpoint;
+#[cfg(feature = "desktop-tests")]
+pub(crate) use endpoint::wait_until_listening;
 #[cfg(any(test, target_os = "macos"))]
 mod focus;
 mod hooks;

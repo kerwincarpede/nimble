@@ -605,21 +605,9 @@ impl Nimble {
         Ok(nimble)
     }
 
+    /// Starts Nimble in a home an earlier Nimble used, as a relaunch would.
     pub fn start_in(home: PathBuf) -> Result<Self, String> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
-        isolate(&mut command, &home);
-        command
-            .env(test_build::PROBE_VAR, "1")
-            .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")
-            .env("NIMBLE_TEST_WINDOW_SECONDS", "5");
-        let (pid, output) = start("Nimble", command)?;
-        let mut nimble = Self {
-            pid,
-            output: BufReader::new(output),
-            home,
-        };
-        nimble.reply()?;
-        Ok(nimble)
+        Self::start_home(home)
     }
 
     pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
@@ -745,7 +733,12 @@ impl Nimble {
             output: BufReader::new(output),
             home,
         };
-        nimble.reply()?;
+        // Nimble says it is ready once its CLI host accepts connections, so
+        // the first CLI command cannot find the host stopped.
+        let ready = nimble.reply()?;
+        if ready != "ready" {
+            return Err(format!("Nimble started with an unexpected answer: {ready}"));
+        }
         Ok(nimble)
     }
 
