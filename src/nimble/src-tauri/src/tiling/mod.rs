@@ -1957,7 +1957,7 @@ impl Tiler {
         )
     }
 
-    pub(crate) fn set_desks(&mut self, mut desks: DeskView) {
+    pub fn set_desks(&mut self, mut desks: DeskView) {
         for (id, desk) in &self.engine.reassigned {
             desks.members.insert(*id, desk.clone());
         }
@@ -1976,7 +1976,7 @@ impl Tiler {
         self.engine.tiled()
     }
 
-    pub(crate) fn retile(
+    pub fn retile(
         &mut self,
         screens: &[Screen],
         config: Option<&TilingConfig>,
