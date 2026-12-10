@@ -48,6 +48,8 @@ struct Bar {
     closed: Frame,
     visible: Frame,
     full: Frame,
+    /// The reserved strip, the closed bar's only clickable part.
+    strip: Frame,
 }
 
 thread_local! {
@@ -87,13 +89,33 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
     (areas, top)
 }
 
-/// The space a bar keeps clear of other windows: what the shared layout
-/// reserves at the top, or else the bar's own height.
-pub(super) fn exclusive_height(reservation: Reservation, frame: Frame) -> i32 {
+/// The space a bar keeps clear of other windows, measured from the top of
+/// its own display. The shared layout reports the reserved edge in desktop
+/// coordinates from `desktop_top`, so a display below another subtracts the
+/// height above it. Without a reservation the bar keeps its own height.
+pub(super) fn exclusive_height(
+    reservation: Reservation,
+    full: Frame,
+    desktop_top: f64,
+    frame: Frame,
+) -> i32 {
+    let display_top = (desktop_top - (full.y + full.height)).round() as i32;
     reservation
         .top
-        .unwrap_or_else(|| frame.height.ceil() as i32)
+        .map_or_else(|| frame.height.ceil() as i32, |bottom| bottom - display_top)
         .max(0)
+}
+
+/// The bar's row without its shadow margin: the strip it reserves, which is
+/// all of the closed bar that takes clicks.
+pub(super) fn row(full: Frame, frame: Frame, height: i32) -> Frame {
+    let height = f64::from(height);
+    Frame {
+        x: frame.x,
+        y: full.y + full.height - height,
+        width: frame.width,
+        height,
+    }
 }
 
 /// Layer-shell bars run along the top edge, so a rail saved on a Mac (or by
@@ -173,10 +195,14 @@ fn monitors(app: &AppHandle) -> Vec<Monitor> {
         .collect()
 }
 
-fn screens(app: &AppHandle, saved: &BarSettings, ai_configured: bool) -> Vec<(usize, Screen)> {
+fn screens(
+    app: &AppHandle,
+    saved: &BarSettings,
+    ai_configured: bool,
+) -> (Vec<(usize, Screen)>, f64) {
     let found = monitors(app);
     let (areas, top) = display_areas(&found);
-    screens::plan(areas, top, &top_only(saved), ai_configured, |_, _, _| None)
+    let bars = screens::plan(areas, top, &top_only(saved), ai_configured, |_, _, _| None)
         .into_iter()
         .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
         .filter_map(|screen| {
@@ -185,7 +211,8 @@ fn screens(app: &AppHandle, saved: &BarSettings, ai_configured: bool) -> Vec<(us
                 .position(|monitor| monitor.id == screen.display.id)?;
             Some((index, screen))
         })
-        .collect()
+        .collect();
+    (bars, top)
 }
 
 /// The connected displays for Settings: id, name and whether it has a notch.
@@ -196,7 +223,13 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-fn create(app: &AppHandle, label: &str, monitor: usize, height: i32) -> Option<WebviewWindow> {
+fn create(
+    app: &AppHandle,
+    label: &str,
+    monitor: usize,
+    height: i32,
+    tall: i32,
+) -> Option<WebviewWindow> {
     let window =
         WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html?window=bar".into()))
             .title("Workspace bar")
@@ -206,19 +239,22 @@ fn create(app: &AppHandle, label: &str, monitor: usize, height: i32) -> Option<W
             .resizable(false)
             .skip_taskbar(true)
             .focused(false)
+            // Its own height from the start: a fixed-size window's size
+            // request is its minimum, which the settled bar must not exceed.
+            .inner_size(1.0, f64::from(tall.max(1)))
             .visible(false)
             .build()
             .ok()?;
-    let layered = window.gtk_window().is_ok_and(|gtk| {
-        crate::layer_shell::setup(
-            &gtk,
-            plan(Role::Bar {
-                edge: Edge::Top,
-                height,
-            }),
-            Some(monitor),
-        )
+    let bar = plan(Role::Bar {
+        edge: Edge::Top,
+        height,
     });
+    let layered = window
+        .gtk_window()
+        .is_ok_and(|gtk| crate::layer_shell::setup(&gtk, bar, Some(monitor)));
+    if let Ok(gtk) = window.gtk_window() {
+        crate::layer_shell::map_then_settle(&gtk, bar.anchors, bar.exclusive_zone);
+    }
     if layered {
         Some(window)
     } else {
@@ -244,17 +280,18 @@ fn emit_snapshot(app: &AppHandle, label: &str) {
 
 /// Makes the bars match the settings and displays. Runs on the main thread.
 fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
-    let wanted = if saved.enabled && crate::layer_shell::available().is_ok() {
+    let (wanted, desktop_top) = if saved.enabled && crate::layer_shell::available().is_ok() {
         screens(app, saved, ai_configured)
     } else {
-        Vec::new()
+        (Vec::new(), 0.0)
     };
     let mut previous = BARS.with_borrow_mut(std::mem::take);
     let mut next = BTreeMap::new();
     for (monitor, screen) in wanted {
         let label = label_for(&screen.display);
         let (frame, visible, full) = (screen.frame, screen.visible, screen.full);
-        let height = exclusive_height(screen.reservation, screen.frame);
+        let height = exclusive_height(screen.reservation, full, desktop_top, frame);
+        let strip = row(full, frame, height);
         let size = LogicalSize::new(screen.full.width, screen.frame.height.max(1.0));
         let state = PanelState {
             display: screen.display,
@@ -282,14 +319,16 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
                 bar.monitor = monitor;
                 bar
             }),
-            Surface::Create => create(app, &label, monitor, height).map(|window| Bar {
-                window,
-                monitor,
-                height,
-                closed: frame,
-                visible,
-                full,
-            }),
+            Surface::Create => create(app, &label, monitor, height, frame.height.ceil() as i32)
+                .map(|window| Bar {
+                    window,
+                    monitor,
+                    height,
+                    closed: frame,
+                    visible,
+                    full,
+                    strip,
+                }),
         };
         let Some(mut bar) = bar else {
             forget(app, &label);
@@ -299,22 +338,25 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
         bar.closed = frame;
         bar.visible = visible;
         bar.full = full;
+        bar.strip = strip;
         if changed || moved {
             close_panel(app, &label);
         }
-        let _ = bar.window.set_size(size);
         if bar.height != height {
             bar.height = height;
             if let Ok(gtk) = bar.window.gtk_window() {
                 crate::layer_shell::set_exclusive_zone(&gtk, height);
             }
         }
+        // Shown before sizing: a layer surface sized while hidden is never
+        // painted, so the compositor never maps it.
         if !bar.window.is_visible().unwrap_or(false) {
             let _ = bar.window.show();
         }
+        let _ = bar.window.set_size(size);
         // After showing: GTK keeps the input shape once the surface exists.
         if let Ok(gtk) = bar.window.gtk_window() {
-            crate::layer_shell::set_input_region(&gtk, &input_rects(full, frame, None));
+            crate::layer_shell::set_input_region(&gtk, &input_rects(full, strip, None));
         }
         if changed {
             emit_snapshot(app, &label);
@@ -425,7 +467,7 @@ pub(super) fn open_panel(
             rows,
         )
     };
-    let (window, full, closed, visible, monitor) = BARS
+    let (window, full, closed, visible, monitor, strip) = BARS
         .with_borrow(|bars| {
             let bar = bars.get(label)?;
             Some((
@@ -434,6 +476,7 @@ pub(super) fn open_panel(
                 bar.closed,
                 bar.visible,
                 bar.monitor,
+                bar.strip,
             ))
         })
         .ok_or("This window has no visible Workspace bar.")?;
@@ -444,7 +487,7 @@ pub(super) fn open_panel(
         f64::from(top + height).max(closed.height),
     ));
     if let Ok(gtk) = window.gtk_window() {
-        crate::layer_shell::set_input_region(&gtk, &input_rects(full, closed, Some(panel)));
+        crate::layer_shell::set_input_region(&gtk, &input_rects(full, strip, Some(panel)));
         // Above the click-away surface, which shares the Top layer.
         crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Overlay);
     }
@@ -454,9 +497,14 @@ pub(super) fn open_panel(
     }
     let handle = app.clone();
     let owner = label.to_owned();
-    crate::layer_shell::show_click_away(label, Some(monitor), move || {
-        close_panel(&handle, &owner);
-    });
+    crate::layer_shell::show_click_away(
+        label,
+        Some(monitor),
+        crate::layer_shell::Layer::Top,
+        move || {
+            close_panel(&handle, &owner);
+        },
+    );
     emit_snapshot(app, label);
     Ok(())
 }
@@ -475,12 +523,12 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     crate::layer_shell::hide_click_away(label);
     let resting = BARS.with_borrow(|bars| {
         bars.get(label)
-            .map(|bar| (bar.window.clone(), bar.full, bar.closed))
+            .map(|bar| (bar.window.clone(), bar.full, bar.closed, bar.strip))
     });
-    if let Some((window, full, closed)) = resting {
+    if let Some((window, full, closed, strip)) = resting {
         let _ = window.set_size(LogicalSize::new(full.width, closed.height.max(1.0)));
         if let Ok(gtk) = window.gtk_window() {
-            crate::layer_shell::set_input_region(&gtk, &input_rects(full, closed, None));
+            crate::layer_shell::set_input_region(&gtk, &input_rects(full, strip, None));
             crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Top);
         }
     }
@@ -496,6 +544,37 @@ pub(super) fn on_focus_lost(app: &AppHandle, label: &str) {
     let _ = app.run_on_main_thread(move || {
         close_panel(&handle, &label);
     });
+}
+
+/// The desktop tests read which bars show and whether a panel is open.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    let state = app.state::<State>();
+    let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+    let bars: Vec<&String> = registry.panels.keys().collect();
+    let open: Vec<&String> = registry
+        .panels
+        .keys()
+        .filter(|label| registry.details.get(label).is_some())
+        .collect();
+    serde_json::json!({ "bars": bars, "open": open })
+}
+
+/// Closes the open panel on the first bar, as Escape in it would.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_close_panel(app: &AppHandle) {
+    if let Some(label) = BARS.with_borrow(|bars| bars.keys().next().cloned()) {
+        close_panel(app, &label);
+    }
+}
+
+/// Opens a panel on the first bar, as a click on it would.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
+    let label = BARS
+        .with_borrow(|bars| bars.keys().next().cloned())
+        .ok_or("No Workspace bar is open.")?;
+    open_panel(app, &label, id, false)
 }
 
 /// Gives an open bar panel the keyboard, or hands it back when it closes.
@@ -570,8 +649,55 @@ mod tests {
             top: Some(40),
             ..Reservation::default()
         };
-        assert_eq!(exclusive_height(reserved, frame), 40);
-        assert_eq!(exclusive_height(Reservation::default(), frame), 32);
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        assert_eq!(exclusive_height(reserved, full, 1080.0, frame), 40);
+        assert_eq!(
+            exclusive_height(Reservation::default(), full, 1080.0, frame),
+            32
+        );
+    }
+
+    #[test]
+    fn a_display_below_another_reserves_only_its_own_bar() {
+        let (areas, top) =
+            display_areas(&[monitor("DP-1", 0.0, 0.0), monitor("DP-2", 0.0, 1080.0)]);
+        let saved = BarSettings {
+            enabled: true,
+            ..BarSettings::default()
+        };
+        let bars = screens::plan(areas, top, &saved, false, |_, _, _| None);
+        let heights: Vec<i32> = bars
+            .iter()
+            .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
+            .map(|screen| exclusive_height(screen.reservation, screen.full, top, screen.frame))
+            .collect();
+        assert_eq!(heights.len(), 2);
+        assert_eq!(heights[0], heights[1]);
+        assert!(heights[1] > 0 && heights[1] < 100, "{heights:?}");
+    }
+
+    #[test]
+    fn the_closed_bar_takes_clicks_only_on_its_reserved_row_not_its_shadow() {
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        // A capsule row of 46 with 24 of shadow below it.
+        let frame = Frame {
+            x: 0.0,
+            y: 1010.0,
+            width: 1920.0,
+            height: 70.0,
+        };
+        let strip = row(full, frame, 46);
+        assert_eq!(input_rects(full, strip, None), vec![(0, 0, 1920, 46)]);
     }
 
     #[test]

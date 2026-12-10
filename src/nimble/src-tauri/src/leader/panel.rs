@@ -91,13 +91,22 @@ pub fn take_keyboard<R: Runtime>(overlay: &WebviewWindow<R>, open: bool) {
         let _ = overlay.run_on_main_thread(move || {
             if let Ok(gtk) = window.gtk_window() {
                 set_keyboard(&gtk, keyboard_while(Role::Menu, open));
+                if open {
+                    let menu = crate::layer_shell::plan(Role::Menu);
+                    crate::layer_shell::map_then_settle(&gtk, menu.anchors, menu.exclusive_zone);
+                }
             }
             // Clicks outside a layer surface never reach Nimble, so a
             // transparent surface under the menu catches them.
             if open {
-                crate::layer_shell::show_click_away(CLICK_AWAY, None, move || {
-                    super::dismiss(&app);
-                });
+                // The Overlay layer keeps it above fullscreen apps; the menu, shown
+                // after it, stacks above it.
+                crate::layer_shell::show_click_away(
+                    CLICK_AWAY,
+                    None,
+                    crate::layer_shell::Layer::Overlay,
+                    move || super::dismiss(&app),
+                );
             } else {
                 crate::layer_shell::hide_click_away(CLICK_AWAY);
             }

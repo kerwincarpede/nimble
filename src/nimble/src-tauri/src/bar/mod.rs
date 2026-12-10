@@ -336,6 +336,31 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
     Err(no_bar())
 }
 
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || linux::probe_close_panel(&handle))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
+    linux::probe_state(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+    let (reply, received) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = reply.send(linux::probe_open_panel(&handle, id));
+    })
+    .map_err(|error| error.to_string())?;
+    received
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())?
+}
+
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
 pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     windows::probe_panels(app)

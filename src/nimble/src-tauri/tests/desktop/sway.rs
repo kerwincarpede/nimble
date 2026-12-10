@@ -22,6 +22,14 @@ pub const CASES: &[(&str, Case)] = &[
         fixed_frame,
     ),
     ("Sway: without layer-shell the bar explains why", fallback),
+    (
+        "Sway: the leader menu opens centred and gives focus back",
+        leader_menu,
+    ),
+    (
+        "Sway: a bar panel brings a click-away surface and closes",
+        bar_panel_click_away,
+    ),
 ];
 
 pub fn active() -> bool {
@@ -173,4 +181,119 @@ fn fallback() -> Result<(), String> {
     } else {
         Err(format!("Space was reserved without layer-shell: {after}."))
     }
+}
+
+/// The title of the window Sway has focused.
+fn focused() -> Result<Option<String>, String> {
+    fn find(node: &Value) -> Option<String> {
+        if node["focused"] == true {
+            return node["name"].as_str().map(str::to_owned);
+        }
+        ["nodes", "floating_nodes"]
+            .iter()
+            .filter_map(|key| node[*key].as_array())
+            .flatten()
+            .find_map(find)
+    }
+    Ok(find(&swaymsg(&["-r", "-t", "get_tree"])?))
+}
+
+fn open_foot(title: &str) -> Result<(), String> {
+    swaymsg(&["-r", "exec", &format!("foot --title '{title}'")])?;
+    wait_until("the app has focus", || {
+        Ok(focused()?.as_deref() == Some(title))
+    })
+}
+
+fn click_away(nimble: &mut Nimble) -> Result<Vec<String>, String> {
+    let keys = nimble.request(&json!({ "probe": "clickAway" }))?;
+    Ok(keys
+        .as_array()
+        .map(|keys| {
+            keys.iter()
+                .filter_map(|k| k.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// A key through the virtual keyboard protocol.
+fn key(name: &str) -> Result<(), String> {
+    let status = Command::new("wtype")
+        .args(["-k", name])
+        .status()
+        .map_err(|error| format!("Could not run wtype. {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("wtype could not press {name}."))
+    }
+}
+
+const PREVIOUS: &str = "Previous app";
+
+fn leader_menu() -> Result<(), String> {
+    let mut nimble = start("", &[])?;
+    open_foot(PREVIOUS)?;
+    let (centre, side) = ((640, 400), (20, 400));
+    let closed = pixel(centre.0, centre.1)?;
+    let edge = pixel(side.0, side.1)?;
+    let open = |nimble: &mut Nimble| -> Result<(), String> {
+        nimble.leader(json!({ "kind": "open", "leaderId": "main" }))?;
+        wait_until("the menu shows in the middle of the display", || {
+            Ok(pixel(centre.0, centre.1)? != closed)
+        })?;
+        if pixel(side.0, side.1)? != edge {
+            return Err("The menu reached the left edge instead of sitting in the middle.".into());
+        }
+        Ok(())
+    };
+    let gave_back = |how: &str| -> Result<(), String> {
+        wait_until(&format!("the menu closes on {how}"), || {
+            Ok(pixel(centre.0, centre.1)? == closed)
+        })?;
+        wait_until("the previous app has focus again", || {
+            Ok(focused()?.as_deref() == Some(PREVIOUS))
+        })
+    };
+    open(&mut nimble)?;
+    key("Escape")?;
+    gave_back("Escape")?;
+    // The click-away surface is up only while the menu is open. Clicking it
+    // needs a pointer device, which the headless session lacks.
+    open(&mut nimble)?;
+    if click_away(&mut nimble)? != ["leader"] {
+        return Err("No click-away surface sat under the open menu.".into());
+    }
+    key("Escape")?;
+    gave_back("Escape again")?;
+    wait_until("the click-away surface goes", || {
+        Ok(click_away(&mut nimble)?.is_empty())
+    })?;
+    nimble.stop()
+}
+
+fn open_panels(nimble: &mut Nimble) -> Result<usize, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    Ok(state["open"].as_array().map_or(0, Vec::len))
+}
+
+fn bar_panel_click_away() -> Result<(), String> {
+    let mut nimble = start(BAR_ON, &[])?;
+    wait_until("the bar reserves space", || Ok(reserved_top()? > 0))?;
+    open_foot(PREVIOUS)?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    wait_until("the panel opens", || Ok(open_panels(&mut nimble)? == 1))?;
+    wait_until("a click-away surface sits under the panel", || {
+        Ok(click_away(&mut nimble)?.len() == 1)
+    })?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    wait_until("the panel closes", || Ok(open_panels(&mut nimble)? == 0))?;
+    wait_until("the click-away surface goes", || {
+        Ok(click_away(&mut nimble)?.is_empty())
+    })?;
+    if focused()?.as_deref() != Some(PREVIOUS) {
+        return Err("The app under the bar lost focus.".into());
+    }
+    nimble.stop()
 }

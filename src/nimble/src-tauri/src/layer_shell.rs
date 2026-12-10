@@ -65,7 +65,7 @@ pub struct Plan {
     pub keyboard: Keyboard,
 }
 
-const FULL: Anchors = Anchors {
+pub const FULL: Anchors = Anchors {
     left: true,
     right: true,
     top: true,
@@ -202,9 +202,12 @@ pub fn available() -> Result<(), Missing> {
 }
 
 #[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "desktop-tests"))]
+pub use native::click_away_keys;
+#[cfg(target_os = "linux")]
 pub use native::{
-    hide_click_away, set_exclusive_zone, set_input_region, set_keyboard, set_layer, set_monitor,
-    setup, show_click_away,
+    hide_click_away, map_then_settle, set_exclusive_zone, set_input_region, set_keyboard,
+    set_layer, set_monitor, setup, show_click_away,
 };
 
 #[cfg(target_os = "linux")]
@@ -341,6 +344,49 @@ mod native {
         }
     }
 
+    pub fn set_anchors(window: &gtk::ApplicationWindow, anchors: super::Anchors) {
+        if let Some(library) = library() {
+            let pointer = raw(window);
+            for (edge, on) in [
+                (0, anchors.left),
+                (1, anchors.right),
+                (2, anchors.top),
+                (3, anchors.bottom),
+            ] {
+                unsafe { (library.set_anchor)(pointer, edge, c_int::from(on)) };
+            }
+        }
+    }
+
+    /// GTK paints a new layer surface only when the compositor's first
+    /// configure changes its size, which never happens for a surface that
+    /// asks for its own size, so it would never map. This maps the surface
+    /// covering its display (transparent, reserving nothing), then once it is
+    /// mapped settles it on `anchors` with `zone` at its requested size.
+    pub fn map_then_settle(window: &gtk::ApplicationWindow, anchors: super::Anchors, zone: i32) {
+        use gtk::prelude::{GtkWindowExt, WidgetExt};
+        set_anchors(window, super::FULL);
+        set_exclusive_zone(window, 0);
+        let window = window.clone();
+        let mut ticks = 0;
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
+            // The window may be shown just after this; give up after 2 s.
+            ticks += 1;
+            if !window.is_mapped() {
+                return if ticks < 100 {
+                    gtk::glib::ControlFlow::Continue
+                } else {
+                    gtk::glib::ControlFlow::Break
+                };
+            }
+            let (width, height) = window.size_request();
+            set_anchors(&window, anchors);
+            set_exclusive_zone(&window, zone);
+            window.resize(width.max(1), height.max(1));
+            gtk::glib::ControlFlow::Break
+        });
+    }
+
     pub fn set_layer(window: &gtk::ApplicationWindow, layer: super::Layer) {
         if let Some(library) = library() {
             unsafe { (library.set_layer)(raw(window), layer as c_int) };
@@ -366,7 +412,12 @@ mod native {
     /// Shows a transparent full-display surface under `key`'s menu or panel.
     /// Clicks outside a layer surface never reach Nimble, so this surface
     /// catches them and runs `clicked`. Runs on the main thread.
-    pub fn show_click_away(key: &str, monitor: Option<usize>, clicked: impl Fn() + 'static) {
+    pub fn show_click_away(
+        key: &str,
+        monitor: Option<usize>,
+        layer: super::Layer,
+        clicked: impl Fn() + 'static,
+    ) {
         use gtk::prelude::{GtkWindowExt, WidgetExtManual};
         hide_click_away(key);
         let Some(library) = library() else {
@@ -384,7 +435,7 @@ mod native {
         unsafe {
             (library.init_for_window)(pointer);
             (library.set_namespace)(pointer, namespace.as_ptr());
-            (library.set_layer)(pointer, plan.layer as c_int);
+            (library.set_layer)(pointer, layer as c_int);
             for edge in 0..4 {
                 (library.set_anchor)(pointer, edge, 1);
             }
@@ -398,6 +449,12 @@ mod native {
         });
         window.show_all();
         CLICK_AWAY.with_borrow_mut(|all| all.insert(key.to_owned(), window));
+    }
+
+    /// Which click-away surfaces are up, for the desktop tests.
+    #[cfg(feature = "desktop-tests")]
+    pub fn click_away_keys() -> Vec<String> {
+        CLICK_AWAY.with_borrow(|all| all.keys().cloned().collect())
     }
 
     pub fn hide_click_away(key: &str) {

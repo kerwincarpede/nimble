@@ -240,7 +240,7 @@ jobs:
           cache: desktop-tests
 
       - name: Install Sway, layer-shell and screen capture
-        run: sudo python3 .github/scripts/install_linux_deps.py sway grim foot dbus libgtk-layer-shell0 libgtk-3-bin
+        run: sudo python3 .github/scripts/install_linux_deps.py sway grim foot wtype dbus libgtk-layer-shell0 libgtk-3-bin
 
       - name: Test in a headless Sway session
         working-directory: src/nimble

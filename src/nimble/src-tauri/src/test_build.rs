@@ -129,11 +129,11 @@ mod probe {
                         .map_err(|error| error.to_string())?;
                 tauri::async_runtime::block_on(crate::leader::leader_request(app.clone(), request))
             }
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barState" => Ok(crate::bar::probe_state(app)),
             #[cfg(target_os = "windows")]
             "barClockPoint" => bar_clock_point(app),
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barOpenPanel" => {
                 let panel: crate::bar::panels::PanelId =
                     serde_json::from_value(value.get("panel").cloned().unwrap_or(Value::Null))
@@ -141,7 +141,7 @@ mod probe {
                 crate::bar::probe_open_panel(app, panel)?;
                 Ok(json!(true))
             }
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barClosePanel" => {
                 crate::bar::probe_close_panel(app)?;
                 Ok(json!(true))
@@ -180,6 +180,18 @@ mod probe {
                     .ok_or("Missing expanded.")?;
                 crate::bar::probe_expand(app, expanded)?;
                 Ok(json!(true))
+            }
+            #[cfg(target_os = "linux")]
+            "clickAway" => {
+                let (reply, received) = std::sync::mpsc::channel();
+                app.run_on_main_thread(move || {
+                    let _ = reply.send(crate::layer_shell::click_away_keys());
+                })
+                .map_err(|error| error.to_string())?;
+                let keys = received
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .map_err(|error| error.to_string())?;
+                Ok(json!(keys))
             }
             #[cfg(target_os = "linux")]
             "barSupport" => serde_json::to_value(crate::bar::window::report())
