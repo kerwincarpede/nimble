@@ -554,6 +554,7 @@ impl Nimble {
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
+    #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
         Self::managed(true)
     }
