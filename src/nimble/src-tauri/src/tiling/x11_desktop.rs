@@ -72,6 +72,30 @@ struct Connected {
     conn: RustConnection,
     root: u32,
     atoms: Atoms,
+    /// The way of restoring that last worked with this window manager,
+    /// tried first next time.
+    restore_first: std::cell::Cell<Restore>,
+}
+
+/// Ways to ask the window manager to bring back a minimised window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Restore {
+    /// Map the window, the ICCCM way most window managers follow.
+    Map,
+    /// Remove `_NET_WM_STATE_HIDDEN`, which some window managers, such as
+    /// openbox, accept from other clients.
+    State,
+}
+
+impl Connected {
+    fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
+        Self {
+            conn,
+            root,
+            atoms,
+            restore_first: std::cell::Cell::new(Restore::Map),
+        }
+    }
 }
 
 pub(crate) struct X11Desktop {
@@ -247,16 +271,29 @@ impl Connected {
     fn restore(&self, window: u32) -> Result<(), String> {
         let current = self.current_desktop();
         let desktop = self.desktop(window);
-        let _ = self.message(
-            window,
-            self.atoms._NET_WM_STATE,
-            [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
-        );
-        let mut restored = self.wait_minimised(window, false, STEP);
-        if !restored {
-            self.conn.map_window(window).map_err(error)?;
-            self.conn.flush().map_err(error)?;
-            restored = self.wait_minimised(window, false, STEP);
+        let first = self.restore_first.get();
+        let methods = match first {
+            Restore::Map => [Restore::Map, Restore::State],
+            Restore::State => [Restore::State, Restore::Map],
+        };
+        let mut restored = false;
+        for method in methods {
+            match method {
+                Restore::Map => {
+                    self.conn.map_window(window).map_err(error)?;
+                    self.conn.flush().map_err(error)?;
+                }
+                Restore::State => self.message(
+                    window,
+                    self.atoms._NET_WM_STATE,
+                    [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
+                )?,
+            }
+            if self.wait_minimised(window, false, STEP) {
+                self.restore_first.set(method);
+                restored = true;
+                break;
+            }
         }
         if !restored && (desktop.is_none() || desktop == current) {
             self.message(
@@ -320,7 +357,7 @@ fn window(id: WindowId) -> Option<u32> {
 impl X11Desktop {
     pub(crate) fn new() -> Self {
         Self {
-            x: connect().map(|(conn, root, atoms)| Connected { conn, root, atoms }),
+            x: connect().map(Connected::new),
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
@@ -827,8 +864,7 @@ fn display_topology(x: &Connected) -> Result<Topology, String> {
 /// window manager's EWMH name and the user's process names. dwm sets no
 /// EWMH name, so the processes cover it.
 pub(crate) fn window_manager_conflict() -> Option<String> {
-    let name =
-        connect().and_then(|(conn, root, atoms)| Connected { conn, root, atoms }.manager_name());
+    let name = connect().and_then(|connection| Connected::new(connection).manager_name());
     if let Some(found) = x11::conflict(name.as_deref()) {
         return Some(found);
     }

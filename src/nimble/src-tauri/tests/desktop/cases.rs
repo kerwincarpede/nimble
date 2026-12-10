@@ -124,6 +124,11 @@ pub const CASES: &[(&str, Case)] = &[
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "bringing windows back leaves other virtual desktops alone",
+        workspace_recovery_other_desktop,
+    ),
 ];
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -300,6 +305,39 @@ fn workspace_recovery() -> Result<(), String> {
     wait_until("Bring all windows back shows both windows", || {
         Ok(shown(&system, 1)? && shown(&system, 2)?)
     })
+}
+
+#[cfg(target_os = "linux")]
+fn workspace_recovery_other_desktop() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows are tiled", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 1's windows are minimised", || {
+        Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    let current = system.current_desktop()?;
+    let other = u32::from(current == 0);
+    system.send_to_desktop(&title(1), other)?;
+    if !system.minimised(&title(1))? {
+        return Err("Moving the hidden window to another desktop restored it.".into());
+    }
+    nimble.cli(&["bring-all-back"])?;
+    wait_until("Bring all windows back restores both windows", || {
+        Ok(!system.minimised(&title(1))? && !system.minimised(&title(2))?)
+    })?;
+    // Give the window manager time to act on any desktop change.
+    std::thread::sleep(Duration::from_millis(300));
+    if system.desktop_of(&title(1))? != Some(other) {
+        return Err("Bringing the window back moved it to another virtual desktop.".into());
+    }
+    if system.current_desktop()? != current {
+        return Err("Bringing the window back switched the virtual desktop.".into());
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
