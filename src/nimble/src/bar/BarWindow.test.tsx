@@ -59,6 +59,26 @@ describe("Workspace bar", () => {
     expect(screen.getAllByRole("button", { current: true })).toEqual([code]);
   });
 
+  it.each(["capsules", "notch-tab"] as const)("keeps light ink on the black %s sleeve in the glass theme with dark ink", async (layout) => {
+    const removeCss = applyCss("src/bar/bar.css");
+    try {
+      mockCommands({ bar_state: () => displayState(4, false, layout) });
+      render(<BarWindow />);
+      const bar = await screen.findByRole("main");
+      bar.setAttribute("data-bar-theme", "glass");
+      bar.setAttribute("data-ink", "dark");
+      bar.setAttribute("data-sleeve", "black");
+      const sleeve = screen.getByRole("navigation", { name: "Workspaces" });
+      expect(getComputedStyle(sleeve).getPropertyValue("--bar-ink").trim()).toBe("var(--ink)");
+      expect(getComputedStyle(sleeve).getPropertyValue("--ink").trim()).toBe("#ecedef");
+      bar.setAttribute("data-sleeve", "glass");
+      expect(getComputedStyle(sleeve).getPropertyValue("--ink").trim()).not.toBe("#ecedef");
+      expect(getComputedStyle(sleeve).getPropertyValue("--bar-ink").trim()).toBe("#0e1014");
+    } finally {
+      removeCss();
+    }
+  });
+
   it.each(["capsules", "notch-tab", "centre-wing"] as const)("updates the %s workspace background when assignments change", async (layout) => {
     const state = { ...displayState(4, true, layout), wing: { id: 1, appeared: true } };
     mockCommands({ bar_state: () => state });
