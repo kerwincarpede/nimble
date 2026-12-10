@@ -13,7 +13,9 @@ pub const HELPER: &str = "/usr/bin/nimble-keyd";
 /// Nimble and its helper must come from the same release.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The helper gives the keyboard back when Nimble is quiet for this long.
-pub const QUIET_LIMIT_MS: u64 = 1_000;
+/// With Nimble's main-thread check and the helper's 100 ms poll, a hung Nimble
+/// loses the keyboard in under a second.
+pub const QUIET_LIMIT_MS: u64 = 500;
 /// Keys typed while a menu opens are held this long, then dropped.
 pub const MENU_WAIT_MS: u64 = 1_000;
 /// The helper exits with this code after the emergency keys, so systemd does

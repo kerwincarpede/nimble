@@ -285,8 +285,11 @@ impl Router {
                 match (hyper.quick_press, hyper.tap_leader) {
                     (QuickPress::Escape, _) => self.tap(KEY_ESC, out),
                     (QuickPress::CapsLock, _) => self.tap(KEY_CAPSLOCK, out),
-                    (QuickPress::None, Some(id)) => self.fire(id, now, out),
-                    (QuickPress::None, None) => {}
+                    // An open menu takes the key, as on X11.
+                    (QuickPress::None, Some(id)) if !self.config.menu_open => {
+                        self.fire(id, now, out);
+                    }
+                    (QuickPress::None, _) => {}
                 }
             }
             _ => {}
@@ -503,6 +506,30 @@ mod tests {
                 emit(KEY_LEFTCTRL, 0),
             ]
         );
+    }
+
+    #[test]
+    fn a_caps_lock_tap_leader_does_not_fire_in_an_open_menu() {
+        let hyper = Hyper {
+            key: KEY_CAPSLOCK,
+            quick_press: QuickPress::None,
+            include_shift: false,
+            tap_leader: Some(4),
+        };
+        let mut router = router(Vec::new(), Some(hyper.clone()));
+        router.configure(Config {
+            hyper: Some(hyper),
+            menu_open: true,
+            ..Config::default()
+        });
+        let now = Instant::now();
+        router.key(KEY_CAPSLOCK, 1, now);
+        assert!(
+            router
+                .key(KEY_CAPSLOCK, 0, now + Duration::from_millis(100))
+                .is_empty()
+        );
+        assert_eq!(router.key(A, 1, now), [emit(A, 1)], "no new menu wait");
     }
 
     #[test]

@@ -20,7 +20,7 @@ use crate::keyd::protocol::{
 };
 use crate::keyd::setup::{self, HelperState};
 
-const PING_EVERY: Duration = Duration::from_millis(250);
+const PING_EVERY: Duration = Duration::from_millis(100);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
 
 /// The Linux input key code for each key Nimble can capture.
@@ -137,38 +137,48 @@ fn unavailable_reason() -> String {
     }
 }
 
-/// When Nimble's main thread last answered, in milliseconds since `EPOCH`.
-/// The helper is pinged only while it keeps answering, so a hung Nimble
-/// loses the keyboard within a second.
+type MainThread = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+
+/// When Nimble's main thread last answered. While connected, `run` asks the
+/// main thread to beat every `PING_EVERY` and pings the helper only while the
+/// last beat is recent, so a hung Nimble loses the keyboard within a second:
+/// at most `MAIN_THREAD_LIMIT_MS` of pings after the hang, then the helper's
+/// `QUIET_LIMIT_MS`, then its 100 ms poll.
 #[derive(Clone)]
 pub(super) struct Heartbeat {
     epoch: Instant,
     last: Arc<AtomicU64>,
-}
-
-impl Default for Heartbeat {
-    fn default() -> Self {
-        Self {
-            epoch: Instant::now(),
-            last: Arc::new(AtomicU64::new(0)),
-        }
-    }
+    main_thread: MainThread,
 }
 
 impl Heartbeat {
-    pub(super) fn beat(&self) {
-        let now = self.epoch.elapsed().as_millis() as u64;
-        self.last.store(now, Ordering::Relaxed);
+    /// `main_thread` runs a closure on Nimble's main thread.
+    pub(super) fn new(
+        main_thread: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            epoch: Instant::now(),
+            last: Arc::new(AtomicU64::new(u64::MAX)),
+            main_thread: Arc::new(main_thread),
+        }
+    }
+
+    fn request(&self) {
+        let (epoch, last) = (self.epoch, self.last.clone());
+        (self.main_thread)(Box::new(move || {
+            last.store(epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
+        }));
     }
 
     fn alive(&self) -> bool {
+        let last = self.last.load(Ordering::Relaxed);
         let now = self.epoch.elapsed().as_millis() as u64;
-        now.saturating_sub(self.last.load(Ordering::Relaxed)) <= MAIN_THREAD_LIMIT_MS
+        last != u64::MAX && now.saturating_sub(last) <= MAIN_THREAD_LIMIT_MS
     }
 }
 
 /// The main thread must have answered within this long for Nimble to ping.
-const MAIN_THREAD_LIMIT_MS: u64 = 600;
+const MAIN_THREAD_LIMIT_MS: u64 = 250;
 
 pub(super) fn start(driver: Driver, heartbeat: Heartbeat) {
     super::x11::observe_session_lock(driver.clone());
@@ -231,10 +241,12 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
             }
             sent = Some(next);
         }
-        if pinged.elapsed() >= PING_EVERY && heartbeat.alive() {
-            if !send(&Request::Ping) {
+        if pinged.elapsed() >= PING_EVERY {
+            if heartbeat.alive() && !send(&Request::Ping) {
                 return unavailable_reason();
             }
+            // Beats are asked for only while connected.
+            heartbeat.request();
             pinged = Instant::now();
         }
         // A read that times out keeps what it got, so `line` lives across turns.
@@ -407,8 +419,7 @@ mod tests {
         let (driver, opened) = driver();
         driver.input.configure(&[leader("old")]);
         let (nimble, helper) = UnixStream::pair().unwrap();
-        let heartbeat = Heartbeat::default();
-        heartbeat.beat();
+        let heartbeat = Heartbeat::new(|beat| beat());
         let running = {
             let driver = driver.clone();
             let heartbeat = heartbeat.clone();
@@ -460,7 +471,8 @@ mod tests {
     fn a_refusal_before_ready_is_the_reason_shown() {
         let (driver, _) = driver();
         let (nimble, helper) = UnixStream::pair().unwrap();
-        let running = std::thread::spawn(move || run(&driver, &Heartbeat::default(), nimble));
+        let running =
+            std::thread::spawn(move || run(&driver, &Heartbeat::new(|beat| beat()), nimble));
         let mut helper = FakeHelper::new(helper);
         helper.next();
         helper.send(&Event::Released {
@@ -473,37 +485,54 @@ mod tests {
     }
 
     #[test]
-    fn a_hung_main_thread_stops_the_pings() {
+    fn a_hung_main_thread_loses_the_keyboard_within_a_second() {
+        use crate::keyd::protocol::QUIET_LIMIT_MS;
         let (driver, _) = driver();
         let (nimble, helper) = UnixStream::pair().unwrap();
-        let heartbeat = Heartbeat {
-            epoch: Instant::now() - Duration::from_secs(5),
-            last: Arc::new(AtomicU64::new(0)),
+        let hung = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = Arc::new(AtomicU64::new(0));
+        let heartbeat = {
+            let hung = hung.clone();
+            let asked = asked.clone();
+            Heartbeat::new(move |beat| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                if !hung.load(Ordering::Relaxed) {
+                    beat();
+                }
+            })
         };
-        assert!(!heartbeat.alive());
-        let running = {
-            let heartbeat = heartbeat.clone();
-            std::thread::spawn(move || run(&driver, &heartbeat, nimble))
-        };
+        let running = std::thread::spawn(move || run(&driver, &heartbeat, nimble));
         helper
-            .set_read_timeout(Some(Duration::from_millis(800)))
+            .set_read_timeout(Some(Duration::from_millis(600)))
             .unwrap();
         let mut reader = BufReader::new(helper.try_clone().unwrap());
-        let mut line = Vec::new();
-        reader.read_until(b'\n', &mut line).unwrap();
-        line.clear();
-        assert!(
-            reader.read_until(b'\n', &mut line).is_err(),
-            "no ping while the main thread is stuck"
-        );
-        heartbeat.beat();
-        assert!(heartbeat.alive());
-        line.clear();
-        reader.read_until(b'\n', &mut line).unwrap();
+        let mut read = || {
+            let mut line = Vec::new();
+            reader
+                .read_until(b'\n', &mut line)
+                .ok()
+                .and_then(|_| decode::<Request>(line.trim_ascii_end()))
+        };
+        assert!(matches!(read(), Some(Request::Hello { .. })));
         assert_eq!(
-            decode::<Request>(line.trim_ascii_end()),
-            Some(Request::Ping)
+            read(),
+            Some(Request::Ping),
+            "pings while the main thread answers"
         );
+
+        hung.store(true, Ordering::Relaxed);
+        let start = Instant::now();
+        let mut last_ping = start;
+        while let Some(request) = read() {
+            assert_eq!(request, Request::Ping);
+            last_ping = Instant::now();
+        }
+        // The helper lets go `QUIET_LIMIT_MS` after the last ping, and its
+        // loop wakes at least every 100 ms.
+        let total = last_ping.duration_since(start) + Duration::from_millis(QUIET_LIMIT_MS + 100);
+        assert!(total < Duration::from_secs(1), "{total:?}");
+        assert!(asked.load(Ordering::Relaxed) > 0);
+        drop(read);
         drop(reader);
         drop(helper);
         running.join().unwrap();

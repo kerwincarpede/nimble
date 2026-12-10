@@ -732,7 +732,7 @@ mod tests {
                         let mut stream = &client;
                         let _ = stream.write_all(&encode(&Request::Ping));
                     }
-                    std::thread::sleep(Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
             });
         }
@@ -830,7 +830,7 @@ mod tests {
             Duration::from_secs(2),
             released("Nimble stopped responding.")
         ));
-        assert!(hung.elapsed() < Duration::from_millis(1_500));
+        assert!(hung.elapsed() < Duration::from_secs(1));
         pinging.store(true, Ordering::Relaxed);
         assert!(wait(&mut reader, Duration::from_secs(2), captured));
 
