@@ -198,6 +198,7 @@ pub struct Engine {
     apps: BTreeMap<WindowId, TrackedApp>,
     float_overrides: BTreeMap<WindowId, bool>,
     zone_floats: BTreeSet<WindowId>,
+    zone_float_origins: BTreeMap<WindowId, String>,
     overlay: String,
     fullscreen: BTreeMap<String, WindowId>,
     float_slots: BTreeMap<WindowId, FloatSlot>,
@@ -383,8 +384,33 @@ impl Engine {
     }
 
     fn set_mode(&mut self, key: &str, mode: tree::Mode) {
+        if mode != tree::Mode::Zones {
+            self.release_zone_floats(key);
+        }
         self.workspace_modes.insert(key.into(), mode);
         self.update_tree_mode(key, mode);
+    }
+
+    fn release_zone_floats(&mut self, key: &str) {
+        let released: Vec<WindowId> = self
+            .zone_floats
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.windows
+                    .get(id)
+                    .and_then(|tracked| tracked.member.as_deref())
+                    .or_else(|| self.desks.members.get(id).map(String::as_str))
+                    .or_else(|| self.zone_float_origins.get(id).map(String::as_str))
+                    == Some(key)
+            })
+            .collect();
+        for id in released {
+            self.zone_floats.remove(&id);
+            self.zone_float_origins.remove(&id);
+            self.float_overrides.remove(&id);
+            self.floating_frames.remove(&id);
+        }
     }
 
     fn update_tree_mode(&mut self, key: &str, mode: tree::Mode) {
@@ -4081,6 +4107,61 @@ mod tests {
         engine.step(&screens, &windows, &config);
         assert!(!engine.is_floating(&windows[0], &config));
         assert_eq!(engine.zone_assignments["A"][&1], "halves-2");
+    }
+
+    #[test]
+    fn a_window_floated_out_of_its_zone_tiles_again_when_the_workspace_leaves_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+        windows[0].frame.x += 100;
+        engine.record_drop(1, windows[0].frame, 900, 300);
+        let floated = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &config));
+
+        engine.set_mode("A", Mode::Tiles);
+        let tiled = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &tiled);
+        assert!(!engine.is_floating(&windows[0], &config));
+        assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
+
+        engine.set_mode("A", Mode::Zones);
+        let zoned = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &zoned);
+        assert!(!engine.is_floating(&windows[0], &config));
+    }
+
+    #[test]
+    fn a_window_floated_by_hand_stays_floating_when_the_workspace_leaves_zones() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            ..no_gaps()
+        };
+        let mut engine = Engine::default();
+        let mut windows = vec![window(1, "Editor", rect(50, 50, 300, 200))];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.float_overrides.insert(1, true);
+        let floated = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &floated);
+        assert!(engine.is_floating(&windows[0], &config));
+
+        engine.set_mode("A", Mode::Tiles);
+        engine.step(&screens, &windows, &config);
+        assert!(engine.is_floating(&windows[0], &config));
     }
 
     #[test]

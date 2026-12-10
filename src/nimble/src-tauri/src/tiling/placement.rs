@@ -188,6 +188,7 @@ impl Engine {
         self.leave(screens, id, key);
         self.float_overrides.insert(id, true);
         self.zone_floats.insert(id);
+        self.zone_float_origins.insert(id, key.to_owned());
         self.floating_frames.insert(id, frame);
         let member = self.windows[&id].member.clone();
         let to = self.desks.tree_for(None, &screen.id);
