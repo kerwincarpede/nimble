@@ -67,7 +67,7 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
       {!collapsed && <div className="map-action-cards" id={id}>{choices.map((key) => {
         const { icon, title, hint, run } = cards[key];
         return <button key={key} type="button" aria-label={title} aria-describedby={`${id}-${key}`} onClick={run}>
-          <Icon name={icon} /><strong>{title}</strong><small id={`${id}-${key}`}>{hint}</small>
+          <span className="map-action-title"><Icon name={icon} /><strong>{title}</strong></span><small id={`${id}-${key}`}>{hint}</small>
         </button>;
       })}</div>}
     </nav>
