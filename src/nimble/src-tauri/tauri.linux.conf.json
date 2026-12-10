@@ -1,0 +1,27 @@
+{
+  "build": {
+    "features": [
+      "linux-key-helper"
+    ]
+  },
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/systemd/system/nimble-keyd.service": "linux/nimble-keyd.service",
+          "/usr/share/polkit-1/actions/com.kerwincarpede.nimble.keyd.policy": "linux/com.kerwincarpede.nimble.keyd.policy"
+        },
+        "preRemoveScript": "linux/deb-prerm.sh",
+        "postRemoveScript": "linux/deb-postrm.sh"
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/systemd/system/nimble-keyd.service": "linux/nimble-keyd.service",
+          "/usr/share/polkit-1/actions/com.kerwincarpede.nimble.keyd.policy": "linux/com.kerwincarpede.nimble.keyd.policy"
+        },
+        "preRemoveScript": "linux/rpm-preun.sh",
+        "postRemoveScript": "linux/rpm-postun.sh"
+      }
+    }
+  }
+}

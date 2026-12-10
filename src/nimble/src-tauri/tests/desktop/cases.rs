@@ -1,5 +1,5 @@
 use std::time::Duration;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -190,6 +190,35 @@ fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> Str
     format!("{error} Windows now: {now:?}. Tiles baseline: {tiles:?}.")
 }
 
+/// Reads frames until they match for half a second in a row, so a layout is
+/// measured once it has settled, not while Nimble is still placing windows.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn settled(
+    what: &str,
+    mut read: impl FnMut() -> Result<Option<[Frame; 2]>, String>,
+) -> Result<[Frame; 2], String> {
+    const STEADY: Duration = Duration::from_millis(500);
+    let mut last: Option<([Frame; 2], Instant)> = None;
+    let mut result = None;
+    wait_until(what, || {
+        let Some(now) = read()? else {
+            last = None;
+            return Ok(false);
+        };
+        match last {
+            Some((before, since)) if before == now => {
+                if since.elapsed() >= STEADY {
+                    result = Some(now);
+                    return Ok(true);
+                }
+            }
+            _ => last = Some((now, Instant::now())),
+        }
+        Ok(false)
+    })?;
+    result.ok_or_else(|| format!("No settled frames for {what}."))
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_layouts() -> Result<(), String> {
     let system = System::open()?;
@@ -201,11 +230,10 @@ fn workspace_layouts() -> Result<(), String> {
     })?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows share the display in Tiles", || {
-        Ok(tiled(&system)?.is_some())
-    })
-    .map_err(|error| frames_note(&system, error, None))?;
-    let tiles = tiled(&system)?.ok_or("The tiles moved.")?;
+    // The test app opens its windows side by side too, so the tiles are only
+    // measured once Nimble has tiled them and they have settled.
+    let tiles = settled("two windows share the display in Tiles", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
     nimble.cli(&["cycle-layout"])?;
     wait_until(
         "Accordion stacks the windows with the others' edges showing",
@@ -216,6 +244,10 @@ fn workspace_layouts() -> Result<(), String> {
             Ok(overlap > 0 && first.width.abs_diff(tiles[0].width) > TOLERANCE)
         },
     )
+    .map_err(|error| frames_note(&system, error, Some(tiles)))?;
+    settled("Accordion settles", || {
+        Ok(Some([require(&system, 1)?, require(&system, 2)?]))
+    })
     .map_err(|error| frames_note(&system, error, Some(tiles)))?;
     nimble.cli(&["cycle-layout"])?;
     wait_until("Zones put the windows in the first two thirds", || {

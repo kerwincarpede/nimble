@@ -2,6 +2,8 @@
 mod desktop;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod wayland;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -73,6 +75,8 @@ pub struct NativeInput {
     macos_waker: Arc<Mutex<Option<macos::RunLoopWaker>>>,
     #[cfg(target_os = "linux")]
     x11_applied: Arc<X11Applied>,
+    #[cfg(target_os = "linux")]
+    screen_locked: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "windows")]
     windows_applied: Arc<WindowsApplied>,
 }
@@ -575,15 +579,16 @@ pub fn start(app: &AppHandle) {
             super::shortcut::set_secure_input_active(&on_secure, active);
         }),
     };
-    if session() == Session::Wayland {
-        driver.capability(
-            false,
-            Some("Wayland does not allow Nimble to capture key holds.".into()),
-        );
-        return;
-    }
     #[cfg(target_os = "linux")]
-    x11::start(driver);
+    if session() == Session::Wayland {
+        let main_thread = app.clone();
+        let heartbeat = wayland::Heartbeat::new(move |beat| {
+            let _ = main_thread.run_on_main_thread(beat);
+        });
+        wayland::start(driver, heartbeat);
+    } else {
+        x11::start(driver);
+    }
     #[cfg(target_os = "macos")]
     macos::start(driver);
     #[cfg(target_os = "windows")]

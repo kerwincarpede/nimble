@@ -45,8 +45,10 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
 ];
 
 export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
-  const { platform, wayland } = useHost();
+  const { platform, wayland: waylandSession } = useHost();
   const { config, saved, status, edit, recoveredFrom } = useLeaders();
+  // With the keyboard helper running, Wayland captures keys like X11 does.
+  const wayland = waylandSession && !status?.nativeInput;
   const { profiles } = useWorkspaces();
   const toast = useToast();
   const [autosave] = useAutosave();

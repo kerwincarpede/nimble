@@ -25,7 +25,7 @@ export default defineConfig({
 			},
 			sidebar: [
 				{ label: 'Start here', items: ['get-started', 'install', 'settings', 'updates'] },
-				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key'] },
+				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'wayland-keyboard-helper'] },
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
 				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'workspace-rules', 'workspace-bar'] },
 				{ label: 'Focus highlight', items: [{ label: 'Overview', slug: 'focus-highlight' }] },

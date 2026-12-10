@@ -281,6 +281,10 @@ pub enum RuntimeRequest {
     OpenPermission {
         which: Permission,
     },
+    KeyboardHelper,
+    SetKeyboardHelper {
+        on: bool,
+    },
 }
 
 fn to_value<T: serde::Serialize>(value: T) -> Result<Value, String> {
@@ -512,6 +516,17 @@ pub async fn handle<R: Runtime>(
             blocking(move || permissions::request(which)).await??;
             Ok(Value::Null)
         }
+        #[cfg(target_os = "linux")]
+        RuntimeRequest::KeyboardHelper => to_value(blocking(crate::keyd::setup::state).await?),
+        #[cfg(target_os = "linux")]
+        RuntimeRequest::SetKeyboardHelper { on } => {
+            blocking(move || crate::keyd::setup::request(on)).await??;
+            to_value(blocking(crate::keyd::setup::state).await?)
+        }
+        #[cfg(not(target_os = "linux"))]
+        RuntimeRequest::KeyboardHelper | RuntimeRequest::SetKeyboardHelper { .. } => Ok(
+            serde_json::json!({ "state": "unavailable", "reason": "The keyboard helper is only for Linux." }),
+        ),
     }
 }
 

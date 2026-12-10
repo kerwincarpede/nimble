@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
 import { WorkspacesContext, type SaveState } from "../workspace/useWorkspaces";
 import type { LeaderConfig, LeaderStatus, PortalStatus } from "../leader/types";
-import { CONFIG_CHANGED_EVENT, type RuntimeRequest } from "../runtime/api";
+import { CONFIG_CHANGED_EVENT, type KeyboardHelper, type RuntimeRequest } from "../runtime/api";
 import type { ConfigSnapshot, Permissions, Platform } from "../runtime/types";
 import type { ManagementStatus } from "../live-workspaces/api";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
@@ -22,6 +22,8 @@ const SNAPSHOT: ConfigSnapshot = { folder: "/home/me/.config/nimble", revision: 
 
 interface Backend {
   permissions?: Permissions | (() => Permissions);
+  keyboardHelper?: KeyboardHelper;
+  setKeyboardHelper?: (on: boolean) => KeyboardHelper;
   startAtLogin?: boolean;
   resumeAtLogin?: boolean;
   setStartAtLogin?: (enabled: boolean) => boolean;
@@ -67,6 +69,11 @@ function backend(options: Backend = {}): CommandCall[] {
           return options.quit ? options.quit() : null;
         case "openPermission":
           return null;
+        case "keyboardHelper":
+          return options.keyboardHelper ?? { state: "off" };
+        case "setKeyboardHelper":
+          if (!options.setKeyboardHelper) throw new Error("Unexpected setKeyboardHelper");
+          return options.setKeyboardHelper(request.on);
         case "load":
           return options.load ? options.load() : SNAPSHOT;
         case "chooseFolder":
@@ -414,6 +421,40 @@ describe("Settings", () => {
       backend();
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders({ leaders: [] }, statusWith({ state: "bound" })) });
       expect(screen.getByText(/registered your leaders for Nimble/)).toBeInTheDocument();
+    });
+
+    it("on Wayland explains what the keyboard helper reads before turning it on, then removes it", async () => {
+      const user = userEvent.setup();
+      const changes: boolean[] = [];
+      const calls = backend({ setKeyboardHelper: (on) => {
+        changes.push(on);
+        return on ? { state: "on" } : { state: "off" };
+      } });
+      settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
+      expect(screen.getByText("Keyboard helper")).toBeInTheDocument();
+      expect(screen.getByText(/can read every key you type on every keyboard/)).toBeInTheDocument();
+      expect(screen.getByText(/Hold both Shift keys and Escape/)).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      expect(await screen.findByText("On")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Remove" }));
+      expect(await screen.findByRole("button", { name: "Turn on…" })).toBeInTheDocument();
+      expect(changes).toEqual([true, false]);
+      expect(requests(calls, "setKeyboardHelper")).toHaveLength(2);
+    });
+
+    it("on Wayland says why the keyboard helper isn't available, and shows a refused prompt", async () => {
+      const user = userEvent.setup();
+      backend({ keyboardHelper: { state: "unavailable", reason: "The keyboard helper needs systemd, which this system doesn't use." } });
+      settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
+      expect(await screen.findByText("The keyboard helper needs systemd, which this system doesn't use.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument();
+      cleanup();
+
+      backend({ setKeyboardHelper: () => { throw new Error("The system didn't allow the change."); } });
+      settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
+      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The system didn't allow the change.");
+      expect(screen.getByRole("button", { name: "Turn on…" })).toBeEnabled();
     });
 
     it("on Wayland copes before the status loads", () => {
@@ -848,7 +889,7 @@ describe("Settings › About", () => {
       platform: "linux",
       wayland: true,
       pill: "Linux · Wayland",
-      statement: "Bench launching and shortcut Leader Cuts work on Wayland. Window placement, Tap, Hold and Hyper leaders, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.",
+      statement: "Bench launching and shortcut Leader Cuts work on Wayland. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.",
     },
   ])("says what works on $pill without claiming parity", ({ platform, wayland, pill, statement }) => {
     backend();
