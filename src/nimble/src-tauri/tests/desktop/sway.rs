@@ -4,10 +4,11 @@
 //! up. Sway can't prove Hyprland or KDE; their own sub-issues check those.
 
 use std::process::Command;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::session::{Nimble, wait_until};
+use crate::session::{Nimble, wait_until, wait_within};
 
 type Case = fn() -> Result<(), String>;
 
@@ -88,6 +89,42 @@ fn reserved_top() -> Result<i64, String> {
     Ok(focused["rect"]["y"].as_i64().unwrap_or(0) - top)
 }
 
+/// One row of the screen across the focused display, read with grim.
+fn row(y: i32) -> Result<Vec<[u8; 3]>, String> {
+    let workspaces = swaymsg(&["-r", "-t", "get_workspaces"])?;
+    let focused = workspaces
+        .as_array()
+        .and_then(|all| all.iter().find(|w| w["focused"] == true))
+        .ok_or("Sway reported no focused workspace.")?;
+    let outputs = swaymsg(&["-r", "-t", "get_outputs"])?;
+    let rect = outputs
+        .as_array()
+        .and_then(|all| all.iter().find(|o| o["name"] == focused["output"]))
+        .map(|o| &o["rect"])
+        .ok_or("Sway reported no display for the workspace.")?;
+    let (left, top, width) = (
+        rect["x"].as_i64().unwrap_or(0),
+        rect["y"].as_i64().unwrap_or(0),
+        rect["width"].as_i64().unwrap_or(0),
+    );
+    let output = Command::new("grim")
+        .args([
+            "-g",
+            &format!("{left},{} {width}x1", top + i64::from(y)),
+            "-t",
+            "ppm",
+            "-",
+        ])
+        .output()
+        .map_err(|error| format!("Could not run grim. {error}"))?;
+    let width = usize::try_from(width).unwrap_or(0);
+    let bytes = output.stdout;
+    if !output.status.success() || width == 0 || bytes.len() < width * 3 {
+        return Err("grim captured nothing.".into());
+    }
+    Ok(bytes[bytes.len() - width * 3..].as_chunks::<3>().0.to_vec())
+}
+
 /// One pixel of the screen, read with grim.
 fn pixel(x: i32, y: i32) -> Result<[u8; 3], String> {
     let output = Command::new("grim")
@@ -121,8 +158,24 @@ fn bar_reserves_space() -> Result<(), String> {
 fn fullscreen_covers_bar() -> Result<(), String> {
     let nimble = start(BAR_ON, &[])?;
     wait_until("the bar reserves space", || Ok(reserved_top()? > 0))?;
+    // The bar draws a pill somewhere along the reserved strip once its page
+    // has loaded. Find the pixels it covers on one row of that strip.
+    let y = i32::try_from(reserved_top()? / 2).unwrap_or(10);
+    let desktop = pixel(5, 400)?;
+    let mut bar: Vec<usize> = Vec::new();
+    // Loading the page can take several seconds on a busy CI runner.
+    wait_within(Duration::from_secs(20), "the bar is drawn", || {
+        bar = row(y)?
+            .iter()
+            .enumerate()
+            .filter(|(_, rgb)| **rgb != desktop)
+            .map(|(x, _)| x)
+            .collect();
+        Ok(bar.len() > 20)
+    })?;
     // The bar sits on the Top layer, which Sway hides behind fullscreen views.
-    swaymsg(&["-r", "exec", "foot --title 'Fullscreen app'"])?;
+    // The app runs a quiet command so no text lands on the bar's row.
+    swaymsg(&["-r", "exec", "foot --title 'Fullscreen app' sleep 600"])?;
     wait_until("the app is open", || {
         Ok(swaymsg(&["-r", "-t", "get_tree"])?
             .to_string()
@@ -134,16 +187,27 @@ fn fullscreen_covers_bar() -> Result<(), String> {
         Ok(tree.contains("\"fullscreen_mode\":1"))
     })?;
     // Sway reports fullscreen before it draws the next frame and before foot
-    // sends its resized buffer, so keep reading the top edge until it turns.
-    // foot's default background is dark; the bar's glass is lighter.
-    let mut top = [0; 3];
-    let covered = wait_until("the fullscreen app covers the top edge", || {
-        top = pixel(10, 5)?;
-        Ok(top.iter().all(|&c| c < 40))
+    // sends its resized buffer, so keep reading until the bar's pixels turn
+    // to foot's dark background.
+    let mut showing = Vec::new();
+    let covered = wait_until("the fullscreen app covers the bar", || {
+        let now = row(y)?;
+        showing = bar
+            .iter()
+            .copied()
+            .filter(|&x| now.get(x).is_none_or(|rgb| rgb.iter().any(|&c| c >= 40)))
+            .collect();
+        Ok(showing.is_empty())
     });
     swaymsg(&["-r", "[title=\"Fullscreen app\"] kill"])?;
     nimble.stop()?;
-    covered.map_err(|_| format!("The top edge was {top:?}, not the fullscreen app."))
+    covered.map_err(|_| {
+        format!(
+            "{} of the bar's {} pixels on row {y} still showed over the fullscreen app.",
+            showing.len(),
+            bar.len()
+        )
+    })
 }
 
 fn fixed_frame() -> Result<(), String> {
