@@ -21,6 +21,12 @@ path = "src/windows_cli.rs"
 test = false
 required-features = ["windows-cli"]
 
+[[bin]]
+name = "nimble-keyd"
+path = "src/bin/nimble_keyd.rs"
+test = false
+required-features = ["linux-key-helper"]
+
 [[test]]
 name = "desktop"
 path = "tests/desktop/main.rs"
@@ -35,6 +41,7 @@ test = false
 [features]
 windows-cli = []
 windows-bundle = ["windows-cli"]
+linux-key-helper = []
 simulated-keys = []
 desktop-tests = ["simulated-keys", "tauri/custom-protocol"]
 

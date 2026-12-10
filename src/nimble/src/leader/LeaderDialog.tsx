@@ -22,7 +22,9 @@ const same = (a: Leader, b: Leader | null) => !!b && JSON.stringify(canonicalLea
 export default function LeaderDialog({ mode, leader, leaders, status, savedLeader, focus = "name", onConfirm, onRemove, onClose }: Props) {
   const [draft, setDraft] = useState(leader);
   const others = mode === "add" ? [...leaders, draft] : leaders.map((other) => (other.id === draft.id ? draft : other));
-  const { platform, wayland } = useHost();
+  const { platform, wayland: waylandSession } = useHost();
+  // With the keyboard helper running, Wayland captures keys like X11 does.
+  const wayland = waylandSession && !status?.nativeInput;
   const named = !!draft.name.trim();
   const keyChanged = mode === "add" || draft.trigger.key !== leader.trigger.key || draft.trigger.mode !== leader.trigger.mode;
   const why = !named ? "Name this leader first." : keyChanged ? triggerProblem(draft.trigger, platform, wayland, status?.hyper) : null;

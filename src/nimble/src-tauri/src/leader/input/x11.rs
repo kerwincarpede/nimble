@@ -48,7 +48,9 @@ thread_local! {
     static LOCK_SUBSCRIPTIONS: std::cell::RefCell<Vec<gio::SignalSubscription>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn observe_session_lock(driver: Driver) {
+/// Closes the menu when the screen locks and tells the Wayland keyboard
+/// helper to let go of the keyboard until it unlocks.
+pub(super) fn observe_session_lock(driver: Driver) {
     gio::bus_get(
         gio::BusType::Session,
         gio::Cancellable::NONE,
@@ -66,9 +68,12 @@ fn observe_session_lock(driver: Driver) {
                     None,
                     gio::DBusSignalFlags::NONE,
                     move |signal| {
-                        if signal.parameters.get::<(bool,)>() == Some((true,))
-                            && let Some(menu) = driver.input.desktop_menu.current()
-                        {
+                        let locked = signal.parameters.get::<(bool,)>() == Some((true,));
+                        driver
+                            .input
+                            .screen_locked
+                            .store(locked, std::sync::atomic::Ordering::Relaxed);
+                        if locked && let Some(menu) = driver.input.desktop_menu.current() {
                             driver.close_menu(menu.id);
                         }
                     },

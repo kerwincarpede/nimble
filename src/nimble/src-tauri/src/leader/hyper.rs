@@ -26,7 +26,12 @@ pub const LEGACY_F18_USAGE: u64 = 0x7_0000_006D;
 pub const F20_USAGE: u64 = 0x7_0000_006F;
 
 fn supported_session(session: Session) -> bool {
-    matches!(session, Session::Macos | Session::Windows | Session::X11)
+    // Wayland works through the opt-in keyboard helper; without it, Hyper
+    // reports that keyboard capture is unavailable.
+    matches!(
+        session,
+        Session::Macos | Session::Windows | Session::X11 | Session::Wayland
+    )
 }
 
 pub fn supported() -> bool {
@@ -1386,6 +1391,6 @@ mod tests {
         assert!(supported_session(Session::Macos));
         assert!(supported_session(Session::Windows));
         assert!(supported_session(Session::X11));
-        assert!(!supported_session(Session::Wayland));
+        assert!(supported_session(Session::Wayland));
     }
 }

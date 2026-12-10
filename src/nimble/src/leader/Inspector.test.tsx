@@ -445,6 +445,13 @@ describe("LeaderSettings", () => {
     expect(screen.getByRole("radio", { name: "Shortcut" })).toBeEnabled();
   });
 
+  it("offers native keys on Wayland while the keyboard helper runs", () => {
+    backend();
+    showLeader({ status: { ...status, nativeInput: true } }, { platform: "linux", wayland: true });
+    expect(screen.getByRole("group", { name: "Or choose a key" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Tap" })).toBeEnabled();
+  });
+
   it("focuses the control the dialogue asks for", () => {
     backend();
     const { rerender } = showLeader({ autoFocus: "key" });

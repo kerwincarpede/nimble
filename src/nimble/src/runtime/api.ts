@@ -27,7 +27,11 @@ export type RuntimeRequest =
   | { kind: "revealLogsFolder" }
   | { kind: "firstRun" }
   | { kind: "permissions" }
-  | { kind: "openPermission"; which: PermissionName };
+  | { kind: "openPermission"; which: PermissionName }
+  | { kind: "keyboardHelper" }
+  | { kind: "setKeyboardHelper"; on: boolean };
+
+export type KeyboardHelper = { state: "on" } | { state: "off" } | { state: "unavailable"; reason: string };
 
 export interface RuntimeResults {
   platform: Platform;
@@ -56,6 +60,8 @@ export interface RuntimeResults {
   firstRun: boolean;
   permissions: Permissions;
   openPermission: null;
+  keyboardHelper: KeyboardHelper;
+  setKeyboardHelper: KeyboardHelper;
 }
 
 export const CONFIG_CHANGED_EVENT = "runtime://config-changed";

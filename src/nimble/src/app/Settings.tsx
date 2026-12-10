@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type CSSProperties } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import { listen } from "@tauri-apps/api/event";
-import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
+import { CONFIG_CHANGED_EVENT, runtime, type KeyboardHelper } from "../runtime/api";
 import type { BackgroundStatus, PermissionName, Permissions, Platform } from "../runtime/types";
 import MenuSettingsSection from "../leader/MenuSettingsSection";
 import { useLeaders } from "../leader/useLeaders";
@@ -337,6 +337,47 @@ function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionN
   );
 }
 
+function KeyboardHelperRow() {
+  const [helper, setHelper] = useState<KeyboardHelper | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    runtime({ kind: "keyboardHelper" }).then(setHelper).catch((e: unknown) => setMessage(String(e)));
+  }, []);
+  const change = (on: boolean) => {
+    setBusy(true);
+    setMessage(null);
+    runtime({ kind: "setKeyboardHelper", on })
+      .then(setHelper)
+      .catch((e: unknown) => setMessage(String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="set-row">
+      <div>
+        <b>Keyboard helper</b>
+        <p>
+          Wayland doesn't let apps watch keys, so Tap, Hold and Hyper need a small helper that runs as a system service.
+          It can read every key you type on every keyboard, including at the lock screen and for other users. It only tells Nimble which leader you used,
+          keeps no keys, writes no files and has no network access. Hold both Shift keys and Escape to turn it off at any time.
+        </p>
+        {helper?.state === "unavailable" && <p>{helper.reason}</p>}
+        {message && <p className="msg bad" role="alert">{message}</p>}
+      </div>
+      {helper?.state === "on" ? (
+        <span className="row">
+          <span className="pill ok"><Icon name="check" />On</span>
+          <button type="button" className="btn sm" disabled={busy} onClick={() => change(false)}>Remove</button>
+        </span>
+      ) : helper?.state === "off" ? (
+        <button type="button" className="btn sm ink" disabled={busy} onClick={() => change(true)}>Turn on…</button>
+      ) : helper?.state === "unavailable" ? (
+        <span className="pill warn"><Icon name="warn" />Not available</span>
+      ) : null}
+    </div>
+  );
+}
+
 function PermissionsSection({ permissions, onChange }: { permissions: Permissions | null; onChange: (next: Permissions) => void }) {
   const { platform, wayland } = useHost();
   const { saved, status } = useLeaders();
@@ -375,6 +416,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
           </div>
           {portal?.state === "bound" ? <span className="pill ok"><Icon name="check" />Approved</span> : portal?.state === "unavailable" ? <span className="pill warn"><Icon name="warn" />Not available</span> : null}
         </div>
+        <KeyboardHelperRow />
         <div className="set-row">
           <div>
             <b>No portal on your desktop?</b>
@@ -590,7 +632,7 @@ function systemSummary(platform: Platform, wayland: boolean): string {
     return "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.";
   }
   if (wayland) {
-    return "Bench launching and shortcut Leader Cuts work on Wayland. Window placement, Tap, Hold and Hyper leaders, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.";
+    return "Bench launching and shortcut Leader Cuts work on Wayland. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight, Workspaces and the Workspace bar aren't available in a Wayland session.";
   }
   return "Benches, Leader Cuts, Workspaces and the focus highlight work on X11. The Workspace bar runs on macOS.";
 }

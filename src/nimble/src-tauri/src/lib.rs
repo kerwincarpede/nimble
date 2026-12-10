@@ -10,6 +10,8 @@ pub mod dropzone;
 #[cfg(target_os = "windows")]
 mod foreground;
 pub mod highlight;
+#[cfg(target_os = "linux")]
+pub mod keyd;
 pub mod leader;
 pub mod main_window;
 pub mod manager;

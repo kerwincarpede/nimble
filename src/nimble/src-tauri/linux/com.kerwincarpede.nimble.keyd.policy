@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Nimble</vendor>
+  <action id="com.kerwincarpede.nimble.keyd">
+    <description>Turn Nimble's keyboard helper on or off</description>
+    <message>Nimble's keyboard helper can read every key you type, so it needs your permission to turn on or off.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nimble-keyd</annotate>
+  </action>
+</policyconfig>

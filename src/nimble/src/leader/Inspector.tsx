@@ -33,7 +33,9 @@ interface LeaderProps {
 }
 
 export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus }: LeaderProps) {
-  const { platform, wayland } = useHost();
+  const { platform, wayland: waylandSession } = useHost();
+  // With the keyboard helper running, Wayland captures keys like X11 does.
+  const wayland = waylandSession && !status?.nativeInput;
   const openSettings = useOpenSettings();
   const toast = useToast();
   const ids = useId();
@@ -46,7 +48,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
   const clash = conflicts(leaders).has(leader.id);
   const problem = triggerProblem(trigger, platform, wayland, status?.hyper);
   const native = status?.nativeInput ?? false;
-  const nativeWhy = platform === "linux" && wayland ? "Wayland can't watch for a tapped or held key" : status?.nativeError ?? "Tap and Hold aren't available on this desktop";
+  const nativeWhy = status?.nativeError ?? (platform === "linux" && wayland ? "Wayland can't watch for a tapped or held key" : "Tap and Hold aren't available on this desktop");
 
   useEffect(() => {
     if (platform !== "macos") return;

@@ -1,0 +1,51 @@
+# Nimble's opt-in keyboard helper for Wayland. Off until the user turns it on
+# in Nimble. It can read every keystroke, so it gets no network, writes no
+# files besides its socket and logs no keys.
+[Unit]
+Description=Nimble keyboard helper
+Documentation=https://kerwincarpede.github.io/nimble/
+After=systemd-logind.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/nimble-keyd serve
+Restart=always
+RestartSec=1
+# Holding both Shift keys and Escape exits with 75: stay off until turned on.
+RestartPreventExitStatus=75
+# A hung helper is stopped within a second, which gives the keyboard back.
+WatchdogSec=1
+RuntimeDirectory=nimble-keyd
+RuntimeDirectoryMode=0755
+# Reading /proc/<pid>/exe of the connecting Nimble needs CAP_SYS_PTRACE.
+CapabilityBoundingSet=CAP_SYS_PTRACE
+AmbientCapabilities=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+DevicePolicy=closed
+DeviceAllow=/dev/uinput rw
+DeviceAllow=char-input rw
+UMask=0077
+LogLevelMax=warning
+
+[Install]
+WantedBy=multi-user.target
