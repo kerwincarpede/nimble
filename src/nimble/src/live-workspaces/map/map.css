@@ -80,7 +80,7 @@
 .map-key:focus-visible { outline: none; }
 .map-key:focus-visible .kc { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-action-split { position: relative; flex: 0 0 15px; cursor: row-resize; touch-action: none; user-select: none; background: linear-gradient(transparent 7px, var(--line) 7px 8px, transparent 8px); }
-.map-actions { flex: 0 0 auto; overflow: hidden; min-height: 0; box-sizing: border-box; padding: 6px 2px 2px; }
+.map-actions { flex: 0 0 auto; overflow-x: hidden; overflow-y: auto; min-height: 0; box-sizing: border-box; padding: 6px 2px 2px; }
 .map-actions h3 { display: flex; gap: 12px; align-items: baseline; margin: 0 0 10px; }
 .map-actions h3 small { font-size: 12px; font-weight: 400; color: var(--ink-3); overflow-wrap: anywhere; }
 .map-action-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; }

@@ -203,6 +203,8 @@
 .zone-layout-saved h4 { margin: 4px 0 6px; font-size: 12px; }
 .zone-layout-saved ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .zone-layout-saved li { display: flex; align-items: center; gap: 7px; padding: 6px; border-radius: 7px; background: var(--surface); }
+.zone-layout-saved li > div { flex: 1; }
+.zone-layout-saved li > .dropdown { flex: none; width: auto; }
 .zone-spacing { display: grid; gap: 10px; margin-top: 10px; }
 .zone-spacing-head { display: flex; align-items: flex-start; gap: 10px; }
 .zone-spacing-head > span { display: grid; gap: 2px; }

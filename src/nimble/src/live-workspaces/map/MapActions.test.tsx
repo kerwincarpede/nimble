@@ -55,7 +55,7 @@ it("remembers the action panel height and supports pointer, keyboard and reset",
   expect(restored).toHaveAttribute("aria-valuenow", "29");
 });
 
-it("never gets shorter than its cards, so it doesn't scroll", () => {
+it("never gets shorter than its cards, up to the most it can grow", () => {
   const observed: Element[] = [];
   vi.stubGlobal("ResizeObserver", class {
     constructor(private readonly report: () => void) {}
@@ -67,7 +67,8 @@ it("never gets shorter than its cards, so it doesn't scroll", () => {
     render(<MapActions macos barOn onSelect={vi.fn()} selection={{ kind: "desktop" }} />);
     const panel = screen.getByRole("navigation", { name: "Next actions" });
     expect(observed).toHaveLength(1);
-    expect(panel).toHaveStyle({ minHeight: "158px", flexBasis: "29%" });
+    expect(panel.style.minHeight).toBe("min(158px, 55%)");
+    expect(panel).toHaveStyle({ flexBasis: "29%" });
     expect(screen.getByRole("separator", { name: "Resize action panel" })).toBeVisible();
   } finally {
     rect.mockRestore();

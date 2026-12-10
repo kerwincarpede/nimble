@@ -98,7 +98,7 @@ export default function MapActions({ selection, display, macos, barOn, onSelect,
         }
         event.preventDefault();
       }} />
-    <nav className="map-actions" id={id} aria-label="Next actions" style={{ flexBasis: `${height}%`, minHeight: fits ? fits + PANEL_PADDING : undefined }}>
+    <nav className="map-actions" id={id} aria-label="Next actions" style={{ flexBasis: `${height}%`, minHeight: fits ? `min(${fits + PANEL_PADDING}px, ${MAX}%)` : undefined }}>
       <div ref={content}>
       <h3>Next actions{selection.kind === "workspace" ? <small>{selection.workspace}</small> : display && <small>{display.name}</small>}</h3>
       <div className="map-action-cards">{choices.map((key) => {
