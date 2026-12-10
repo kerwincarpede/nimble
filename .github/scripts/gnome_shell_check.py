@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Drives Nimble's GNOME extension in a headless GNOME Shell.
+
+Run inside a container of a distribution that ships a supported GNOME:
+
+    dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
+
+GNOME 49 removed nested mode, so this starts `gnome-shell --headless
+--virtual-monitor` on the private session bus that dbus-run-session provides.
+It cannot prove real monitor behaviour. It checks, the way Nimble calls it:
+
+- callers that don't own Nimble's bus name are refused;
+- three windows tile into columns (a layout);
+- hiding a Workspace minimises its windows and showing it brings them back;
+- turning the extension off puts every window back, and on again works;
+- a killed Nimble leaves windows reachable, and the next Nimble restores them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+UUID = "nimble@kerwincarpede.github.io"
+SOURCE = ROOT / "src/nimble/src-tauri/gnome" / UUID
+OWNER = "io.github.kerwincarpede.Nimble"
+SHELL = "org.gnome.Shell"
+PATH = "/io/github/kerwincarpede/Nimble/Shell"
+IFACE = "io.github.kerwincarpede.Nimble.Shell1"
+SIZE = (1280, 800)
+TITLES = [f"Nimble check {n}" for n in range(1, 4)]
+
+WINDOWS_APP = """
+import sys
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk
+app = Gtk.Application(application_id="io.github.kerwincarpede.NimbleCheck")
+def activate(app):
+    for title in sys.argv[1:]:
+        window = Gtk.ApplicationWindow(application=app, title=title)
+        window.set_default_size(400, 300)
+        window.present()
+app.connect("activate", activate)
+app.run([sys.argv[0]])
+"""
+
+# A stand-in for Nimble: owns the bus name, then runs one request per line.
+OWNER_APP = """
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+    "RequestName", GLib.Variant("(su)", (sys.argv[1], 4)), GLib.VariantType("(u)"), 0, -1)
+assert reply.unpack()[0] == 1, "could not own the name"
+print("owned", flush=True)
+for line in sys.stdin:
+    method, signature, args = line.rstrip("\\n").split("\\t")
+    body = GLib.Variant(signature, tuple(eval(args))) if signature else None
+    try:
+        out = bus.call_sync(sys.argv[2], sys.argv[3], sys.argv[4], method, body, None, 0, 5000)
+        print("ok\\t" + repr(out.unpack() if out else ()), flush=True)
+    except GLib.Error as error:
+        print("error\\t" + error.message.replace("\\n", " "), flush=True)
+"""
+
+
+def columns(count: int, area: dict) -> list[dict]:
+    """Equal columns across a work area, the simplest Nimble layout."""
+    width = area["width"] // count
+    return [
+        {"x": area["x"] + i * width, "y": area["y"], "width": width, "height": area["height"]}
+        for i in range(count)
+    ]
+
+
+def near(a: dict, b: dict, tolerance: int = 4) -> bool:
+    return all(abs(a[k] - b[k]) <= tolerance for k in ("x", "y", "width", "height"))
+
+
+def wait(what: str, check, seconds: float = 20.0):
+    deadline = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            value = check()
+            if value:
+                return value
+        except Exception as error:  # noqa: BLE001 - keep polling until the deadline
+            last = error
+        time.sleep(0.2)
+    raise AssertionError(f"Timed out waiting for {what}. {last or ''}")
+
+
+class Nimble:
+    """A process that owns Nimble's bus name and calls the extension."""
+
+    def __init__(self) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", OWNER_APP, OWNER, SHELL, PATH, IFACE],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert self.process.stdout.readline().strip() == "owned"
+
+    def call(self, method: str, signature: str = "", *args):
+        self.process.stdin.write(f"{method}\t{signature}\t{list(args)!r}\n")
+        self.process.stdin.flush()
+        status, value = self.process.stdout.readline().rstrip("\n").split("\t", 1)
+        if status != "ok":
+            raise RuntimeError(f"{method}: {value}")
+        return eval(value)  # noqa: S307 - our own child's repr of D-Bus values
+
+    def windows(self) -> list[dict]:
+        return [w for w in json.loads(self.call("Windows")[0]) if w["title"] in TITLES]
+
+    def kill(self) -> None:
+        self.process.send_signal(signal.SIGKILL)
+        self.process.wait()
+
+    def close(self) -> None:
+        self.process.stdin.close()
+        self.process.wait(timeout=5)
+
+
+def gnome(*args: str) -> str:
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+
+def install(home: Path) -> None:
+    target = home / ".local/share/gnome-shell/extensions" / UUID
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(SOURCE, target)
+    gnome("gsettings", "set", "org.gnome.shell", "enabled-extensions", f"['{UUID}']")
+    gnome("gsettings", "set", "org.gnome.shell", "disable-extension-version-validation", "false")
+
+
+def refused_without_the_name() -> None:
+    result = subprocess.run(
+        ["gdbus", "call", "--session", "--dest", SHELL, "--object-path", PATH,
+         "--method", f"{IFACE}.Windows"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "Denied" in result.stderr, result.stderr
+
+
+def main() -> int:
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        print("Run this under dbus-run-session.", file=sys.stderr)
+        return 2
+    home = Path(tempfile.mkdtemp(prefix="nimble-gnome-"))
+    runtime = home / "run"
+    runtime.mkdir(mode=0o700)
+    os.environ.update(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), XDG_CURRENT_DESKTOP="GNOME",
+                      XDG_SESSION_TYPE="wayland", GSETTINGS_BACKEND="keyfile")
+    install(home)
+    print(gnome("gnome-shell", "--version").strip())
+    shell = subprocess.Popen(
+        ["gnome-shell", "--headless", "--wayland", "--no-x11",
+         "--virtual-monitor", f"{SIZE[0]}x{SIZE[1]}"],
+        stdout=sys.stdout, stderr=sys.stderr,
+    )
+    apps = None
+    try:
+        wait("GNOME Shell's Wayland socket", lambda: list(runtime.glob("wayland-*")))
+        os.environ["WAYLAND_DISPLAY"] = sorted(p.name for p in runtime.glob("wayland-?"))[0]
+        nimble = wait("the extension", lambda: _ready())
+        refused_without_the_name()
+        print("ok: callers without Nimble's name are refused")
+
+        apps = subprocess.Popen([sys.executable, "-c", WINDOWS_APP, *TITLES])
+        windows = wait("three windows", lambda: len(nimble.windows()) == 3 and nimble.windows())
+        original = {w["id"]: w["frame"] for w in windows}
+        displays = json.loads(nimble.call("Displays")[0])
+        assert displays and displays[0]["primary"], displays
+
+        # Layout: three columns.
+        targets = columns(3, displays[0]["workArea"])
+        for window, frame in zip(sorted(windows, key=lambda w: w["id"]), targets):
+            nimble.call("Move", "(tiiii)", window["id"], frame["x"], frame["y"], frame["width"], frame["height"])
+        def tiled():
+            now = sorted(nimble.windows(), key=lambda w: w["id"])
+            return all(near(w["frame"], f) for w, f in zip(now, targets))
+        wait("three tiled columns", tiled)
+        print("ok: three windows tile into columns")
+
+        # Workspace switch: hide two windows, then show them again.
+        hidden = [w["id"] for w in windows[1:]]
+        for window in hidden:
+            nimble.call("SetMinimised", "(tb)", window, True)
+        wait("hidden windows", lambda: all(w["minimised"] for w in nimble.windows() if w["id"] in hidden))
+        nimble.call("Focus", "(t)", windows[0]["id"])
+        for window in hidden:
+            nimble.call("SetMinimised", "(tb)", window, False)
+        wait("shown windows", lambda: not any(w["minimised"] for w in nimble.windows()))
+        print("ok: Workspace switching minimises and restores windows")
+
+        # Extension off puts everything back; on again answers again.
+        nimble.call("SetMinimised", "(tb)", hidden[0], True)
+        gnome("gnome-extensions", "disable", UUID)
+        nimble.close()
+        gnome("gnome-extensions", "enable", UUID)
+        nimble = wait("the extension after turning it on", lambda: _ready())
+        def restored():
+            now = nimble.windows()
+            return not any(w["minimised"] for w in now) and all(near(w["frame"], original[w["id"]], 8) for w in now)
+        wait("windows back where they started", restored)
+        print("ok: turning the extension off puts every window back")
+
+        # A killed Nimble leaves its hidden window reachable for the next one.
+        nimble.call("SetMinimised", "(tb)", hidden[0], True)
+        nimble.kill()
+        nimble = wait("a new Nimble", lambda: _ready())
+        assert any(w["id"] == hidden[0] for w in nimble.windows()), "the hidden window vanished"
+        nimble.call("SetMinimised", "(tb)", hidden[0], False)
+        nimble.call("Restore")
+        wait("the hidden window after a crash", lambda: not any(w["minimised"] for w in nimble.windows()))
+        print("ok: windows survive a killed Nimble")
+        nimble.close()
+        return 0
+    finally:
+        if apps:
+            apps.terminate()
+        shell.terminate()
+        try:
+            shell.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            shell.kill()
+
+
+def _ready():
+    nimble = Nimble()
+    try:
+        protocol, _version = nimble.call("Version")
+        assert protocol == 1, protocol
+        return nimble
+    except Exception:
+        nimble.kill()
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())

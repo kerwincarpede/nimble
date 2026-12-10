@@ -256,6 +256,31 @@ jobs:
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
+  # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
+  # distributions that ship the two supported GNOME versions.
+  gnome-shell:
+    if: inputs.release_id == ''
+    name: GNOME Shell ${{ matrix.gnome }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gnome: 50
+            image: registry.fedoraproject.org/fedora:44
+          - gnome: 51
+            image: registry.fedoraproject.org/fedora:45
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install GNOME Shell
+        run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject gtk4 glib2 mesa-dri-drivers
+
+      - name: Check the extension in headless GNOME Shell
+        run: dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
+
   # GitHub runs at most five macOS jobs at a time per account. Tests and the
   # comparison with main each take one, so neither waits for the other.
   macos:

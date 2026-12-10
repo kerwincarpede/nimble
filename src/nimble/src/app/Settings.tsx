@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
+import GnomeExtensionRow from "./GnomeExtensionRow";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime, type KeyboardHelper } from "../runtime/api";
 import type { BackgroundStatus, PermissionName, Permissions, Platform } from "../runtime/types";
@@ -417,6 +418,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
           {portal?.state === "bound" ? <span className="pill ok"><Icon name="check" />Approved</span> : portal?.state === "unavailable" ? <span className="pill warn"><Icon name="warn" />Not available</span> : null}
         </div>
         <KeyboardHelperRow />
+        <GnomeExtensionRow />
         <div className="set-row">
           <div>
             <b>No portal on your desktop?</b>

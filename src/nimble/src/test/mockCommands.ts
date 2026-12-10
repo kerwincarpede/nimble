@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { TextSizeStep } from "../app/textSize";
 import type { Theme } from "../app/theme";
+import type { GnomeExtensionState } from "../app/gnomeExtension";
 import type { InstallProgress, UpdateChannel, UpdateInfo } from "../app/updates";
 import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
@@ -67,6 +68,9 @@ type Commands = {
   set_theme: (args: { theme: Theme }) => Theme;
   manage_nimble: () => boolean;
   set_manage_nimble: (args: { enabled: boolean }) => boolean;
+  gnome_extension: () => GnomeExtensionState;
+  gnome_extension_install: () => GnomeExtensionState;
+  gnome_extension_remove: () => GnomeExtensionState;
   fake_update: () => UpdateInfo | null;
   check_update: () => UpdateInfo | null;
   install_update: (args: { onProgress: Channel<InstallProgress> }) => null;

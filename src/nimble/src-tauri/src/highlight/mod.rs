@@ -24,6 +24,38 @@ use windows as platform;
 mod x11;
 #[cfg(target_os = "linux")]
 use x11 as platform;
+#[cfg(target_os = "linux")]
+mod gnome;
+
+/// On GNOME Wayland, Nimble's extension draws the highlight itself.
+#[cfg(target_os = "linux")]
+fn extension_draws() -> bool {
+    gnome::available()
+}
+#[cfg(not(target_os = "linux"))]
+fn extension_draws() -> bool {
+    false
+}
+
+fn start_drawing<R: Runtime>(app: AppHandle<R>, extension: bool) {
+    #[cfg(target_os = "linux")]
+    if extension {
+        gnome::start();
+        return;
+    }
+    let _ = extension;
+    platform::start(app);
+}
+
+/// Stops the extension's drawing and, where this system has one, the
+/// window watcher.
+fn stop_drawing(watcher: bool) {
+    #[cfg(target_os = "linux")]
+    gnome::stop();
+    if watcher {
+        platform::stop();
+    }
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod platform {
@@ -715,9 +747,12 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
     let settings =
         HighlightSettings::from_value(app.state::<crate::runtime::RuntimeState>().setting(SETTING));
     let watcher = platform::supported();
+    // On GNOME Wayland Nimble's extension draws the highlight: no overlay
+    // windows or layer surfaces there.
+    let extension = extension_draws();
     let was = {
         let mut inner = lock();
-        let enabled = runs(settings.enabled, watcher, inner.frames);
+        let enabled = runs(settings.enabled, watcher || extension, inner.frames);
         let was = inner.running;
         inner.settings = settings;
         inner.running = enabled;
@@ -726,13 +761,13 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
     let (was, enabled) = was;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        sync_windows(&handle, enabled);
-        if enabled && watcher {
-            platform::start(handle.clone());
+        sync_windows(&handle, enabled && !extension);
+        if enabled && extension {
+            start_drawing(handle.clone(), true);
+        } else if enabled && watcher {
+            start_drawing(handle.clone(), false);
         } else if was {
-            if watcher {
-                platform::stop();
-            }
+            stop_drawing(watcher);
             lock().focused = None;
         }
         publish(&handle);
@@ -995,7 +1030,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
 }
 
 pub fn stop() {
-    platform::stop();
+    stop_drawing(true);
 }
 
 fn compositor() -> Option<&'static str> {
@@ -1038,7 +1073,9 @@ pub fn highlight_request<R: Runtime>(
 ) -> Result<Value, String> {
     match request {
         HighlightRequest::Support => {
-            let backend = if wayland() {
+            let backend = if extension_draws() {
+                "gnome"
+            } else if wayland() {
                 "wayland"
             } else if !platform::supported() {
                 "none"

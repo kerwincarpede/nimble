@@ -9,6 +9,7 @@ mod bar;
 pub mod dropzone;
 #[cfg(target_os = "windows")]
 mod foreground;
+pub mod gnome;
 pub mod highlight;
 #[cfg(target_os = "linux")]
 pub mod keyd;
@@ -145,6 +146,9 @@ pub fn run() {
             workspace::workspace_request,
             manager::editor::live_workspace_request,
             highlight::highlight_request,
+            gnome::gnome_extension,
+            gnome::gnome_extension_install,
+            gnome::gnome_extension_remove,
             dropzone::dropzone_state,
             tiling::zone_overlay::zone_overlay_open,
             tiling::zone_overlay::zone_overlay_state,

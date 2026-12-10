@@ -1,0 +1,558 @@
+//! Nimble's GNOME Shell extension and the Wayland backend that talks to it.
+//!
+//! GNOME gives apps no layer-shell and no window control on Wayland, so the
+//! bundled extension in `src-tauri/gnome/` serves windows and displays over the
+//! session bus and carries out Nimble's requests. Layout and Workspace logic
+//! stay here; this module only decides when the extension can be used and
+//! turns its replies into the tiling engine's types.
+
+#[cfg(target_os = "linux")]
+pub(crate) mod client;
+#[cfg(target_os = "linux")]
+pub(crate) mod desktop;
+#[cfg(any(target_os = "linux", test))]
+pub mod install;
+
+use serde::{Deserialize, Serialize};
+
+use crate::runtime::action::AppId;
+use crate::tiling::{Observed, Rect, Screen, WindowId};
+
+/// The extension's UUID and the folder name it installs into.
+pub const UUID: &str = "nimble@kerwincarpede.github.io";
+/// The session bus name Nimble owns. The extension answers only its owner.
+pub const OWNER: &str = "io.github.kerwincarpede.Nimble";
+/// GNOME Shell's own bus name, which carries the extension's object.
+pub const SHELL: &str = "org.gnome.Shell";
+pub const PATH: &str = "/io/github/kerwincarpede/Nimble/Shell";
+pub const INTERFACE: &str = "io.github.kerwincarpede.Nimble.Shell1";
+/// The D-Bus protocol this Nimble speaks. Keep in step with `PROTOCOL` in
+/// `extension.js`.
+pub const PROTOCOL: u32 = 1;
+/// The two newest GNOME versions, the ones the extension is tested on.
+pub const SUPPORTED_SHELLS: [u32; 2] = [50, 51];
+
+/// Reads the major version from `gnome-shell --version`, such as
+/// `GNOME Shell 50.1`.
+pub fn shell_major(output: &str) -> Option<u32> {
+    output
+        .split_whitespace()
+        .find(|word| word.chars().next().is_some_and(|c| c.is_ascii_digit()))?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+pub fn shell_supported(major: u32) -> bool {
+    SUPPORTED_SHELLS.contains(&major)
+}
+
+/// A GNOME Wayland session, the only place the extension is needed.
+pub fn gnome_wayland(
+    current_desktop: Option<&str>,
+    session_type: Option<&str>,
+    wayland_display: Option<&str>,
+) -> bool {
+    let gnome = current_desktop.is_some_and(|desktops| {
+        desktops
+            .split(':')
+            .any(|desktop| desktop.eq_ignore_ascii_case("GNOME"))
+    });
+    let wayland = session_type.is_some_and(|kind| kind.eq_ignore_ascii_case("wayland"))
+        || wayland_display.is_some_and(|display| !display.is_empty());
+    gnome && wayland
+}
+
+#[cfg(target_os = "linux")]
+pub fn in_gnome_wayland() -> bool {
+    let var = |name| std::env::var(name).ok();
+    gnome_wayland(
+        var("XDG_CURRENT_DESKTOP").as_deref(),
+        var("XDG_SESSION_TYPE").as_deref(),
+        var("WAYLAND_DISPLAY").as_deref(),
+    )
+}
+
+/// What Settings shows about the extension.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ExtensionState {
+    /// Not a GNOME Wayland session: nothing to set up.
+    NotNeeded,
+    /// GNOME is too old or too new. Nimble works as it does without the
+    /// extension.
+    #[serde(rename_all = "camelCase")]
+    Unsupported {
+        shell: Option<u32>,
+        supported: Vec<u32>,
+    },
+    NotInstalled,
+    /// Installed but an older copy than this Nimble bundles.
+    #[serde(rename_all = "camelCase")]
+    UpdateAvailable {
+        installed: u32,
+        bundled: u32,
+    },
+    /// Installed or updated; GNOME loads it only after signing in again.
+    SignInNeeded,
+    /// Installed and turned off in GNOME's Extensions app.
+    Off,
+    Ready,
+}
+
+/// Everything [`state`] needs, read from the session and the disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Observation {
+    pub gnome_wayland: bool,
+    pub shell: Option<u32>,
+    /// The `version` in the installed copy's `metadata.json`.
+    pub installed: Option<u32>,
+    pub enabled: bool,
+    /// The protocol the running extension answered with, if it answered.
+    pub running: Option<u32>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn bundled_version() -> u32 {
+    install::metadata_version(install::METADATA).unwrap_or(0)
+}
+
+pub fn state(seen: &Observation, bundled: u32) -> ExtensionState {
+    if !seen.gnome_wayland {
+        return ExtensionState::NotNeeded;
+    }
+    if !seen.shell.is_some_and(shell_supported) {
+        return ExtensionState::Unsupported {
+            shell: seen.shell,
+            supported: SUPPORTED_SHELLS.to_vec(),
+        };
+    }
+    let Some(installed) = seen.installed else {
+        return ExtensionState::NotInstalled;
+    };
+    if installed < bundled {
+        return ExtensionState::UpdateAvailable { installed, bundled };
+    }
+    if !seen.enabled {
+        return ExtensionState::Off;
+    }
+    match seen.running {
+        Some(PROTOCOL) => ExtensionState::Ready,
+        // Not loaded yet, or GNOME still runs the copy from before an update.
+        _ => ExtensionState::SignInNeeded,
+    }
+}
+
+/// Reads the session and the disk, then says what Settings should show.
+#[cfg(target_os = "linux")]
+pub fn current_state() -> ExtensionState {
+    let gnome_wayland = in_gnome_wayland();
+    if !gnome_wayland {
+        return ExtensionState::NotNeeded;
+    }
+    let seen = Observation {
+        gnome_wayland,
+        shell: install::shell(),
+        installed: install::dir()
+            .as_deref()
+            .and_then(install::installed_version),
+        enabled: install::enabled(),
+        running: client::Shell::shared()
+            .ok()
+            .and_then(|shell| shell.protocol().ok()),
+    };
+    state(&seen, bundled_version())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn current_state() -> ExtensionState {
+    ExtensionState::NotNeeded
+}
+
+/// Settings: the extension's state.
+#[tauri::command]
+pub fn gnome_extension() -> ExtensionState {
+    current_state()
+}
+
+/// Settings: installs or updates the extension for the current user and
+/// turns it on. GNOME loads it at the next sign-in.
+#[tauri::command]
+pub fn gnome_extension_install() -> Result<ExtensionState, String> {
+    #[cfg(target_os = "linux")]
+    {
+        if let ExtensionState::Unsupported { .. } | ExtensionState::NotNeeded = current_state() {
+            return Err("Nimble's GNOME extension needs GNOME 50 or 51 on Wayland.".into());
+        }
+        let dir = install::dir().ok_or("Could not find your home folder.")?;
+        install::write(&dir)
+            .map_err(|error| format!("Could not install Nimble's GNOME extension. {error}"))?;
+        install::set_enabled(true)?;
+        Ok(current_state())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Nimble's GNOME extension is only for Linux.".into())
+    }
+}
+
+/// Settings: puts every window back, turns the extension off and deletes it.
+#[tauri::command]
+pub fn gnome_extension_remove() -> Result<ExtensionState, String> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(shell) = client::Shell::shared() {
+            let _ = shell.restore();
+        }
+        let _ = install::set_enabled(false);
+        let dir = install::dir().ok_or("Could not find your home folder.")?;
+        install::remove(&dir)
+            .map_err(|error| format!("Could not remove Nimble's GNOME extension. {error}"))?;
+        Ok(current_state())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Nimble's GNOME extension is only for Linux.".into())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl From<Frame> for Rect {
+    fn from(frame: Frame) -> Self {
+        Rect {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Display {
+    pub id: String,
+    pub name: String,
+    pub index: usize,
+    pub frame: Frame,
+    pub work_area: Frame,
+    pub scale: f64,
+    pub primary: bool,
+}
+
+impl Display {
+    pub fn screen(&self) -> Screen {
+        Screen {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            work_area: self.work_area.into(),
+            primary: self.primary,
+            built_in: false,
+            app_kit_screen_index: None,
+            dpi: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Window {
+    pub id: WindowId,
+    pub pid: i32,
+    pub title: String,
+    pub wm_class: String,
+    pub app_id: String,
+    pub frame: Frame,
+    pub monitor: i32,
+    pub minimised: bool,
+    pub normal: bool,
+    pub transient: bool,
+    pub resizable: bool,
+    pub fullscreen: bool,
+    pub nimble: bool,
+}
+
+impl Window {
+    /// Windows Nimble may tile: ordinary top-level windows of other apps.
+    pub fn manageable(&self) -> bool {
+        self.normal && !self.transient && !self.nimble && !self.fullscreen
+    }
+
+    /// The desktop file id GNOME knows the app by, matched against Bench
+    /// apps and rules.
+    pub fn desktop_id(&self) -> Option<String> {
+        let id = if self.app_id.is_empty() {
+            &self.wm_class
+        } else {
+            &self.app_id
+        };
+        (!id.is_empty()).then(|| {
+            if id.ends_with(".desktop") {
+                id.clone()
+            } else {
+                format!("{id}.desktop")
+            }
+        })
+    }
+
+    pub fn app_name(&self) -> String {
+        if self.wm_class.is_empty() {
+            self.app_id
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        } else {
+            self.wm_class.clone()
+        }
+    }
+
+    pub fn observed(&self) -> Observed {
+        Observed {
+            id: self.id,
+            bundle_id: None,
+            app_ids: self
+                .desktop_id()
+                .map(|id| AppId::DesktopId { id })
+                .into_iter()
+                .collect(),
+            app_name: self.app_name(),
+            frame: self.frame.into(),
+        }
+    }
+}
+
+pub fn parse_windows(json: &str) -> Result<Vec<Window>, String> {
+    serde_json::from_str(json)
+        .map_err(|error| format!("GNOME sent an unreadable window list. {error}"))
+}
+
+pub fn parse_displays(json: &str) -> Result<Vec<Display>, String> {
+    serde_json::from_str(json)
+        .map_err(|error| format!("GNOME sent an unreadable display list. {error}"))
+}
+
+/// The process start time, field 22 of `/proc/<pid>/stat`, which tells a
+/// recovered window from a new one that reused its process id.
+pub fn stat_start(stat: &str) -> Option<u64> {
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    after_name.split_whitespace().nth(19)?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen() -> Observation {
+        Observation {
+            gnome_wayland: true,
+            shell: Some(50),
+            installed: Some(1),
+            enabled: true,
+            running: Some(PROTOCOL),
+        }
+    }
+
+    #[test]
+    fn reads_the_shell_major_version() {
+        assert_eq!(shell_major("GNOME Shell 50.1\n"), Some(50));
+        assert_eq!(shell_major("GNOME Shell 51.beta"), Some(51));
+        assert_eq!(shell_major("GNOME Shell"), None);
+        assert!(shell_supported(50) && shell_supported(51));
+        assert!(!shell_supported(46) && !shell_supported(49));
+    }
+
+    #[test]
+    fn only_gnome_on_wayland_needs_the_extension() {
+        assert!(gnome_wayland(Some("ubuntu:GNOME"), Some("wayland"), None));
+        assert!(gnome_wayland(Some("GNOME"), None, Some("wayland-0")));
+        assert!(!gnome_wayland(Some("GNOME"), Some("x11"), None));
+        assert!(!gnome_wayland(
+            Some("KDE"),
+            Some("wayland"),
+            Some("wayland-0")
+        ));
+        assert!(!gnome_wayland(None, Some("wayland"), None));
+    }
+
+    #[test]
+    fn settings_state_follows_the_session_and_the_installed_copy() {
+        assert_eq!(state(&seen(), 1), ExtensionState::Ready);
+        assert_eq!(
+            state(
+                &Observation {
+                    gnome_wayland: false,
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::NotNeeded
+        );
+        assert_eq!(
+            state(
+                &Observation {
+                    shell: Some(46),
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::Unsupported {
+                shell: Some(46),
+                supported: vec![50, 51]
+            }
+        );
+        assert_eq!(
+            state(
+                &Observation {
+                    installed: None,
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::NotInstalled
+        );
+        assert_eq!(
+            state(&seen(), 2),
+            ExtensionState::UpdateAvailable {
+                installed: 1,
+                bundled: 2
+            }
+        );
+        assert_eq!(
+            state(
+                &Observation {
+                    enabled: false,
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::Off
+        );
+        assert_eq!(
+            state(
+                &Observation {
+                    running: None,
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::SignInNeeded
+        );
+        assert_eq!(
+            state(
+                &Observation {
+                    running: Some(PROTOCOL + 1),
+                    ..seen()
+                },
+                1
+            ),
+            ExtensionState::SignInNeeded
+        );
+    }
+
+    #[test]
+    fn the_bundled_extension_speaks_this_protocol_on_supported_shells() {
+        let script = include_str!("../../gnome/nimble@kerwincarpede.github.io/extension.js");
+        assert!(script.contains(&format!("const PROTOCOL = {PROTOCOL};")));
+        assert!(script.contains(&format!("const OWNER = '{OWNER}';")));
+        assert!(script.contains(&format!("const PATH = '{PATH}';")));
+        assert!(script.contains(&format!("const IFACE = '{INTERFACE}';")));
+        let metadata: serde_json::Value = serde_json::from_str(install::METADATA).unwrap();
+        assert_eq!(metadata["uuid"], UUID);
+        let shells: Vec<u32> = metadata["shell-version"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(shells, SUPPORTED_SHELLS);
+        // Kept on at the lock screen so a lock never scatters hidden windows.
+        assert!(
+            metadata["session-modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|mode| mode == "unlock-dialog")
+        );
+        assert!(bundled_version() >= 1);
+    }
+
+    #[test]
+    fn windows_and_displays_become_engine_types() {
+        let windows = parse_windows(
+            r#"[{"id":12,"pid":40,"title":"Notes","wmClass":"gedit","appId":"org.gnome.TextEditor",
+                "frame":{"x":1,"y":2,"width":300,"height":200},"normal":true},
+               {"id":13,"wmClass":"nimble","normal":true,"nimble":true},
+               {"id":14,"wmClass":"dialog","normal":true,"transient":true}]"#,
+        )
+        .unwrap();
+        let manageable: Vec<_> = windows.iter().filter(|w| w.manageable()).collect();
+        assert_eq!(manageable.len(), 1);
+        let observed = manageable[0].observed();
+        assert_eq!(observed.id, 12);
+        assert_eq!(observed.app_name, "gedit");
+        assert_eq!(
+            observed.app_ids,
+            vec![AppId::DesktopId {
+                id: "org.gnome.TextEditor.desktop".into()
+            }]
+        );
+        assert_eq!(
+            observed.frame,
+            Rect {
+                x: 1,
+                y: 2,
+                width: 300,
+                height: 200
+            }
+        );
+
+        let displays = parse_displays(
+            r#"[{"id":"monitor-0","name":"Display 1","index":0,
+                "frame":{"x":0,"y":0,"width":1920,"height":1080},
+                "workArea":{"x":0,"y":32,"width":1920,"height":1048},"scale":1,"primary":true}]"#,
+        )
+        .unwrap();
+        let screen = displays[0].screen();
+        assert_eq!(screen.id, "monitor-0");
+        assert!(screen.primary);
+        assert_eq!(screen.work_area.y, 32);
+        assert!(parse_windows("nope").is_err());
+        assert!(parse_displays("{}").is_err());
+    }
+
+    #[test]
+    fn app_names_and_ids_fall_back_sensibly() {
+        let window = Window {
+            app_id: "org.gnome.Nautilus".into(),
+            ..Window::default()
+        };
+        assert_eq!(window.app_name(), "Nautilus");
+        assert_eq!(
+            window.desktop_id().as_deref(),
+            Some("org.gnome.Nautilus.desktop")
+        );
+        let bare = Window::default();
+        assert_eq!(bare.desktop_id(), None);
+        let desktop = Window {
+            wm_class: "firefox.desktop".into(),
+            ..Window::default()
+        };
+        assert_eq!(desktop.desktop_id().as_deref(), Some("firefox.desktop"));
+    }
+
+    #[test]
+    fn reads_the_process_start_time() {
+        let stat = "42 (my (odd) app) S 1 1 1 0 -1 4194304 0 0 0 0 5 6 0 0 20 0 1 0 9001 100 200 0";
+        assert_eq!(stat_start(stat), Some(9001));
+        assert_eq!(stat_start("garbage"), None);
+    }
+}
