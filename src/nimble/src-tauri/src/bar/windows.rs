@@ -27,9 +27,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, MONITORINFOF_PRIMARY, SW_HIDE, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MONITORINFOF_PRIMARY,
+    SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -124,8 +124,10 @@ pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     // The app in front before any bar exists gets the keyboard back if a
     // bar ever takes it without a panel open.
-    let front = unsafe { GetForegroundWindow() }.0 as isize;
-    LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
+    let front = unsafe { GetForegroundWindow() };
+    if !is_own_overlay(front) {
+        LAST_APP.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+    }
     system::start(app);
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
@@ -1077,9 +1079,11 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
 /// The app window that last had the keyboard, outside Nimble's bars.
 static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-/// A bar only holds the keyboard while a clicked panel is open. If anything
-/// else brings a bar to the front, such as the webview focusing itself as it
-/// loads, the keyboard goes straight back to the app that had it.
+/// A bar only holds the keyboard while a clicked panel is open, and Nimble's
+/// click-through overlays, such as the focus highlight, never do. If anything
+/// brings one to the front, such as the webview focusing itself as it loads or
+/// an overlay shown as Nimble restarts, the keyboard goes straight back to the
+/// app that had it.
 fn keep_app_in_front(front: isize) {
     if front == 0 {
         return;
@@ -1093,7 +1097,7 @@ fn keep_app_in_front(front: isize) {
         let panel_open = desktop.bars.values().any(|bar| bar.return_to.is_some());
         (is_bar, panel_open)
     };
-    if !is_bar {
+    if !is_bar && !is_own_overlay(HWND(front as *mut core::ffi::c_void)) {
         LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
         return;
     }
@@ -1105,6 +1109,24 @@ fn keep_app_in_front(front: isize) {
     unsafe {
         let _ = SetForegroundWindow(HWND(app as *mut core::ffi::c_void));
     }
+}
+
+/// Whether `window` is one of Nimble's own overlays that let every click
+/// through and refuse activation, so it should never hold the keyboard.
+fn is_own_overlay(window: HWND) -> bool {
+    if window.is_invalid() {
+        return false;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    pid == std::process::id() && overlay_style(unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) })
+}
+
+/// Whether an extended window style lets clicks through and refuses
+/// activation, as Nimble's overlays do.
+fn overlay_style(style: isize) -> bool {
+    let overlay = (WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0) as isize;
+    style & overlay == overlay
 }
 
 /// Closes a clicked panel once another window takes the keyboard, the way a
@@ -1362,6 +1384,17 @@ unsafe extern "system" fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_click_through_windows_that_refuse_activation_count_as_overlays() {
+        let through = WS_EX_TRANSPARENT.0 as isize;
+        let inactive = WS_EX_NOACTIVATE.0 as isize;
+        let layered = WS_EX_LAYERED.0 as isize;
+        assert!(overlay_style(through | inactive | layered));
+        assert!(!overlay_style(inactive | layered));
+        assert!(!overlay_style(through | layered));
+        assert!(!overlay_style(0));
+    }
 
     #[test]
     fn frames_round_trip_through_screen_pixels_at_any_scale() {

@@ -907,13 +907,17 @@ pub(crate) fn create_panel<R: Runtime>(
     .skip_taskbar(true)
     .focused(false)
     .focusable(false)
-    .visible(false)
+    // Showing a hidden window on Windows brings it to the front, taking the
+    // keyboard from the app in use, so there the overlay starts out shown,
+    // which Windows does without activating it.
+    .visible(cfg!(target_os = "windows"))
     .build()
     .ok()?;
     #[cfg(not(target_os = "linux"))]
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
     crate::leader::panel::convert_click_through(&window);
+    #[cfg(not(target_os = "windows"))]
     let _ = window.show();
     #[cfg(target_os = "linux")]
     let _ = window.set_ignore_cursor_events(true);
