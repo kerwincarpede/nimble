@@ -405,12 +405,27 @@ impl Registry {
     }
 }
 
+/// A display id as a window label. Tauri labels allow only letters, digits
+/// and `-`, `/`, `:` and `_`; Windows display ids carry `\\`, `#`, `{` and
+/// `}`, so every other character becomes `_`. macOS UUIDs pass unchanged.
+fn label_id(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '/' | ':' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 pub(super) fn label(id: &str) -> String {
-    format!("bar-{id}")
+    format!("bar-{}", label_id(id))
 }
 
 pub(super) fn tab_label(id: &str) -> String {
-    format!("bar-{id}-tab")
+    format!("bar-{}-tab", label_id(id))
 }
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
@@ -1253,5 +1268,21 @@ mod tests {
                 (true, vec!["ai false".into(), "readings false".into()]),
             ]
         );
+    }
+
+    #[test]
+    fn windows_display_ids_make_valid_window_labels() {
+        let id = r"\\?\DISPLAY#GSM5B09#5&1a2b3c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+        let bar = super::label(id);
+        assert!(bar.starts_with("bar-"));
+        assert!(
+            bar.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '/' | ':' | '_'))
+        );
+        assert_eq!(
+            super::label("37D8832A-2D66-02CA-B9F7-8F30A301B230"),
+            "bar-37D8832A-2D66-02CA-B9F7-8F30A301B230"
+        );
+        assert_eq!(super::tab_label("a{b}"), "bar-a_b_-tab");
     }
 }

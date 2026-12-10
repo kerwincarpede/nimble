@@ -303,6 +303,38 @@ fn shown_bars(nimble: &mut Nimble) -> Result<Value, String> {
 }
 
 #[cfg(target_os = "windows")]
+fn primary_window_height(nimble: &mut Nimble) -> Result<i64, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let panels = state["panels"].as_array().cloned().unwrap_or_default();
+    let panel = panels
+        .iter()
+        .find(|panel| panel["primary"] == true)
+        .or_else(|| panels.first())
+        .ok_or_else(|| format!("No bar is open: {state}"))?;
+    let window = &panel["window"];
+    match (window[1].as_i64(), window[3].as_i64()) {
+        (Some(top), Some(bottom)) => Ok(bottom - top),
+        _ => Err(format!("The bar has no window: {state}")),
+    }
+}
+
+/// Bench progress grows the bar window and puts it back afterwards.
+#[cfg(target_os = "windows")]
+fn expect_bench_room(nimble: &mut Nimble) -> Result<(), String> {
+    let resting = primary_window_height(nimble)?;
+    nimble.request(&json!({ "probe": "barExpand", "expanded": true }))?;
+    let mut grown = resting;
+    wait_until("the bar grows for Bench progress", || {
+        grown = primary_window_height(nimble)?;
+        Ok(grown > resting)
+    })?;
+    nimble.request(&json!({ "probe": "barExpand", "expanded": false }))?;
+    wait_until("the bar returns to its row after Bench progress", || {
+        Ok(primary_window_height(nimble)? == resting)
+    })
+}
+
+#[cfg(target_os = "windows")]
 fn bar_reserves_space() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_bar()?;
@@ -317,6 +349,18 @@ fn bar_reserves_space() -> Result<(), String> {
     expect_focus(&system, "Workspace bar")?;
     nimble.request(&json!({ "probe": "barClosePanel" }))?;
     expect_lasting_focus(&system, &title(1))?;
+    // A click beside an open panel reaches the app beneath and closes it.
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    system.click(system.client_fraction(&title(1), 0.05, 0.9)?)?;
+    expect_lasting_focus(&system, &title(1))?;
+    wait_until("the panel closes after a click away", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"]
+            .as_array()
+            .is_some_and(|panels| panels.iter().all(|panel| panel["panel"].is_null())))
+    })?;
+    expect_bench_room(&mut nimble)?;
     nimble.kill();
     let mut restarted = Nimble::start_with_bar()?;
     let state = shown_bars(&mut restarted)?;

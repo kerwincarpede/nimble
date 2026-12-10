@@ -320,6 +320,11 @@ pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    windows::probe_expand(app, expanded)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
 pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
     let label = windows::primary_label(app).ok_or("No visible Workspace bar is open.")?;
     windows::open_detail(app, &label, id, false)
@@ -455,7 +460,9 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
         macos::Expansion::Bench,
         expanded,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return windows::expand(window.app_handle(), window.label(), true, expanded);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = expanded;
         Ok(())
@@ -474,7 +481,9 @@ pub(crate) async fn bar_notice_expand(window: WebviewWindow, expanded: bool) -> 
         macos::Expansion::Notice,
         expanded,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return windows::expand(window.app_handle(), window.label(), false, expanded);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = expanded;
         Ok(())

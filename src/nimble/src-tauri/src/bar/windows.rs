@@ -16,12 +16,14 @@ use tauri::{
 };
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
+    CombineRgn, CreateRectRgn, DISPLAY_DEVICEW, DeleteObject, EnumDisplayDevicesW,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MONITORINFOEXW, MonitorFromWindow, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
-    ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHAppBarMessage,
+    ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+    SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
@@ -31,11 +33,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use super::appbar::{self, ScreenRect};
+use super::appbar::{self, Edge, ScreenRect};
 use super::bench::BenchProgress;
-use super::layout::{Frame, Layout, Reservation};
+use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
-use super::panels::PanelId;
+use super::panels::{OpenPanel, PanelId};
 use super::placement;
 use super::registry::{PanelState, State, commit_detail, label_for, reservations};
 use super::screens::{self, Screen};
@@ -83,6 +85,15 @@ struct Bar {
     visible_frame: Option<Frame>,
     /// The app window that had the keyboard before a panel took it.
     return_to: Option<isize>,
+    layout: Layout,
+    /// The edge the strip sits on, while the bar holds one.
+    edge: Option<Edge>,
+    /// The bar has grown for Bench progress or a layout notice.
+    bench_expanded: bool,
+    notice_expanded: bool,
+    /// The frame last applied, and where the page put an open panel's card.
+    applied: std::cell::Cell<Option<Frame>>,
+    card_start: std::cell::Cell<Option<f64>>,
 }
 
 struct Desktop {
@@ -229,7 +240,9 @@ fn reconcile(app: &AppHandle) {
         } in screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None)
         {
             let label = label_for(&display);
+            let layout = Layout::from_name(display.layout).unwrap_or(Layout::Full);
             let Some(monitor) = measured.iter().find(|monitor| monitor.id == display.id) else {
+                note_error(format!("No monitor matches display {}.", display.id));
                 continue;
             };
             let shown = !full_screen;
@@ -257,6 +270,7 @@ fn reconcile(app: &AppHandle) {
             };
             bar.monitor = monitor.bounds;
             bar.scale = monitor.scale;
+            bar.layout = layout;
             if bar.closed_frame != Some(frame) || !shown {
                 close_open_panel(app, &label, &mut bar, false);
             }
@@ -420,12 +434,20 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
 #[cfg(feature = "desktop-tests")]
 pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
     let measured = monitors();
-    let strips: Vec<(String, Option<ScreenRect>)> = desktop()
+    let strips: Vec<(String, Option<ScreenRect>, Option<ScreenRect>)> = desktop()
         .bars
         .iter()
-        .map(|(label, bar)| (label.clone(), bar.strip))
+        .map(|(label, bar)| {
+            let window = bar.window.hwnd().ok().and_then(|raw| {
+                let mut rect = RECT::default();
+                unsafe { GetWindowRect(HWND(raw.0), &raw mut rect) }
+                    .ok()
+                    .map(|()| from_rect(rect))
+            });
+            (label.clone(), bar.strip, window)
+        })
         .collect();
-    let own: Vec<ScreenRect> = strips.iter().filter_map(|(_, strip)| *strip).collect();
+    let own: Vec<ScreenRect> = strips.iter().filter_map(|(_, strip, _)| *strip).collect();
     let taskbar = top_taskbar();
     let leftover = measured
         .iter()
@@ -436,16 +458,19 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         .panels
         .iter()
         .map(|(label, panel)| {
-            let strip = strips
-                .iter()
-                .find(|(bar, _)| bar == label)
-                .and_then(|(_, strip)| *strip);
+            let found = strips.iter().find(|(bar, _, _)| bar == label);
+            let strip = found.and_then(|(_, strip, _)| *strip);
+            let window = found.and_then(|(_, _, window)| *window);
+            // The shell keeps the strip out of its monitor's work area.
             let reserved = strip.is_some_and(|strip| {
                 measured.iter().any(|monitor| {
                     monitor.bounds.top <= strip.top
                         && monitor.bounds.bottom >= strip.bottom
                         && monitor.bounds.left <= strip.left
-                        && monitor.work.top >= strip.bottom
+                        && monitor.bounds.right >= strip.right
+                        && (monitor.work.top >= strip.bottom
+                            || monitor.work.left >= strip.right
+                            || monitor.work.right <= strip.left)
                 })
             });
             serde_json::json!({
@@ -456,12 +481,17 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "shown": panel.shown,
                 "reserved": reserved,
                 "strip": strip.map(|strip| [strip.left, strip.top, strip.right, strip.bottom]),
+                "window": window.map(|rect| [rect.left, rect.top, rect.right, rect.bottom]),
+                "panel": registry.details.get(label).map(|detail| detail.id),
             })
         })
         .collect();
     serde_json::json!({
         "visible": super::registry::has_visible_panels(),
         "leftover": leftover,
+        "enabled": desktop().enabled,
+        "monitors": measured.len(),
+        "error": LAST_ERROR.lock().unwrap_or_else(|poison| poison.into_inner()).clone(),
         "panels": panels,
     })
 }
@@ -498,6 +528,14 @@ pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
         .find(|(_, panel)| panel.display.primary && panel.shown)
         .or_else(|| registry.panels.iter().find(|(_, panel)| panel.shown))
         .map(|(label, _)| label.clone())
+}
+
+/// Grows the primary bar for Bench progress, or puts it back, for the
+/// desktop tests.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    let label = primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    expand(app, &label, true, expanded)
 }
 
 /// Tells the bars on a display that its Workspace layout changed.
@@ -572,8 +610,17 @@ impl BarWindows for Win32<'_> {
         .focused(false)
         .visible(false)
         .build()
+        .map_err(|error| note_error(format!("Could not make the bar window {label}: {error}")))
         .ok()?;
-        let hwnd = HWND(window.hwnd().ok()?.0);
+        let hwnd = HWND(
+            window
+                .hwnd()
+                .map_err(|error| {
+                    note_error(format!("The bar window {label} has no handle: {error}"))
+                })
+                .ok()?
+                .0,
+        );
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(
@@ -596,6 +643,12 @@ impl BarWindows for Win32<'_> {
             closed_frame: None,
             visible_frame: None,
             return_to: None,
+            layout: Layout::Full,
+            edge: None,
+            bench_expanded: false,
+            notice_expanded: false,
+            applied: std::cell::Cell::new(None),
+            card_start: std::cell::Cell::new(None),
         })
     }
 
@@ -604,23 +657,26 @@ impl BarWindows for Win32<'_> {
             return;
         };
         let hwnd = HWND(raw.0);
-        let desktop_top = desktop_height(self.measured);
-        let wanted = to_screen(frame, bar.scale, desktop_top);
-        let pixels = wanted.bottom - bar.monitor.top;
-        let strip = register(hwnd, bar.monitor, pixels, bar.strip.is_none());
-        let shift = strip.map_or(0, |strip| strip.top - bar.monitor.top);
-        bar.strip = strip;
-        unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                wanted.left,
-                wanted.top + shift,
-                wanted.width(),
-                wanted.height(),
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
+        let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
+        match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
+            Some((edge, thickness)) => {
+                if bar.edge.is_some_and(|held| held != edge) {
+                    unregister(bar);
+                }
+                bar.strip = register(hwnd, bar.monitor, edge, thickness, bar.strip.is_none());
+                bar.edge = bar.strip.map(|_| edge);
+            }
+            None => {
+                unregister(bar);
+                bar.edge = None;
+            }
         }
+        let frame = if bar.bench_expanded || bar.notice_expanded {
+            layout::bench_frame(frame, bar.layout, None)
+        } else {
+            frame
+        };
+        resize(bar, frame, self.measured, None);
         bar.shown = true;
     }
 
@@ -687,23 +743,147 @@ impl BarWindows for Win32<'_> {
 }
 
 /// Moves a bar's window to `frame` without changing the strip it holds, as
-/// an open panel does when it grows below the bar.
-fn resize(bar: &Bar, frame: Frame, measured: &[Monitor]) {
+/// an open panel or an expansion does when it grows below the bar, and lets
+/// clicks outside the row and `panel`'s card reach the windows beneath.
+fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPanel>) {
     let Ok(raw) = bar.window.hwnd() else {
         return;
     };
+    let hwnd = HWND(raw.0);
     let wanted = to_screen(frame, bar.scale, desktop_height(measured));
-    let shift = bar.strip.map_or(0, |strip| strip.top - bar.monitor.top);
+    let (dx, dy) = match (bar.edge, bar.strip) {
+        (Some(edge), Some(strip)) => appbar::shift(bar.monitor, edge, strip),
+        _ => (0, 0),
+    };
+    let window = ScreenRect {
+        left: 0,
+        top: 0,
+        right: wanted.width(),
+        bottom: wanted.height(),
+    };
+    let expanded = panel.is_none() && (bar.bench_expanded || bar.notice_expanded);
+    bar.applied.set(Some(frame));
+    if panel.is_none() {
+        bar.card_start.set(None);
+    }
+    let hits = appbar::hit_rects(
+        bar.layout,
+        window,
+        bar.scale,
+        panel,
+        bar.card_start.get(),
+        expanded,
+    );
     unsafe {
         let _ = SetWindowPos(
-            HWND(raw.0),
+            hwnd,
             Some(HWND_TOPMOST),
-            wanted.left,
-            wanted.top + shift,
+            wanted.left + dx,
+            wanted.top + dy,
             wanted.width(),
             wanted.height(),
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+        let region = hits.and_then(|rects| {
+            let mut rects = rects.into_iter();
+            let first = rects.next()?;
+            let region = CreateRectRgn(first.left, first.top, first.right, first.bottom);
+            for rect in rects {
+                let part = CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom);
+                CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+                let _ = DeleteObject(part.into());
+            }
+            Some(region)
+        });
+        // The window owns the region from here on.
+        SetWindowRgn(hwnd, region, true);
+    }
+}
+
+/// Records where the page put the open panel's card, so clicks beside it
+/// reach the windows beneath.
+pub(super) fn place_card(
+    app: &AppHandle,
+    label: &str,
+    session: u64,
+    start: f64,
+) -> Result<(), String> {
+    if !start.is_finite() {
+        return Err("The panel start must be a number.".into());
+    }
+    let Some(open) = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get_session(label, session)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let desktop = desktop();
+    if let Some(bar) = desktop.bars.get(label)
+        && let Some(frame) = bar.applied.get()
+        && bar.card_start.get() != Some(start)
+    {
+        bar.card_start.set(Some(start));
+        resize(bar, frame, &desktop.measured, Some(&open));
+    }
+    Ok(())
+}
+
+/// Grows the bar for Bench progress or a layout notice, or puts it back,
+/// without changing the strip it holds. An open panel keeps its size.
+pub(super) fn expand(
+    app: &AppHandle,
+    label: &str,
+    bench: bool,
+    expanded: bool,
+) -> Result<(), String> {
+    let detail_open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .is_some();
+    let mut desktop = desktop();
+    let measured = desktop.measured.clone();
+    let Some(bar) = desktop.bars.get_mut(label) else {
+        return Ok(());
+    };
+    let current = if bench {
+        &mut bar.bench_expanded
+    } else {
+        &mut bar.notice_expanded
+    };
+    if *current == expanded {
+        return Ok(());
+    }
+    *current = expanded;
+    if !detail_open
+        && bar.shown
+        && let Some(closed) = bar.closed_frame
+    {
+        let frame = if bar.bench_expanded || bar.notice_expanded {
+            layout::bench_frame(closed, bar.layout, None)
+        } else {
+            closed
+        };
+        resize(bar, frame, &measured, None);
+    }
+    Ok(())
+}
+
+/// Where a bar rests with no panel open: grown while it shows Bench
+/// progress or a layout notice.
+fn resting(bar: &Bar, closed: Frame) -> Frame {
+    if bar.bench_expanded || bar.notice_expanded {
+        layout::bench_frame(closed, bar.layout, None)
+    } else {
+        closed
     }
 }
 
@@ -785,7 +965,7 @@ pub(super) fn open_detail(
                 return Err("The Workspace bar could not take the keyboard.".into());
             }
         }
-        resize(bar, frame, &measured);
+        resize(bar, frame, &measured, Some(&detail));
         detail
     };
     commit_detail(&state.registry, label, detail, |_| {});
@@ -839,7 +1019,7 @@ pub(super) fn fit_detail(
         if detail == open {
             return Ok(());
         }
-        resize(bar, frame, &desktop.measured);
+        resize(bar, frame, &desktop.measured, Some(&detail));
         detail
     };
     commit_detail(&state.registry, label, detail, |_| {});
@@ -859,7 +1039,7 @@ pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), S
         && close_open_panel(app, label, bar, true)
         && let Some(frame) = bar.closed_frame
     {
-        resize(bar, frame, &measured);
+        resize(bar, resting(bar, frame), &measured, None);
     }
     drop(desktop);
     emit_snapshot(app, label);
@@ -912,7 +1092,7 @@ fn close_on_click_away(app: &AppHandle) {
             if close_open_panel(app, &label, bar, false)
                 && let Some(frame) = bar.closed_frame
             {
-                resize(bar, frame, &measured);
+                resize(bar, resting(bar, frame), &measured, None);
             }
         }
         drop(desktop);
@@ -920,27 +1100,48 @@ fn close_on_click_away(app: &AppHandle) {
     }
 }
 
-/// Registers `hwnd` as a top app bar on `monitor` when `new`, then asks for
-/// a strip `pixels` tall and takes what the shell grants.
-fn register(hwnd: HWND, monitor: ScreenRect, pixels: i32, new: bool) -> Option<ScreenRect> {
+/// Registers `hwnd` as an app bar on `monitor` when `new`, then asks for a
+/// strip `thickness` pixels deep along `edge` and takes what the shell grants.
+fn register(
+    hwnd: HWND,
+    monitor: ScreenRect,
+    edge: Edge,
+    thickness: i32,
+    new: bool,
+) -> Option<ScreenRect> {
     let mut data = APPBARDATA {
         cbSize: size_of::<APPBARDATA>() as u32,
         hWnd: hwnd,
         uCallbackMessage: APPBAR_CALLBACK,
-        uEdge: ABE_TOP,
+        uEdge: match edge {
+            Edge::Top => ABE_TOP,
+            Edge::Left => ABE_LEFT,
+            Edge::Right => ABE_RIGHT,
+        },
         ..APPBARDATA::default()
     };
     unsafe {
         if new && SHAppBarMessage(ABM_NEW, &raw mut data) == 0 {
+            note_error("Windows refused to register the bar as an app bar.".into());
             return None;
         }
-        data.rc = to_rect(appbar::request(monitor, pixels));
+        data.rc = to_rect(appbar::request_edge(monitor, edge, thickness));
         SHAppBarMessage(ABM_QUERYPOS, &raw mut data);
-        let strip = appbar::settle(monitor, from_rect(data.rc), pixels);
+        let strip = appbar::settle_edge(monitor, edge, from_rect(data.rc), thickness);
         data.rc = to_rect(strip);
         SHAppBarMessage(ABM_SETPOS, &raw mut data);
         Some(strip)
     }
+}
+
+/// The last thing that stopped a bar from showing, for the desktop tests.
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn note_error(message: String) {
+    eprintln!("{message}");
+    *LAST_ERROR
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner()) = Some(message);
 }
 
 fn unregister(bar: &mut Bar) {

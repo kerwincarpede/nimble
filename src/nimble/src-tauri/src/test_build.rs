@@ -153,6 +153,15 @@ mod probe {
                 crate::manager::set_bar_workspace_layout(workspace, layout)?;
                 Ok(json!(true))
             }
+            #[cfg(target_os = "windows")]
+            "barExpand" => {
+                let expanded = value
+                    .get("expanded")
+                    .and_then(Value::as_bool)
+                    .ok_or("Missing expanded.")?;
+                crate::bar::probe_expand(app, expanded)?;
+                Ok(json!(true))
+            }
             _ => Err(format!("Unknown desktop probe request: {kind}.")),
         }
     }

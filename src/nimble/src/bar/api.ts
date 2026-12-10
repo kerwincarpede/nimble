@@ -159,6 +159,11 @@ export function barPanelFit(session: number, height: number): Promise<void> {
   return invoke("bar_panel_fit", { session, height });
 }
 
+/** Tells the bar window where the panel card sits, so Windows can let clicks beside it through. */
+export function barPanelPlace(session: number, start: number): Promise<void> {
+  return invoke("bar_panel_place", { session, start });
+}
+
 export const BAR_STATE_EVENT = "bar://state-changed";
 
 export const BAR_WING_FOLD_EVENT = "bar://wing-fold";
