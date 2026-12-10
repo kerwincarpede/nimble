@@ -22,6 +22,7 @@ enum Command {
     Open,
     Close(usize),
     Minimise(usize),
+    Maximise(usize),
     Restore(usize),
     Reset(usize),
     Fullscreen(usize, bool),
@@ -43,6 +44,7 @@ fn parse(line: &str) -> Option<Command> {
         "open" => Some(Command::Open),
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
+        "maximise" => number().map(Command::Maximise),
         "restore" => number().map(Command::Restore),
         "reset" => number().map(Command::Reset),
         #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -106,7 +108,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, close <n>, minimise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -138,6 +140,11 @@ fn main() {
             Event::UserEvent(Command::Minimise(index)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     window.set_minimized(true);
+                }
+            }
+            Event::UserEvent(Command::Maximise(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    window.set_maximized(true);
                 }
             }
             Event::UserEvent(Command::Restore(index)) => {

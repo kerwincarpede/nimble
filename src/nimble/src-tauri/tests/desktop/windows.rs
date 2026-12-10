@@ -27,7 +27,7 @@ use windows::{
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
                 GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
-                IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
+                IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
                 SetForegroundWindow, WM_CLOSE,
             },
         },
@@ -109,6 +109,10 @@ impl System {
         Ok(unsafe { IsIconic(self.require(title)?) }.as_bool())
     }
 
+    pub fn maximised(&self, title: &str) -> Result<bool, String> {
+        Ok(unsafe { IsZoomed(self.require(title)?) }.as_bool())
+    }
+
     pub fn shown(&self, title: &str) -> Result<bool, String> {
         Ok(self
             .find(title)
@@ -133,8 +137,9 @@ impl System {
         }
         .map_err(text)?;
         Ok(format!(
-            "{title} cloaked: {cloaked}, minimised: {}.",
-            self.minimised(title)?
+            "{title} cloaked: {cloaked}, minimised: {}, maximised: {}.",
+            self.minimised(title)?,
+            self.maximised(title)?
         ))
     }
 

@@ -971,6 +971,9 @@ fn leader_app_windows() -> Result<(), String> {
     let recent = title(2);
     let minimised = title(3);
     leaders_ready(&mut nimble)?;
+    // Maximising may focus the window, so it happens before the focus order is set.
+    windows.tell("maximise 1")?;
+    wait_until("the first window is maximised", || system.maximised(&first))?;
 
     system.focus(&first)?;
     system.focus(&recent)?;
@@ -1015,6 +1018,51 @@ fn leader_app_windows() -> Result<(), String> {
     if !system.minimised(&minimised)? {
         return Err("The cut restored a window that had already been minimised.".into());
     }
+    wait_until("each window comes back at its size", || {
+        if system.maximised(&first)? && !system.maximised(&recent)? {
+            return Ok(true);
+        }
+        Err(format!(
+            "{} {}",
+            system.window_state(&first)?,
+            system.window_state(&recent)?
+        ))
+    })?;
+
+    // Bringing one window back by hand, as from the taskbar, ends the hide,
+    // so the next cut hides the app again rather than restoring it.
+    press_app_cut(&system, &mut nimble, &recent)?;
+    wait_until("the cut minimises the app again", || {
+        Ok(system.minimised(&first)? && system.minimised(&recent)?)
+    })?;
+    windows.tell("restore 2")?;
+    wait_until("the last used window is restored by hand", || {
+        Ok(!system.minimised(&recent)?)
+    })?;
+    system.focus(&recent)?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    wait_until("the cut hides the app after a window came back", || {
+        if system.minimised(&recent)? {
+            return Ok(true);
+        }
+        Err(format!(
+            "{} Menu visible: {}. {}",
+            system.window_state(&recent)?,
+            system.shown(LEADER_MENU)?,
+            system.keyboard_focus()?
+        ))
+    })?;
+    expect_no_launch(&system)?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    wait_until("the next cut restores the window it hid", || {
+        Ok(!system.minimised(&recent)?)
+    })?;
+    expect_lasting_focus(&system, &recent)?;
+    expect_no_launch(&system)?;
+    windows.tell("restore 1")?;
+    wait_until("the first window is restored by hand", || {
+        Ok(!system.minimised(&first)? && system.maximised(&first)?)
+    })?;
 
     let mut settings = nimble.leader(json!({ "kind": "menuSettings" }))?;
     settings["toggleApps"] = json!(false);
@@ -1055,28 +1103,40 @@ fn leader_app_desktop() -> Result<(), String> {
     let result = (|| {
         _windows = Some(nimble.open_windows(&system, 1)?);
         let target = title(1);
-        desktop.return_to_original(&target)?;
-        system.focus(OTHER_WINDOW)?;
-        if system.is_on_current_desktop(&target)? {
-            return Err("The cut target was already on this virtual desktop.".into());
+        // Each jump starts back on the original desktop; the held leader and
+        // the open menu take turns.
+        for jump in 1..=5 {
+            desktop.return_to_original(&target)?;
+            system.focus(OTHER_WINDOW)?;
+            if system.is_on_current_desktop(&target)? {
+                return Err(format!(
+                    "Before jump {jump}, the cut target was already on this virtual desktop."
+                ));
+            }
+            if jump % 2 == 1 {
+                system.chord(HELD_CUT_KEY, "A")?;
+            } else {
+                press_app_cut(&system, &mut nimble, OTHER_WINDOW)?;
+            }
+            wait_until(
+                &format!("jump {jump} switches desktops and focuses the configured window"),
+                || {
+                    let on_target = system.is_on_current_desktop(&target)?;
+                    let on_original = system.is_on_current_desktop(OTHER_WINDOW)?;
+                    if on_target && !on_original && system.focused()? == target {
+                        return Ok(true);
+                    }
+                    Err(format!(
+                        "On the target's desktop: {on_target}. On the original desktop: {on_original}. {} Menu visible: {}. {}",
+                        system.window_state(&target)?,
+                        system.shown(LEADER_MENU)?,
+                        system.keyboard_focus()?
+                    ))
+                },
+            )?;
+            expect_no_launch(&system)?;
         }
-        system.chord(HELD_CUT_KEY, "A")?;
-        wait_until(
-            "the cut switches desktops and focuses the configured window",
-            || {
-                let on_target = system.is_on_current_desktop(&target)?;
-                let on_original = system.is_on_current_desktop(OTHER_WINDOW)?;
-                if on_target && !on_original && system.focused()? == target {
-                    return Ok(true);
-                }
-                Err(format!(
-                    "On the target's desktop: {on_target}. On the original desktop: {on_original}. {} Menu visible: {}. {}",
-                    system.window_state(&target)?,
-                    system.shown(LEADER_MENU)?,
-                    system.keyboard_focus()?
-                ))
-            },
-        )
+        Ok(())
     })();
     result.and(desktop.finish())
 }

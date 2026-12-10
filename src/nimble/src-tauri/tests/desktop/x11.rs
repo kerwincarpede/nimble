@@ -33,6 +33,8 @@ x11rb::atom_manager! {
         _NET_WM_NAME,
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
+        _NET_WM_STATE_MAXIMIZED_HORZ,
+        _NET_WM_STATE_MAXIMIZED_VERT,
         UTF8_STRING,
     }
 }
@@ -168,6 +170,16 @@ impl System {
         Ok(states.contains(&self.atoms._NET_WM_STATE_HIDDEN))
     }
 
+    pub fn maximised(&self, title: &str) -> Result<bool, String> {
+        let states = self.values(
+            self.require(title)?,
+            self.atoms._NET_WM_STATE,
+            AtomEnum::ATOM,
+        );
+        Ok(states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
+            && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT))
+    }
+
     pub fn shown(&self, title: &str) -> Result<bool, String> {
         let Some(window) = self.find(title) else {
             return Ok(false);
@@ -188,7 +200,11 @@ impl System {
     }
 
     pub fn window_state(&self, title: &str) -> Result<String, String> {
-        Ok(format!("{title} minimised: {}.", self.minimised(title)?))
+        Ok(format!(
+            "{title} minimised: {}, maximised: {}.",
+            self.minimised(title)?,
+            self.maximised(title)?
+        ))
     }
 
     pub fn keyboard_focus(&self) -> Result<String, String> {
