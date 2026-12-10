@@ -288,7 +288,9 @@ fn capture_bar_gallery(
 /// Readies the screen for gallery captures after a relaunch or an
 /// appearance change: the bar holds still, both fixture windows have
 /// repainted, and Test window 1 has focus, so base and branch captures show
-/// the same window focused.
+/// the same window focused. Finder comes to the front first, so the fixture
+/// app always activates afresh and the bar's front app widget shows it,
+/// whichever app was in front when the build started.
 fn prepare_gallery_shot(system: &System) -> Result<(), String> {
     wait_for_settled_bar(system)?;
     wait_stable_within(
@@ -303,8 +305,28 @@ fn prepare_gallery_shot(system: &System) -> Result<(), String> {
         let _ = system.capture_to(&report_folder().join("gallery-unpainted.png"));
     })
     .map_err(|error| format!("{error} On-screen windows: {}", system.describe_windows()))?;
+    activate_finder(system)?;
     system.focus(&title(1))?;
-    system.pointer_away_from_bar()
+    wait_until("the test app is the front app", || {
+        Ok(system.frontmost_bundle_id().as_deref() == Some(TEST_BUNDLE_A))
+    })?;
+    system.pointer_away_from_bar()?;
+    // Let the bar repaint its front app widget for the activation.
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
+}
+
+fn activate_finder(system: &System) -> Result<(), String> {
+    let status = Command::new("/usr/bin/osascript")
+        .args(["-e", "tell application \"Finder\" to activate"])
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err("Could not bring Finder to the front.".into());
+    }
+    wait_until("Finder is the front app", || {
+        Ok(system.frontmost_bundle_id().as_deref() == Some("com.apple.finder"))
+    })
 }
 
 /// Saves the screen to `shot` once it holds a trustworthy gallery picture:
