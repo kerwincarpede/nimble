@@ -110,6 +110,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const [removingSetup, setRemovingSetup] = useState(false);
   const removeSetupButton = useRef<HTMLButtonElement>(null);
   const setupTabs = useRef<HTMLDivElement>(null);
+  const appButtons = useRef(new Map<string, HTMLButtonElement>());
   const current = mine[Math.min(setup, mine.length - 1)] ?? null;
   const placement = current?.layout.placements.find(({ id }) => id === selected) ?? null;
   const apps = appItemsForPlatform(profile, platform);
@@ -192,8 +193,10 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const setupLabels = mine.map(({ layout }) => layoutTopologyLabel(layout, live));
   const removePlacement = () => {
     if (!current || !placement) return;
+    const { itemId } = placement;
     setLayout({ ...current.layout, placements: current.layout.placements.filter((p) => p.id !== placement.id) });
     setSelected(null);
+    requestAnimationFrame(() => appButtons.current.get(itemId)?.focus({ preventScroll: true }));
   };
 
   return (
@@ -269,6 +272,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
                   return (
                     <button
                       key={app.id}
+                      ref={(element) => { if (element) appButtons.current.set(app.id, element); else appButtons.current.delete(app.id); }}
                       type="button"
                       className={`place-app${excluded ? " excluded" : ""}`}
                       aria-pressed={on}

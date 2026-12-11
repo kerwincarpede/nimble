@@ -1328,6 +1328,18 @@ describe("WorkspacePage", () => {
     expect(await within(inspector()).findByText("Saved")).toBeInTheDocument();
   });
 
+  it("keeps focus in the Window section after removing a saved position", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Figma"));
+    await user.click(within(itemDetails()).getByText("Exact position for Figma"));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from this layout" }));
+    await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements.some(({ itemId }) => itemId === "figma")).toBe(false));
+    await waitFor(() => expect(within(itemDetails()).getByRole("button", { name: "Full" })).toHaveFocus());
+  });
+
   it("removes an app from its details, like any other item", async () => {
     const user = userEvent.setup();
     const calls = backend();

@@ -79,6 +79,7 @@ function WindowPreview({ item, layout, placement, displays, excluded }: { item: 
 
 function WindowSection({ item, platform, wayland, layout, placement, displays, deskNames, excluded, onChoose, onLayout, onAdjust }: Omit<Props, "heading">) {
   const ids = useId();
+  const section = useRef<HTMLElement>(null);
   const openAppRules = useOpenAppRules();
   const live = displays?.platform === platform ? displays.displays : [];
   const setup = layout ?? connectedSetup(platform, live);
@@ -135,11 +136,14 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
           </Disclosure>
         </div>
       </>}
-      {placement && <ExactPosition key={placement.id} name={item.label} placement={placement} disabled={excluded} onChange={update} onRemove={remove} />}
+      {placement && <ExactPosition key={placement.id} name={item.label} placement={placement} disabled={excluded} onChange={update} onRemove={() => {
+        remove();
+        requestAnimationFrame(() => section.current?.querySelector<HTMLElement>(".bench-preset")?.focus({ preventScroll: true }));
+      }} />}
     </>;
   }
   return (
-    <section aria-label="Window position">
+    <section ref={section} aria-label="Window position">
       <h3>Window</h3>
       {content}
       {excluded && <p className="bench-help">{EXCLUDED_LABEL}. Any saved position is kept. {openAppRules && <button type="button" className="link-btn" onClick={openAppRules}>Open App rules</button>}</p>}

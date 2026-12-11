@@ -267,6 +267,7 @@ describe("Arrange", () => {
     expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
     expect(screen.queryByText(/Exact position/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Figma(?! window)/ })).toHaveTextContent("not placed");
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: /^Figma(?! window)/ })).toHaveFocus());
   });
 
   it("removes a setup", async () => {
