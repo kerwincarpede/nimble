@@ -677,7 +677,7 @@ it.each([
   expect(battery).not.toHaveTextContent("Cycle count");
   await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel: panelFor("volume") }));
   const sound = await screen.findByRole("dialog", { name: "Sound" });
-  expect(await within(sound).findByRole("button", { name, pressed: true })).toBeVisible();
+  expect(await within(sound).findByRole("button", { name, pressed: true })).toHaveAttribute("title", name);
   expect(within(sound).getByRole("button", { name: "HDMI", pressed: false })).toBeVisible();
 });
 

@@ -217,7 +217,7 @@ function OutputPicker({ current }: { current: number | null }) {
       <ul role="list">
         {outputs.map(({ id, name }) => (
           <li key={id}>
-            <button type="button" className="bar-device-output" aria-pressed={id === current} onClick={() => choose(id)}>
+            <button type="button" className="bar-device-output" title={name} aria-pressed={id === current} onClick={() => choose(id)}>
               <span className="bar-device-output-icon"><OutputGlyph name={name} /></span>
               <span className="bar-device-output-name">{name}</span>
               <svg className="bar-glyph bar-device-output-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4 6.6 11.4 12.6 4.8" /></svg>
