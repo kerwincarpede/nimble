@@ -267,7 +267,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
       {adjusting && current && (
         <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(null)} footer={
           <>
-            <span className="why"><Icon name="info" />Changes save as you go.</span>
+            <span className="why">{save.state === "saved" || save.state === "saving" ? <><Icon name="info" />Changes save as you go.</> : <BenchSaveStatus save={save} />}</span>
             <button type="button" className="btn ink" onClick={() => setAdjusting(null)}>Done</button>
           </>
         }>

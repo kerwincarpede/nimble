@@ -452,6 +452,20 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls)[0].layouts).toEqual([desk]));
   });
 
+  it("shows a failed save inside the Arrange windows dialog", async () => {
+    const user = userEvent.setup();
+    const studio: SavedLayout = { ...desk, displays: ["d2"], displayNames: { d2: "Studio Display" },
+      placements: [{ ...desk.placements[0], id: "studio-figma", displayId: "d2" }] };
+    backend({ profiles: [{ ...clientWork, layouts: [studio, desk] }], refuse: "Disk full" });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Adjust…" }));
+    const dialog = screen.getByRole("dialog", { name: "Client work" });
+    expect(within(dialog).getByText("Changes save as you go.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /^Remove the .* setup$/ }));
+    await user.click(within(within(dialog).getByRole("alert")).getByRole("button", { name: "Remove" }));
+    expect(await within(dialog).findByText(/^not saved: .*Disk full/)).toBeInTheDocument();
+  });
+
   it("keeps same-ID setups distinct when choosing a map preview or editing it in Arrange", async () => {
     const user = userEvent.setup();
     const smaller: SavedLayout = { ...desk, displayWorkAreas: { d1: { ...builtIn.workArea, width: 1280 } },
