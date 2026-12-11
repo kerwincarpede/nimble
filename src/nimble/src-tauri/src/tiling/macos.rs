@@ -371,12 +371,45 @@ const PATIENT_TIMEOUT: f32 = 1.0;
 const PATIENT_TIME: Duration = Duration::from_secs(1);
 const ACCESSIBILITY: &str = "Allow Nimble in System Settings → Privacy & Security → Accessibility.";
 
-struct Known {
+struct Known<E = CFType> {
     pid: i32,
-    element: CFType,
+    element: E,
     id: WindowId,
     number: Option<u32>,
     settable: bool,
+}
+
+fn adopt<E>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    pid: i32,
+    element: E,
+    number: Option<u32>,
+) -> Result<WindowId, E> {
+    let same = known
+        .values_mut()
+        .find(|known| number.is_some() && known.pid == pid && known.number == number);
+    match same {
+        Some(known) => {
+            known.element = element;
+            known.settable = false;
+            Ok(known.id)
+        }
+        None => Err(element),
+    }
+}
+
+fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
+    windows.any(|window| window == *app)
+}
+
+fn still_listed(number: Option<u32>, listed: Option<&[ServerWindow]>, returning: bool) -> bool {
+    let Some(number) = number else {
+        return false;
+    };
+    listed.is_none_or(|listed| {
+        on_screen(number, listed)
+            || (returning && listed.iter().any(|(candidate, ..)| *candidate == number))
+    })
 }
 
 pub(super) struct AxDesktop {
@@ -390,6 +423,8 @@ pub(super) struct AxDesktop {
     complete_snapshot: bool,
     patient_until: Option<Instant>,
     missing: HashMap<WindowId, Instant>,
+    left: bool,
+    returning_until: Option<Instant>,
     glide: std::sync::Arc<std::sync::Mutex<Glide>>,
 }
 
@@ -932,6 +967,8 @@ impl AxDesktop {
             complete_snapshot: false,
             patient_until: None,
             missing: HashMap::new(),
+            left: false,
+            returning_until: None,
             glide: Default::default(),
         }
     }
@@ -944,8 +981,12 @@ impl AxDesktop {
         {
             return known.id;
         }
-        self.next += 1;
         let number = window_number(&element);
+        let element = match adopt(&mut self.known, pid, element, number) {
+            Ok(id) => return id,
+            Err(element) => element,
+        };
+        self.next += 1;
         self.known.insert(
             self.next,
             Known {
@@ -966,9 +1007,16 @@ impl AxDesktop {
         }
         let deadline = Instant::now() + READ_TIME;
         let apps = running_apps(&self.overlay);
-        self.known
-            .retain(|_, known| apps.iter().any(|app| app.pid == known.pid));
         let mut server = server_windows();
+        let returning = self.returning();
+        self.known.retain(|_, known| {
+            apps.iter().any(|app| app.pid == known.pid) || {
+                let listed = server
+                    .as_ref()
+                    .map(|server| server.get(&known.pid).map_or(&[][..], Vec::as_slice));
+                still_listed(known.number, listed, returning)
+            }
+        });
         let mut last = HashMap::new();
         let mut scanned = HashMap::new();
         let mut out = Vec::new();
@@ -996,7 +1044,7 @@ impl AxDesktop {
                 continue;
             }
             let read = if now < deadline {
-                self.read_app(app, deadline)
+                self.read_app(app, listed.as_deref(), deadline)
             } else {
                 Err(CANNOT_COMPLETE)
             };
@@ -1073,7 +1121,17 @@ impl AxDesktop {
         known_identity_frame(identity, &known.element).map(|frame| (known.id, frame))
     }
 
-    fn read_app(&mut self, app: &App, deadline: Instant) -> Result<Vec<Observed>, i32> {
+    fn returning(&self) -> bool {
+        self.returning_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    fn read_app(
+        &mut self,
+        app: &App,
+        server: Option<&[ServerWindow]>,
+        deadline: Instant,
+    ) -> Result<Vec<Observed>, i32> {
         let element = unsafe {
             let element = AXUIElementCreateApplication(app.pid);
             if element.is_null() {
@@ -1088,11 +1146,21 @@ impl AxDesktop {
         else {
             return Ok(Vec::new());
         };
+        let windows = windows.get_all_values();
+        if withheld(
+            &element,
+            windows
+                .iter()
+                .filter(|window| !window.is_null())
+                .map(|&window| unsafe { CFType::wrap_under_get_rule(window) }),
+        ) {
+            return Err(CANNOT_COMPLETE);
+        }
         let mut found = Vec::new();
         let mut identified = Vec::new();
         let mut listed = Vec::new();
         let attributes = eligible_attributes(app.overlay);
-        for window in windows.get_all_values() {
+        for window in windows {
             if Instant::now() >= deadline {
                 return Err(CANNOT_COMPLETE);
             }
@@ -1128,13 +1196,11 @@ impl AxDesktop {
                 Err(code) => return Err(code),
             }
         }
-        self.known.retain(|_, known| {
-            known.pid != app.pid
-                || listed.contains(&known.element)
-                || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
-        });
         for (window, frame) in identified {
             let id = self.identify(app.pid, window);
+            if found.iter().any(|seen: &Observed| seen.id == id) {
+                continue;
+            }
             if !app.overlay
                 && let Some(known) = self.known.get_mut(&id)
             {
@@ -1148,6 +1214,13 @@ impl AxDesktop {
                 frame,
             });
         }
+        let returning = self.returning();
+        self.known.retain(|_, known| {
+            known.pid != app.pid
+                || listed.contains(&known.element)
+                || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
+                || still_listed(known.number, server, returning)
+        });
         Ok(found)
     }
 }
@@ -1494,8 +1567,14 @@ impl Desktop for AxDesktop {
         self.scan(true)
     }
 
-    fn away(&self) -> bool {
-        session_away()
+    fn away(&mut self) -> bool {
+        let away = session_away();
+        if away {
+            self.left = true;
+        } else if std::mem::take(&mut self.left) {
+            self.returning_until = Some(Instant::now() + super::RETURN_WAIT);
+        }
+        away
     }
 
     fn still_open(&self, id: WindowId) -> bool {
@@ -2350,6 +2429,47 @@ mod tests {
         assert!(away(Some(true), Some(true), false));
         assert!(away(None, Some(false), false));
         assert!(away(None, Some(true), true));
+    }
+
+    #[test]
+    fn a_window_keeps_its_id_when_its_accessibility_element_is_replaced() {
+        let window = |id, pid, element, number| Known {
+            pid,
+            element,
+            id,
+            number,
+            settable: true,
+        };
+        let mut known = BTreeMap::from([
+            (1, window(1, 10, "before", Some(62))),
+            (2, window(2, 20, "other", Some(197))),
+            (3, window(3, 10, "unnumbered", None)),
+        ]);
+        assert_eq!(adopt(&mut known, 10, "after", Some(62)), Ok(1));
+        assert_eq!(known[&1].element, "after");
+        assert!(!known[&1].settable);
+        assert_eq!(adopt(&mut known, 10, "new", Some(63)), Err("new"));
+        assert_eq!(adopt(&mut known, 10, "new", Some(197)), Err("new"));
+        assert_eq!(adopt(&mut known, 10, "new", None), Err("new"));
+        assert_eq!(known.len(), 3);
+    }
+
+    #[test]
+    fn an_app_that_names_itself_as_its_window_has_not_listed_its_windows() {
+        assert!(withheld(&"app", ["app"].into_iter()));
+        assert!(!withheld(&"app", ["window", "other"].into_iter()));
+        assert!(!withheld(&"app", std::iter::empty()));
+    }
+
+    #[test]
+    fn a_window_the_server_still_shows_is_not_forgotten_when_its_element_goes_bad() {
+        let listed = [(7, 0, true, None), (8, 0, false, None)];
+        assert!(still_listed(Some(7), Some(&listed), false));
+        assert!(!still_listed(Some(8), Some(&listed), false));
+        assert!(still_listed(Some(8), Some(&listed), true));
+        assert!(!still_listed(Some(9), Some(&listed), true));
+        assert!(still_listed(Some(9), None, false));
+        assert!(!still_listed(None, None, true));
     }
 
     #[test]
