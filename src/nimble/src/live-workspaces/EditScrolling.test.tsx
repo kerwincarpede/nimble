@@ -156,7 +156,7 @@ describe("Edit scrolling", () => {
     expect(dialog.getByRole("slider", { name: "Show below" })).toHaveValue("20");
   });
 
-  it("gives one display its own amounts and returns it to the default", async () => {
+  it("gives one display its own amounts and previews that display", async () => {
     const user = userEvent.setup();
     const { last } = backend({ inner: 0, outer: 0, scrolling: { peek: 10, sides: "fit" } });
     const dialog = await open(user);
@@ -174,18 +174,21 @@ describe("Edit scrolling", () => {
     fireEvent.change(dialog.getByRole("slider", { name: "Show on the right" }), { target: { value: "5" } });
     await waitFor(() => expect(last().displays).toEqual([{ name: "Studio", scrolling: { peek: { left: 25, right: 5 } } }]));
     expect(last().scrolling).toEqual({ peek: 10, sides: "fit" });
+  });
 
-    await user.click(dialog.getByRole("combobox", { name: "Display" }));
-    await user.click(screen.getByRole("option", { name: "Every display" }));
+  it("returns a display with its own amounts to the default", async () => {
+    const user = userEvent.setup();
+    const { last } = backend({ scrolling: { peek: 10 }, displays: [{ name: "Studio", scrolling: { peek: { left: 25, right: 5 } } }] });
+    const dialog = await open(user);
     expect(screen.getByRole("img", { name: "Scrolling on Built-in" })).toBeInTheDocument();
     expect(dialog.getByRole("slider", { name: "Show on each side" })).toHaveValue("10");
     expect(dialog.getByText(/shows 25% on the left, 5% on the right/)).toBeVisible();
-
     await user.click(dialog.getByRole("combobox", { name: "Display" }));
     await user.click(screen.getByRole("option", { name: "Studio" }));
+    expect(dialog.getByRole("slider", { name: "Show on the right" })).toHaveValue("5");
     await user.click(dialog.getByRole("switch", { name: "Own side windows on Studio" }));
     await waitFor(() => expect(last().displays).toBeUndefined());
-    expect(last().scrolling).toEqual({ peek: 10, sides: "fit" });
+    expect(last().scrolling).toEqual({ peek: 10 });
     await user.click(dialog.getByRole("button", { name: "Done" }));
     expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
   });
