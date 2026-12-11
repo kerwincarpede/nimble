@@ -863,7 +863,7 @@ impl Manager {
         let known = self.known_displays();
         let mut state = self.state.lock().unwrap();
         if !state.tiling() || state.workspace_edit_pending {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         let screens = state.screens().to_vec();
         let config = effective(
@@ -2614,7 +2614,7 @@ impl Manager {
         let config = fresh.as_ref().unwrap_or(config);
         let mut state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         if !state.support.layout {
             return Err("Layouts aren’t available on this system.".into());
@@ -3023,7 +3023,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
         let automation = {
             let state = manager.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Enable and resume the window manager first.".into());
+                return Err("Turn on and resume window management first.".into());
             }
             state.support.automation
         };
@@ -3062,7 +3062,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
 impl Manager {
     fn key_desk_action(&self, desk: &crate::tiling::actions::DeskCommand) -> Result<(), String> {
         if !self.state.lock().unwrap().tiling() {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         self.desk_command(desk.command, desk.desk.as_deref(), desk.no_wrap)
     }
@@ -3516,7 +3516,7 @@ fn run_loop(
                 if manager.state.lock().unwrap().tiling() {
                     crate::bar::focus(app, action == Action::ChooseLayout)
                 } else {
-                    Err("Enable and resume the window manager first.".into())
+                    Err("Turn on and resume window management first.".into())
                 }
             }
             _ => {

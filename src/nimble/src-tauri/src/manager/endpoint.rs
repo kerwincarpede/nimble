@@ -441,7 +441,7 @@ mod tests {
         let queued = response(&mut client);
         assert_eq!(
             queued["error"],
-            "Enable and resume the window manager first."
+            "Turn on and resume window management first."
         );
         assert_eq!(queued["keyActionError"], direct["keyActionError"]);
         assert_eq!(queued["shortcutError"], direct["shortcutError"]);
