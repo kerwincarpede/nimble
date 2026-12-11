@@ -78,8 +78,14 @@ pub(super) const SUPPORT: Support = Support {
 };
 
 pub(crate) fn available() -> bool {
-    !crate::workspace::is_wayland()
-        && std::env::var("DISPLAY").is_ok_and(|display| !display.is_empty())
+    offered(
+        crate::workspace::is_wayland_session(),
+        std::env::var("DISPLAY").is_ok_and(|display| !display.is_empty()),
+    )
+}
+
+pub(super) const fn offered(wayland_session: bool, display: bool) -> bool {
+    display && !wayland_session
 }
 
 struct Bar {

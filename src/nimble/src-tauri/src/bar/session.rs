@@ -316,15 +316,29 @@ pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String
 mod tests {
     use super::*;
 
+    const XWAYLAND: bool = true;
+
     #[test]
     fn an_x11_session_uses_the_dock_bar_and_never_layer_shell() {
-        assert_eq!(choose(true, false), Some(Backend::X11));
-        assert_eq!(choose(true, true), Some(Backend::X11));
+        let x11 = x11::offered(false, true);
+        assert_eq!(choose(x11, false), Some(Backend::X11));
+        assert_eq!(choose(x11, true), Some(Backend::X11));
     }
 
     #[test]
-    fn a_wayland_session_uses_layer_shell_or_shows_no_bar() {
-        assert_eq!(choose(false, true), Some(Backend::LayerShell));
-        assert_eq!(choose(false, false), None);
+    fn sway_hyprland_and_kde_use_layer_shell_even_with_xwayland() {
+        assert_eq!(
+            choose(x11::offered(true, XWAYLAND), true),
+            Some(Backend::LayerShell)
+        );
+        assert_eq!(
+            choose(x11::offered(true, false), true),
+            Some(Backend::LayerShell)
+        );
+    }
+
+    #[test]
+    fn gnome_on_wayland_shows_no_bar_even_with_xwayland() {
+        assert_eq!(choose(x11::offered(true, XWAYLAND), false), None);
     }
 }

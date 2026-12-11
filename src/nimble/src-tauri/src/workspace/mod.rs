@@ -1405,8 +1405,8 @@ pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tili
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn is_wayland() -> bool {
-    layout::wayland()
+pub(crate) fn is_wayland_session() -> bool {
+    layout::session_wayland()
 }
 
 #[cfg(target_os = "linux")]
