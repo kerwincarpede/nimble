@@ -383,6 +383,30 @@ mod tests {
     }
 
     #[test]
+    fn retries_stop_when_the_app_quits_or_leaves_the_front() {
+        let log = Log::default();
+        let start = Instant::now();
+        let later = start + FIRST_RETRY * 100;
+        let mut cache = PidCache::new(4);
+        for leave in [
+            (|cache| cache.retain(|_| false)) as fn(&mut PidCache<Fake>),
+            |cache| cache.clear(),
+            |cache| {
+                cache.activate(None, |_| None);
+            },
+        ] {
+            cache.clear();
+            cache.activate(Some(1), stubborn(&log));
+            assert!(!cache.retry(start));
+            take(&log);
+            leave(&mut cache);
+            assert!(!cache.retry(later));
+            assert_eq!(cache.retry_wait(later), None);
+            assert!(!take(&log).contains(&"retry 1".to_owned()));
+        }
+    }
+
+    #[test]
     fn a_complete_observer_never_asks_for_a_retry() {
         let log = Log::default();
         let start = Instant::now();

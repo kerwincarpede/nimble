@@ -10,8 +10,8 @@ use x11rb::{
         },
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, GrabMode, GrabStatus,
-            ImageFormat, MOTION_NOTIFY_EVENT, MapState, Window, WindowClass,
+            ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, GrabMode,
+            GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, Window, WindowClass,
         },
         xtest::ConnectionExt as _,
     },
