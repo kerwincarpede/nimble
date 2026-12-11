@@ -170,7 +170,7 @@ fn warm_switch_preserves_open_slots_but_new_windows_and_reapply_route() {
         || Ok(()),
     );
     assert!(
-        matches!(&new[0], PlacementResult::Restored { message } if message.contains("workspace 'dev'"))
+        matches!(&new[0], PlacementResult::Restored { message } if message.contains("Workspace 'dev'"))
     );
     assert!(matches!(new[2], PlacementResult::Skipped { .. }));
     assert_eq!(

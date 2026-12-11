@@ -1297,7 +1297,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     let routed = placement.desk.is_some() && desk_note.is_none();
                     let mut message = if routed {
                         format!(
-                            "Window joined workspace '{}'.",
+                            "Window joined Workspace '{}'.",
                             placement.desk.as_deref().unwrap().trim()
                         )
                     } else if fallback {
