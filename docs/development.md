@@ -280,13 +280,14 @@ It then opens Nimble. It needs `curl`, `tar`, and `jq` or `python3`. [`.github/w
 
 Each non-docs push to `main`, such as a merged code pull request, is released as an Edge build: a [GitHub release](https://github.com/kerwincarpede/nimble/releases) of that commit, marked as a pre-release and never as the latest release, with the installers attached (`.msi` for Windows, an Apple silicon `_aarch64.dmg` for macOS, and `.AppImage`, `.deb` and `.rpm` for x86_64 Linux). Copies on the Edge channel update to them. A Stable release is an Edge release promoted later, with the same installers (see [Promoting to Stable](#promoting-to-stable)), and installed copies offer only those.
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) has three jobs:
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) has four main jobs:
 
 | Job | What it does |
 | --- | --- |
 | Version | Reserves the next version and opens a draft release for it |
 | CI | Runs `ci.yml` with that `version` and `release_id`: every check, and installers for all three platforms uploaded into the draft |
 | Publish release | Writes `latest.json`, attaches it, and publishes the draft as an Edge pre-release, which creates its tag |
+| Offer on Edge | Copies the release's `latest.json` to `edge.json` on the `updates` branch, which copies on the Edge channel read. If only this job fails, re-run it by itself |
 
 Only the short Version job runs one at a time (`queue: max`); two installer pipelines can run together. Every code merge keeps its release, even if a later one finishes first.
 
@@ -346,7 +347,7 @@ python3 .github/scripts/homebrew_cask.py --version 0.2.1 \
 Installed copies update themselves with Tauri's [updater plugin](https://v2.tauri.app/plugin/updater/), driven from Rust (`src/nimble/src-tauri/src/update.rs`). Each copy has an update channel, saved as `updateChannel` in `settings.toml`, and changed with **Update channel** in **Settings → Updates** (`update_channel` and `set_update_channel`). `check_update` reads the chosen channel's manifest and keeps the update it finds:
 
 - **Stable** reads the latest release's manifest, `https://github.com/kerwincarpede/nimble/releases/latest/download/latest.json`, the same address as `plugins.updater.endpoints` in `tauri.conf.json`.
-- **Edge** lists releases from `https://api.github.com/repos/kerwincarpede/nimble/releases`, picks the highest published `vX.Y.Z` tag that has a `latest.json` (drafts and unfinished releases are skipped, and releases can finish out of order), and reads `https://github.com/kerwincarpede/nimble/releases/download/v<version>/latest.json`. The request is unauthenticated, so GitHub's limit of 60 an hour per address applies.
+- **Edge** reads `https://raw.githubusercontent.com/kerwincarpede/nimble/updates/edge.json`, a copy of the newest Edge release's `latest.json`. The **Offer on Edge** job in `release.yml` keeps it on the `updates` branch, which holds only that file, because `main` takes changes only through pull requests. [`.github/scripts/edge_manifest.py`](../.github/scripts/edge_manifest.py) never replaces a newer version with an older one, since releases can finish out of order. GitHub caches the file for about five minutes, so a new release can take that long to appear. Never delete the branch: Edge copies cannot check for updates without it. The next release creates it again.
 
 The updater only offers a version newer than the running one, so moving from Edge back to Stable keeps the Edge version until Stable passes it. Switching channel forgets the pending update, and a check that started before the switch keeps nothing. `check_update` returns the update's version, its date and the `changes` its `latest.json` lists for each version since the running one (falling back to its notes). `install_update` downloads and installs the package for the platform and installer type, reporting the download's progress over a Tauri `Channel` at most every 100 ms.
 
