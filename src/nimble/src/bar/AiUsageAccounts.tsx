@@ -113,7 +113,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
           </div>
           {attention && (
             <div className="set-row">
-              <div><b>Sign-in expired</b><p>Sign in again to keep checking this account.</p></div>
+              <div><b>Sign-in expired</b><p>{account.provider === "codex" ? "Sign in again" : `Sign in to ${providerOf(account.provider).login} again`} to keep checking this account.</p></div>
               {account.provider === "codex" && <button type="button" className="btn sm ink" onClick={onReconnect}>Reconnect</button>}
             </div>
           )}

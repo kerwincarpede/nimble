@@ -199,3 +199,18 @@ it("returns focus to the button that started a Codex sign-in once its dialog clo
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(configure).toHaveFocus();
 });
+
+it("says where to sign in again when an account Nimble cannot reconnect needs it", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }] } });
+  mockCommands({
+    runtime_request: () => ({ revision: "r1" }) as never,
+    ai_usage: () => usage({ providers: [provider({ id: "claude", provider: "claude", signIn: true })] }),
+  });
+  render(<AiUsageChoices />);
+  expect(await screen.findByText("Needs sign-in")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Configure Claude" }));
+  const dialog = screen.getByRole("dialog", { name: "Claude" });
+  expect(within(dialog).getByText("Sign in to Claude Code again to keep checking this account.")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+});
