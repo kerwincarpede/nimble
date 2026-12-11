@@ -248,7 +248,7 @@ function ManageNimbleRow() {
 function General() {
   const { platform } = useHost();
   const resumeReasonId = useId();
-  const [startAtLogin, setStartAtLogin] = useState(false);
+  const [startAtLogin, setStartAtLogin] = useState<boolean | null>(null);
   const [resumeAtLogin, setResumeAtLogin] = useState<boolean | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -289,7 +289,8 @@ function General() {
           </div>
           <Switch
             label="Start at login"
-            checked={startAtLogin}
+            checked={startAtLogin ?? false}
+            disabled={startAtLogin === null}
             onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then((next) => {
               setStartAtLogin(next);
               setMessage(null);
@@ -303,14 +304,14 @@ function General() {
               <p>{platform === "macos"
                 ? "Saved on this Mac only. Nimble turns management on whenever you open it. This setting also turns it on when Nimble starts at login, after bringing back parked windows. It needs Accessibility access, and any other window manager must be off."
                 : "Saved on this computer only. When you open Nimble, management is on or off as you left it. With this setting, that also applies when Nimble starts at login. Otherwise management stays off at login."}</p>
-              {!startAtLogin && <p id={resumeReasonId}>Turn on Start at login to use this setting.</p>}
+              {startAtLogin === false && <p id={resumeReasonId}>Turn on Start at login to use this setting.</p>}
               {loginReason && <p className="msg warn" role="status">Management stayed off when Nimble started. {loginReason} Turn it on from Workspaces when you’re ready.</p>}
             </div>
             <Switch
               label="Resume window management at login"
               checked={resumeAtLogin ?? false}
               disabled={!startAtLogin || resumeAtLogin === null}
-              describedBy={!startAtLogin ? resumeReasonId : undefined}
+              describedBy={startAtLogin === false ? resumeReasonId : undefined}
               onChange={(enabled) => runtime({ kind: "setResumeWindowManagementAtLogin", enabled })
                 .then((next) => {
                   setResumeAtLogin(next);

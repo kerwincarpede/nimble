@@ -250,6 +250,15 @@ describe("Settings", () => {
       expect(requests(calls, "resumeWindowManagementAtLogin")).toEqual([]);
     });
 
+    it("waits for Start at login before offering it or saying to turn it on", async () => {
+      backend({ startAtLogin: true });
+      settings({ platform: "macos" });
+      expect(screen.getByRole("switch", { name: "Start at login" })).toBeDisabled();
+      expect(screen.queryByText("Turn on Start at login to use this setting.")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toBeEnabled());
+      expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "true");
+    });
+
     it("can change the resume preference only while Start at login is on", async () => {
       const user = userEvent.setup();
       const calls = backend();
@@ -257,7 +266,7 @@ describe("Settings", () => {
       const start = screen.getByRole("switch", { name: "Start at login" });
       const resume = screen.getByRole("switch", { name: "Resume window management at login" });
       expect(resume).toBeDisabled();
-      expect(resume).toHaveAccessibleDescription("Turn on Start at login to use this setting.");
+      await waitFor(() => expect(resume).toHaveAccessibleDescription("Turn on Start at login to use this setting."));
       await user.click(resume);
       expect(requests(calls, "setResumeWindowManagementAtLogin")).toEqual([]);
 
