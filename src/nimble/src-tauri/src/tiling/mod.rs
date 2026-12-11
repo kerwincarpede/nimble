@@ -276,6 +276,10 @@ pub struct Engine {
     /// When a dragged window was let go, until its drop is recorded.
     let_go: Option<std::time::Instant>,
     strips: strip::Strips,
+    /// The layout of a tree whose windows all vanished in one check, as
+    /// they do when the compositor shows another of its own workspaces. It
+    /// comes back when they do, unless another window was tiled there first.
+    away: BTreeMap<String, Container>,
 }
 
 struct Drop {
@@ -576,6 +580,7 @@ impl Engine {
     fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
         let base = self.layout_for(screens, config, key);
         let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
+        self.away.remove(key);
         if !self.join_strip(key, &[id]) {
             join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
         }
@@ -597,6 +602,16 @@ impl Engine {
         for (key, ids) in joins.drain(..) {
             let base = self.layout_for(screens, config, &key);
             let mode = self.workspace_modes.get(&*key).copied().unwrap_or(base);
+            if self.restore_away(screens, &key, &ids) {
+                match self.tree_layouts.get_mut(&*key) {
+                    Some(layout) => *layout = base,
+                    None => {
+                        self.tree_layouts.insert(key.to_string(), base);
+                    }
+                }
+                dirty.insert(key);
+                continue;
+            }
             let joined = self.join_strip(&key, &ids);
             match self.trees.get_mut(&*key) {
                 Some(_) if joined => {}
@@ -622,6 +637,29 @@ impl Engine {
             }
             dirty.insert(key);
         }
+    }
+
+    /// Puts windows returning to a tree that all left at once back in the
+    /// places they had, and forgets the ones still missing.
+    fn restore_away(&mut self, screens: &[Screen], key: &str, ids: &[WindowId]) -> bool {
+        let Some(mut saved) = self.away.remove(key) else {
+            return false;
+        };
+        let held = saved.windows();
+        if self
+            .trees
+            .get(key)
+            .is_some_and(|tree| !tree.windows().is_empty())
+            || !ids.iter().all(|id| held.contains(id))
+        {
+            return false;
+        }
+        let orientation = self.orientation(screens, key);
+        for id in held.into_iter().filter(|id| !ids.contains(id)) {
+            saved.remove(id, orientation);
+        }
+        self.trees.insert(key.to_owned(), saved);
+        true
     }
 
     fn zone_layout_for(
@@ -767,6 +805,7 @@ impl Engine {
             }) {
                 self.leave_strips();
                 self.trees.clear();
+                self.away.clear();
                 self.tree_layouts.clear();
                 self.areas.clear();
                 for tracked in self.windows.values_mut() {
@@ -804,6 +843,7 @@ impl Engine {
             .cloned()
             .collect();
         for key in gone {
+            self.away.remove(&key);
             self.tree_layouts.remove(&key);
             self.zone_assignments.remove(&key);
             self.active_zones.remove(&key);
@@ -846,6 +886,17 @@ impl Engine {
             })
             .copied()
             .collect();
+        if !closed.is_empty() {
+            for (key, tree) in &self.trees {
+                let ids = tree.windows();
+                if ids.len() > 1
+                    && tree.mode != tree::Mode::Scrolling
+                    && ids.iter().all(|id| closed.binary_search(id).is_ok())
+                {
+                    self.away.insert(key.clone(), tree.clone());
+                }
+            }
+        }
         for id in closed {
             self.floating_frames.remove(&id);
             if self.zone_floats.remove(&id) {
@@ -3562,6 +3613,68 @@ mod tests {
                 .collect();
             (moves, frames)
         }
+    }
+
+    /// Four tiled windows on display A, reordered with Move and with one
+    /// grown, settled in place.
+    fn arranged_four() -> Scenario {
+        use actions::{Action, Direction};
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", rect(0, 0, 1600, 800), true)],
+            (1..=4)
+                .map(|id| window(id, "Editor", rect(100 * id as i32, 100, 400, 300)))
+                .collect(),
+            TilingConfig::default(),
+        );
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        let tree = scenario.engine.trees.get_mut("A").expect("display A tiles");
+        tree.edit(Action::Move(Direction::Left), 3, area, gaps, 0)
+            .expect("move");
+        tree.edit(Action::Grow, 4, area, gaps, 0).expect("grow");
+        scenario.engine.invalidate();
+        for _ in 0..3 {
+            scenario.step();
+        }
+        scenario
+    }
+
+    #[test]
+    fn windows_back_from_another_compositor_workspace_keep_their_order_and_sizes() {
+        let mut scenario = arranged_four();
+        let arranged = scenario.step().1;
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![1, 3, 2, 4]);
+
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        scenario.windows = away;
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![1, 3, 2, 4]);
+        assert_eq!(scenario.step().1, arranged);
+    }
+
+    #[test]
+    fn windows_closed_while_away_do_not_come_back_with_the_others() {
+        let mut scenario = arranged_four();
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        scenario.windows = away
+            .into_iter()
+            .filter(|w| w.id == 2 || w.id == 3)
+            .collect();
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![3, 2]);
+        scenario
+            .windows
+            .push(window(9, "Editor", rect(0, 0, 400, 300)));
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![3, 2, 9]);
     }
 
     fn tiling_scenarios() -> impl Strategy<Value = (Vec<Screen>, Vec<Observed>, TilingConfig)> {
