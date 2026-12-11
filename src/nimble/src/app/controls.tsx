@@ -1,6 +1,6 @@
 import { seconds } from "./format";
 import { tabIds } from "./tabs";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -23,6 +23,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   const root = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ width: number; left: number } | null>(null);
   const [ready, setReady] = useState(false);
+  const why = useId();
 
   useLayoutEffect(() => {
     const place = () => {
@@ -41,7 +42,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
 
   const className = ["seg", size, full ? "full" : "", ready ? "ready" : ""].filter(Boolean).join(" ");
   const stop = options.find((option) => option.value === value && !option.disabled)?.value ?? options.find((option) => !option.disabled)?.value;
-  const buttons = options.map((option) => {
+  const buttons = options.map((option, index) => {
     const on = option.value === value;
     const ids = tabIds(id, option.value);
     const state = role === "nav"
@@ -56,6 +57,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
         data-value={option.value}
         disabled={!!option.disabled}
         title={option.disabled}
+        aria-describedby={option.disabled ? `${why}-${index}` : undefined}
         onClick={() => onChange(option.value)}
         {...state}
       >
@@ -63,6 +65,10 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
       </button>
     );
   });
+  // A title is only a hover hint, so screen readers get each unavailable choice's reason as hidden text too.
+  const reasons = options.map((option, index) =>
+    option.disabled ? <span key={option.value} id={`${why}-${index}`} className="visually-hidden">{option.disabled}</span> : null,
+  );
   const thumbEl = (
     <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left}px)` } : undefined} />
   );
@@ -80,22 +86,31 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   };
   if (role === "tablist") {
     return (
-      <div ref={root} className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
-        {thumbEl}
-        {buttons}
-      </div>
+      <>
+        <div ref={root} className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+          {thumbEl}
+          {buttons}
+        </div>
+        {reasons}
+      </>
     );
   }
   return role === "nav" ? (
-    <nav ref={root} className={className} aria-label={label}>
-      {thumbEl}
-      {buttons}
-    </nav>
+    <>
+      <nav ref={root} className={className} aria-label={label}>
+        {thumbEl}
+        {buttons}
+      </nav>
+      {reasons}
+    </>
   ) : (
-    <div ref={root} className={className} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
-      {thumbEl}
-      {buttons}
-    </div>
+    <>
+      <div ref={root} className={className} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+        {thumbEl}
+        {buttons}
+      </div>
+      {reasons}
+    </>
   );
 }
 

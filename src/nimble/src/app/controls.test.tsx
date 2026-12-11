@@ -25,6 +25,15 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenCalledWith("two");
   });
 
+  it("gives screen readers the reason a choice is unavailable, not only a hover title", () => {
+    render(<Segmented label="Count" options={[...options]} value="one" onChange={() => {}} />);
+    const three = screen.getByRole("radio", { name: "Three" });
+    expect(three).toBeDisabled();
+    expect(three).toHaveAccessibleDescription("Not on this computer.");
+    expect(screen.getByText("Not on this computer.")).toHaveClass("visually-hidden");
+    expect(screen.getByRole("radio", { name: "One" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("is one tab stop whose arrow keys choose the next or previous option, as radio buttons are", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
