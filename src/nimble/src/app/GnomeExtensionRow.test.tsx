@@ -47,7 +47,7 @@ describe("GNOME extension row", () => {
     render(<GnomeExtensionRow />);
     expect(await screen.findByText("On")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Remove the GNOME extension" }));
-    expect(await screen.findByRole("button", { name: "Install the GNOME extension" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Install the GNOME extension" })).toHaveFocus();
     expect(calls.some((call) => call.cmd === "gnome_extension_remove")).toBe(true);
   });
 
@@ -63,6 +63,7 @@ describe("GNOME extension row", () => {
     render(<GnomeExtensionRow />);
     await userEvent.click(await screen.findByRole("button", { name: "Turn on the GNOME extension" }));
     expect(await screen.findByText("On")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove the GNOME extension" })).toHaveFocus();
   });
 
   it("shows nothing outside GNOME on Wayland", async () => {

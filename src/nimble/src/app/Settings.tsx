@@ -359,10 +359,18 @@ function KeyboardHelperRow() {
   const [helper, setHelper] = useState<KeyboardHelper | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
   useEffect(() => {
     runtime({ kind: "keyboardHelper" }).then(setHelper).catch((e: unknown) => setMessage(String(e)));
   }, []);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (!row.current?.contains(document.activeElement)) row.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+  }, [busy, helper]);
   const change = (on: boolean) => {
+    refocus.current = true;
     setBusy(true);
     setMessage(null);
     runtime({ kind: "setKeyboardHelper", on })
@@ -371,7 +379,7 @@ function KeyboardHelperRow() {
       .finally(() => setBusy(false));
   };
   return (
-    <div className="set-row">
+    <div ref={row} className="set-row">
       <div>
         <b>Keyboard helper</b>
         <p>

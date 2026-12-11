@@ -499,8 +499,9 @@ describe("Settings", () => {
       expect(screen.getByText(/Hold both Shift keys and Escape/)).toBeInTheDocument();
       await user.click(await screen.findByRole("button", { name: "Turn on the keyboard helper" }));
       expect(await screen.findByText("On")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove the keyboard helper" })).toHaveFocus();
       await user.click(screen.getByRole("button", { name: "Remove the keyboard helper" }));
-      expect(await screen.findByRole("button", { name: "Turn on the keyboard helper" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Turn on the keyboard helper" })).toHaveFocus();
       expect(changes).toEqual([true, false]);
       expect(requests(calls, "setKeyboardHelper")).toHaveLength(2);
     });

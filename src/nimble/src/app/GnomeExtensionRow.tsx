@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FileText from "./FileText";
 import { Icon } from "./icons";
 import { gnomeExtension, installGnomeExtension, removeGnomeExtension, type GnomeExtensionState } from "./gnomeExtension";
@@ -29,11 +29,19 @@ export default function GnomeExtensionRow() {
   const [extension, setExtension] = useState<GnomeExtensionState | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
   useEffect(() => {
     gnomeExtension().then(setExtension).catch(() => setExtension(null));
   }, []);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (!row.current?.contains(document.activeElement)) row.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+  }, [busy, extension]);
   if (!extension || extension.state === "notNeeded") return null;
   const run = (action: () => Promise<GnomeExtensionState>) => {
+    refocus.current = true;
     setBusy(true);
     setMessage(null);
     action()
@@ -45,7 +53,7 @@ export default function GnomeExtensionRow() {
   const install =
     extension.state === "notInstalled" ? "Install" : extension.state === "updateAvailable" ? "Update" : extension.state === "off" ? "Turn on" : null;
   return (
-    <div className="set-row">
+    <div ref={row} className="set-row">
       <div>
         <b>GNOME extension</b>
         <p>{explain(extension)}</p>
