@@ -295,7 +295,7 @@ export function previewRects(width: number, height: number): { focused: Highligh
     width: Math.round(rect.width * sx),
     height: Math.round(rect.height * sy),
   });
-  return { focused: scale({ x: 70, y: 58, width: 270, height: 160 }), other: scale({ x: 236, y: 26, width: 210, height: 130 }) };
+  return { focused: scale({ x: 70, y: 58, width: 270, height: 160 }), other: scale({ x: 236, y: 26, width: 180, height: 130 }) };
 }
 
 export function controlsFor(look: Look): { mark: boolean; blend: boolean; dimming: boolean } {
@@ -306,37 +306,15 @@ export function controlsFor(look: Look): { mark: boolean; blend: boolean; dimmin
   };
 }
 
-export const MARK_NAMES: Record<Mark, string> = { frame: "Frame", aura: "Aura", corners: "Corners", tag: "Tag", none: "None" };
-export const PLACEMENT_NAMES: Record<Placement, string> = { outside: "Outside", center: "On the edge", inside: "Inside" };
-export const MOTION_NAMES: Record<Motion, string> = { jump: "Jump", glide: "Glide", flash: "Flash" };
-
-export function colorName(color: string): string {
-  if (color === "accent") return "Accent";
-  if (color === "system") return "System";
-  if (color === "desk") return "Workspace";
-  return color.toLowerCase();
-}
-
-export function lookSummary(look: Look): { shape: string; colour: string; effects: string } {
-  const shown = controlsFor(look);
-  const shape = shown.mark ? [MARK_NAMES[look.mark], `${look.width} px`, PLACEMENT_NAMES[look.placement]] : [MARK_NAMES.none];
-  const colour = [colorName(look.color), `${look.opacity}%`, ...(shown.blend && look.blend > 0 ? [`${look.blend}% blend`] : [])];
-  const dim = look.dimOthers > 0 ? `Dims others ${look.dimOthers}%` : "No dimming";
-  const effects = shown.mark ? [dim, MOTION_NAMES[look.motion]] : [dim];
-  return { shape: shape.join(" · "), colour: colour.join(" · "), effects: effects.join(" · ") };
+export function choiceName(choice: Choice): string {
+  if (choice.kind === "preset") return PRESETS.find((preset) => preset.id === choice.id)?.name ?? "";
+  if (choice.kind === "saved") return choice.name;
+  return "Custom";
 }
 
 export function rangeFill(value: number, min: number, max: number): number {
   if (max <= min) return 0;
   return Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
-}
-
-export function whenSummary(settings: Pick<HighlightSettings, "signals" | "hideInFullScreen" | "hideWhileMoving" | "ignore">): string {
-  const parts = [settings.signals ? "Signals" : "No signals"];
-  if (settings.hideInFullScreen) parts.push("Not in full screen");
-  if (settings.hideWhileMoving) parts.push("Hides while moving");
-  if (settings.ignore.length) parts.push(settings.ignore.length === 1 ? "Skips 1 app" : `Skips ${settings.ignore.length} apps`);
-  return parts.join(" · ");
 }
 
 export const THUMB_RECTS = { focused: { x: 16, y: 26, width: 66, height: 38 }, other: { x: 54, y: 9, width: 56, height: 32 } };

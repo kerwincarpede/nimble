@@ -51,7 +51,7 @@
   const apps = Object.keys(GLYPH).map((n) => ({ name: n, app: id(n) }));
   const R = {
     app_info: () => ({ name: 'nimble', version: opts.version }), theme: () => opts.theme, text_scale: () => 100, fake_update: () => null, check_update: () => null, update_channel: () => 'stable',
-    bar_settings: () => ({ enabled: true, displays: [], presets: [] }), highlight_request: { support: () => ({ backend: 'macos', compositor: null, composited: true }), state: () => ({ visible: false, rect: null, settings: highlight, deskColor: null, signal: null, solid: true, dim: false, serial: 1 }) },
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: displays.map(({ id, name }) => ({ id, name, notched: id === 'built-in', layout: 'auto', widgets: [] })), preset: 'Default', presets: [] }), highlight_request: { support: () => ({ backend: 'macos', compositor: null, composited: true }), state: () => ({ visible: false, rect: null, settings: highlight, deskColor: null, signal: null, solid: true, dim: false, serial: 1 }) },
     live_workspace_request: { load: () => live, status: () => status, edit: () => live, manage: () => live, recordKeys: () => null },
     runtime_request: { platform: () => 'macos', load: () => ({ folder: live.folder, revision: 'r1', document: { version: 1, namespaces: { tiling, highlight } }, recoveredFrom: null }), revision: () => 'r1', saveNamespace: () => ({ revision: 'r1' }), files: () => [], vscode: () => false, setting: ({ key }) => (/highlight/i.test(key) ? highlight : null), setSetting: () => ({ revision: 'r1' }), startAtLogin: () => true, resumeWindowManagementAtLogin: () => true, background: () => ({ tray: true }), firstRun: () => false, permissions: () => ({ accessibility: 'allowed', inputMonitoring: 'allowed' }) },
     leader_request: { status: () => ({ defaultTrigger: null, error: null, suggestions: [], nativeInput: true, nativeError: null, portal: { state: 'notUsed' }, hyper: { supported: true, enabled: false, active: false, error: null } }), load: () => leaderSnap, validate: () => null, saveConfig: () => ({ revision: 'l1' }), menuSettings: () => menu, setMenuSettings: () => menu, reveal: () => null, dismiss: () => null, activate: () => null },
@@ -97,6 +97,6 @@
     },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
-  const saved = { 'nimble.view': opts.view ?? 'workspaces', 'nimble.setupDismissed': '1', ...opts.saved };
+  const saved = { 'nimble.view': opts.view ?? 'workspaces', 'nimble.setupDismissed': '1', 'nimble.workspaces.guideHidden': 'true', ...opts.saved };
   for (const k in saved) localStorage.setItem(k, saved[k]);
 }

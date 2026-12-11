@@ -1,3 +1,4 @@
+import type { Platform } from "../runtime/types";
 import type { BarDisplayStatus, BarWidgetSetting } from "./api";
 
 export type WidgetGroup = "left" | "centre" | "right";
@@ -62,6 +63,13 @@ export function moveWidget(choices: WidgetChoice[], id: string, by: -1 | 1): Bar
   return next;
 }
 
+export function placeWidget(choices: WidgetChoice[], from: number, to: number): BarWidgetSetting[] {
+  const next = choices.map(({ id, enabled }) => ({ id, enabled }));
+  if (!next[from] || !next[to]) return next;
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}
+
 export function setWidgetEnabled(choices: WidgetChoice[], id: string, enabled: boolean): BarWidgetSetting[] {
   return choices.map((widget) => ({ id: widget.id, enabled: widget.id === id ? enabled : widget.enabled }));
 }
@@ -74,3 +82,7 @@ export const BAR_LAYOUTS: { value: BarDisplayStatus["layout"]; label: string }[]
   { value: "rail-left", label: "Left rail" },
   { value: "rail-right", label: "Right rail" },
 ];
+
+export function barLayouts(platform: Platform): typeof BAR_LAYOUTS {
+  return platform === "linux" ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;
+}

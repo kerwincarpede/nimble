@@ -1,84 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_ROOM, placeDisplays, sampleWindows, TOUCH_GAP } from "./layout";
+import { fitDisplays, freeArea, inOrder, MAX_DRAWN, windowFrames } from "./layout";
 
-const screen = (id: string, x: number, width: number, height: number, primary = false) =>
-  ({ id, name: id, primary, workArea: { x, y: 0, width, height } });
+const screen = (id: string, x: number, width: number, height: number) => ({ id, name: id, primary: false, workArea: { x, y: 0, width, height } });
+const gaps = { horizontal: 10, vertical: 10, top: 10, bottom: 10, left: 10, right: 10 };
 
-describe("placeDisplays", () => {
-  it("orders displays by frame, keeps their tops where the system puts them and picks bar sizes", () => {
-    const { placed } = placeDisplays([screen("B", 2000, 1600, 1000, true), screen("A", 0, 1080, 1920), screen("C", 4000, 600, 400), screen("D", 5000, 300, 200)], 4000);
-    expect(placed.map(({ display }) => display.id)).toEqual(["A", "B", "C", "D"]);
-    expect(placed[0].portrait).toBe(true);
-    expect(placed[1].rect.y).toBeCloseTo(placed[0].rect.y);
-    expect(placed.map(({ bar }) => bar)).toEqual(["full", "full", "compact", "numbers"]);
+describe("fitDisplays", () => {
+  it("draws every display at one scale, inside the board", () => {
+    const { widths, gap } = fitDisplays([{ width: 2000, height: 1250 }, { width: 2500, height: 1400 }, { width: 1080, height: 1920 }], 900, 600);
+    expect(widths[1] / widths[0]).toBeCloseTo(1.25, 1);
+    expect(widths.reduce((sum, width) => sum + width, 0) + gap * 2).toBeLessThanOrEqual(860);
   });
 
-  it("arranges displays the way the system does, with room for names between rows", () => {
-    const { placed, height } = placeDisplays([
-      { id: "main", name: "Wide", primary: true, workArea: { x: 0, y: 0, width: 5120, height: 1440 } },
-      { id: "above", name: "TV", primary: false, workArea: { x: 1296, y: -1800, width: 3200, height: 1800 } },
-      { id: "laptop", name: "Built-in", primary: false, builtIn: true, workArea: { x: -2056, y: 38, width: 2056, height: 1291 } },
-    ], 2000);
-    const place = (id: string) => placed.find(({ display }) => display.id === id)!;
-    const rect = (id: string) => place(id).rect;
-    expect(rect("main").y - rect("above").y - rect("above").height).toBeCloseTo(TOUCH_GAP);
-    expect(rect("above").y).toBeGreaterThanOrEqual(LABEL_ROOM);
-    expect(rect("main").x - rect("laptop").x - rect("laptop").width).toBeCloseTo(TOUCH_GAP);
-    expect(placed.map(({ display, labels, stand }) => [display.id, labels, stand])).toEqual([
-      ["laptop", "below", true], ["main", "below", true], ["above", "above", false],
-    ]);
-    expect(rect("above").x).toBeGreaterThan(rect("main").x);
-    expect(rect("above").x + rect("above").width).toBeLessThan(rect("main").x + rect("main").width);
-    expect(rect("laptop").y).toBeGreaterThan(rect("main").y);
-    expect(rect("laptop").y).toBeLessThan(rect("main").y + rect("main").height);
-    expect(height).toBeGreaterThanOrEqual(rect("main").y + rect("main").height + LABEL_ROOM);
+  it("keeps the map to part of the page, between a smallest and a largest height", () => {
+    const display = [{ width: 1600, height: 1000 }];
+    const height = (page: number) => Math.round(fitDisplays(display, 2000, page).widths[0] / 1.6);
+    expect(height(200)).toBe(112);
+    expect(height(800)).toBe(240);
+    expect(height(3000)).toBe(330);
+    expect(fitDisplays([], 900, 600).widths).toEqual([]);
   });
 
-  it("shrinks to the height it has, with room for names, and pans below 20%", () => {
-    const stacked = [
-      { id: "main", name: "Wide", primary: true, workArea: { x: 0, y: 0, width: 5120, height: 1440 } },
-      { id: "above", name: "TV", primary: false, workArea: { x: 1296, y: -1800, width: 3200, height: 1800 } },
-    ];
-    const roomy = placeDisplays(stacked, 2000);
-    const fitted = placeDisplays(stacked, 2000, 500);
-    expect(fitted.height).toBeLessThanOrEqual(500.01);
-    expect(fitted.scale).toBeLessThan(roomy.scale);
-    expect(fitted.scrolls).toBe(false);
-    expect(placeDisplays(stacked, 2000, 260).scrolls).toBe(true);
-  });
-
-  it("fits four displays in a row, scales down to 20% and then scrolls", () => {
-    const four = placeDisplays([screen("A", 0, 1080, 1920), screen("B", 1080, 2560, 1440), screen("C", 3640, 1512, 982), screen("D", 5152, 2560, 1440)], 640);
-    expect(four.scrolls).toBe(false);
-    expect(four.width).toBeLessThanOrEqual(640);
-    const wide = placeDisplays([screen("A", 0, 3000, 1000), screen("B", 3000, 3000, 1000)], 300);
-    expect(wide.scale).toBeCloseTo(0.2);
-    expect(wide.scrolls).toBe(true);
-    expect(placeDisplays([screen("A", 0, 1000, 600)], 2000).scale).toBe(1);
-    expect(placeDisplays([], 500).placed).toEqual([]);
+  it("orders displays from left to right", () => {
+    expect(inOrder([screen("B", 100, 10, 10), screen("A", 0, 10, 10)]).map(({ id }) => id)).toEqual(["A", "B"]);
   });
 });
 
-describe("sampleWindows", () => {
-  const area = { x: 0, y: 0, width: 300, height: 200 };
-  it("draws three tiles on a monitor and two on a laptop", () => {
-    expect(sampleWindows(area, "tiles", 4, false)).toHaveLength(3);
-    expect(sampleWindows(area, "tiles", 4, true)).toHaveLength(2);
-  });
-  it("draws a given number of windows, one filling the area and the rest stacked beside the first, up to six", () => {
-    expect(sampleWindows(area, "tiles", 4, false, 0)).toEqual([]);
-    expect(sampleWindows(area, "tiles", 4, false, 1)).toEqual([{ x: 4, y: 4, width: 292, height: 192 }]);
-    const four = sampleWindows(area, "tiles", 4, false, 4);
-    expect(four).toHaveLength(4);
-    expect(four[3].y + four[3].height).toBeCloseTo(196);
-    expect(sampleWindows(area, "tiles", 4, false, 9)).toHaveLength(6);
+describe("windowFrames", () => {
+  const area = { width: 1000, height: 500 };
+  it("fills the area with one window and stacks the rest beside the first, up to a limit", () => {
+    expect(windowFrames(area, "tiles", gaps, 30, 0)).toEqual([]);
+    expect(windowFrames(area, "tiles", gaps, 30, 1)).toEqual([{ x: 1, y: 2, width: 98, height: 96 }]);
+    const three = windowFrames(area, "tiles", gaps, 30, 3);
+    expect(three[1].x).toBe(three[2].x);
+    expect(three[2].y + three[2].height).toBeCloseTo(98);
+    expect(windowFrames(area, "tiles", gaps, 30, 40)).toHaveLength(MAX_DRAWN);
   });
 
-  it("stacks portrait windows and offsets accordion windows", () => {
-    const portrait = sampleWindows({ x: 0, y: 0, width: 100, height: 200 }, "tiles", 4, true);
-    expect(portrait[1].y).toBeGreaterThan(portrait[0].y);
-    const accordion = sampleWindows(area, "accordion", 4, false);
-    expect(accordion[1].x).toBeGreaterThan(accordion[0].x);
-    expect(accordion[1].height).toBe(accordion[0].height);
+  it("puts the first window on top on a portrait display, and offsets Accordion windows", () => {
+    const portrait = windowFrames({ width: 500, height: 1000 }, "tiles", gaps, 30, 2);
+    expect(portrait[1].y).toBeGreaterThan(portrait[0].y + portrait[0].height);
+    const accordion = windowFrames(area, "accordion", gaps, 30, 3);
+    expect(accordion.map(({ x }) => x)).toEqual([1, 4, 7]);
+    expect(accordion[2].x + accordion[2].width).toBeCloseTo(99);
+  });
+});
+
+describe("freeArea", () => {
+  it("uses the space the bar leaves, or makes room for one", () => {
+    const display = screen("A", 100, 1000, 800);
+    expect(freeArea({ ...display, availableArea: { x: 148, y: 32, width: 952, height: 768 } }, true)).toEqual({ x: 48, y: 32, width: 952, height: 768 });
+    expect(freeArea(display, true)).toEqual({ x: 0, y: 34, width: 1000, height: 766 });
+    expect(freeArea(display, false)).toEqual({ x: 0, y: 0, width: 1000, height: 800 });
   });
 });

@@ -1,11 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import type { LiveWorkspaceRequest, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../api";
-import DesktopMap from "./DesktopMap";
-import MapPane from "./Panes";
-import { forgetRule, notConnected } from "./remembered";
+import { awayDisplays, forgetRule, notConnected } from "./remembered";
 
 const builtIn = { id: "1", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 const hisense = { id: "H1", name: "HISENSE", primary: false, workArea: { x: 1512, y: 0, width: 3840, height: 2160 } };
@@ -111,40 +108,22 @@ describe("remembered displays", () => {
     expect(actions).toHaveLength(2);
   });
 
-  it("opens the disconnected list and forgets from a display’s pane", async () => {
-    const user = userEvent.setup();
-    const away = [{ id: "H1", name: "HISENSE", workspaces: ["Code"], layout: true, gaps: false, bar: true }];
-    const onSelect = vi.fn();
-    render(<DesktopMap status={unplugged} rows={rows} tiling={tiling} platform="linux" selection={{ kind: "desktop" }}
-      barOn paused={false} onSelect={onSelect} away={away} />);
-    await user.click(screen.getByRole("button", { name: "More desktop map actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Disconnected displays 1" }));
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "disconnected" });
-    const another = { id: "A", name: "Acer", workspaces: [], layout: false, gaps: true, bar: false };
-    render(<MapPane status={unplugged} rows={rows} tiling={tiling} macos saveStatus={null} onCreate={vi.fn()} onSelect={onSelect}
-      selection={{ kind: "disconnected" }} away={[another, ...away]} />);
-    const list = within(screen.getByRole("list", { name: "Disconnected displays" }));
-    const [first, second] = list.getAllByRole("button");
-    expect(first).toHaveTextContent("HISENSE");
-    expect(first).toHaveTextContent("1 Workspace waiting · Layout · Workspace bar");
-    expect(second).toHaveTextContent("AcerSpacing");
-    await user.click(first);
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "display", display: "H1" });
+  it("puts a closed MacBook's waiting Workspaces and settings on the one built-in display", () => {
+    const known = [{ id: "UUID-1", name: "Built-in Retina Display" }, { id: "H1", name: "HISENSE" }];
+    const settings = { displays: [{ name: "Built-in Retina Display", inner: 12 }] };
+    const closed = { ...unplugged, displays: [hisense] };
+    expect(awayDisplays(known, closed, settings, [row("Code", "built-in"), row("Mail", "HISENSE")])).toEqual([
+      { id: "UUID-1", name: "Built-in Retina Display", workspaces: ["Code"], layout: false, gaps: true, bar: false },
+    ]);
+  });
 
-    const onForget = vi.fn();
-    render(<MapPane status={unplugged} rows={rows} tiling={tiling} macos saveStatus={null} onCreate={vi.fn()} onSelect={onSelect}
-      selection={{ kind: "display", display: "H1" }} away={away} onForget={onForget} />);
-    expect(screen.getByRole("heading", { name: "HISENSE" })).toBeVisible();
-    expect(screen.getByText(/^Not connected\. Nimble keeps these settings/)).toBeVisible();
-    expect(screen.getByText("Code waits on Built-in")).toBeVisible();
-    expect(screen.getByText("Its bar layout and readings")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Forget…" }));
-    const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
-    expect(dialog).toHaveTextContent("Nimble forgets its own layout and its bar layout and readings. Code moves to the main display.");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(onForget).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Forget…" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Forget" }));
-    expect(onForget).toHaveBeenCalledWith(away[0]);
+  it("lists displays only the configuration names, so each can still be opened and forgotten", () => {
+    const settings = { displays: [{ name: "SAMSUNG", outer: { top: 40 } }, { name: "Built-in", inner: 2 }] };
+    const away = awayDisplays([{ id: "1", name: "Built-in" }], unplugged, settings, [row("Code", "DELL"), row("Mail", "built-in"), row("Docs", "SAMSUNG")]);
+    expect(away).toEqual([
+      { id: "SAMSUNG", name: "SAMSUNG", workspaces: ["Docs"], layout: false, gaps: true, bar: false },
+      { id: "DELL", name: "DELL", workspaces: ["Code"], layout: false, gaps: false, bar: false },
+    ]);
+    expect(forgetRule(settings, away[0], [{ id: "1", name: "Built-in" }])).toEqual({ displays: [{ name: "Built-in", inner: 2 }] });
   });
 });

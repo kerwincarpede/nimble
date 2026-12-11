@@ -1002,6 +1002,7 @@ fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
 
 /// Which display an overlay covers, from its label: `<prefix><index>`.
 /// Other panels follow the active display.
+#[cfg(any(target_os = "linux", test))]
 fn overlay_monitor(label: &str) -> Option<usize> {
     label.strip_prefix(LABEL_PREFIX)?.parse().ok()
 }

@@ -13,21 +13,25 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   manage: (action: Management) => void;
   openCode: () => void;
   openKeys: () => void;
-  /** Brings back the setup guide after Not now. */
-  showGuide?: () => void;
+  showGuide: () => void;
 }) {
   const openSettings = useOpenSettings();
   const [restoring, setRestoring] = useState(false);
   const reasonId = useId();
+  const settingsItems = [
+    { label: "Show setup guide", onSelect: showGuide },
+    { label: "Open configuration", onSelect: openCode },
+  ];
   if (status.ownership === "unsupported" && status.access === "gnomeExtension") {
     return (
       <section className="ws-strip" aria-label="Window management">
-        <div>
+        <div className="ws-strip-text">
           <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management needs Nimble’s GNOME extension</strong>
-          <div className="ws-muted">Install it in Settings, then sign out and in again. Workspaces, keys and spacing set here are kept until then.</div>
+          <span className="ws-muted">Install it in Settings, then sign out and in again. Workspaces, keys and spacing set here are kept until then.</span>
         </div>
         <div className="ws-actions">
           <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Settings</button>
+          <Menu label="More window management actions" align="end" items={settingsItems}>More</Menu>
         </div>
       </section>
     );
@@ -35,10 +39,11 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   if (status.ownership === "unsupported") {
     return (
       <section className="ws-strip" aria-label="Window management">
-        <div>
+        <div className="ws-strip-text">
           <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management is available on macOS</strong>
-          <div className="ws-muted">Workspaces, keys, spacing and events set here are kept for your Mac.</div>
+          <span className="ws-muted">Workspaces, keys, spacing and events set here are kept for your Mac.</span>
         </div>
+        <div className="ws-actions"><Menu label="More window management actions" align="end" items={settingsItems}>More</Menu></div>
       </section>
     );
   }
@@ -66,11 +71,11 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   })();
   return (
     <section className={`ws-strip ${state.shape}`} aria-label="Window management">
-      <div>
+      <div className="ws-strip-text">
         <strong role="status"><span className={state.shape === "on" ? "ws-state" : state.shape === "attention" ? "ws-warn" : "ws-muted"} aria-hidden="true">{SHAPES[state.shape]} </span>{state.heading}</strong>
-        <div className="ws-muted" id={reasonId}>{state.primary === "enable" && busy
+        <span className="ws-muted" id={reasonId}>{state.primary === "enable" && busy
           ? "Wait for the current change to finish."
-          : fallback ? status.workspaceFallbackReason : state.reason}</div>
+          : fallback ? status.workspaceFallbackReason : state.reason}</span>
         {status.shortcutError && managing && <div className="ws-warn">
           <span aria-hidden="true">⚠ </span>{refusedChords(status.shortcutError).length
             ? "Another app holds some keys. Nimble’s other keys still work."
@@ -89,7 +94,8 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
             { label: "Restore positions…", disabled: busy, onSelect: () => setRestoring(true) },
           ] : []),
           { label: "Bring all windows back", disabled: busy, onSelect: () => manage("recover") },
-          ...(showGuide ? [{ label: "Show setup guide", onSelect: showGuide }] : []),
+          { ...settingsItems[0], separatorBefore: true },
+          settingsItems[1],
         ]}>More</Menu>
       </div>
       {restoring && <Dialog title="Restore positions?" onClose={() => setRestoring(false)} footer={<>

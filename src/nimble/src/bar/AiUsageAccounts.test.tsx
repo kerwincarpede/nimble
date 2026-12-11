@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
+import { ToastProvider } from "../app/toasts";
 import { mockCommands } from "../test/mockCommands";
 import { AiUsageChoices } from "./AiUsageAccounts";
 import { distinctName, newId } from "./aiAccounts";
@@ -154,7 +155,7 @@ it("never reuses a removed account's id, so Undo brings it back beside the new o
   resetSettings({ aiUsage: { accounts: [first, second] } });
   const work = { profile: "/data/ai-usage/codex/new", identity: "codex:ws-work", name: "Codex · work@example.com · Team" } satisfies AiConnected;
   const calls = setup({ signIn: () => work });
-  render(<AiUsageChoices />);
+  render(<ToastProvider><AiUsageChoices /></ToastProvider>);
   await user.click(screen.getByRole("button", { name: `Configure ${team.name}` }));
   await user.click(within(screen.getByRole("dialog", { name: team.name })).getByRole("button", { name: "Remove" }));
   await user.click(screen.getByRole("button", { name: "Add account" }));

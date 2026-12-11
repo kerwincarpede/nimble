@@ -2,6 +2,7 @@ import "./App.css";
 import { listen } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { HostContext, showsBar, type Host } from "./app/platform";
 import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
@@ -13,6 +14,7 @@ import UpdateDialog from "./app/UpdateDialog";
 import { useTextSize } from "./app/useTextSize";
 import { useUpdates } from "./app/useUpdates";
 import ConflictNotice from "./live-workspaces/ConflictNotice";
+import { DISPLAYS, focusOn, hasUnfinishedWork, leaveOpenPage, TITLE_ID, type Page } from "./live-workspaces/page";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
@@ -22,21 +24,13 @@ import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed } from "./onboarding/dismissed";
 import FirstRun from "./onboarding/FirstRun";
 import type { SetupExisting } from "./onboarding/steps";
-import { runtime } from "./runtime/api";
+import { MAIN_SHOWN_EVENT, runtime } from "./runtime/api";
 import { workspace } from "./workspace/api";
 import { useLanded } from "./workspace/useLanded";
 import { WorkspacesContext, useWorkspaceStore } from "./workspace/useWorkspaces";
 import WorkspacePage from "./workspace/WorkspacePage";
 
 const ORDER: View[] = ["live-workspaces", "workspaces", "leaders"];
-
-type Start = "rules" | "bar" | "focus" | null;
-
-/** A saved Focus or Bar view opens Workspaces with that part selected. */
-function savedStart(): Start {
-  const saved = remembered("nimble.view");
-  return saved === "focus" || saved === "bar" ? saved : null;
-}
 
 function App() {
   const [host, setHost] = useState<Host>({ platform: "macos", wayland: false });
@@ -45,7 +39,8 @@ function App() {
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
   const [view, setView] = useState<View>(() => ORDER.find((view) => view === remembered("nimble.view")) ?? "live-workspaces");
-  const [rulesRequest, setRulesRequest] = useState(0);
+  const [page, setPage] = useState<Page>(DISPLAYS);
+  const [pageRequest, setPageRequest] = useState(0);
   const [from, setFrom] = useState(0);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [setup, setSetup] = useState<SetupExisting | null>(null);
@@ -87,19 +82,33 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [host.platform, stepText]);
 
-  const [start, setStart] = useState<Start>(savedStart);
-  useEffect(() => {
-    // Use an old Focus or Bar view once; later launches keep the remembered map selection.
-    if (savedStart()) remember("nimble.view", "live-workspaces");
-  }, []);
   const go = useCallback((next: View) => {
-    setStart(null);
     setFocusBench(null);
     remember("nimble.view", next);
     setView((current) => {
       if (current !== next) setFrom(ORDER.indexOf(next) > ORDER.indexOf(current) ? 14 : -14);
       return next;
     });
+  }, []);
+
+  const openPage = useCallback((next: Page) => {
+    leaveOpenPage();
+    setPage(next);
+    setPageRequest((count) => count + 1);
+    go("live-workspaces");
+  }, [go]);
+
+  useEffect(() => {
+    const stop = listen(MAIN_SHOWN_EVENT, () => {
+      if (hasUnfinishedWork()) return;
+      const focused = leaveOpenPage();
+      flushSync(() => {
+        setPage(DISPLAYS);
+        setPageRequest((count) => count + 1);
+      });
+      if (focused) focusOn(TITLE_ID);
+    }, { target: "main" });
+    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);
 
   const barShown = showsBar(host);
@@ -119,24 +128,18 @@ function App() {
     }, { target: "main" });
     const stopPage = listen(BAR_OPEN_PAGE_EVENT, () => {
       setSettings(null);
-      go("live-workspaces");
-      setStart("bar");
-      setRulesRequest((n) => n + 1);
+      openPage({ kind: "bar" });
     }, { target: "main" });
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});
       void stopBenches.then((unlisten) => unlisten()).catch(() => {});
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [go, barShown]);
+  }, [go, openPage, barShown]);
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);
-  const openAppRules = useCallback(() => {
-    go("live-workspaces");
-    setStart("rules");
-    setRulesRequest((n) => n + 1);
-  }, [go]);
+  const openAppRules = useCallback(() => openPage({ kind: "rules" }), [openPage]);
 
   const showWorkspaces = useCallback(() => go("live-workspaces"), [go]);
 
@@ -158,7 +161,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage key={rulesRequest} start={start === "bar" && !barShown ? null : start} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

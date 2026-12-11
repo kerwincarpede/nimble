@@ -77,28 +77,6 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
   );
 }
 
-export function ChoiceCards<T extends string>({ label, value, options, onChange, disabled }: {
-  label: string;
-  value: T;
-  options: { value: T; title: string; text: ReactNode }[];
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  const name = useId();
-  return (
-    <fieldset className="ws-choices" disabled={disabled}>
-      <legend className="ws-hidden">{label}</legend>
-      {options.map((option) => (
-        <label key={option.value} className="ws-choice">
-          <input type="radio" name={name} value={option.value} checked={value === option.value}
-            onChange={() => onChange(option.value)} />
-          <span><strong>{option.title}</strong><small>{option.text}</small></span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 export interface SetupProps {
   snapshot: WorkspaceSnapshot;
   saveStatus: ReactNode;

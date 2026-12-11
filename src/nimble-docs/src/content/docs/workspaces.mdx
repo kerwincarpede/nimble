@@ -8,36 +8,58 @@ import Shot from '../../components/Shot.astro';
 <p class="lead">A Workspace holds the windows for one job. Switch to it and your other windows wait their turn.</p>
 <p class="only">macOS, Windows and Linux with X11</p>
 
-<Shot name="workspaces" alt="The Workspaces page, with a map of two displays and four Workspaces" />
+<Shot name="workspaces" alt="The Displays page, with two displays on the map, four Workspaces in the menu and the focused display's layout and gaps" />
 
 ## Make a Workspace
 
-1. Open **Workspaces** and choose **New**.
+1. Open **Workspaces** and choose **+** beside **Workspaces** in the menu.
 2. Give it a name, a colour and a preferred display.
 3. Choose **Turn on** at the top to let Nimble manage your windows.
 4. With the [suggested keys](/nimble/workspace-shortcuts/), press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it.
 
-Drag a Workspace to another display’s Workspaces on the map to move it. A display with another directly beneath it shows its name and Workspaces above it. Select a Workspace to change its colour, preferred display, layout or number keys. Its action menu also lets you rename or remove it. When you remove a Workspace, Nimble lists what uses it, including app cuts that open on it, and moves them to the Workspace you choose. Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
+The setup checklist on **Displays** walks you through these steps and more. Choose **Hide** to put it away, or **Show setup guide** in **More** to bring it back.
+
+Open a Workspace from the menu to change its colour, preferred display, layout, number keys or what runs when you switch to it and leave it. **Switch to** goes there. **More** lets you rename, move or remove it. Drag Workspaces in the menu to reorder them, or press `⌥ ↑` and `⌥ ↓`. When you remove a Workspace, Nimble lists what uses it, including app cuts that open on it, and moves them to the Workspace you choose. Choose **Undo** in the message at the bottom to bring it back; windows that moved stay where they are.
+
+Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Tab` switches to its Workspace.
 
 On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
 
-On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. Workspaces aren't available in a Wayland session.
+On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. On Wayland, Workspaces work on GNOME 50 and 51 with [Nimble's GNOME extension](/nimble/gnome/), and not yet on other desktops.
 
 ## Workspace IDs
 
-Each Workspace has an ID, shown under its name. Nimble makes it from the first name you give the Workspace: **Dev tools** becomes `dev-tools`, and a second **Dev tools** becomes `dev-tools-2`. The ID stays the same when you rename the Workspace, so app cuts that [open on a Workspace](/nimble/leader-cuts/#open-an-app-on-a-workspace) keep working. Workspace keys, Bench targets and preferred displays are saved with the ID, and Nimble still shows the Workspace's name. Commands accept either the ID or the name.
+Each Workspace has an ID, shown under **Display, colour and keys**. Nimble makes it from the first name you give the Workspace: **Dev tools** becomes `dev-tools`, and a second **Dev tools** becomes `dev-tools-2`. The ID stays the same when you rename the Workspace, so app cuts that [open on a Workspace](/nimble/leader-cuts/#open-an-app-on-a-workspace) keep working. Workspace keys, Bench targets and preferred displays are saved with the ID, and Nimble still shows the Workspace's name. Commands accept either the ID or the name.
+
+## Find a setting
+
+The menu on the left is sorted by what a change affects. Changes save as you make them, and **Saved** beside the page title tells you when they have.
+
+| In the menu | What it changes |
+| --- | --- |
+| **Displays** | One display: its layout, gaps, bar layout and readings |
+| A Workspace | Only that Workspace |
+| **Everywhere** | Everything else: [Layout and spacing](/nimble/layouts/), [Workspace bar](/nimble/workspace-bar/), [Focus highlight](/nimble/focus-highlight/), [Keys](/nimble/workspace-shortcuts/), and [App rules and Events](/nimble/workspace-rules/) |
+
+An amber dot marks an entry that needs attention, and its page shows how to fix it. Drag the menu's edge to resize it, or fold it to a column of icons.
 
 ## Use the map
 
-The map shows the displays connected now. Select a display, a window, the bar or the focus highlight to change it on the right. **Next actions** suggests what to do next.
+The map on **Displays** and on each Workspace draws your displays, left to right. Click a display or a window to change that display, or the drawn bar to change its readings. Click a Workspace to open its settings. This never switches Workspaces or moves your windows.
 
-**Behaviour** holds [Keys](/nimble/workspace-shortcuts/), [Layout and spacing](/nimble/layouts/), [Focus highlight](/nimble/focus-highlight/) and [App rules and Events](/nimble/workspace-rules/).
+Drag a Workspace onto another display to move it there. Choose **Undo** to put it back.
+
+## See where a layout comes from
+
+A Workspace follows its display, and a display follows the default, until you give it its own layout. When one overrides another, the Workspace's **Layout** shows the trail, such as **Default Tiles › Studio Display Zones › Code Follows**, with the one in use filled in. Choose a step to open it.
+
+With more than one display, **On** a display sets the layout this Workspace uses there.
 
 ## Pause, turn off or recover
 
 Use **Pause** to stop automatic tiling and **Resume** to pick up again. In **More**, **Turn off** releases management. Choose **Restore positions…** to return windows to their positions before Nimble first tiled them and turn off management. **Bring all windows back** turns management off and tries to recover hidden windows.
 
-If the map says management is blocked, check Accessibility in [Settings](/nimble/settings/#permissions) and turn off any competing window manager, then use **Check again** where offered.
+If the top of the page says management is blocked, check Accessibility in [Settings](/nimble/settings/#permissions) and turn off any competing window manager, then use **Check again** where offered.
 
 ## Quit and reopen
 
@@ -49,6 +71,6 @@ On macOS, Nimble leaves your windows alone while the screen is locked or the dis
 
 ## Unplug a display
 
-Nimble keeps the display's settings and recognises it by name, if the name is unique. To see what it kept, choose **Disconnected displays** from **More desktop map actions** above the map. **Forget…** clears a display's settings and name, and moves its waiting Workspaces to the main display.
+Nimble keeps the display's settings and recognises it by name, if the name is unique. On **Displays**, select its dashed outline on the map to see what Nimble kept. **Remove** clears its layout or gaps, and **Keep it there** leaves a waiting Workspace on the main display for good. **Forget** clears a display's settings and name, and moves its waiting Workspaces to the main display.
 
 Each Workspace's display is saved on this computer only.
