@@ -295,7 +295,9 @@ describe("Keys", () => {
     page("windows");
     await open(user, /^Keys/);
     expect(screen.getByText(/Saved here and used where Nimble manages windows/)).toBeVisible();
-    expect(screen.getByText("Window management is available on macOS")).toBeVisible();
+    expect(screen.getByText("Window management isn’t available here")).toBeVisible();
+    expect(screen.getByText("Workspaces, keys, spacing and events set here are kept for computers where Nimble manages windows.")).toBeVisible();
+    expect(screen.queryByText(/your Mac/)).toBeNull();
   });
 });
 
@@ -724,7 +726,7 @@ describe("Layout", () => {
     await user.click(entry);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
-    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for computers where it does\./)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Default layout" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Spacing" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
@@ -916,7 +918,7 @@ describe("Management strip", () => {
     expect(await screen.findByText("Window management needs Nimble’s GNOME extension")).toBeVisible();
     expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
-    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Window management isn’t available here")).not.toBeInTheDocument();
     setUp.unmount();
 
     backend({ status: { ownership: "permissionRequired", permission: false, enabled: true, access: "compositor", displays: [] } });
@@ -931,7 +933,7 @@ describe("Management strip", () => {
     const old = render(<HostContext.Provider value={OLD_HYPRLAND}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
     expect(await screen.findByText("Window management isn’t available on this Hyprland")).toBeVisible();
     expect(screen.getByText(/Nimble manages windows on Hyprland 0.55 or later with a Lua config/)).toBeVisible();
-    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Window management isn’t available here")).not.toBeInTheDocument();
     old.unmount();
 
     backend({ status: { ownership: "disabled", enabled: false, permission: false } });

@@ -93,7 +93,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
     <div className="wp-page">
       <PageHead title="Layout and spacing" scope="Default for everything" saveStatus={saveStatus} />
       <Card id="ws-layout-unavailable" title="Window management isn’t available here">
-        <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Layout settings are kept for your Mac.</p>
+        <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Layout settings are kept for computers where it does.</p>
       </Card>
     </div>
   );

@@ -53,8 +53,8 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
     return (
       <section className="ws-strip" aria-label="Window management">
         <div className="ws-strip-text">
-          <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management is available on macOS</strong>
-          <span className="ws-muted">Workspaces, keys, spacing and events set here are kept for your Mac.</span>
+          <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management isn’t available here</strong>
+          <span className="ws-muted">Workspaces, keys, spacing and events set here are kept for computers where Nimble manages windows.</span>
         </div>
         <div className="ws-actions"><Menu label="More window management actions" align="end" items={settingsItems}>More</Menu></div>
       </section>
