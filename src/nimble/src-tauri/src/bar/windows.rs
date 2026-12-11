@@ -446,6 +446,17 @@ pub(super) fn close(app: &AppHandle, label: &str) {
 }
 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
+    if !workspaces.managing {
+        let open = open_sessions(app, PanelId::Overview);
+        if !open.is_empty() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                for (label, _) in open {
+                    let _ = close_detail_command(&handle, &label);
+                }
+            });
+        }
+    }
     let state = app.state::<State>();
     let Some((tabs_changed, snapshots)) = state.registry.lock().unwrap().set_workspaces(workspaces)
     else {
