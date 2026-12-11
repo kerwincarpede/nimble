@@ -746,6 +746,11 @@ impl Nimble {
     }
 
     #[cfg(target_os = "linux")]
+    pub fn start_managed_scrolling_with_bar() -> Result<Self, String> {
+        Self::managed(BAR_ON, &scrolling(), false, &[])
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn start_managed_with_bars_on(displays: &str) -> Result<Self, String> {
         Self::managed(
             BAR_ON,

@@ -326,6 +326,16 @@ mod probe {
         bar.eval_with_callback(
             format!(
                 r#"(() => {{
+                window.nimbleTestPresses ??= (() => {{
+                    const seen = [];
+                    for (const kind of ["pointerdown", "pointerup", "click"]) {{
+                        addEventListener(kind, event => {{
+                            seen.push([kind, Math.round(event.clientX), Math.round(event.clientY), event.target?.getAttribute?.("aria-label") ?? event.target?.className ?? ""]);
+                            seen.splice(0, seen.length - 6);
+                        }}, true);
+                    }}
+                    return seen;
+                }})();
                 const part = document.querySelector({});
                 if (!part) return null;
                 const rect = part.getBoundingClientRect();
@@ -336,7 +346,8 @@ mod probe {
                     animation.playState === "running" &&
                     Number.isFinite(animation.effect?.getComputedTiming().endTime));
                 const page = [innerWidth, innerHeight].map(size => Math.round(size * devicePixelRatio));
-                return {{ x: x / innerWidth, y: y / innerHeight, page, moving, hovered: part.matches(":hover") }};
+                const failure = document.querySelector(".bar-error")?.title ?? null;
+                return {{ x: x / innerWidth, y: y / innerHeight, page, moving, hovered: part.matches(":hover"), presses: window.nimbleTestPresses, failure }};
             }})()"#,
                 json!(selector)
             ),
