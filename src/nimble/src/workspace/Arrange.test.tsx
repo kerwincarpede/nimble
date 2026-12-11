@@ -244,6 +244,20 @@ describe("Arrange", () => {
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });
   });
 
+  it("lets an exact size be cleared and typed again without jumping back", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
+    await user.click(screen.getByText("Exact position for Figma"));
+    const width = screen.getByLabelText("Width %");
+    await user.clear(width);
+    expect(width).toHaveValue(null);
+    await user.type(width, "40");
+    expect(width).toHaveValue(40);
+    expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toMatchObject({ width: 40 });
+  });
+
   it("removes a window from the layout", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

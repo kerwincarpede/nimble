@@ -360,10 +360,10 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   );
 }
 
-function WholeNumberInput({ id, min, max, value, onChange }: { id: string; min: number; max: number; value: number; onChange: (value: number) => void }) {
+export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { id: string; min: number; max: number; value: number; disabled?: boolean; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input id={id} type="number" min={min} max={max} value={draft ?? value} onBlur={() => setDraft(null)} onChange={(event) => {
+    <input id={id} type="number" min={min} max={max} value={draft ?? value} disabled={disabled} onBlur={() => setDraft(null)} onChange={(event) => {
       const text = event.target.value;
       setDraft(text);
       const number = Number(text);
