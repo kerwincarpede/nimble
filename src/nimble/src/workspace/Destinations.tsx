@@ -18,7 +18,6 @@ export function WorkspacePicker({ label, empty, names, value, onChange }: {
 }) {
   const id = useId();
   const colours = useContext(DeskColors);
-  // A saved target may be a Workspace ID; show and match it by the Workspace's current name, and save the ID.
   const shown = value ? workspaceName(value) : value;
   const missing = shown && !names?.includes(shown) ? [shown] : [];
   return (
