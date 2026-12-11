@@ -402,6 +402,11 @@ const WINDOW_SUGGESTIONS: [WindowCommand, string][] = [
   ["bar-focus", "Alt+B"], ["toggle-display-awake", "Alt+C"],
 ];
 
+/** Whether a window command does anything here: on Windows the Workspace bar cannot take the keyboard. */
+export function offered(command: WindowCommand, platform: Platform): boolean {
+  return platform !== "windows" || (command !== "bar-focus" && command !== "choose-layout");
+}
+
 export function suggestions(
   settings: TilingSettings | null,
   workspaces: string[],
@@ -410,7 +415,7 @@ export function suggestions(
   group: "workspace" | "window" = "workspace",
 ): Planned[] {
   const wanted: [KeyCell, string][] = group === "window"
-    ? WINDOW_SUGGESTIONS.map(([command, chord]) => [{ kind: "window", command }, chord])
+    ? WINDOW_SUGGESTIONS.filter(([command]) => offered(command, platform)).map(([command, chord]) => [{ kind: "window", command }, chord])
     : [
       ...workspaces.slice(0, 9).flatMap((workspace, index): [KeyCell, string][] => [
         [{ kind: "switch", workspace }, `Alt+${index + 1}`],

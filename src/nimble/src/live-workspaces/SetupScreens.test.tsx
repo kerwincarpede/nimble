@@ -116,6 +116,19 @@ describe("Keys", () => {
     expect(screen.getByText("Works with management off")).toBeVisible();
     expect(screen.queryByText(/Built in on macOS/)).toBeNull();
     expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
+    for (const name of ["Focus the Workspace bar", "Choose Workspace layout"]) {
+      expect(screen.queryByText(name) !== null).toBe(platform === "linux");
+    }
+    expect(screen.getByText("Cycle Workspace layout")).toBeVisible();
+  });
+
+  it("keeps a Workspace bar key already set on Windows, so it can be cleared", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { shortcuts: { direct: { "Alt+B": "bar-focus" } } } });
+    page("windows");
+    await open(user, /^Keys/);
+    expect(screen.getByText("Focus the Workspace bar")).toBeVisible();
+    expect(screen.queryByText("Choose Workspace layout")).toBeNull();
   });
 
   it("records, saves and reloads every Workspace's key pair", async () => {

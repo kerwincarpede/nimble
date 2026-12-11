@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -110,7 +111,7 @@ class GitHistory(unittest.TestCase):
 
             def version(sha):
                 return subprocess.check_output([
-                    "python3", str(script), "--releases", str(releases), "--sha", sha,
+                    sys.executable, str(script), "--releases", str(releases), "--sha", sha,
                 ], cwd=root, text=True).strip()
 
             self.assertEqual(version(merged), "version=1.3.0")

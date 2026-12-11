@@ -115,8 +115,9 @@ jobs:
             src/nimble/src-tauri/target/llvm-cov/html/
             src/nimble/src-tauri/target/llvm-cov/lcov.info
 
-  # Runs the Rust tests on Windows, so code behind #[cfg(windows)] is tested as
-  # well as built. Checks runs them on Linux, and the macos job on macOS.
+  # Runs Clippy and the Rust tests on Windows, so code behind #[cfg(windows)]
+  # is linted and tested as well as built. Checks runs them on Linux, and the
+  # macos job runs the tests on macOS.
   rust-tests:
     name: Rust tests (${{ matrix.platform }})
     strategy:
@@ -137,6 +138,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -149,6 +152,7 @@ jobs:
         run: npm ci
       # Produces dist/, which the Rust build embeds.
       - run: npm run build
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   build:

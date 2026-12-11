@@ -228,7 +228,7 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
-| Rust tests | Windows | `cargo test`, so code behind `#[cfg(windows)]` is tested as well as built |
+| Rust tests | Windows | `cargo clippy` with warnings as errors and `cargo test`, so code behind `#[cfg(windows)]` is linted and tested as well as built |
 | Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
 | Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
 | Desktop tests (Sway, KDE Plasma, Hyprland) | Ubuntu 24.04 | Runs the same suite on each real compositor: Sway headless on the runner, KWin 6 in a container and Hyprland in a virtual machine. Uploads each report as `desktop-tests-<desktop>` |

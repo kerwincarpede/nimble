@@ -78,6 +78,8 @@ const FOCUS_POLL_CAP: Duration = Duration::from_millis(10);
 // switching to it.
 const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
 
+type AppWindow = (HWND, u32, String);
+
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
 impl Desktop {
@@ -105,7 +107,7 @@ impl Desktop {
     pub(in crate::workspace) fn recent_windows(
         &self,
         app: &AppId,
-    ) -> Result<Vec<Window<(HWND, u32, String)>>, String> {
+    ) -> Result<Vec<Window<AppWindow>>, String> {
         self.windows(app)
     }
 

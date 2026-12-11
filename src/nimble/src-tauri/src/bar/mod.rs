@@ -300,7 +300,19 @@ pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, choose_layout);
-        Err(window::UNSUPPORTED.into())
+        Err(no_keyboard(window::support().shows_bar).into())
+    }
+}
+
+#[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
+const NO_KEYBOARD: &str = "The Workspace bar can’t take the keyboard on this system.";
+
+#[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
+fn no_keyboard(shows_bar: bool) -> &'static str {
+    if shows_bar {
+        NO_KEYBOARD
+    } else {
+        window::UNSUPPORTED
     }
 }
 
@@ -678,6 +690,14 @@ mod widget_tests {
 #[cfg(test)]
 mod tests {
     use super::{Workspace, rows_for_display};
+
+    #[test]
+    fn a_system_with_a_bar_that_cannot_take_keys_says_so() {
+        use super::{NO_KEYBOARD, no_keyboard, window::UNSUPPORTED};
+        assert_eq!(no_keyboard(true), NO_KEYBOARD);
+        assert_eq!(no_keyboard(false), UNSUPPORTED);
+        assert_ne!(NO_KEYBOARD, UNSUPPORTED);
+    }
 
     fn row(name: &str, display: Option<&str>) -> Workspace {
         Workspace {

@@ -8,7 +8,7 @@ import { recordedKey } from "../leader/triggers";
 import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
-  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
+  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
   setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { focusOn, plural, TITLE_ID } from "./page";
@@ -370,7 +370,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             </table>
           </div>
           <div className="wp-singles">
-            {SINGLE_COMMANDS.map((command) => {
+            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command)).length).map((command) => {
               const cell = windowCell(command);
               const hint = windowHint(command, platform);
               return (
