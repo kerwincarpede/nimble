@@ -106,7 +106,7 @@ export function AiUsagePanel() {
       </div>
       {!configured && (
         <p className="bar-ai-note">Add accounts to check on the{" "}
-          <button type="button" className="bar-ai-link" onClick={openPage}>Bar page</button>.{signInPlace(platform)}</p>
+          <button type="button" className="bar-ai-link" onClick={openPage}>Workspace bar page</button>.{signInPlace(platform)}</p>
       )}
       {failure && <p className="bar-ai-error" role="alert">{failure}</p>}
     </>

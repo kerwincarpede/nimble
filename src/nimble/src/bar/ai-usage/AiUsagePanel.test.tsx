@@ -112,7 +112,7 @@ it("runs Refresh only when asked, and shows why it could not start", async () =>
   expect(calls.filter(({ cmd }) => cmd === "ai_usage_refresh")).toHaveLength(1);
 });
 
-it("offers to open the Bar page instead of Refresh with no providers", async () => {
+it("offers to open the Workspace bar page instead of Refresh with no providers", async () => {
   const user = userEvent.setup();
   let fail = false;
   const calls = mockCommands({
@@ -120,19 +120,19 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
     bar_open_page: () => { if (fail) throw "This window has no Workspace bar."; return null; },
   });
   panel();
-  const link = await screen.findByRole("button", { name: "Bar page" });
+  const link = await screen.findByRole("button", { name: "Workspace bar page" });
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
-  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Bar page.");
+  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Workspace bar page.");
   await user.click(link);
   await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page"));
   fail = true;
-  await user.click(screen.getByRole("button", { name: "Bar page" }));
+  await user.click(screen.getByRole("button", { name: "Workspace bar page" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This window has no Workspace bar.");
 });
 
 it.each([
-  ["windows", "Add accounts to check on the Bar page. Nimble uses your sign-ins on Windows, not in WSL."],
-  ["linux", "Add accounts to check on the Bar page. Nimble uses your sign-ins on this computer."],
+  ["windows", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on Windows, not in WSL."],
+  ["linux", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on this computer."],
 ] as const)("says which sign-ins are used on %s", async (platform, text) => {
   mockCommands({ ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }) });
   panel(platform);
