@@ -138,10 +138,15 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
   onChange: (app: string) => void;
 }) {
   const [choosing, setChoosing] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const known = apps?.find((app) => (app.app.kind === "bundleId" && app.app.id === overlay) || app.name.toLowerCase() === overlay.toLowerCase());
   const name = known?.name ?? overlay;
-  const choose = (app: string) => {
+  const close = () => {
     setChoosing(false);
+    toggle.current?.focus();
+  };
+  const choose = (app: string) => {
+    close();
     onChange(app);
   };
   return (
@@ -152,12 +157,12 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
         <small>{overlay ? "Shows over whichever Workspace you’re in, on any display, and never takes focus." : "An overlay app shows over whichever Workspace you’re in and never takes focus, such as a dictation app."}</small>
       </div>
       <span className="ws-actions">
-        <button type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
-        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => onChange("")}>Turn off</button>}
+        <button ref={toggle} type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
+        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => choose("")}>Turn off</button>}
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick" data-unfinished>
-          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={() => setChoosing(false)}
+          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={close}
             onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
           <OverlayText platform={platform} onSet={choose} />
         </div>

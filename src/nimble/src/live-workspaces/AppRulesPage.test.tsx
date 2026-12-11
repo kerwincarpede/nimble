@@ -423,9 +423,11 @@ describe("App rules", () => {
     await user.click(await screen.findByRole("button", { name: /GarageBand/ }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "com.apple.garageband10" }]));
     expect(await screen.findByText("GarageBand follows focus")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change app" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(await screen.findByText("No overlay app")).toBeInTheDocument();
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
+    expect(screen.getByRole("button", { name: "Choose app" })).toHaveFocus();
   });
 
   it.each(["windows", "linux"] as const)("keeps macOS-only notes out of the rule choices on %s", async (platform) => {
