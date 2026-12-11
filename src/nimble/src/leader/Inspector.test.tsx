@@ -303,21 +303,21 @@ describe("LeaderSettings", () => {
     const user = userEvent.setup();
     backend();
     showLeader();
-    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
     expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Remove leader" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Remove leader…" })).toHaveFocus();
   });
 
   it("removes a leader only after you confirm, and never the only one", async () => {
     const user = userEvent.setup();
     backend();
     const { onRemove, rerender } = showLeader();
-    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
     expect(screen.getByText("Remove Main and its menu?")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onRemove).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledOnce();
 
@@ -327,7 +327,7 @@ describe("LeaderSettings", () => {
       </HostContext.Provider>,
     );
     expect(screen.getByText("Your only leader can't be removed.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
   });
 
   it("warns when two leaders share a key or a key cannot be used", () => {
@@ -426,7 +426,7 @@ describe("LeaderSettings", () => {
       </HostContext.Provider>,
     );
     expect(screen.queryByRole("group", { name: "Or choose a key" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
     expect(screen.queryByText("Your only leader can't be removed.")).not.toBeInTheDocument();
 
     rerender(
@@ -882,10 +882,10 @@ describe("ItemSettings", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("Ctrl+Alt+Km");
 
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onDelete).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete with 1 item" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
@@ -893,10 +893,10 @@ describe("ItemSettings", () => {
   it("keeps focus on the delete controls while you confirm", async () => {
     const user = userEvent.setup();
     showItem();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Delete…" })).toHaveFocus();
   });
 
   it("counts a menu's items and deletes a plain item", async () => {
@@ -904,7 +904,7 @@ describe("ItemSettings", () => {
     const { onDelete } = showItem({ item: { ...tools, items: [slack, desk] }, path: ["m"], leader: { ...owner, trigger: { ...owner.trigger, key: "" } } });
     expect(screen.getByText("Holds 2 items.")).toBeInTheDocument();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("—m");
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete with 2 items" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
@@ -913,7 +913,7 @@ describe("ItemSettings", () => {
     const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [desk, tools] }, path: ["m"] });
     expect(screen.getByText("Holds 3 items.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete with 3 items" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });
@@ -931,7 +931,7 @@ describe("ItemSettings", () => {
     const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [] }, path: ["m"] });
     expect(screen.getByText("Holds 0 items.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });

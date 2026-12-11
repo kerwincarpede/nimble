@@ -257,7 +257,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
             <button type="button" className="btn sm" autoFocus onClick={() => { backToRemove.current = true; setRemoving(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToRemove)} onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToRemove)} onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader…</button>
         )}
       </div>}
     </>
@@ -434,7 +434,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
             <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToDelete)} onClick={() => setDeleting(true)}><Icon name="trash" />Delete</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToDelete)} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
         )}
       </div>
     </>

@@ -224,7 +224,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^4, free/)).toHaveFocus();
     await user.click(key(/^T, free/));
     await menuItem(user, "Previous Bench");
-    await user.click(inspector().getByRole("button", { name: /^Delete/ }));
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
     await user.click(inspector().getByRole("button", { name: "Delete" }));
     expect(key(/^T, free/)).toHaveFocus();
   });

@@ -494,7 +494,7 @@ describe("LeaderPage", () => {
     await replaceText(user, within(inspector()).getByLabelText("Label"), "Chat");
     expect(latest()[0].items[0]).toMatchObject({ key: "z", action: { label: "Chat" } });
 
-    await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Deleted Chat.")).toBeInTheDocument();
     expect(within(map()).getByRole("button", { name: "Z, free" })).toHaveFocus();
@@ -502,7 +502,7 @@ describe("LeaderPage", () => {
     expectLeader("Main");
 
     await user.click(within(tree()).getByRole("button", { name: "Terminal" }));
-    await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     expect(latest()[0].items[0]).toMatchObject({ key: "m", items: [{ key: "e" }] });
     expect(within(map()).getByRole("button", { name: "T, free" })).toHaveFocus();
@@ -597,7 +597,7 @@ describe("LeaderPage", () => {
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Apps" }));
     expect(within(dialog()).getByRole("button", { name: "Try it" })).toBeDisabled();
-    await user.click(within(dialog()).getByRole("button", { name: "Remove leader" }));
+    await user.click(within(dialog()).getByRole("button", { name: "Remove leader…" }));
     await user.click(within(dialog()).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Removed Apps.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -634,7 +634,7 @@ describe("LeaderPage", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add leader" }));
-    expect(within(dialog()).queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(within(dialog()).queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
     await user.click(within(dialog()).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(edits).not.toHaveBeenCalled();
@@ -924,7 +924,7 @@ it("keeps autosave out of the leaders column, stays quiet when clean and respect
   await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
   expect(await screen.findByText("Added Leader 3. Save to keep it.")).toBeInTheDocument();
   await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Leader 3" }));
-  await user.click(within(dialog()).getByRole("button", { name: "Remove leader" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Remove leader…" }));
   await user.click(within(dialog()).getByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Removed Leader 3. Save to keep it removed.")).toBeInTheDocument();
 });
