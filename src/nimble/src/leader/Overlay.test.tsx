@@ -80,6 +80,11 @@ describe("Overlay", () => {
     expect(screen.getByText("Hold Tab")).toBeInTheDocument();
   });
 
+  it("labels Escape the way each system's keyboard does", () => {
+    const { menu } = open(leaderWith("always"), { platform: "windows" });
+    expect(menu.querySelector(".ov-foot")).toHaveTextContent("Esc close");
+  });
+
   it("writes a shortcut as is, and nothing for no key", () => {
     open(leaderWith("delayed", { name: "Code", trigger: { key: "Control+Space", mode: "shortcut", holdMs: 300 } }), { platform: "linux" });
     expect(screen.getByText("Ctrl+Space")).toBeInTheDocument();

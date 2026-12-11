@@ -62,7 +62,7 @@ function Report({ view }: { view: MenuView }) {
         <Crumbs crumbs={view.crumbs} />
       </div>
       <p role="status" className="ov-fb">{view.feedback}</p>
-      <small><kbd className="kc xs">esc</kbd> close</small>
+      <small><kbd className="kc xs">{keyText("Escape", view.platform)}</kbd> close</small>
     </div>
   );
 }
@@ -110,7 +110,7 @@ function GlassList({ view }: { view: MenuView }) {
       <div className="ov-foot">
         <span><kbd className="kc xs">?</kbd> options</span>
         <span><kbd className="kc xs">⌫</kbd> back</span>
-        <span><kbd className="kc xs">esc</kbd> close</span>
+        <span><kbd className="kc xs">{keyText("Escape", view.platform)}</kbd> close</span>
       </div>
     </>
   );
@@ -139,7 +139,7 @@ function KeyGrid({ view }: { view: MenuView }) {
         <Led />
         <Crumbs crumbs={view.crumbs} />
         {view.feedback ? <Feedback text={view.feedback} /> : view.trigger && <span className="ov-trig">{view.trigger}</span>}
-        <kbd className="kc xs">esc</kbd>
+        <kbd className="kc xs">{keyText("Escape", view.platform)}</kbd>
       </div>
       <div className="ov-garea">
         {GRID_GHOSTS.map((ghost) => (
@@ -189,7 +189,7 @@ function Dock({ view }: { view: MenuView }) {
       ) : (
         <Wait view={view} />
       )}
-      <div className="ov-desc">{view.feedback ? <Feedback text={view.feedback} /> : <kbd className="kc xs">esc</kbd>}</div>
+      <div className="ov-desc">{view.feedback ? <Feedback text={view.feedback} /> : <kbd className="kc xs">{keyText("Escape", view.platform)}</kbd>}</div>
     </>
   );
 }
@@ -204,7 +204,7 @@ function Ring({ view }: { view: MenuView }) {
         <Crumbs crumbs={view.crumbs} />
         <Feedback text={view.feedback} />
         {!view.feedback && !view.reporting && (
-          <small>{!view.showing ? <>Press a key, or <kbd className="kc xs">?</kbd></> : !count ? "Nothing in this menu yet." : view.crumbs.length > 1 ? "⌫ back" : "esc to close"}</small>
+          <small>{!view.showing ? <>Press a key, or <kbd className="kc xs">?</kbd></> : !count ? "Nothing in this menu yet." : view.crumbs.length > 1 ? "⌫ back" : `${keyText("Escape", view.platform)} to close`}</small>
         )}
       </div>
       {view.showing && (
