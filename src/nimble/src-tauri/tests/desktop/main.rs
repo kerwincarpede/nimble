@@ -9,6 +9,8 @@ mod cases;
 #[cfg(target_os = "macos")]
 #[path = "macos_cases.rs"]
 mod cases;
+#[cfg(target_os = "linux")]
+mod drag_cases;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod session;
 #[cfg(target_os = "linux")]

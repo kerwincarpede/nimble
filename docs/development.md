@@ -183,7 +183,9 @@ The command builds the app, gives Nimble a throwaway home folder and closes ever
 
 On Windows and X11 the leader cases use native text fields to check that the menu leaves focus in the current app and that text still reaches it after dismissal. The Windows case simulates the session lock notification so the desktop stays signed in. The X11 cases press keys on the virtual display's own keyboard, because Nimble replays keys on the separate XTEST keyboard.
 
-The Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `reset <n>`, `fullscreen <n> on|off` or `quit`.
+The drag cases in `src-tauri/tests/desktop/drag_cases.rs` press the title bar or border, move the pointer and let go. They check the preview while the button is down, then the frames: swap, insert, zone drop, a cancelled drag and a resize, with and without animation. They save the previews as `drag-*.png` in the report folder.
+
+The other Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `reset <n>`, `fullscreen <n> on|off` or `quit`.
 
 Two Cargo features make the test build:
 

@@ -7093,6 +7093,53 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_window_put_back_on_its_tile_mid_drag_shows_no_zones() {
+        struct Held(std::sync::Arc<std::sync::Mutex<Rect>>);
+        impl Desktop for Held {
+            fn support(&self) -> Support {
+                Support::ALL
+            }
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(Vec::new())
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(1)
+            }
+            fn pointer(&self) -> Option<(i32, i32)> {
+                Some((750, 250))
+            }
+            fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
+                Ok(*self.0.lock().unwrap())
+            }
+            fn apply(&mut self, _: &[Move]) {}
+        }
+        let (engine, screens, _, config) = pair();
+        let tile = engine.drag_target(1).unwrap();
+        let frame = std::sync::Arc::new(std::sync::Mutex::new(Rect {
+            x: tile.x + 200,
+            ..tile
+        }));
+        let mut tiler = Tiler::new(Box::new(Held(frame.clone())));
+        tiler.engine = engine;
+        tiler.engine.config = Some(config);
+        tiler.active = true;
+        let control = zones::Modifiers {
+            control: true,
+            ..zones::Modifiers::default()
+        };
+        assert!(tiler.track_drag(None));
+        assert!(matches!(
+            tiler.drag_preview(&screens, control),
+            Some(crate::dropzone::DropPreview::Zones(..))
+        ));
+        *frame.lock().unwrap() = tile;
+        assert_eq!(tiler.drag_preview(&screens, control), None);
+        tiler.finish_drag(&screens, control, true);
+        assert!(tiler.engine.dropped.is_none());
+    }
+
     #[test]
     fn an_accordion_drag_uses_the_visible_tile_even_if_focus_changes() {
         struct Dragging(Rect);

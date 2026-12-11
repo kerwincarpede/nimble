@@ -550,17 +550,35 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed(false)
+        Self::managed(false, "", false)
+    }
+
+    /// Starts Nimble managing two Workspaces with more `tiling.toml`
+    /// settings, and optionally with animations off in the desktop.
+    #[cfg(target_os = "linux")]
+    pub fn start_tiling(settings: &str, reduced_motion: bool) -> Result<Self, String> {
+        Self::managed(false, settings, reduced_motion)
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed(true)
+        Self::managed(true, "", false)
     }
 
-    fn managed(bar: bool) -> Result<Self, String> {
+    fn managed(bar: bool, tiling: &str, reduced_motion: bool) -> Result<Self, String> {
         let home = new_home()?;
+        if reduced_motion {
+            let folder = home.join(".config").join("gtk-3.0");
+            fs::create_dir_all(&folder)
+                .and_then(|()| {
+                    fs::write(
+                        folder.join("settings.ini"),
+                        "[Settings]\ngtk-enable-animations=0\n",
+                    )
+                })
+                .map_err(|error| error.to_string())?;
+        }
         if bar {
             let settings = home.join(".config").join("nimble").join("settings.toml");
             let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
@@ -569,7 +587,7 @@ impl Nimble {
         }
         fs::write(
             home.join(".config").join("nimble").join("tiling.toml"),
-            WORKSPACES,
+            format!("{tiling}{WORKSPACES}"),
         )
         .map_err(|error| format!("Could not write the Workspaces. {error}"))?;
         // Minimised windows are left alone, so minimising everything keeps

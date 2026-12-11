@@ -134,6 +134,48 @@ pub const CASES: &[(&str, Case)] = &[
         "a killed Nimble gets back a window started without a desktop entry",
         workspace_recovery_without_entry,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "dragging a window swaps and inserts",
+        crate::drag_cases::swap_and_insert,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "dragging swaps and inserts with animation on",
+        crate::drag_cases::swap_and_insert_animated,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "holding Ctrl drops a window in a zone",
+        crate::drag_cases::zone_drop,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "holding Shift drops a window in a zone when chosen",
+        crate::drag_cases::zone_drop_with_shift,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a cancelled drag puts the window back",
+        crate::drag_cases::cancelled,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "resizing a window shares the space",
+        crate::drag_cases::resized,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "resizing shares the space with animation on",
+        crate::drag_cases::resized_animated,
+    ),
+    #[cfg(target_os = "linux")]
+    ("windows glide to their tiles", crate::drag_cases::animated),
+    #[cfg(target_os = "linux")]
+    (
+        "windows jump to their tiles with animations off in the desktop",
+        crate::drag_cases::reduced_motion,
+    ),
 ];
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -170,7 +212,7 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
 /// busy machine can show them before Nimble tiles them. The limits leave
 /// room for display scaling and Windows' invisible borders.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
+pub fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
     let Some(pair) = side_by_side(system)? else {
         return Ok(None);
     };
@@ -193,7 +235,7 @@ fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> Str
 /// Reads frames until they match for half a second in a row, so a layout is
 /// measured once it has settled, not while Nimble is still placing windows.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn settled(
+pub fn settled(
     what: &str,
     mut read: impl FnMut() -> Result<Option<[Frame; 2]>, String>,
 ) -> Result<[Frame; 2], String> {

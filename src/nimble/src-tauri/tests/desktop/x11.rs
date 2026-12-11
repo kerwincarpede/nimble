@@ -276,7 +276,7 @@ impl System {
         )
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn point(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(
                 MOTION_NOTIFY_EVENT,
@@ -289,16 +289,29 @@ impl System {
             )
             .map_err(text)?
             .check()
+            .map_err(text)
+    }
+
+    /// Presses or lets go of the left button where the pointer is.
+    pub fn button(&self, down: bool) -> Result<(), String> {
+        let kind = if down {
+            BUTTON_PRESS_EVENT
+        } else {
+            BUTTON_RELEASE_EVENT
+        };
+        self.conn
+            .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
+            .map_err(text)?
+            .check()
             .map_err(text)?;
-        for kind in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
-            self.conn
-                .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
-                .map_err(text)?
-                .check()
-                .map_err(text)?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn click(&self, at: (i32, i32)) -> Result<(), String> {
+        self.point(at)?;
+        self.button(true)?;
+        self.button(false)
     }
 
     pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {
@@ -373,6 +386,7 @@ impl System {
             "Alt" => 0xffe9,
             "Super" => 0xffeb,
             "Control" => 0xffe3,
+            "Shift" => 0xffe1,
             "Numpad1" => 0xffb1,
             letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => {
                 u32::from(letter.as_bytes()[0].to_ascii_lowercase())

@@ -1,0 +1,426 @@
+//! Drags, resizes and animates tiled windows with a synthetic pointer. The
+//! cases only need `point`, `button` and `key` from a system.
+
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+
+use crate::{
+    session::{Frame, Nimble, title, wait_until},
+    system::System,
+};
+
+const TOLERANCE: u32 = 3;
+const TITLE_BAR: i32 = 12;
+const GAP: i32 = 8;
+
+struct Desk {
+    system: System,
+    nimble: Nimble,
+    _windows: crate::session::TestWindows,
+    /// The tiles, left to right, and the window on each.
+    left: Frame,
+    right: Frame,
+    on_left: String,
+    on_right: String,
+}
+
+impl Desk {
+    fn open(tiling: &str, reduced_motion: bool) -> Result<Self, String> {
+        let system = System::open()?;
+        wait_until("windows from earlier cases close", || {
+            Ok(system.window_count() == 0)
+        })?;
+        let nimble = Nimble::start_tiling(tiling, reduced_motion)?;
+        let windows = nimble.open_windows(&system, 2)?;
+        let tiles = crate::cases::settled("two windows share the display in Tiles", || {
+            crate::cases::tiled(&system)
+        })?;
+        let [first, second] = tiles;
+        let (left, right, on_left, on_right) = if first.x < second.x {
+            (first, second, title(1), title(2))
+        } else {
+            (second, first, title(2), title(1))
+        };
+        Ok(Self {
+            system,
+            nimble,
+            _windows: windows,
+            left,
+            right,
+            on_left,
+            on_right,
+        })
+    }
+
+    fn area(&self) -> Frame {
+        Frame {
+            width: self.right.x + self.right.width - self.left.x,
+            ..self.left
+        }
+    }
+
+    fn frame(&self, name: &str) -> Result<Frame, String> {
+        self.system
+            .frame(name)?
+            .ok_or_else(|| format!("{name} is gone."))
+    }
+
+    fn expect(&self, what: &str, frames: [(&str, Frame); 2]) -> Result<(), String> {
+        let mut steady: Option<Instant> = None;
+        wait_until(what, || {
+            let now = [self.frame(frames[0].0)?, self.frame(frames[1].0)?];
+            if !now
+                .iter()
+                .zip(&frames)
+                .all(|(now, (_, wanted))| now.near(*wanted, TOLERANCE))
+            {
+                steady = None;
+                return Err(format!("Frames are {now:?}, not {frames:?}."));
+            }
+            Ok(steady.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(400))
+        })
+    }
+
+    /// Presses the title bar of a window and moves it there, without letting
+    /// go.
+    fn pick_up(&self, name: &str, to: (i32, i32)) -> Result<(), String> {
+        let frame = self.frame(name)?;
+        let from = (frame.x + frame.width / 2, frame.y + TITLE_BAR);
+        self.system.point(from)?;
+        self.system.button(true)?;
+        self.glide(from, to)?;
+        wait_until(&format!("{name} follows the pointer"), || {
+            let now = self.frame(name)?;
+            Ok((now.x + now.width / 2).abs_diff(to.0) <= 20
+                && (now.y + TITLE_BAR).abs_diff(to.1) <= 20)
+        })
+    }
+
+    fn glide(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
+        const STEPS: i32 = 14;
+        for step in 1..=STEPS {
+            self.system.point((
+                from.0 + (to.0 - from.0) * step / STEPS,
+                from.1 + (to.1 - from.1) * step / STEPS,
+            ))?;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
+    fn preview(&mut self) -> Result<Option<Value>, String> {
+        let states = self.nimble.request(&json!({ "probe": "dropzoneState" }))?;
+        Ok(states
+            .as_array()
+            .and_then(|all| {
+                all.iter()
+                    .find(|state| !state["rect"].is_null() || !state["zones"].is_null())
+            })
+            .cloned())
+    }
+
+    fn expect_preview(
+        &mut self,
+        what: &str,
+        matches: impl Fn(Option<&Value>) -> bool,
+    ) -> Result<(), String> {
+        wait_until(what, || {
+            let preview = self.preview()?;
+            if matches(preview.as_ref()) {
+                Ok(true)
+            } else {
+                Err(format!("The preview is {preview:?}."))
+            }
+        })
+    }
+
+    fn photograph(&self, name: &str) -> Result<crate::session::Image, String> {
+        // Let the page paint before the capture.
+        std::thread::sleep(Duration::from_millis(400));
+        let image = self.system.capture()?;
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .ok_or("No repository root.")?
+            .join(".playwright-mcp")
+            .join("desktop-tests");
+        let output = std::fs::File::create(folder.join(format!("{name}.png")))
+            .map_err(|error| error.to_string())?;
+        let mut encoder = png::Encoder::new(output, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&image.rgb))
+            .map_err(|error| error.to_string())?;
+        Ok(image)
+    }
+}
+
+/// A case that fails mid-drag must not leave the button down for the next.
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = self.system.button(false);
+        for key in ["Control", "Shift"] {
+            let _ = self.system.key(key, false);
+        }
+    }
+}
+
+fn centre(frame: Frame) -> (i32, i32) {
+    (frame.x + frame.width / 2, frame.y + frame.height / 2)
+}
+
+fn rect(value: &Value) -> Option<Frame> {
+    let side = |name: &str| i32::try_from(value[name].as_i64()?).ok();
+    Some(Frame {
+        x: side("x")?,
+        y: side("y")?,
+        width: side("width")?,
+        height: side("height")?,
+    })
+}
+
+fn columns(area: Frame, count: i32) -> Vec<Frame> {
+    let width = (area.width - GAP * (count - 1)) / count;
+    (0..count)
+        .map(|index| Frame {
+            x: area.x + index * (width + GAP),
+            width,
+            ..area
+        })
+        .collect()
+}
+
+pub fn swap_and_insert() -> Result<(), String> {
+    swap_then_insert(Desk::open("", false)?)
+}
+
+pub fn swap_and_insert_animated() -> Result<(), String> {
+    swap_then_insert(Desk::open(ANIMATED, false)?)
+}
+
+fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    desk.system.focus(&dragged)?;
+    let before = desk.system.capture()?;
+    desk.pick_up(&dragged, centre(right))?;
+    desk.expect_preview("the other tile is marked for a swap", |preview| {
+        preview.is_some_and(|preview| {
+            preview["swap"] == true
+                && rect(&preview["rect"]).is_some_and(|rect| rect.near(right, TOLERANCE))
+        })
+    })?;
+    let during = desk.photograph("drag-swap-preview")?;
+    // The dragged window covers the tile from its middle down.
+    let edge = (right.x + 1, right.y + right.height / 4);
+    let inside = (right.x + 60, right.y + right.height / 4);
+    if before.pixel(edge.0, edge.1) == during.pixel(edge.0, edge.1) {
+        return Err(format!("The preview drew no edge at {edge:?}."));
+    }
+    if before.pixel(inside.0, inside.1) != during.pixel(inside.0, inside.1) {
+        return Err(format!(
+            "The preview covers the window under it at {inside:?}."
+        ));
+    }
+    let focused = desk.system.focused()?;
+    if focused != dragged {
+        return Err(format!("{focused:?} took focus during the drag."));
+    }
+    desk.system.button(false)?;
+    desk.expect(
+        "the windows swap tiles",
+        [(&dragged, right), (&other, left)],
+    )?;
+    desk.expect_preview("the preview goes after the drop", |preview| {
+        preview.is_none()
+    })?;
+
+    desk.pick_up(
+        &dragged,
+        (left.x + left.width / 2, left.y + left.height - 20),
+    )?;
+    desk.expect_preview("the lower half is marked for an insert", |preview| {
+        preview.is_some_and(|preview| {
+            preview["swap"] == false
+                && rect(&preview["rect"]).is_some_and(|rect| rect.y > left.y + left.height / 3)
+        })
+    })?;
+    desk.photograph("drag-insert-preview")?;
+    desk.system.button(false)?;
+    let area = desk.area();
+    let height = (area.height - GAP) / 2;
+    desk.expect(
+        "the dragged window takes a row below the other",
+        [
+            (&other, Frame { height, ..area }),
+            (
+                &dragged,
+                Frame {
+                    y: area.y + height + GAP,
+                    height,
+                    ..area
+                },
+            ),
+        ],
+    )
+}
+
+pub fn zone_drop() -> Result<(), String> {
+    zone_drop_with(Desk::open("", false)?, "Control")
+}
+
+pub fn zone_drop_with_shift() -> Result<(), String> {
+    zone_drop_with(
+        Desk::open("desktopZoneDragModifier = \"shift\"\n", false)?,
+        "Shift",
+    )
+}
+
+fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
+    let thirds = columns(desk.area(), 3);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    desk.pick_up(&dragged, centre(thirds[2]))?;
+    desk.system.key(key, true)?;
+    desk.expect_preview("the zones show, with the last one chosen", |preview| {
+        preview.is_some_and(|preview| {
+            preview["zones"]["selected"] == 2
+                && preview["zones"]["zones"]
+                    .as_array()
+                    .is_some_and(|zones| zones.len() == 3)
+        })
+    })?;
+    desk.photograph("drag-zone-preview")?;
+    desk.system.button(false)?;
+    desk.system.key(key, false)?;
+    desk.expect(
+        "the window takes the last zone and the other the first",
+        [(&dragged, thirds[2]), (&other, thirds[0])],
+    )
+}
+
+/// Letting go of the zone key first, and Escape, both put the window back.
+pub fn cancelled() -> Result<(), String> {
+    let mut desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    let zones_show = |preview: Option<&Value>| {
+        preview.is_some_and(|preview| preview["zones"]["selected"].is_number())
+    };
+    desk.pick_up(&dragged, centre(right))?;
+    desk.system.key("Control", true)?;
+    desk.expect_preview("the zones show", zones_show)?;
+    desk.system.key("Control", false)?;
+    desk.expect_preview("the zones go with the key", |preview| preview.is_none())?;
+    desk.system.button(false)?;
+    desk.expect(
+        "letting go of the key first puts the window back",
+        [(&dragged, left), (&other, right)],
+    )?;
+
+    desk.pick_up(&dragged, centre(right))?;
+    desk.system.key("Control", true)?;
+    desk.expect_preview("the zones show again", zones_show)?;
+    desk.system.tap("Escape")?;
+    desk.expect_preview("the zones go with Escape", |preview| preview.is_none())?;
+    desk.system.key("Control", false)?;
+    desk.system.button(false)?;
+    desk.expect(
+        "Escape puts the window back",
+        [(&dragged, left), (&other, right)],
+    )
+}
+
+pub fn resized() -> Result<(), String> {
+    resize_left(Desk::open("", false)?)
+}
+
+pub fn resized_animated() -> Result<(), String> {
+    resize_left(Desk::open(ANIMATED, false)?)
+}
+
+fn resize_left(mut desk: Desk) -> Result<(), String> {
+    const BY: i32 = 120;
+    let (left, right) = (desk.left, desk.right);
+    let edge = (left.x + left.width - 1, left.y + left.height / 2);
+    desk.system.point(edge)?;
+    desk.system.button(true)?;
+    desk.glide(edge, (edge.0 - BY, edge.1))?;
+    let on_left = desk.on_left.clone();
+    wait_until("the window follows the edge", || {
+        Ok(desk.frame(&on_left)?.width.abs_diff(left.width - BY) <= TOLERANCE)
+    })?;
+    if let Some(preview) = desk.preview()? {
+        return Err(format!("A resize showed a drop preview: {preview}"));
+    }
+    desk.system.button(false)?;
+    desk.expect(
+        "the neighbour takes the space",
+        [
+            (
+                &desk.on_left,
+                Frame {
+                    width: left.width - BY,
+                    ..left
+                },
+            ),
+            (
+                &desk.on_right,
+                Frame {
+                    x: right.x - BY,
+                    width: right.width + BY,
+                    ..right
+                },
+            ),
+        ],
+    )
+}
+
+const ANIMATED: &str = "animation = { retile = true, duration = 400, easing = \"linear\" }\n";
+
+/// The frames a window passes through between two layouts.
+fn steps(desk: &Desk) -> Result<usize, String> {
+    let name = desk.on_right.clone();
+    let mut seen = vec![desk.frame(&name)?];
+    desk.nimble.cli(&["cycle-layout"])?;
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(1200) {
+        let now = desk.frame(&name)?;
+        if !seen.contains(&now) {
+            seen.push(now);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    Ok(seen.len() - 1)
+}
+
+pub fn animated() -> Result<(), String> {
+    let desk = Desk::open(ANIMATED, false)?;
+    let moved = steps(&desk)?;
+    if moved < 6 {
+        return Err(format!(
+            "The window took {moved} steps, so it never glided."
+        ));
+    }
+    desk.nimble.cli(&["cycle-layout"])?;
+    desk.nimble.cli(&["cycle-layout"])?;
+    desk.expect(
+        "the windows land exactly on their tiles",
+        [(&desk.on_left, desk.left), (&desk.on_right, desk.right)],
+    )
+}
+
+pub fn reduced_motion() -> Result<(), String> {
+    let desk = Desk::open(ANIMATED, true)?;
+    let moved = steps(&desk)?;
+    if moved > 2 {
+        return Err(format!(
+            "The window took {moved} steps although animations are off in the desktop's settings."
+        ));
+    }
+    Ok(())
+}

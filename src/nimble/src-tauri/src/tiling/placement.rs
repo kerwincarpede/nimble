@@ -262,6 +262,12 @@ impl super::Tiler {
         let point = self.desktop.pointer()?;
         if self.zone_key_held(modifiers) {
             let id = self.engine.held_move?;
+            // The window manager put the window back, as Escape does during a
+            // drag on X11 and Windows, so letting go now places nothing.
+            if !cfg!(target_os = "macos") && !self.engine.is_drag(id, self.desktop.drag_frame(id)?)
+            {
+                return None;
+            }
             let targets = self
                 .engine
                 .targets(id, screens, self.engine.config.as_ref()?, point)?;

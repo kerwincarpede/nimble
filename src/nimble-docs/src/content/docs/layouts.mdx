@@ -25,8 +25,11 @@ You can also click the current Workspace in the bar and pick one. The Workspace 
 
 - Drag it onto another window's **centre** to swap them.
 - Drag it onto an **edge** to insert it there.
-- Hold `⌘` while you drag to drop it in a [zone](/nimble/zones/).
+- Hold `⌘` (`Ctrl` on Windows and Linux) while you drag to drop it in a [zone](/nimble/zones/).
+- Drag its **border** to resize it. The windows beside it take up the space or make room.
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.
+
+A highlight shows where the window will land before you let go. On Linux without a compositor, the highlight is an outline. On GNOME, it can cover the window you're dragging.
 
 In an Accordion, click an edge that's showing to bring that window forward.
 
@@ -36,7 +39,7 @@ Open **Workspaces → Layout and spacing** and pick a display under **Spacing**.
 
 Use **Preview display** and **Preview layout** to try Tiles, Accordion or Zones with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges. Use **Own spacing for** under **Each display** when a monitor needs different gaps.
 
-For a window that needs to stay where you put it, use the **Float** shortcut or set an [App rule](/nimble/workspace-rules/#app-rules). In **Animation**, **Animate retiling** lets you set a duration and easing for layout changes. Workspace switches and macOS **Reduce motion** skip that animation.
+For a window that needs to stay where you put it, use the **Float** shortcut or set an [App rule](/nimble/workspace-rules/#app-rules). In **Animation**, **Animate retiling** lets you set a duration and easing for layout changes. A window that can't keep up jumps straight to its place. Workspace switches skip the animation, and so does everything else when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings.
 
 <Shot name="layouts" alt="Layout and spacing, with Tiles selected" />
 

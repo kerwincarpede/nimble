@@ -75,7 +75,7 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows and Linux with X11, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. The Zones editor works on Windows and Linux too.
+On macOS, Windows and Linux with X11, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. Drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>
@@ -113,6 +113,7 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 | Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
 | Focus highlight | ✓ | ✓ | ✓ | — |
 | Live Workspaces, tiling and events | ✓ | ✓ | ✓ | — |
+| Drag windows to swap, insert or drop in a zone, and animate them | ✓ | ✓ | ✓ | — |
 | Workspace bar | ✓ | ✓ | — | Sway, Hyprland and KDE, with `gtk-layer-shell` |
 | Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
 | Edit zones directly on a display | ✓ | ✓ | ✓ | — |
