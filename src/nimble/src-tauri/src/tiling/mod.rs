@@ -1,10 +1,8 @@
 pub mod actions;
 pub mod animation;
 mod backend;
-#[cfg_attr(windows, allow(dead_code))]
 pub(crate) mod drag;
 pub mod dropzone;
-#[cfg_attr(windows, allow(dead_code))]
 mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
@@ -2594,7 +2592,6 @@ impl Tiler {
             .filter(|window| config.excludes(window.app()))
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
         use dropzone::OverlayOrder;
         let drop = self.drag_at(self.desktop.pointer()?)?;
@@ -2626,7 +2623,6 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
     pub fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
         if !self.active || !self.desktop.support().drag {
             return false;
@@ -2668,7 +2664,6 @@ impl Tiler {
         self.engine.held_move = None;
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn finish_drag(
         &mut self,
         screens: &[Screen],
