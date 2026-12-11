@@ -503,6 +503,15 @@ describe("Overlay", () => {
       expect(requests()).toEqual([{ kind: "dismiss" }]);
     });
 
+    it("offers only close in the Glass list's footer while it reports a failed run", async () => {
+      const { menu } = open(leaderWith("always"), { settings: styled("glassList") });
+      await settle();
+      await act(() => emit(ERROR_EVENT, "Couldn't start code"));
+      const foot = menu.querySelector(".ov-foot") as HTMLElement;
+      expect(foot).toHaveTextContent(/close/);
+      expect(foot).not.toHaveTextContent(/options|back/);
+    });
+
     it("keeps a one-line message in the Key grid's header while the menu is open", () => {
       const { menu, press } = open(leaderWith("always"), { settings: styled("keyGrid") });
       press("x");
