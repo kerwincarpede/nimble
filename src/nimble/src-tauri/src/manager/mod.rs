@@ -306,6 +306,8 @@ struct State {
     /// Pausing or turning management off brings every Workspace's windows
     /// back; this hides them again once management resumes.
     rehide: Rehide,
+    /// The current Workspace moved to another display; select it there.
+    reselect_current: bool,
     tiling_config: crate::tiling::TilingConfig,
     tiling_unread: bool,
     desks: desks::Desks,
@@ -538,6 +540,7 @@ impl Manager {
                 quitting: false,
                 paused: false,
                 rehide: Rehide::Idle,
+                reselect_current: false,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
                 desks,
@@ -1343,7 +1346,7 @@ impl Manager {
                     if changed_config {
                         state.isolation.reset_gate();
                     }
-                    state.desks.replace_config(config, &screens);
+                    state.reselect_current |= state.desks.replace_config(config, &screens);
                     state.desk_error = None;
                 }
                 Err(error) => {
@@ -2434,7 +2437,21 @@ impl Manager {
         #[cfg(any(target_os = "macos", test))]
         self.follow_focus();
         self.rehide_after_resume();
+        self.reselect_moved_current();
         sample
+    }
+
+    /// Switches to the current Workspace on the display it moved to, so its
+    /// windows show there and that display's other Workspace's windows hide.
+    fn reselect_moved_current(&self) {
+        let desk = {
+            let mut state = self.state.lock().unwrap();
+            if !std::mem::take(&mut state.reselect_current) || !state.tiling() {
+                return;
+            }
+            state.desks.focus().0.to_owned()
+        };
+        let _ = self.desk_command("desk-switch", Some(&desk), false);
     }
 
     /// Selects each display's Workspace again, as a switch does, so windows
@@ -6079,6 +6096,89 @@ mod tests {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
         }
+    }
+
+    #[test]
+    fn moving_the_focused_workspace_to_another_display_shows_it_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.example.Notes", "Notes", 1010, 40, 300, 300),
+            ],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+            away: false,
+            motion: Motion::default(),
+        }));
+        let config = |code: &str| -> desks::Config {
+            serde_json::from_value(json!({"named": [
+                {"name": "Code", "display": code},
+                {"name": "Notes", "display": "int"},
+                {"name": "Mail", "display": "ext"}
+            ]}))
+            .unwrap()
+        };
+        let current = Arc::new(Mutex::new(config("ext")));
+        let read = current.clone();
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            move || Ok(read.lock().unwrap().clone()),
+            Box::new(IsolatedFake(desktop.clone())),
+        );
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+            true
+        });
+        manager.refresh();
+        let tick = || {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        };
+        tick();
+        tick();
+        let parked = |id| {
+            let state = manager.state.lock().unwrap();
+            state.isolation.parked_frame(id).is_some()
+        };
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Code");
+        assert!(!parked(1) && !parked(2));
+
+        *current.lock().unwrap() = config("int");
+        manager.refresh();
+        tick();
+        tick();
+
+        let state = manager.state.lock().unwrap();
+        let screens = state.screens().to_vec();
+        assert_eq!(state.desks.focus().0, "Code");
+        let selected = state.desks.view(&screens).selected;
+        assert_eq!(selected.get("int").map(String::as_str), Some("Code"));
+        assert_eq!(selected.get("ext").map(String::as_str), Some("Mail"));
+        let rows = state.desks.bar_rows(&screens);
+        let row = |name: &str| rows.iter().find(|row| row.name == name).unwrap().clone();
+        assert!(row("Code").showing && row("Code").focused);
+        assert_eq!(row("Code").display_id.as_deref(), Some("int"));
+        assert!(!row("Notes").showing);
+        assert!(row("Mail").showing);
+        drop(state);
+        assert!(!parked(1), "Code's window shows on its new display");
+        assert!(parked(2), "Notes' window is hidden");
     }
 
     #[test]

@@ -465,10 +465,20 @@ impl Desks {
         }
     }
 
-    pub fn replace_config(&mut self, config: Config, screens: &[Screen]) {
+    /// Returns whether the current Workspace moved to another display, so the
+    /// caller can select it there through a switch.
+    pub fn replace_config(&mut self, config: Config, screens: &[Screen]) -> bool {
         if self.config == config {
-            return;
+            return false;
         }
+        let current_display = |config: &Config| {
+            config
+                .index(self.current())
+                .and_then(|index| config.named[index].screen(screens))
+                .map(|screen| screen.id.clone())
+        };
+        let moved = current_display(&config)
+            .is_some_and(|display| Some(display) != current_display(&self.config));
         for (id, name) in &self.members {
             let display = |config: &Config| {
                 config
@@ -485,6 +495,7 @@ impl Desks {
         self.members.retain(|_, name| config.index(name).is_some());
         super::desk_config::remember_live_ids(&config.named);
         self.config = config;
+        moved
     }
 
     pub(super) fn summary(&self, screens: &[Screen]) -> Summary {
