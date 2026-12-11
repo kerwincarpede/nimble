@@ -68,6 +68,32 @@ describe("Dialog", () => {
     expect(open).toHaveFocus();
   });
 
+  it("gives focus to the dialog underneath when the control that opened it is gone", async () => {
+    const user = userEvent.setup();
+    function Stack() {
+      const [inner, setInner] = useState(false);
+      const [found, setFound] = useState(false);
+      return (
+        <>
+          <main><h1 tabIndex={-1}>Page</h1></main>
+          <Dialog title="Settings" onClose={() => {}}>
+            {found ? <button key="install" type="button">Install…</button> : <button key="check" type="button" onClick={() => { setInner(true); setFound(true); }}>Check now</button>}
+          </Dialog>
+          {inner && (
+            <Dialog title="Updates" top onClose={() => setInner(false)}>
+              <button type="button">Later</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<Stack />);
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("closes with the close button and with a click outside", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

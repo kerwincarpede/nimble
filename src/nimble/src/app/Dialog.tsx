@@ -25,6 +25,11 @@ function reachable(element: HTMLElement): boolean {
   return element.matches("summary") && element.parentElement === closed && !closed.parentElement?.closest("details:not([open])");
 }
 
+function underneath(own: HTMLElement | null): HTMLElement | null {
+  const below = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].filter((dialog) => dialog !== own).pop();
+  return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
+}
+
 export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -37,7 +42,8 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
   useEffect(() => {
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
-    return () => (before?.isConnected ? before : document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    const own = panel.current;
+    return () => (before?.isConnected ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
   }, [before]);
 
   const onKeyDown = (event: KeyboardEvent) => {
