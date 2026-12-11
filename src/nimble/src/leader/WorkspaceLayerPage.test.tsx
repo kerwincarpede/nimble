@@ -300,4 +300,19 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(key(/^4, Switch to Mail/));
     expect(inspector().getByRole("button", { name: "Does" })).toBeVisible();
   });
+
+  it.each([["windows", "Win"], ["linux", "Super"]] as const)("names the Workspace keys as %s labels them", async (platform, meta) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    render(<Editor platform={platform} />);
+    await user.click(await screen.findByRole("button", { name: "Workspace key" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
+    expect(dialog.getByText("Hold Alt and press a key to switch Workspaces or run an action. Hold Alt+Shift for a second set of keys.")).toBeVisible();
+    expect(dialog.getByText("Goes back to Alt, with a number for each Workspace.")).toBeVisible();
+    await user.click(dialog.getByRole("combobox", { name: "Workspace key" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Disabled", "Alt", "Ctrl", meta]);
+    await user.keyboard("{Escape}");
+    await user.click(dialog.getByRole("button", { name: "Restore Workspace defaults…" }));
+    expect(screen.getByText(/^This sets the Workspace key to Alt and/)).toBeVisible();
+  });
 });
