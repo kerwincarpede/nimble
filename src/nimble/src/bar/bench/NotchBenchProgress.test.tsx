@@ -105,6 +105,15 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
   });
 
+  it("reads the step count as words, not a slash", () => {
+    mockCommands({ bar_bench_expand: () => null });
+    render(<Harness bench={sample()} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveAccessibleName(/, 14 of 37$/);
+    expect(status).toHaveTextContent("14 of 37");
+    expect(screen.getByText("14 / 37")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("keeps the circular ring on mid-run failures and offers Details only when finished", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

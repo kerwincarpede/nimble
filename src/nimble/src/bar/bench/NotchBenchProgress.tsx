@@ -129,6 +129,7 @@ export function NotchBenchProgress({
   });
 
   const copy = benchCopy(bench);
+  const spokenRatio = `${bench.settled} of ${bench.total}`;
   const tone = benchTone(bench);
   const terminal = isTerminal(bench);
   const problem = terminal && hasProblem(bench);
@@ -161,7 +162,7 @@ export function NotchBenchProgress({
           onBlur={onBlur}
           role="status"
           aria-live="polite"
-          aria-label={`${bench.profileName}: ${copy.title}, ${copy.ratio}`}
+          aria-label={`${bench.profileName}: ${copy.title}, ${spokenRatio}`}
         >
           <div className="bar-bench-ears">
             <div className="bar-bench-ear-left">
@@ -174,7 +175,10 @@ export function NotchBenchProgress({
               </span>
             </div>
             <div className="bar-bench-ear-right">
-              <span className={`bar-bench-ratio ${tone}`}>{copy.ratio}</span>
+              <span className={`bar-bench-ratio ${tone}`}>
+                <span aria-hidden="true">{copy.ratio}</span>
+                <span className="visually-hidden">{spokenRatio}</span>
+              </span>
             </div>
           </div>
 
