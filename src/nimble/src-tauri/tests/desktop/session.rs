@@ -870,7 +870,7 @@ impl Nimble {
     pub fn start_with_settings(extra: &str) -> Result<Self, String> {
         let home = new_home()?;
         add_settings(&home, extra)?;
-        Self::start_home(home)
+        Self::start_home(home, &[])
     }
 
     /// Starts Nimble with the Workspace bar turned on.
