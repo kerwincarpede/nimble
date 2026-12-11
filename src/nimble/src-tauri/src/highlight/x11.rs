@@ -89,7 +89,7 @@ pub(super) fn supported() -> bool {
     display().is_some()
 }
 
-pub(super) fn composited() -> bool {
+pub(crate) fn composited() -> bool {
     cached_composite(&COMPOSITE, Instant::now(), query_composited)
 }
 
@@ -169,18 +169,32 @@ pub(super) fn stop() {
 }
 
 pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state: &HighlightState) {
-    let Ok(handle) = window.window_handle() else {
-        return;
-    };
-    let xid = match handle.as_raw() {
-        RawWindowHandle::Xlib(handle) => handle.window as Window,
-        RawWindowHandle::Xcb(handle) => handle.window.get(),
-        _ => return,
-    };
-    let Some(display) = display() else {
-        return;
-    };
     let scale = window.scale_factor().unwrap_or(1.0);
+    let rectangles = state
+        .rect
+        .filter(|_| state.visible)
+        .map(|rect| mark_rectangles(rect, &state.settings, scale))
+        .unwrap_or_default();
+    cut(window, Some(&rectangles));
+}
+
+pub(crate) fn xid<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Option<Window> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => Some(handle.window as Window),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
+/// Lets clicks through the window and leaves only `rectangles` of it
+/// visible, or all of it.
+pub(crate) fn cut<R: Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    rectangles: Option<&[(i32, i32, u32, u32)]>,
+) {
+    let (Some(xid), Some(display)) = (xid(window), display()) else {
+        return;
+    };
     let mut shared = lock(&SHAPE);
     if shared.is_none() {
         *shared = RustConnection::connect(Some(&display))
@@ -190,29 +204,30 @@ pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state:
     let Some(conn) = shared.as_ref() else {
         return;
     };
-    let rectangles: Vec<Rectangle> = state
-        .rect
-        .filter(|_| state.visible)
-        .map(|rect| mark_rectangles(rect, &state.settings, scale))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(x, y, width, height)| Rectangle {
-            x: clamp_i16(x),
-            y: clamp_i16(y),
-            width: clamp_u16(width),
-            height: clamp_u16(height),
-        })
-        .collect();
-    let sent = conn
-        .shape_rectangles(
-            SO::SET,
-            SK::BOUNDING,
-            ClipOrdering::UNSORTED,
-            xid,
-            0,
-            0,
-            &rectangles,
-        )
+    let visible = match rectangles {
+        Some(rectangles) => {
+            let rectangles: Vec<Rectangle> = rectangles
+                .iter()
+                .map(|&(x, y, width, height)| Rectangle {
+                    x: clamp_i16(x),
+                    y: clamp_i16(y),
+                    width: clamp_u16(width),
+                    height: clamp_u16(height),
+                })
+                .collect();
+            conn.shape_rectangles(
+                SO::SET,
+                SK::BOUNDING,
+                ClipOrdering::UNSORTED,
+                xid,
+                0,
+                0,
+                &rectangles,
+            )
+        }
+        None => conn.shape_mask(SO::SET, SK::BOUNDING, xid, 0, 0, NONE),
+    };
+    let sent = visible
         .and_then(|_| {
             conn.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, xid, 0, 0, &[])
         })

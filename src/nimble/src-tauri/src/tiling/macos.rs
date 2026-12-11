@@ -17,7 +17,8 @@ use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorks
 
 use crate::highlight::{LayoutChange, begin_layout_change};
 
-use super::animation::{Action, AnimationConfig, Animator};
+use super::animation::AnimationConfig;
+use super::glide::{Glider, Glides};
 use super::isolation::{Identity, IdentityError, Topology};
 use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId};
 
@@ -425,7 +426,7 @@ pub(super) struct AxDesktop {
     missing: HashMap<WindowId, Instant>,
     left: bool,
     returning_until: Option<Instant>,
-    glide: std::sync::Arc<std::sync::Mutex<Glide>>,
+    glide: Glides<AxGlider>,
 }
 
 const RESCAN: Duration = Duration::from_secs(3);
@@ -461,128 +462,32 @@ fn set_aside(element: &CFType) -> bool {
         || subrole.is_some_and(|subrole| subrole != "AXStandardWindow")
 }
 
-const SLOW_WRITE: Duration = Duration::from_millis(40);
-const FRAME: Duration = Duration::from_millis(16);
-
-type Shared = std::sync::Arc<std::sync::Mutex<Glide>>;
-
-#[derive(Default)]
-struct Glide {
-    machine: Animator,
-    config: AnimationConfig,
-    windows: HashMap<WindowId, Flying>,
-    finished: Vec<(WindowId, Rect)>,
-    running: bool,
-    layout_change: Option<LayoutChange>,
-}
+struct AxGlider;
 
 struct Flying {
     pid: i32,
     element: CFType,
 }
 
-unsafe impl Send for Glide {}
+unsafe impl Send for Flying {}
 
-impl Glide {
-    fn begin(
-        &mut self,
-        id: WindowId,
-        pid: i32,
-        element: CFType,
-        live: Rect,
-        to: Rect,
-        now: Instant,
-    ) {
-        if self
-            .machine
-            .retarget(id, live, to, &self.config, now)
-            .is_some()
-        {
-            self.windows.insert(id, Flying { pid, element });
-        } else {
-            self.windows.remove(&id);
-        }
+impl Glider for AxGlider {
+    type Window = Flying;
+    type Hold = LayoutChange;
+
+    fn button_down(&self) -> bool {
+        super::watch::button_down()
     }
 
-    fn stop(&mut self, id: WindowId) {
-        self.machine.stop(id);
-        self.windows.remove(&id);
+    fn write(&self, window: &mut Flying, frame: Rect) -> Duration {
+        let wrote = Instant::now();
+        write_frame(&window.element, frame);
+        wrote.elapsed()
     }
 
-    fn run(glide: &Shared, layout_change: LayoutChange) {
-        {
-            let Ok(mut now) = glide.lock() else { return };
-            if now.machine.is_empty() {
-                return;
-            }
-            now.layout_change.get_or_insert(layout_change);
-            if now.running {
-                return;
-            }
-            now.running = true;
-        }
-        let spawned = std::thread::Builder::new()
-            .name("nimble-retile-glide".into())
-            .spawn({
-                let glide = std::sync::Arc::clone(glide);
-                move || Glide::fly(&glide)
-            });
-        if spawned.is_err()
-            && let Ok(mut now) = glide.lock()
-        {
-            now.running = false;
-            now.layout_change = None;
-        }
-    }
-
-    fn fly(glide: &Shared) {
-        loop {
-            let started = Instant::now();
-            let pressed = super::watch::button_down();
-            let steps = {
-                let Ok(mut now) = glide.lock() else { return };
-                let config = now.config.clone();
-                let steps = now.machine.tick(&config, started, pressed);
-                if steps.is_empty() && now.machine.is_empty() {
-                    now.running = false;
-                    now.layout_change = None;
-                    return;
-                }
-                steps
-            };
-            for step in steps {
-                let Ok(mut now) = glide.lock() else { return };
-                if !now.machine.current(step.id, step.generation) {
-                    continue;
-                }
-                let Some((pid, element)) = now
-                    .windows
-                    .get(&step.id)
-                    .map(|flying| (flying.pid, flying.element.clone()))
-                else {
-                    continue;
-                };
-                match step.action {
-                    Action::Write(frame) => {
-                        let wrote = Instant::now();
-                        write_frame(&element, frame);
-                        if wrote.elapsed() > SLOW_WRITE {
-                            now.machine.jump(step.id, step.generation);
-                        }
-                    }
-                    Action::Finish(target) => {
-                        let _ = place_window(pid, &element, target);
-                        if now.machine.complete(step.id, step.generation) {
-                            now.windows.remove(&step.id);
-                            if let Ok(Some(frame)) = eligible(&element, false) {
-                                now.finished.push((step.id, frame));
-                            }
-                        }
-                    }
-                }
-            }
-            std::thread::sleep(FRAME.saturating_sub(started.elapsed()));
-        }
+    fn finish(&self, window: &mut Flying, frame: Rect) -> Option<Rect> {
+        let _ = place_window(window.pid, &window.element, frame);
+        eligible(&window.element, false).ok().flatten()
     }
 }
 
@@ -969,7 +874,7 @@ impl AxDesktop {
             missing: HashMap::new(),
             left: false,
             returning_until: None,
-            glide: Default::default(),
+            glide: Glides::new(AxGlider),
         }
     }
 
@@ -1586,17 +1491,11 @@ impl Desktop for AxDesktop {
     }
 
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
-        self.glide
-            .lock()
-            .map(|mut glide| std::mem::take(&mut glide.finished))
-            .unwrap_or_default()
+        self.glide.finished_glides()
     }
 
     fn gliding(&self) -> std::collections::BTreeSet<WindowId> {
-        self.glide
-            .lock()
-            .map(|glide| glide.windows.keys().copied().collect())
-            .unwrap_or_default()
+        self.glide.gliding()
     }
 
     fn stale(&self) -> std::collections::BTreeSet<WindowId> {
@@ -1856,15 +1755,17 @@ impl Desktop for AxDesktop {
     }
 
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
-        let mut guard = self.glide.lock().ok();
+        let _paused = self.glide.stop(
+            moves
+                .iter()
+                .map(|m| m.id)
+                .filter(|id| self.known.contains_key(id)),
+        );
         let mut groups: Vec<(i32, Vec<Placement>)> = Vec::new();
         for m in moves {
             let Some(known) = self.known.get(&m.id) else {
                 continue;
             };
-            if let Some(glide) = guard.as_mut() {
-                glide.stop(m.id);
-            }
             let placement = (m.id, known.element.clone(), known.settable, m.frame);
             match groups.iter_mut().find(|(pid, _)| *pid == known.pid) {
                 Some((_, placements)) => placements.push(placement),
@@ -1922,17 +1823,21 @@ impl Desktop for AxDesktop {
                 instant.push(*m);
                 continue;
             };
-            let Ok(mut glide) = self.glide.lock() else {
-                instant.push(*m);
-                continue;
+            let window = Flying {
+                pid: known.pid,
+                element: known.element.clone(),
             };
-            glide.config = animation.clone();
-            glide.begin(m.id, known.pid, known.element.clone(), live, m.frame, now);
+            if !self
+                .glide
+                .begin(m.id, window, (live, m.frame), animation, now)
+            {
+                instant.push(*m);
+            }
         }
         if !instant.is_empty() {
             self.apply(&instant);
         }
-        Glide::run(&self.glide, layout_change);
+        self.glide.run(layout_change);
     }
 }
 

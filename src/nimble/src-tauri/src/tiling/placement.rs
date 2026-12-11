@@ -249,7 +249,7 @@ impl super::Tiler {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 impl super::Tiler {
     pub(crate) fn drag_preview(
         &self,

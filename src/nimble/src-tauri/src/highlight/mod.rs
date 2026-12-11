@@ -21,7 +21,7 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 #[cfg(target_os = "linux")]
-mod x11;
+pub(crate) mod x11;
 #[cfg(target_os = "linux")]
 use x11 as platform;
 

@@ -18,7 +18,6 @@ use x11rb::{
         randr::ConnectionExt as _,
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
-            KeyButMask,
         },
     },
     rust_connection::RustConnection,
@@ -26,9 +25,12 @@ use x11rb::{
 
 use super::{
     Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, WindowHandle,
+    animation::AnimationConfig,
+    glide::Glides,
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
     x11::{self, Candidate},
+    x11_glide::{Flying, X11Glider, reduced_motion},
 };
 use crate::runtime::action::AppId;
 
@@ -37,6 +39,7 @@ x11rb::atom_manager! {
         _NET_SUPPORTED,
         _NET_SUPPORTING_WM_CHECK,
         _NET_CLIENT_LIST,
+        _NET_CLIENT_LIST_STACKING,
         _NET_CURRENT_DESKTOP,
         _NET_WM_DESKTOP,
         _NET_WM_PID,
@@ -69,9 +72,11 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
+    /// The steps the app resizes in.
+    steps: (i32, i32),
 }
 
-struct Connected {
+pub(super) struct Connected {
     conn: RustConnection,
     root: u32,
     atoms: Atoms,
@@ -91,7 +96,7 @@ enum Restore {
 }
 
 impl Connected {
-    fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
+    pub(super) fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
         Self {
             conn,
             root,
@@ -110,6 +115,9 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
+    /// The size Nimble last asked each window to take.
+    asked: BTreeMap<WindowId, (i32, i32)>,
+    glides: Glides<X11Glider>,
 }
 
 /// How long Nimble waits for the window manager to minimise, restore or
@@ -162,6 +170,22 @@ impl Connected {
 
     fn clients(&self) -> Vec<u32> {
         self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
+    }
+
+    /// The app's window inside a window manager frame, or the window itself.
+    pub(super) fn client_in(&self, top_level: u32) -> Option<u32> {
+        fn find(x: &Connected, window: u32, clients: &[u32], depth: u8) -> Option<u32> {
+            if clients.contains(&window) {
+                return Some(window);
+            }
+            let tree = x.conn.query_tree(window).ok()?.reply().ok()?;
+            depth.checked_sub(1).and_then(|depth| {
+                tree.children
+                    .iter()
+                    .find_map(|&child| find(x, child, clients, depth))
+            })
+        }
+        find(self, top_level, &self.clients(), 3)
     }
 
     fn current_desktop(&self) -> Option<u32> {
@@ -272,7 +296,7 @@ impl Connected {
         }
     }
 
-    fn extents(&self, window: u32) -> [i32; 4] {
+    pub(super) fn extents(&self, window: u32) -> [i32; 4] {
         <[u32; 4]>::try_from(self.values(window, self.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL))
             .map(|values| values.map(|value| value.min(4096) as i32))
             .unwrap_or_default()
@@ -281,13 +305,18 @@ impl Connected {
     /// The outer frame, decorations included. A minimised window keeps the
     /// frame it will come back to.
     fn frame(&self, window: u32) -> Option<Rect> {
-        let geometry = self.conn.get_geometry(window).ok()?.reply().ok()?;
+        self.frame_within(window, self.extents(window))
+    }
+
+    /// The outer frame of a window whose decorations are already known, for
+    /// reading it many times a second.
+    pub(super) fn frame_within(&self, window: u32, extents: [i32; 4]) -> Option<Rect> {
+        let geometry = self.conn.get_geometry(window).ok()?;
         let position = self
             .conn
             .translate_coordinates(window, self.root, 0, 0)
-            .ok()?
-            .reply()
             .ok()?;
+        let (geometry, position) = (geometry.reply().ok()?, position.reply().ok()?);
         Some(x11::outer_frame(
             Rect {
                 x: i32::from(position.dst_x),
@@ -295,7 +324,7 @@ impl Connected {
                 width: i32::from(geometry.width),
                 height: i32::from(geometry.height),
             },
-            self.extents(window),
+            extents,
         ))
     }
 
@@ -309,6 +338,43 @@ impl Connected {
             )
             .map_err(error)?;
         self.conn.flush().map_err(error)
+    }
+
+    pub(super) fn move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
+        // The window manager clamps the size to the app's size hints; the
+        // manager reads the frame back on its next check.
+        let _ = self.message(
+            window,
+            self.atoms._NET_MOVERESIZE_WINDOW,
+            x11::move_resize(frame, extents),
+        );
+    }
+
+    /// A maximised window ignores moves, so it goes back to its own size
+    /// first.
+    fn unmaximise(&self, window: u32) {
+        let states = self.states(window);
+        let (across, down) = (
+            self.atoms._NET_WM_STATE_MAXIMIZED_HORZ,
+            self.atoms._NET_WM_STATE_MAXIMIZED_VERT,
+        );
+        if states.contains(&across) || states.contains(&down) {
+            let _ = self.message(
+                window,
+                self.atoms._NET_WM_STATE,
+                [STATE_REMOVE, across, down, 2, 0],
+            );
+        }
+    }
+
+    /// The pointer's position and the buttons and modifier keys held, even
+    /// while the window manager holds the pointer for a drag.
+    pub(super) fn pointer(&self) -> Option<((i32, i32), u16)> {
+        let pointer = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+        Some((
+            (i32::from(pointer.root_x), i32::from(pointer.root_y)),
+            u16::from(pointer.mask),
+        ))
     }
 
     fn desktop(&self, window: u32) -> Option<u32> {
@@ -430,6 +496,8 @@ impl X11Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
+            asked: BTreeMap::new(),
+            glides: Glides::new(X11Glider::default()),
         }
     }
 
@@ -461,6 +529,11 @@ impl X11Desktop {
             name: x11::app_name(entry, &class),
             app,
             class,
+            steps: x11::resize_steps(&x.values(
+                window,
+                AtomEnum::WM_NORMAL_HINTS.into(),
+                AtomEnum::WM_SIZE_HINTS,
+            )),
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -515,6 +588,11 @@ impl X11Desktop {
         Ok(window)
     }
 
+    fn reported(&self, id: WindowId, frame: Rect) -> Rect {
+        let steps = self.known.get(&id).map_or((1, 1), |known| known.steps);
+        x11::rounded_up(frame, self.asked.get(&id).copied(), steps)
+    }
+
     fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
         Observed {
             id,
@@ -542,8 +620,8 @@ impl Desktop for X11Desktop {
         Support {
             management: ewmh,
             layout: ewmh,
-            drag: false,
-            animation: false,
+            drag: ewmh,
+            animation: ewmh,
             automation: ewmh,
         }
     }
@@ -559,6 +637,7 @@ impl Desktop for X11Desktop {
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
         let window = self.handle(id)?;
+        drop(self.glides.stop([id]));
         let x = self
             .x
             .as_ref()
@@ -607,15 +686,14 @@ impl Desktop for X11Desktop {
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
+        self.asked.retain(|id, _| live.contains(id));
         let x = self.x()?;
         Ok(windows
             .into_iter()
             .filter_map(|(window, known)| {
-                Some(Self::observed(
-                    WindowId::from(window),
-                    &known,
-                    x.frame(window)?,
-                ))
+                let id = WindowId::from(window);
+                let frame = self.reported(id, x.frame(window)?);
+                Some(Self::observed(id, &known, frame))
             })
             .collect())
     }
@@ -657,32 +735,33 @@ impl Desktop for X11Desktop {
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {
-        let x = self.x.as_ref()?;
-        let pointer = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
-        Some((i32::from(pointer.root_x), i32::from(pointer.root_y)))
+        self.x.as_ref()?.pointer().map(|(position, _)| position)
     }
 
     /// While a button is held the user may be dragging a window, so it is
     /// not laid out under them.
     fn button_down(&self) -> bool {
-        let Some(x) = self.x.as_ref() else {
-            return false;
-        };
-        x.conn
-            .query_pointer(x.root)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .is_some_and(|pointer| {
-                u16::from(pointer.mask)
-                    & u16::from(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3)
-                    != 0
-            })
+        self.x
+            .as_ref()
+            .and_then(Connected::pointer)
+            .is_some_and(|(_, state)| x11::button_down(state))
+    }
+
+    fn window_number(&self, id: WindowId) -> Option<u32> {
+        self.known.get(&id).and_then(|_| window(id))
+    }
+
+    fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        let x = self.x.as_ref()?;
+        let stacking = x.values(x.root, x.atoms._NET_CLIENT_LIST_STACKING, AtomEnum::WINDOW);
+        x11::front(&stacking, candidates)
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         let window = self.handle(id)?;
         self.x()?
             .frame(window)
+            .map(|frame| self.reported(id, frame))
             .ok_or_else(|| "Window frame is unavailable.".into())
     }
 
@@ -829,7 +908,59 @@ impl Desktop for X11Desktop {
         Ok(())
     }
 
+    fn gliding(&self) -> BTreeSet<WindowId> {
+        self.glides.gliding()
+    }
+
+    fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
+        self.glides.finished_glides()
+    }
+
+    fn apply_animated(&mut self, moves: &[Move], animation: &AnimationConfig) {
+        if moves.is_empty() {
+            return;
+        }
+        if !animation.enabled() || reduced_motion() {
+            self.apply(moves);
+            return;
+        }
+        let Some(x) = self.x.as_ref() else {
+            return;
+        };
+        let now = Instant::now();
+        let mut instant = Vec::new();
+        for change in moves {
+            let Ok(window) = self.handle(change.id) else {
+                continue;
+            };
+            x.unmaximise(window);
+            let extents = x.extents(window);
+            let Some(live) = x.frame_within(window, extents) else {
+                continue;
+            };
+            let steps = self
+                .known
+                .get(&change.id)
+                .map_or((1, 1), |known| known.steps);
+            let flying = Flying::new(window, extents, steps);
+            if self
+                .glides
+                .begin(change.id, flying, (live, change.frame), animation, now)
+            {
+                self.asked
+                    .insert(change.id, (change.frame.width, change.frame.height));
+            } else {
+                instant.push(*change);
+            }
+        }
+        if !instant.is_empty() {
+            self.apply(&instant);
+        }
+        self.glides.run(());
+    }
+
     fn apply(&mut self, moves: &[Move]) {
+        drop(self.glides.stop(moves.iter().map(|change| change.id)));
         let Some(x) = self.x.as_ref() else {
             return;
         };
@@ -837,31 +968,30 @@ impl Desktop for X11Desktop {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
-            let states = x.states(window);
-            if states.contains(&x.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
-                || states.contains(&x.atoms._NET_WM_STATE_MAXIMIZED_VERT)
-            {
-                let _ = x.message(
-                    window,
-                    x.atoms._NET_WM_STATE,
-                    [
-                        STATE_REMOVE,
-                        x.atoms._NET_WM_STATE_MAXIMIZED_HORZ,
-                        x.atoms._NET_WM_STATE_MAXIMIZED_VERT,
-                        2,
-                        0,
-                    ],
-                );
-            }
-            // The window manager clamps the size to the app's size hints;
-            // the manager reads the frame back on its next check.
-            let _ = x.message(
-                window,
-                x.atoms._NET_MOVERESIZE_WINDOW,
-                x11::move_resize(change.frame, x.extents(window)),
-            );
+            x.unmaximise(window);
+            x.move_to(window, change.frame, x.extents(window));
+            self.asked
+                .insert(change.id, (change.frame.width, change.frame.height));
         }
     }
+}
+
+/// The window on the root that holds `window`: its window manager frame, or
+/// the window itself.
+pub(crate) fn top_level(conn: &RustConnection, root: u32, window: u32) -> u32 {
+    let mut current = window;
+    for _ in 0..16 {
+        let parent = conn
+            .query_tree(current)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|tree| tree.parent);
+        match parent {
+            Some(parent) if parent != root && parent != x11rb::NONE => current = parent,
+            _ => break,
+        }
+    }
+    current
 }
 
 /// The normal windows on the zone editor's display, so the editor can draw

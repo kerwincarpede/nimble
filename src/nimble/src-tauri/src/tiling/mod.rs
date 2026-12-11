@@ -1,7 +1,11 @@
 pub mod actions;
 pub mod animation;
 mod backend;
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) mod drag;
 pub mod dropzone;
+#[cfg_attr(windows, allow(dead_code))]
+mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
 pub(crate) mod restart;
@@ -25,6 +29,8 @@ pub(crate) mod win32_watch;
 pub(crate) mod x11;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_desktop;
+#[cfg(target_os = "linux")]
+mod x11_glide;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_watch;
 
@@ -1677,6 +1683,7 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     }
     #[cfg(target_os = "linux")]
     if x11_desktop::x11_session() {
+        x11_glide::follow_reduced_motion(_app);
         return Box::new(x11_desktop::X11Desktop::new());
     }
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -2322,7 +2329,7 @@ impl Tiler {
             .filter(|window| config.excludes(window.app()))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
         use dropzone::OverlayOrder;
         let drop = self.drag_at(self.desktop.pointer()?)?;
@@ -2354,7 +2361,7 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
         if !self.active || !self.desktop.support().drag {
             return false;
@@ -2396,7 +2403,7 @@ impl Tiler {
         self.engine.held_move = None;
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn finish_drag(
         &mut self,
         screens: &[Screen],
