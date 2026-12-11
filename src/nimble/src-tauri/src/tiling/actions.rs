@@ -179,8 +179,18 @@ pub(super) fn neighbour(
                 Direction::Up => (-dy, dx),
                 Direction::Down => (dy, dx),
             };
+            // A window level with this one comes before one off to the side,
+            // even when the diagonal one's centre is nearer.
+            let beside = match dir {
+                Direction::Left | Direction::Right => {
+                    f.y < frame.y + frame.height && frame.y < f.y + f.height
+                }
+                Direction::Up | Direction::Down => {
+                    f.x < frame.x + frame.width && frame.x < f.x + f.width
+                }
+            };
             (forward > 0).then_some((
-                (forward * forward + side * side, side.abs(), *other),
+                (!beside, forward * forward + side * side, side.abs(), *other),
                 *other,
             ))
         })
@@ -421,6 +431,49 @@ mod tests {
         tree.edit(Flatten, 2, AREA, NO_GAPS, 0).unwrap();
         assert_eq!(tree.children.len(), 3);
     }
+    #[test]
+    fn focus_prefers_the_window_beside_over_a_nearer_one_diagonally() {
+        use super::super::tree::Child;
+        let row = |left: (WindowId, f64), right: (WindowId, f64)| Child {
+            node: Node::Container(Container {
+                children: [left, right]
+                    .into_iter()
+                    .map(|(id, weight)| Child {
+                        node: Node::Window(id),
+                        weight,
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            weight: 1.0,
+        };
+        // A narrow window 3 sits under window 1; window 4 fills the rest of
+        // the bottom row.
+        let mut tree = Container {
+            orientation: Some(Orientation::Vertical),
+            children: vec![row((1, 1.0), (2, 1.0)), row((3, 1.0), (4, 5.0))],
+            ..Default::default()
+        };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+        };
+        assert_eq!(
+            tree.edit(Focus(Direction::Right), 3, area, NO_GAPS, 0),
+            Ok(Some(4))
+        );
+        assert_eq!(
+            tree.edit(Focus(Direction::Left), 4, area, NO_GAPS, 0),
+            Ok(Some(3))
+        );
+        assert_eq!(
+            tree.edit(Focus(Direction::Up), 3, area, NO_GAPS, 0),
+            Ok(Some(1))
+        );
+    }
+
     #[test]
     fn accordion_directions_follow_its_order_not_its_overlapping_frames() {
         let mut tree = Container {
