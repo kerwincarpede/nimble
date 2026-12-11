@@ -142,7 +142,8 @@ pub(super) fn plan(
 }
 
 /// `screens` without a rail's Workspace tab that would show no Workspaces,
-/// so its empty strip reserves no space.
+/// so its empty strip reserves no space. macOS leaves the tab out itself.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(super) fn without_empty_tabs(screens: Vec<Screen>, workspaces: &Workspaces) -> Vec<Screen> {
     screens
         .into_iter()
