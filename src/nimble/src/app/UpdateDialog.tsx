@@ -84,22 +84,6 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
         <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Try again</button>
       </>
     );
-  } else if (state === "checking") {
-    body = <Head icon={mark("peek")} title="Checking for updates…" lead={current ? `You have ${current}.` : undefined} />;
-    footer = <button type="button" className="btn" onClick={closeDialog}>Close</button>;
-  } else if (state === "failed") {
-    body = (
-      <>
-        <Head icon={warn} title="Couldn't check for updates" lead="Check your connection and try again." />
-        {error && <p className="msg bad" role="alert">{error}</p>}
-      </>
-    );
-    footer = (
-      <>
-        <button type="button" className="btn" onClick={closeDialog}>Close</button>
-        <button type="button" className="btn ink" data-autofocus onClick={() => void updates.check()}>Try again</button>
-      </>
-    );
   } else if (available) {
     const day = releaseDay(available.info.date);
     body = (
@@ -117,6 +101,22 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
         <span className="upd-note">Nimble restarts to finish. Your Workspaces, Benches and Leader Cuts stay as they are.</span>
         <button type="button" className="btn" onClick={closeDialog}>Later</button>
         <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Install and restart</button>
+      </>
+    );
+  } else if (state === "checking") {
+    body = <Head icon={mark("peek")} title="Checking for updates…" lead={current ? `You have ${current}.` : undefined} />;
+    footer = <button type="button" className="btn" onClick={closeDialog}>Close</button>;
+  } else if (state === "failed") {
+    body = (
+      <>
+        <Head icon={warn} title="Couldn't check for updates" lead="Check your connection and try again." />
+        {error && <p className="msg bad" role="alert">{error}</p>}
+      </>
+    );
+    footer = (
+      <>
+        <button type="button" className="btn" onClick={closeDialog}>Close</button>
+        <button type="button" className="btn ink" data-autofocus onClick={() => void updates.check()}>Try again</button>
       </>
     );
   } else {

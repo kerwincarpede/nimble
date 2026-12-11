@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import UpdateDialog from "./UpdateDialog";
@@ -78,6 +78,16 @@ describe("UpdateDialog", () => {
     expect(updates.closeDialog).toHaveBeenCalledOnce();
     await user.click(within(box).getByRole("button", { name: "Install and restart" }));
     expect(updates.install).toHaveBeenCalledOnce();
+  });
+
+  it("keeps showing a found update while a later check runs or fails", () => {
+    const { dialog: box } = dialog({ available: AVAILABLE, state: "checking" });
+    expect(within(box).getByText("Nimble 0.6.0 is available")).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Install and restart" })).toBeInTheDocument();
+    cleanup();
+    const { dialog: failed } = dialog({ available: AVAILABLE, state: "failed", error: "Could not check for updates: offline" });
+    expect(within(failed).getByText("Nimble 0.6.0 is available")).toBeInTheDocument();
+    expect(within(failed).getByRole("button", { name: "Install and restart" })).toBeInTheDocument();
   });
 
   it("says an update without a changelog brings fixes", () => {
