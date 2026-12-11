@@ -1036,7 +1036,7 @@ describe("WorkspacePage", () => {
     await user.click(row("Client work"));
     await user.click(screen.getByRole("button", { name: "More for Client work" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Delete Client work? Its Leader Cuts keys stop working.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Delete Client work? Its Leader Cuts keys stop working. This can't be undone.");
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 

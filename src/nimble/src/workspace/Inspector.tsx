@@ -514,7 +514,7 @@ export default function Inspector(props: Props) {
           event.stopPropagation();
           keep();
         }}>
-          <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working." : "This can't be undone."}</p>
+          <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working. " : ""}This can't be undone.</p>
           <button type="button" className="btn sm danger" onClick={props.onDelete}>Delete</button>
           <button type="button" className="btn sm" autoFocus onClick={keep}>Keep</button>
         </div>
