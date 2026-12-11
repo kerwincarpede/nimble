@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import type { NamedWorkspace } from "./api";
 import { displayLayout } from "./map/layout";
@@ -51,9 +51,20 @@ export default function AwayDisplay({ display, info, known, rows, tiling, mainNa
   onForget: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const forget = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || !editable) return;
+    refocus.current = false;
+    forget.current?.focus();
+  }, [display, editable]);
+  const settle = (change: () => void) => {
+    refocus.current = true;
+    change();
+  };
   const zones = resolveZones({ workspace: null, display: display.id }, tiling, rows, known);
   const remove = (part: KeptPart) => <button type="button" className="btn sm ghost" disabled={!editable}
-    aria-label={`Remove the ${part} for ${display.name}`} onClick={() => onRemove(part)}>Remove</button>;
+    aria-label={`Remove the ${part} for ${display.name}`} onClick={() => settle(() => onRemove(part))}>Remove</button>;
   const nothing = !display.layout && !display.gaps && !display.zones && !display.scrolling && !display.bar;
   return (
     <div className="wp-deck two">
@@ -62,13 +73,13 @@ export default function AwayDisplay({ display, info, known, rows, tiling, mainNa
           {rows.map((row, index) => display.workspaces.includes(row.name) && (
             <RowSplit key={row.name} as="li" hint={`On ${mainName} for now`}
               title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</>}>
-              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep ${row.name} on ${mainName}`} onClick={() => onKeep(row.name)}>Keep it there</button>
+              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep ${row.name} on ${mainName}`} onClick={() => settle(() => onKeep(row.name))}>Keep it there</button>
             </RowSplit>
           ))}
         </ul>
       </Card>}
       <Card id="ws-away-kept" title="Kept until you plug it in" level={3}
-        tools={<button type="button" className="btn sm" disabled={!editable} onClick={() => setAsking(true)}>Forget {display.name}…</button>}>
+        tools={<button ref={forget} type="button" className="btn sm" disabled={!editable} onClick={() => setAsking(true)}>Forget {display.name}…</button>}>
         <ul className="wp-kept">
           {display.layout && <RowSplit as="li" title="Layout" hint={layoutTitle(displayLayout(tiling, info, known).layout)}>{remove("layout")}</RowSplit>}
           {display.gaps && <RowSplit as="li" title="Gaps" hint={gapsText(effectiveGaps(tiling ?? {}, info, known))}>{remove("gaps")}</RowSplit>}

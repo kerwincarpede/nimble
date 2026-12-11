@@ -132,10 +132,12 @@ describe("the Workspaces map", () => {
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Forget HISENSE…" })).toHaveFocus());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({ displays: [{ id: "H", layout: "accordion" }] }));
     await user.click(screen.getByRole("button", { name: "Keep Mail on Built-in" }));
     await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Mail", display: "built-in" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Forget HISENSE…" })).toHaveFocus());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(edits[edits.length - 1]).toEqual({ kind: "display", name: "Mail", display: "H" }));
   });
