@@ -222,7 +222,13 @@ it("keeps Default read-only and edits a user preset live", async () => {
   await editLook(user);
   const height = await screen.findByRole("slider", { name: "Height" });
   expect(height).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  const deleteButton = screen.getByRole("button", { name: "Delete" });
+  expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+  expect(deleteButton).toHaveAccessibleDescription("Duplicate Default to change it.");
+  await user.click(deleteButton);
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  expect(screen.queryByRole("textbox", { name: "Preset name" })).not.toBeInTheDocument();
+  expect(calls.filter(({ cmd, payload }) => cmd === "bar_settings" && payload && "preset" in payload)).toEqual([]);
 
   await user.click(screen.getByRole("button", { name: "Duplicate" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default copy$/));
@@ -278,7 +284,8 @@ it("renames a user preset once, cancels with Escape and deletes back to Default"
   await user.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default(Read-only)?$/));
   expect(presetCalls()).toContainEqual({ cmd: "bar_settings", payload: { preset: { delete: "Dusk" } } });
-  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
 });
 
 it("shows Default without re-rendering forever when the status lists no presets", async () => {
