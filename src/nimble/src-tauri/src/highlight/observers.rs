@@ -1,10 +1,75 @@
+use std::time::{Duration, Instant};
+
 #[cfg(target_os = "macos")]
 pub(crate) const OBSERVER_LIMIT: usize = 12;
+
+const REGISTERED: [i32; 4] = [0, -25207, -25208, -25209];
+const FIRST_RETRY: Duration = Duration::from_millis(250);
+const RETRIES: u32 = 6;
 
 pub(crate) trait Watch {
     fn attach(&mut self);
     fn detach(&mut self);
     fn complete(&self) -> bool;
+    fn retry(&mut self);
+}
+
+#[derive(Debug)]
+pub(crate) struct Registration {
+    missing: Vec<&'static str>,
+}
+
+impl Registration {
+    pub(crate) fn new(names: &[&'static str], mut register: impl FnMut(&str) -> i32) -> Self {
+        Self {
+            missing: names
+                .iter()
+                .copied()
+                .filter(|name| !REGISTERED.contains(&register(name)))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn retry(&mut self, mut register: impl FnMut(&str) -> i32) {
+        let accepted = self
+            .missing
+            .iter()
+            .take_while(|name| REGISTERED.contains(&register(name)))
+            .count();
+        self.missing.drain(..accepted);
+    }
+
+    pub(crate) fn complete(&self) -> bool {
+        self.missing.is_empty()
+    }
+}
+
+#[derive(Debug)]
+struct Retries {
+    due: Instant,
+    made: u32,
+}
+
+impl Retries {
+    fn starting(now: Instant) -> Self {
+        Self {
+            due: now + FIRST_RETRY,
+            made: 0,
+        }
+    }
+
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        (self.made < RETRIES).then(|| self.due.saturating_duration_since(now))
+    }
+
+    fn take(&mut self, now: Instant) -> bool {
+        if self.wait(now) != Some(Duration::ZERO) {
+            return false;
+        }
+        self.made += 1;
+        self.due = now + FIRST_RETRY * 2_u32.pow(self.made);
+        true
+    }
 }
 
 #[derive(Debug)]
@@ -12,6 +77,7 @@ pub(crate) struct PidCache<T> {
     entries: Vec<(i32, T)>,
     active: Option<i32>,
     limit: usize,
+    retries: Option<Retries>,
 }
 
 impl<T: Watch> PidCache<T> {
@@ -20,6 +86,7 @@ impl<T: Watch> PidCache<T> {
             entries: Vec::new(),
             active: None,
             limit: limit.max(1),
+            retries: None,
         }
     }
 
@@ -35,6 +102,7 @@ impl<T: Watch> PidCache<T> {
             previous.detach();
         }
         self.active = pid;
+        self.retries = None;
         if let Some(pid) = pid {
             self.attach(pid, make);
         }
@@ -47,6 +115,28 @@ impl<T: Watch> PidCache<T> {
         {
             self.attach(pid, make);
         }
+    }
+
+    pub(crate) fn retry(&mut self, now: Instant) -> bool {
+        if self.active_entry().is_none_or(Watch::complete) {
+            self.retries = None;
+            return false;
+        }
+        if !self
+            .retries
+            .get_or_insert_with(|| Retries::starting(now))
+            .take(now)
+        {
+            return false;
+        }
+        if let Some(entry) = self.active_entry_mut() {
+            entry.retry();
+        }
+        true
+    }
+
+    pub(crate) fn retry_wait(&self, now: Instant) -> Option<Duration> {
+        self.retries.as_ref()?.wait(now)
     }
 
     pub(crate) fn active_for(&self, pid: i32) -> Option<&T> {
@@ -62,6 +152,7 @@ impl<T: Watch> PidCache<T> {
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.active = None;
+        self.retries = None;
     }
 
     #[cfg(test)]
@@ -139,6 +230,7 @@ mod tests {
     struct Fake {
         pid: i32,
         complete: bool,
+        accepts_retry: bool,
         log: Log,
     }
 
@@ -154,6 +246,19 @@ mod tests {
         fn complete(&self) -> bool {
             self.complete
         }
+
+        fn retry(&mut self) {
+            self.log.borrow_mut().push(format!("retry {}", self.pid));
+            self.complete = self.accepts_retry;
+        }
+    }
+
+    fn stubborn(log: &Log) -> impl Fn(i32) -> Option<Fake> + '_ {
+        move |pid| {
+            let mut fake = maker(log, false)(pid)?;
+            fake.accepts_retry = false;
+            Some(fake)
+        }
     }
 
     fn maker(log: &Log, complete: bool) -> impl Fn(i32) -> Option<Fake> + '_ {
@@ -162,6 +267,7 @@ mod tests {
             Some(Fake {
                 pid,
                 complete,
+                accepts_retry: true,
                 log: log.clone(),
             })
         }
@@ -233,6 +339,89 @@ mod tests {
         take(&log);
         cache.activate(Some(1), maker(&log, true));
         assert_eq!(take(&log), ["detach 2", "create 1", "attach 1"]);
+    }
+
+    #[test]
+    fn a_refused_notification_is_retried_while_its_app_stays_in_front() {
+        let log = Log::default();
+        let start = Instant::now();
+        let mut cache = PidCache::new(4);
+        cache.activate(Some(1), maker(&log, false));
+        take(&log);
+        assert!(!cache.retry(start));
+        assert_eq!(cache.retry_wait(start), Some(FIRST_RETRY));
+        assert!(take(&log).is_empty());
+        assert!(cache.retry(start + FIRST_RETRY));
+        assert_eq!(take(&log), ["retry 1"]);
+        assert!(!cache.retry(start + FIRST_RETRY * 10));
+        assert_eq!(cache.retry_wait(start + FIRST_RETRY * 10), None);
+        assert!(take(&log).is_empty());
+    }
+
+    #[test]
+    fn retries_back_off_and_stop_until_the_app_comes_to_the_front_again() {
+        let log = Log::default();
+        let start = Instant::now();
+        let mut cache = PidCache::new(4);
+        cache.activate(Some(1), stubborn(&log));
+        let tried = |cache: &mut PidCache<Fake>, from: Instant| -> Vec<u64> {
+            (0..6000)
+                .map(|tick| tick * 10)
+                .filter(|millis| cache.retry(from + Duration::from_millis(*millis)))
+                .collect()
+        };
+        assert_eq!(
+            tried(&mut cache, start),
+            [250, 750, 1750, 3750, 7750, 15750]
+        );
+        let later = start + Duration::from_secs(120);
+        assert_eq!(cache.retry_wait(later), None);
+        cache.activate(Some(2), maker(&log, true));
+        assert!(!cache.retry(later));
+        cache.activate(Some(1), stubborn(&log));
+        assert_eq!(tried(&mut cache, later).len(), 6);
+    }
+
+    #[test]
+    fn a_complete_observer_never_asks_for_a_retry() {
+        let log = Log::default();
+        let start = Instant::now();
+        let mut cache = PidCache::new(4);
+        assert!(!cache.retry(start));
+        cache.activate(Some(1), maker(&log, true));
+        assert!(!cache.retry(start + FIRST_RETRY * 100));
+        assert_eq!(cache.retry_wait(start), None);
+        assert_eq!(take(&log), ["create 1", "attach 1"]);
+    }
+
+    #[test]
+    fn only_refused_notifications_are_registered_again() {
+        const CANNOT_COMPLETE: i32 = -25204;
+        let mut registration = Registration::new(&["focused", "main", "moved"], |name| {
+            if name == "moved" { 0 } else { CANNOT_COMPLETE }
+        });
+        assert!(!registration.complete());
+        let mut asked = Vec::new();
+        registration.retry(|name| {
+            asked.push(name.to_owned());
+            CANNOT_COMPLETE
+        });
+        assert_eq!(asked, ["focused"]);
+        asked.clear();
+        registration.retry(|name| {
+            asked.push(name.to_owned());
+            0
+        });
+        assert_eq!(asked, ["focused", "main"]);
+        assert!(registration.complete());
+    }
+
+    #[test]
+    fn a_notification_an_app_lacks_or_already_has_counts_as_registered() {
+        for code in [0, -25207, -25208, -25209] {
+            assert!(Registration::new(&["focused"], |_| code).complete());
+        }
+        assert!(!Registration::new(&["focused"], |_| -25204).complete());
     }
 
     #[test]
