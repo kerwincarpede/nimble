@@ -138,19 +138,30 @@ impl Desk {
         })
     }
 
-    /// Saves a picture once the preview's edge is painted in the accent
-    /// colour at this point.
-    fn photograph(&self, name: &str, edge: (i32, i32)) -> Result<crate::session::Image, String> {
+    /// Saves a picture once the preview's edges are painted in the accent
+    /// colour at these points.
+    fn photograph(
+        &self,
+        name: &str,
+        edges: &[(i32, i32)],
+    ) -> Result<crate::session::Image, String> {
         let mut painted = None;
-        wait_until(&format!("the preview paints its edge at {edge:?}"), || {
-            let image = self.system.capture()?;
-            let pixel = image.pixel(edge.0, edge.1);
-            painted = Some(image);
-            match pixel {
-                Some([red, green, blue]) if blue > 200 && red < 150 && green < 170 => Ok(true),
-                _ => Err(format!("It is {pixel:?}.")),
-            }
-        })?;
+        wait_until(
+            &format!("the preview paints its edges at {edges:?}"),
+            || {
+                let image = self.system.capture()?;
+                let pixels: Vec<_> = edges.iter().map(|&(x, y)| image.pixel(x, y)).collect();
+                painted = Some(image);
+                let accent = |pixel: &Option<[u8; 3]>| {
+                    pixel.is_some_and(|[red, green, blue]| blue > 200 && red < 150 && green < 170)
+                };
+                if pixels.iter().all(accent) {
+                    Ok(true)
+                } else {
+                    Err(format!("They are {pixels:?}."))
+                }
+            },
+        )?;
         let image = painted.ok_or("No picture.")?;
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
@@ -227,7 +238,13 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
     })?;
     // The dragged window covers the tile from its middle down.
     let quarter = right.y + right.height / 4;
-    let during = desk.photograph("drag-swap-preview", (right.x + 1, quarter))?;
+    let during = desk.photograph(
+        "drag-swap-preview",
+        &[
+            (right.x + 1, quarter),
+            (right.x + right.width / 4, right.y + 1),
+        ],
+    )?;
     let inside = (right.x + 60, quarter);
     if before.pixel(inside.0, inside.1) != during.pixel(inside.0, inside.1) {
         return Err(format!(
@@ -259,7 +276,7 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
     })?;
     desk.photograph(
         "drag-insert-preview",
-        (left.x + 1, left.y + left.height * 3 / 4),
+        &[(left.x + 1, left.y + left.height * 3 / 4)],
     )?;
     desk.system.button(false)?;
     let area = desk.area();
@@ -306,7 +323,12 @@ fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
     })?;
     desk.photograph(
         "drag-zone-preview",
-        (thirds[2].x + 2, thirds[2].y + thirds[2].height / 4),
+        &[
+            (thirds[2].x + 2, thirds[2].y + thirds[2].height / 4),
+            (thirds[2].x + thirds[2].width / 4, thirds[2].y + 2),
+            (thirds[0].x + thirds[0].width / 4, thirds[0].y + 2),
+            (thirds[0].x + 2, thirds[0].y + thirds[0].height / 4),
+        ],
     )?;
     desk.system.button(false)?;
     desk.system.key(key, false)?;

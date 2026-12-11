@@ -182,6 +182,11 @@ fn resized(frame: Rect, target: Rect) -> bool {
 
 const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// How long a window that was just let go waits for its drop to be recorded.
+/// The thread that follows the drag notices the release a moment after the
+/// system does, and a check in between must not put the window back.
+const DROP_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct LayoutChange {
@@ -234,6 +239,8 @@ pub struct Engine {
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
+    /// When a dragged window was let go, until its drop is recorded.
+    let_go: Option<std::time::Instant>,
 }
 
 struct Drop {
@@ -599,6 +606,11 @@ impl Engine {
         config: &TilingConfig,
     ) -> Vec<Move> {
         let released = std::mem::replace(&mut self.held, self.button) && !self.button;
+        self.let_go = self
+            .held_move
+            .filter(|_| !self.button)
+            .and(self.let_go.or_else(|| Some(std::time::Instant::now())));
+        let awaiting_drop = self.let_go.is_some_and(|at| at.elapsed() < DROP_WAIT);
         // A frame the tiler placed is its own tile, even when it fills the
         // monitor, so only a window that left its tile counts as covering.
         self.covering.retain(|id| {
@@ -987,8 +999,8 @@ impl Engine {
             } else if self.button
                 || !still
                 || (tracked.settled
-                    && released
-                    && (!resized(window.frame, target) || self.held_move == Some(id))
+                    && ((released && !resized(window.frame, target))
+                        || ((released || awaiting_drop) && self.held_move == Some(id)))
                     && self.dropped.as_ref().is_none_or(|drop| drop.id != id))
             {
             } else if tracked.settled {
@@ -7053,6 +7065,43 @@ mod tests {
                     frame: rect(0, 0, 500, 500)
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_released_drag_waits_for_its_drop_however_many_checks_come_first() {
+        let (mut engine, screens, mut windows, config) = pair();
+        engine.button = true;
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        engine.button = false;
+        for check in 1..=3 {
+            let moves = engine.step(&screens, &windows, &config);
+            assert!(moves.is_empty(), "check {check}: {moves:?}");
+        }
+        engine.record_drop(1, windows[0].frame, 750, 250);
+        let moves = engine.step(&screens, &windows, &config);
+        assert_eq!(moves.len(), 2, "{moves:?}");
+        assert_eq!(moves[0].frame, rect(500, 0, 500, 500));
+    }
+
+    #[test]
+    fn a_released_drag_whose_drop_never_comes_goes_back_to_its_tile() {
+        let (mut engine, screens, mut windows, config) = pair();
+        engine.button = true;
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        engine.step(&screens, &windows, &config);
+        engine.button = false;
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        engine.let_go = engine.let_go.and_then(|at| at.checked_sub(DROP_WAIT));
+        assert_eq!(
+            engine.step(&screens, &windows, &config),
+            vec![Move {
+                id: 1,
+                frame: rect(0, 0, 500, 500)
+            }]
         );
     }
 
