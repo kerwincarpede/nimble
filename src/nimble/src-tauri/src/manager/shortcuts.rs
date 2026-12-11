@@ -132,7 +132,7 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
             return Err("Service shortcuts must select an action.".into());
         }
         if out.insert(key.id(), (key, binding)).is_some() {
-            return Err(format!("Shortcut collision: {chord}"));
+            return Err(format!("Another shortcut already uses {chord}."));
         }
     }
     if !service {
@@ -1075,9 +1075,16 @@ mod tests {
         let mut cfg = config();
         cfg.direct.insert("Option+KeyJ".into(), "next".into());
         cfg.direct.remove("Alt+C");
-        assert!(bindings(&cfg, false).unwrap_err().contains("collision"));
+        assert_eq!(
+            bindings(&cfg, false).unwrap_err(),
+            "Another shortcut already uses Option+KeyJ."
+        );
         cfg.service.insert("Escape".into(), "next".into());
-        assert!(bindings(&cfg, true).unwrap_err().contains("collision"));
+        assert!(
+            bindings(&cfg, true)
+                .unwrap_err()
+                .starts_with("Another shortcut already uses ")
+        );
         cfg.direct.clear();
         cfg.direct.insert("Alt+J".into(), "resize forever".into());
         assert!(
