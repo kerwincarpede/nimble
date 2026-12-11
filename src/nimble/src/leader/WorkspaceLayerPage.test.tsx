@@ -209,6 +209,26 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^4, Switch to Mail/)).toBeVisible();
   });
 
+  it("asks before deleting a Workspace shortcut in the inspector and puts focus on the freed key after any delete", async () => {
+    const user = userEvent.setup();
+    backend();
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
+    expect(key(/^4, Switch to Mail/)).toBeVisible();
+    expect(inspector().getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(inspector().getByRole("button", { name: "Keep" }));
+    expect(inspector().getByRole("button", { name: "Delete…" })).toHaveFocus();
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
+    await user.click(inspector().getByRole("button", { name: "Delete" }));
+    expect(key(/^4, free/)).toHaveFocus();
+    await user.click(key(/^T, free/));
+    await menuItem(user, "Previous Bench");
+    await user.click(inspector().getByRole("button", { name: /^Delete/ }));
+    await user.click(inspector().getByRole("button", { name: "Delete" }));
+    expect(key(/^T, free/)).toHaveFocus();
+  });
+
   it("drags a Workspace key to another key and refuses a leader's key", async () => {
     backend();
     await open();

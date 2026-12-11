@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Segmented } from "../app/controls";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
@@ -185,11 +185,17 @@ function shortcutChoice({ settings, snapshot }: WorkspaceLayerEditor, choice: st
   return deskCommand(settings, command as DeskBinding["verb"], desk?.workspace ?? snapshot?.workspaces[0]?.name ?? "", current);
 }
 
+function focusMapKey(key: string) {
+  document.querySelector<HTMLElement>(`[aria-label="Keys in this menu"] [data-key="${CSS.escape(key)}"]`)?.focus();
+}
+
 function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; editor: WorkspaceLayerEditor }) {
   const { platform } = useHost();
   const ids = useId();
   const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const backToDelete = useRef(false);
   const { setError, settings, snapshot } = editor;
   const { chord, value } = binding;
   const desk = typeof value === "string" ? parseDesk(value) : null;
@@ -274,7 +280,21 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       )}
       <div className="insp-foot">
         <span />
-        <button type="button" className="btn sm ghost danger" onClick={() => editor.removeShortcut(chord)}><Icon name="trash" />Delete</button>
+        {deleting ? (
+          <span className="row">
+            <button type="button" className="btn sm danger" onClick={() => {
+              editor.removeShortcut(chord);
+              if (binding.grouped) focusMapKey(binding.key);
+            }}>Delete</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
+          </span>
+        ) : (
+          <button type="button" className="btn sm ghost danger" ref={(node) => {
+            if (!node || !backToDelete.current) return;
+            backToDelete.current = false;
+            node.focus();
+          }} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
+        )}
       </div>
     </>
   );
@@ -307,7 +327,10 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
             return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={(next) => chooseFor(itemPath, item, next)} />;
           }}
           onChange={(next) => editor.updateItem(itemPath, item, next)}
-          onDelete={() => editor.removeItem(itemPath)}
+          onDelete={() => {
+            editor.removeItem(itemPath);
+            if (itemPath.slice(0, -1).join(" ") === editor.path.join(" ")) focusMapKey(itemPath[itemPath.length - 1]);
+          }}
           onOpen={() => editor.goTo(itemPath)}
         />
       ) : (
