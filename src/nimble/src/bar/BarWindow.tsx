@@ -77,6 +77,7 @@ function Bar() {
   const cancelHoverRef = useRef(() => {});
   const openPanel = useRef(panel);
   const openedByHover = useRef(false);
+  const opening = useRef<{ id: BarPanelId; hover: boolean; opened: Promise<unknown> } | null>(null);
   const hoverTimer = useRef<{ key: string; timer: number } | null>(null);
   const cancelHover = () => {
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current.timer);
@@ -87,6 +88,11 @@ function Bar() {
     cancelHover();
     hoverTimer.current = { key, timer: window.setTimeout(() => { hoverTimer.current = null; action(); }, delay) };
   };
+  const open = (id: BarPanelId, hover: boolean) => {
+    const opened = hover ? barPanelOpen(id, true) : barPanelOpen(id);
+    opening.current = { id, hover, opened };
+    return opened.finally(() => { opening.current = null; });
+  };
   const openOnHover = (id: BarPanelId, trigger: HTMLButtonElement) => {
     if (!trigger.isConnected || openPanel.current?.id === id) return;
     if (changingPanel.current) {
@@ -96,7 +102,7 @@ function Bar() {
     openedByHover.current = true;
     preloadPanel(id);
     setPanelTrigger(trigger);
-    changePanel(() => barPanelOpen(id, true));
+    changePanel(() => open(id, true));
   };
   const closeOnLeave = () => {
     if (!openedByHover.current || !openPanel.current) return;
@@ -135,7 +141,7 @@ function Bar() {
   });
   const pointerMoved = (event: React.PointerEvent) => {
     if (!hovering) setPointerSession(panelSession);
-    hoverMoved(event.target);
+    if (!event.buttons) hoverMoved(event.target);
   };
   const pointerLeft = () => {
     setPointerSession(undefined);
@@ -157,12 +163,19 @@ function Bar() {
   const closePanel = () => changePanel(closeFromBar);
   const closePanelToTrigger = () => {
     const trigger = panelTrigger;
-    changePanel(() => closeFromBar().then(() => {
+    const close = () => closeFromBar().then(() => {
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    }));
+    });
+    if (opening.current) run(opening.current.opened.then(close));
+    else changePanel(close);
   };
   const togglePanel = (id: BarPanelId, trigger: HTMLButtonElement) => {
     cancelHover();
+    if (opening.current?.hover && opening.current.id === id) {
+      openedByHover.current = false;
+      run(opening.current.opened.then(barPanelPin));
+      return;
+    }
     if (panel?.id === id && openedByHover.current) {
       openedByHover.current = false;
       run(barPanelPin());
@@ -173,7 +186,7 @@ function Bar() {
       if (panel?.id === id) return closeFromBar();
       preloadPanel(id);
       setPanelTrigger(trigger);
-      return barPanelOpen(id);
+      return open(id, false);
     });
   };
   const toggleOverview = (trigger: HTMLButtonElement) => {
@@ -196,9 +209,10 @@ function Bar() {
     if (!passing.current) void barRelease().catch(() => {});
   };
   const onKeyDown = (event: globalThis.KeyboardEvent) => {
+    if (!keyboard && !panel && !opening.current) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      if (panel) closePanelToTrigger();
+      if (panel || opening.current) closePanelToTrigger();
       else leave();
       return;
     }
@@ -237,10 +251,15 @@ function Bar() {
   };
 
   useEffect(() => {
-    if (!keyboard && !panel) return;
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   });
+
+  useEffect(() => {
+    const press = () => cancelHoverRef.current();
+    document.addEventListener("pointerdown", press);
+    return () => document.removeEventListener("pointerdown", press);
+  }, []);
 
   useEffect(() => {
     if (!panel) return;
