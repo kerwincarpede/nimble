@@ -1,4 +1,4 @@
-use super::tree::{Container, InnerGaps, Mode, Node, Orientation, Rect, WindowId};
+use super::tree::{Container, InnerGaps, MIN_TILE, Mode, Node, Orientation, Rect, WindowId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -367,8 +367,9 @@ impl Container {
                 } else {
                     (other, pos)
                 };
+                let floor = f64::from(MIN_TILE) * units;
                 let delta =
-                    (RESIZE_STEP * units).min((parent.children[from].weight - units).max(0.0));
+                    (RESIZE_STEP * units).min((parent.children[from].weight - floor).max(0.0));
                 parent.children[from].weight -= delta;
                 parent.children[to].weight += delta;
             }
@@ -627,6 +628,25 @@ mod tests {
     #[test]
     fn bar_focus_does_not_edit_the_tree() {
         assert!(tree().edit(BarFocus, 1, AREA, NO_GAPS, 0).is_err());
+    }
+
+    #[test]
+    fn repeated_grow_and_shrink_never_squeeze_a_tile_below_the_smallest_tile() {
+        let widths = |tree: &Container| {
+            tree.frames(AREA, NO_GAPS, 0, None)
+                .into_iter()
+                .map(|(_, r)| r.width)
+                .collect::<Vec<_>>()
+        };
+        let mut shrunk = tree();
+        let mut grown = tree();
+        for _ in 0..12 {
+            let _ = shrunk.edit(Shrink, 1, AREA, NO_GAPS, 0);
+            let _ = grown.edit(Grow, 1, AREA, NO_GAPS, 0);
+        }
+        assert!(widths(&shrunk)[0] >= MIN_TILE, "{:?}", widths(&shrunk));
+        assert!(widths(&grown)[1] >= MIN_TILE, "{:?}", widths(&grown));
+        assert_eq!(widths(&shrunk).iter().sum::<i32>(), AREA.width);
     }
 
     #[test]

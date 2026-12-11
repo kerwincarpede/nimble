@@ -280,7 +280,7 @@ impl Container {
     }
 }
 
-const MIN_TILE: i32 = 60;
+pub(super) const MIN_TILE: i32 = 60;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Edges {
