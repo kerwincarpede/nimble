@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
@@ -107,6 +107,9 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const [selectedSetup, setSetup] = useState(initialSetup);
   const setup = selectedSetup ?? runSetup ?? 0;
   const [selected, setSelected] = useState<string | null>(null);
+  const [removingSetup, setRemovingSetup] = useState(false);
+  const removeSetupButton = useRef<HTMLButtonElement>(null);
+  const setupTabs = useRef<HTMLDivElement>(null);
   const current = mine[Math.min(setup, mine.length - 1)] ?? null;
   const placement = current?.layout.placements.find(({ id }) => id === selected) ?? null;
   const apps = appItemsForPlatform(profile, platform);
@@ -172,6 +175,19 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const chooseSetup = (index: number) => {
     setSetup(index);
     setSelected(null);
+    setRemovingSetup(false);
+  };
+  const keepSetup = () => {
+    setRemovingSetup(false);
+    requestAnimationFrame(() => removeSetupButton.current?.focus({ preventScroll: true }));
+  };
+  const removeSetup = () => {
+    if (!current) return;
+    onChange({ ...profile, layouts: layouts.filter((_, index) => index !== current.index) });
+    setSetup(0);
+    setSelected(null);
+    setRemovingSetup(false);
+    requestAnimationFrame(() => (setupTabs.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]') ?? setupTabs.current?.parentElement?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true }));
   };
   const setupLabels = mine.map(({ layout }) => layoutTopologyLabel(layout, live));
   const removePlacement = () => {
@@ -189,7 +205,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
       <p className="sub">While Nimble manages windows, they join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
       <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
       {current && ambiguousPlacements(profile, current.layout).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
-      <div className="setups">
+      <div className="setups" ref={setupTabs}>
         {mine.length > 0 && <div className="setup-tabs" role="tablist" aria-label="Display setups" onKeyDown={(event) => {
           const shown = Math.min(setup, mine.length - 1);
           const next = { ArrowLeft: shown - 1, ArrowUp: shown - 1, ArrowRight: shown + 1, ArrowDown: shown + 1, Home: 0, End: mine.length - 1 }[event.key];
@@ -279,15 +295,24 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
           )}
           {placement && <ExactPosition placement={placement} name={selectedItem?.label ?? "window"} disabled={selectedExcluded} onChange={updatePlacement}
             onRemove={removePlacement} />}
-          <div className="row">
-            <button type="button" className="link-btn" onClick={() => {
-              onChange({ ...profile, layouts: layouts.filter((_, index) => index !== current.index) });
-              setSetup(0);
-              setSelected(null);
+          {removingSetup ? (
+            <div className="confirm" role="alert" onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              keepSetup();
             }}>
-              Remove the {layoutTopologyLabel(current.layout, displays?.displays ?? [])} setup
-            </button>
-          </div>
+              <p>Remove the <b>{layoutTopologyLabel(current.layout, displays?.displays ?? [])}</b> setup{current.layout.placements.length > 0 && ` and its ${plural(current.layout.placements.length, "saved position")}`}? This can't be undone.</p>
+              <button type="button" className="btn sm danger" onClick={removeSetup}>Remove</button>
+              <button type="button" className="btn sm" autoFocus onClick={keepSetup}>Keep</button>
+            </div>
+          ) : (
+            <div className="row">
+              <button ref={removeSetupButton} type="button" className="link-btn" onClick={() => setRemovingSetup(true)}>
+                Remove the {layoutTopologyLabel(current.layout, displays?.displays ?? [])} setup
+              </button>
+            </div>
+          )}
         </>
       )}
     </>

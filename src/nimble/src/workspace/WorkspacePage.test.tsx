@@ -444,6 +444,11 @@ describe("WorkspacePage", () => {
     expect(within(dialog).getByRole("tab", { name: /Studio Display/ })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "false");
     await user.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Client work" })).toBeInTheDocument();
+    expect(requests(calls, "save")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
+    await user.click(within(within(dialog).getByRole("alert")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts).toEqual([desk]));
   });
 

@@ -275,13 +275,39 @@ describe("Arrange", () => {
     render(<Harness initial={profile({ layouts: [windowsSetup, laptopOnly, desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
     expect(screen.getByRole("tab", { name: /Built-in \+ Studio/ })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "Remove the Built-in + Studio setup" }));
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Remove" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup, laptopOnly]);
     expect(screen.getAllByRole("tab")).toHaveLength(1);
     expect(screen.getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "true");
+    await vi.waitFor(() => expect(screen.getByRole("tab", { name: /Built-in/ })).toHaveFocus());
 
     await user.click(screen.getByRole("button", { name: "Remove the Built-in setup" }));
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Remove" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup]);
     expect(screen.getByText(/No display setups yet/)).toBeInTheDocument();
+  });
+
+  it("asks before removing a setup and its saved positions, and keeps it on Keep or Escape", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    const remove = () => screen.getByRole("button", { name: "Remove the Built-in + Studio setup" });
+    await user.click(remove());
+    const confirm = screen.getByRole("alert");
+    expect(confirm).toHaveTextContent("Remove the Built-in + Studio setup and its 1 saved position? This can't be undone.");
+    expect(within(confirm).getByRole("button", { name: "Keep" })).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(within(confirm).getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(remove()).toHaveFocus());
+
+    await user.click(remove());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(remove()).toHaveFocus());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: /Built-in \+ Studio/ })).toBeInTheDocument();
   });
 
   it("says to add an app when there is nothing to place", () => {
