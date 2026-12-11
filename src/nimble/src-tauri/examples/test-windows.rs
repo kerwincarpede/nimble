@@ -20,6 +20,8 @@ const COLUMNS: usize = 2;
 
 enum Command {
     Open,
+    #[cfg(target_os = "linux")]
+    OpenUnfocused,
     Close(usize),
     Minimise(usize),
     Maximise(usize),
@@ -42,6 +44,8 @@ fn parse(line: &str) -> Option<Command> {
     };
     match verb {
         "open" => Some(Command::Open),
+        #[cfg(target_os = "linux")]
+        "open-unfocused" => Some(Command::OpenUnfocused),
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "maximise" => number().map(Command::Maximise),
@@ -69,14 +73,39 @@ fn start_position(index: usize) -> LogicalPosition<f64> {
     LogicalPosition::new(40.0 + column * (WIDTH + 60.0), 40.0 + row * (HEIGHT + 60.0))
 }
 
-fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
+fn window_builder(prefix: &str, index: usize) -> WindowBuilder {
     WindowBuilder::new()
         .with_title(format!("{prefix} {}", index + 1))
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
         .with_position(start_position(index))
         .with_background_color((70, 110, 160, 255))
+}
+
+fn build_window(target: &EventLoopWindowTarget<Command>, prefix: &str, index: usize) -> Window {
+    window_builder(prefix, index)
         .build(target)
         .expect("a test window")
+}
+
+/// A window that asks the window manager not to focus it. It asks before it
+/// is shown: tao's `with_focused(false)` takes the request back at the first
+/// draw, which can be before the window manager reads it.
+#[cfg(target_os = "linux")]
+fn build_unfocused_window(
+    target: &EventLoopWindowTarget<Command>,
+    prefix: &str,
+    index: usize,
+) -> Window {
+    use gtk::prelude::*;
+    use tao::platform::unix::WindowExtUnix;
+
+    let window = window_builder(prefix, index)
+        .with_visible(false)
+        .build(target)
+        .expect("a test window");
+    window.gtk_window().set_focus_on_map(false);
+    window.gtk_window().show_all();
+    window
 }
 
 fn main() {
@@ -108,7 +137,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -129,6 +158,13 @@ fn main() {
                 let index = windows.len();
                 let window = build_window(target, &prefix, index);
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
+                fields.add(&window);
+                windows.push(Some(window));
+            }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Command::OpenUnfocused) => {
+                let index = windows.len();
+                let window = build_unfocused_window(target, &prefix, index);
                 fields.add(&window);
                 windows.push(Some(window));
             }

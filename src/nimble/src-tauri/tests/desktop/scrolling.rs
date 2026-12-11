@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use crate::session::TestWindows;
 use crate::{
     session::{Frame, Nimble, settled, title, wait_until},
     system::System,
@@ -306,9 +308,13 @@ pub fn strip_order(system: &dyn Stage, nimble: &Nimble) -> Result<Vec<usize>, St
 }
 
 pub fn manages_four(nimble: &Nimble) -> Result<(), String> {
-    wait_until("Nimble manages the four windows", || {
+    manages(nimble, 4)
+}
+
+fn manages(nimble: &Nimble, count: usize) -> Result<(), String> {
+    wait_until(&format!("Nimble manages {count} windows"), || {
         let status = nimble.cli(&["status"])?;
-        Ok(status["workspaceMode"] == "isolated" && status["tiledWindows"] == 4)
+        Ok(status["workspaceMode"] == "isolated" && status["tiledWindows"] == count)
     })
 }
 
@@ -376,5 +382,33 @@ pub fn four_windows(
     strip.expect_same(1, &frames, "a restart keeps the strip")?;
     scroll(system, &nimble, "right")?;
     strip.expect(2, "the windows keep their order after a restart")?;
+    Ok(())
+}
+
+/// Opens a third window that does not take focus. The window in the middle
+/// must stay in front and keep focus. The windows open one at a time, so
+/// they join the strip in a known order.
+#[cfg(target_os = "linux")]
+pub fn unfocused_window(
+    system: &System,
+    mut nimble: Nimble,
+    windows: &TestWindows,
+    tolerance: u32,
+) -> Result<(), String> {
+    let mut strip = Strip {
+        system,
+        area: nimble.work_area()?,
+        order: vec![1, 2],
+        amount: 12,
+        tolerance,
+    };
+    manages(&nimble, 1)?;
+    windows.tell("open")?;
+    manages(&nimble, 2)?;
+    strip.expect(1, "the second window is centred")?;
+    windows.tell("open-unfocused")?;
+    manages(&nimble, 3)?;
+    strip.order.push(3);
+    strip.expect(1, "the new window joins behind the centred one")?;
     Ok(())
 }

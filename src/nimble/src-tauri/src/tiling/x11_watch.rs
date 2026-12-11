@@ -94,6 +94,11 @@ fn run() {
                 ]
                 .contains(&change.atom) =>
             {
+                if change.atom == atoms._NET_ACTIVE_WINDOW {
+                    let since = Instant::now();
+                    super::x11_desktop::ASKED_FOCUS
+                        .saw_active(active_window(&conn, root, &atoms), since);
+                }
                 Wake::Now
             }
             _ => Wake::Ignore,
@@ -106,6 +111,23 @@ fn run() {
             Wake::Ignore => {}
         }
     }
+}
+
+fn active_window(conn: &RustConnection, root: u32, atoms: &Atoms) -> Option<WindowId> {
+    conn.get_property(
+        false,
+        root,
+        atoms._NET_ACTIVE_WINDOW,
+        AtomEnum::WINDOW,
+        0,
+        1,
+    )
+    .ok()?
+    .reply()
+    .ok()?
+    .value32()?
+    .next()
+    .map(WindowId::from)
 }
 
 /// Whether a window is one of Nimble's own, remembered per window.
