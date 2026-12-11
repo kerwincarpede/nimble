@@ -9,7 +9,7 @@ import { placementLabel, shortPosition } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
 import type { Health } from "./health";
 import { displayLabel, folderName, previewWindows } from "./layouts";
-import { canRerunOnSwitch, isOff, KIND_NAMES, TARGET_ICONS, targetSummary } from "./profile";
+import { canRerunOnSwitch, isOff, KIND_NAMES, plural, TARGET_ICONS, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import { useItemOrder } from "./useItemOrder";
 
@@ -110,7 +110,7 @@ export default function BenchOrder({ profile, platform, wayland, compact, layout
         </div>
       </header>
       {editor}
-      {filter && <div className="row spread bench-filter"><p role="status">{rows.length ? `${rows.length} of ${items.length} items` : "No matching items."}</p><button type="button" className="link-btn" onClick={() => onQuery("")}>Clear search</button></div>}
+      {filter && <div className="row spread bench-filter"><p role="status">{rows.length ? `${rows.length} of ${plural(items.length, "item")}` : "No matching items."}</p><button type="button" className="link-btn" onClick={() => onQuery("")}>Clear search</button></div>}
       {items.length > 0 ? (
         <ol className="bench-items" ref={list} aria-label="Things to open">
           {rows.map(({ item, index, where, places, saved }) => {
