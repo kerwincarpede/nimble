@@ -132,7 +132,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       <div className="ws-actions">
         <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
         <button type="button" className="btn" disabled={disabled || running || !draft.trim() || !canRun} onClick={() => void runNow()}
-          title={canRun ? undefined : "Events run while Nimble manages windows"}>{running ? "Running…" : "Run now"}</button>
+          title={canRun ? undefined : "Events run while Nimble manages windows"} aria-describedby={canRun ? undefined : `${id}-why`}>{running ? "Running…" : "Run now"}</button>
+        {!canRun && <span id={`${id}-why`} className="visually-hidden">Events run while Nimble manages windows</span>}
       </div>
     </section>
   );

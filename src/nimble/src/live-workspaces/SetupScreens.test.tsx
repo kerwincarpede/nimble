@@ -586,7 +586,10 @@ describe("Events", () => {
     expect(screen.getByText(/Commands saved here are kept for the computers that do/)).toBeVisible();
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
     await replaceText(user, command, "echo hi");
-    expect(screen.getAllByRole("button", { name: "Run now" })[0]).toBeDisabled();
+    const run = screen.getAllByRole("button", { name: "Run now" })[0];
+    expect(run).toBeDisabled();
+    expect(run).toHaveAccessibleDescription("Events run while Nimble manages windows");
+    expect(screen.getAllByText("Events run while Nimble manages windows")[0]).toHaveClass("visually-hidden");
     await user.keyboard("{Enter}");
     expect(await screen.findByText(/changed on disk/)).toBeVisible();
     expect(screen.getByText("Changes not saved.")).toBeVisible();
