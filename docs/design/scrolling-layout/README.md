@@ -2,7 +2,7 @@
 
 A fourth layout beside Tiles, Accordion and Zones. The focused window sits in the centre of the display. Its neighbours wait on each side, and moving focus scrolls them into the centre.
 
-Open [index.html](index.html) in a browser to try it. Every value is a fixture; nothing reads the machine. It covers four display shapes, a second display beside the first, and today's layouts with the same windows for comparison.
+Open [index.html](index.html) in a browser to try how it behaves. Its settings cards are only for trying values: [the Workspaces page](#on-the-workspaces-page) shows where they go. Every value is a fixture; nothing reads the machine. It covers four display shapes, a second display beside the first, and today's layouts with the same windows for comparison.
 
 ## How it behaves
 
@@ -25,10 +25,27 @@ Open [index.html](index.html) in a browser to try it. Every value is a fixture; 
 | First and last window | Leave space, Wrap around | Leave space | Everywhere |
 | Only one window | Keep centred, Fill the display | Keep centred | Everywhere |
 | Animate scrolling | On or off, 0 to 500 ms | On, 220 ms | Everywhere |
-
 | Include in `⌥ T` | A checkbox each for Tiles, Accordion, Scrolling and Zones; one always stays on | All on | Everywhere |
 
 A percentage suits a laptop and an ultrawide better than points would. `[[tiling.workspaces.named]] layout = "scrolling"` gives one Workspace the layout, as for the others.
+
+## On the Workspaces page
+
+#312 rebuilds the Workspaces page so that each setting has one home, sorted by what it affects. [This copy of its design](../workspaces-page/combined/index.html) has Scrolling added. Open it at `#layout`, `#scrolling`, `#display-lg` and `#workspace-main`, each followed by `?scenario=three`.
+
+| Page | What Scrolling adds |
+| --- | --- |
+| **Layout and spacing** | Scrolling in the **Default layout** picker, with **Include when you cycle layouts** under it. A **Scrolling** card that sums up the settings in one line and opens **Edit scrolling**. **Animate scrolling** and its duration in **Animation**, sharing **Easing**, which shows while either animation is on. Scrolling in the **Spacing** preview. |
+| **Edit scrolling** | A large dialog like **Edit look**: a live preview above the fields, saving as you go. The preview shows one display, another on the right, or only one window, and **Next window** scrolls it. At 480 × 360 the whole dialog scrolls. |
+| **Displays** | Scrolling in **Layout**, and **Side windows** under it when that display uses Scrolling or has its own amount. Grey numbers are the default; clearing one goes back to it. A portrait display says **Above** and **Below**. |
+| A Workspace | Scrolling in **Layout** and in its trail. Nothing else, because no Scrolling setting is saved for one Workspace. |
+| The map | The focused window in the centre, with its neighbours where Nimble puts them. Clicking a window still selects its display. |
+| **Workspace bar** | The layout change style **All three** becomes **All layouts** and shows all four. |
+| **Keys** | **Cycle Workspace layout** and **Choose Workspace layout** stop naming three layouts. |
+
+Displays with their own amount are listed under **Displays and Workspaces with their own**, and **Edit scrolling** links to each.
+
+Scrolling has no gaps of its own, and nothing is set in two places.
 
 ## The hard part: windows past the edge
 
@@ -56,7 +73,7 @@ There may be a better answer on macOS. With **Displays have separate Spaces** on
 
 ## Where it goes in the code
 
-Line numbers are from `dd8002bc`.
+Line numbers are from `dd8002bc`, before #312, which changes the Workspaces page and not the engine.
 
 | Part | Change |
 | --- | --- |
@@ -70,7 +87,7 @@ Line numbers are from `dd8002bc`.
 | `tiling/actions.rs:252`, `tiling/mod.rs:1842` | `cycle-layout` gains Scrolling and skips the layouts left out of the cycle. `toggle-layout` leaves it alone, as it does Zones. |
 | `tiling/rules.rs` | A `[tiling.scrolling]` table and a per-display `scrolling` override, plus the JSON schema. |
 | `workspace/profiles.rs:72` | Benches can ask for `"scrolling"`. |
-| Frontend | `api.ts`, `LayoutPicker`, `LayoutSetup`, `SpacingSetup` and its preview, the desktop map, the bar's Overview and layout notice, and the key descriptions. |
+| Frontend | The pages in [On the Workspaces page](#on-the-workspaces-page), as #312 leaves them, and the bar's layout picker, Overview and layout notice. |
 | Docs | `layouts.mdx`, `config-files.mdx`, `workspace-shortcuts.mdx`, the landing demo and the README. |
 
 `Support.animation` is false on Windows and X11, so scrolling jumps there at first. Nimble doesn't manage windows on Wayland, so the layout isn't available there.
@@ -81,7 +98,7 @@ Scrolling runs on every focus change. Windows whose frame hasn't changed aren't 
 
 1. **Check real desktops early.** One window partly off the right edge on macOS, Windows and X11. Beside another display, the tests use simulated displays until two are connected. Keeping the left side of a window in view there on macOS is a later improvement.
 2. **Engine and config.** Frame maths, the display-ownership fixes, focus, move, join, resize and restart, with desktop tests on all three systems.
-3. **Settings, bar and docs.** The cards in this prototype.
+3. **Settings, bar and docs.** On the page #312 builds, so this issue starts after it merges.
 4. **Later.** Trackpad and wheel scrolling, which needs a new input hook on each system, animation on Windows and X11, and the zone editor's saved layouts in the main area.
 
 Steps 1 to 3 ship together, because every merge to `main` reaches users.
@@ -91,3 +108,4 @@ Steps 1 to 3 ship together, because every merge to `main` reaches users.
 1. **Zones** split the main area, as in this prototype.
 2. **`⌥ T`** goes through Tiles, Accordion, Scrolling and Zones. Each layout can be left out of the cycle. From a layout that is left out, it goes to the next one that isn't.
 3. **Scrolling animates by default**, at 220 ms, with its own switch.
+4. **Settings follow #312**: one home for each, and a dialog where a page has no room.

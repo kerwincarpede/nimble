@@ -52,9 +52,13 @@
   const LAYOUTS = [
     ['tiles', 'Tiles', 'Windows share the display side by side, splitting again as more open.'],
     ['accordion', 'Accordion', 'Windows overlap, each offset so its edge stays in reach.'],
+    ['scrolling', 'Scrolling', 'One window in the centre. The others wait on each side.'],
     ['zones', 'Zones', 'Windows fill numbered areas that keep their space when empty.'],
   ];
-  const LAYOUT_NAME = { tiles: 'Tiles', accordion: 'Accordion', zones: 'Zones' };
+  const SIDES = [['leading', 'Show their left side', 'Tucked on the left, off the edge on the right.'], ['edge', 'Run off the edge', 'The left window shows its right side.'], ['fit', 'Fit the space', 'Resized so you see all of them.']];
+  const MAIN_ZONES = [['whole', 'One window'], ['top-and-bottom', 'Top and bottom'], ['halves', 'Halves'], ['main-and-two', 'Main and two']];
+  const MAIN_FITS = { whole: 1, 'top-and-bottom': 2, halves: 2, 'main-and-two': 3 };
+  const LAYOUT_NAME = { tiles: 'Tiles', accordion: 'Accordion', scrolling: 'Scrolling', zones: 'Zones' };
   const ZONE_PRESETS = {
     whole: { name: 'Whole display', cols: [0, 1] },
     halves: { name: 'Halves', cols: [0, 0.5, 1] },
@@ -73,8 +77,8 @@
     ['previous', 'Previous window', 'In layout order'], ['next', 'Next window', 'In layout order'],
     ['resize shrink', 'Shrink', 'By 50 points'], ['resize grow', 'Grow', 'By 50 points'], ['balance', 'Even out sizes', ''],
     ['toggle-layout', 'Tiles or Accordion', 'For the focused window’s group'],
-    ['cycle-layout', 'Cycle Workspace layout', 'Switches the whole Workspace through Tiles, Accordion and Zones'],
-    ['choose-layout', 'Choose Workspace layout', 'Opens Tiles, Accordion and Zones on the Workspace bar'],
+    ['cycle-layout', 'Cycle Workspace layout', 'Goes through the layouts included on Layout and spacing'],
+    ['choose-layout', 'Choose Workspace layout', 'Opens all four layouts on the Workspace bar'],
     ['toggle-float', 'Float or tile', 'Takes it out of the layout, or puts it back'],
     ['toggle-fullscreen', 'Fill the display', 'Inside the edge gaps; press again to go back'],
     ['flatten', 'Flatten the layout', 'Puts every window back in one row'], ['close-others', 'Close other windows', ''],
@@ -186,9 +190,9 @@
       W('w3', '3', { display: three ? 'lg' : '' }),
       W('w4', '4', { windows: ['Figma'], display: three ? 'hisense' : problems ? 'dell' : '' }),
       W('w5', '5'),
-      W('w6', '6', { windows: three ? ['Spotify'] : [], display: three ? 'hisense' : '' }),
+      W('w6', '6', { windows: three ? ['Spotify', 'Music', 'Podcasts'] : [], display: three ? 'hisense' : '' }),
     ];
-    if (three) workspaces[1].windows = ['Code', 'Ghostty', 'Chrome', 'Linear'];
+    if (three) { workspaces[1].windows = ['Code', 'Ghostty', 'Chrome', 'Linear']; workspaces[0].layout = 'scrolling'; }
     const keys = {};
     if (!first) {
       workspaces.forEach((w, i) => { keys[`switch:${w.id}`] = `⌥${i + 1}`; keys[`send:${w.id}`] = `⌥⇧${i + 1}`; });
@@ -205,7 +209,7 @@
       name,
       displays, away,
       focused: first ? null : 'main',
-      active: three ? { builtin: 'main', lg: 'dev', hisense: 'w4' } : { builtin: 'main' },
+      active: three ? { builtin: 'main', lg: 'dev', hisense: 'w6' } : { builtin: 'main' },
       paused: name === 'paused',
       managing: !first,
       workspaces,
@@ -213,8 +217,9 @@
         layout: 'tiles', zoneLayout: 'halves', zoneLayouts: three ? [{ id: 'coding', name: 'Coding', cols: [0, 0.22, 0.72, 1] }] : [],
         dragMod: 'command', anim: { on: true, ms: 180, easing: 'ease-out' },
         inner: { horizontal: 8, vertical: 8 }, innerLinked: true,
-        outer: { top: 10, bottom: 10, left: 10, right: 10 }, outerLinked: true, accordion: 30,
-        displays: three ? { lg: { layout: 'zones', zoneLayout: 'coding' }, hisense: { layout: 'tiles', gaps: { horizontal: 12, vertical: 12, top: 16, bottom: 16, left: 16, right: 16 } } } : {},
+        outer: { top: 10, bottom: 10, left: 10, right: 10 }, outerLinked: true, accordion: 30, cycle: ['tiles', 'accordion', 'scrolling', 'zones'],
+        scrolling: { peek: [12, 12], linked: true, sides: 'leading', shared: 'narrow', zones: 'whole', ends: 'space', single: 'centre', animate: true, ms: 220 },
+        displays: three ? { lg: { layout: 'zones', zoneLayout: 'coding', peek: [18, 18] }, hisense: { layout: 'scrolling', gaps: { horizontal: 12, vertical: 12, top: 16, bottom: 16, left: 16, right: 16 } } } : {},
         wrap: 'stop', keys,
       },
       bar: {
@@ -249,7 +254,7 @@
   const freshUi = () => ({
     recording: null, held: '', clash: null, keyNote: null, clearing: false,
     ruleOpen: null, ruleFilter: 'all', ruleText: '', overlayPick: false,
-    preview: { display: null, layout: 'default', front: '2' },
+    preview: { display: null, layout: 'default', front: '2' }, scroll: { beside: false, at: 1 },
     focusMoved: false, focusSerial: 0, naming: false, presetName: '',
     adding: null, addDraft: '', addProblem: '', hookDraft: {}, hookRunning: null,
     renamingPreset: null, lookSection: 'layout', drag: null, saving: false,
@@ -279,6 +284,8 @@
   const sharedGaps = () => ({ ...D().tiling.inner, ...D().tiling.outer });
   const ownGaps = (did) => display(did)?.gaps || displayRule(did).gaps || null;
   const gapsFor = (did) => ({ ...sharedGaps(), ...(ownGaps(did) || {}) });
+  const peekFor = (did) => displayRule(did).peek || D().tiling.scrolling.peek;
+  const peekText = ([a, b], d) => (a === b ? `${a}% on each side` : d?.portrait ? `${a}% above, ${b}% below` : `${a}% on the left, ${b}% on the right`);
   const chord = (cell) => D().tiling.keys[cell] || null;
   const builtIn = (cell) => !D().tiling.keys[cell] && BUILT_IN[cell] ? BUILT_IN[cell] : null;
   const keyCount = () => Object.keys(D().tiling.keys).length;
@@ -364,7 +371,7 @@
 
   // ---------------------------------------------------------------- routing
   const PAGES = ['displays', 'layout', 'bar', 'focus', 'keys', 'rules', 'events'];
-  const DIALOG_PARENT = { 'bar-look': 'bar', zones: 'layout', 'new-workspace': 'displays', 'add-rule': 'rules', 'suggested-keys': 'keys', restore: 'displays' };
+  const DIALOG_PARENT = { scrolling: 'layout', 'bar-look': 'bar', zones: 'layout', 'new-workspace': 'displays', 'add-rule': 'rules', 'suggested-keys': 'keys', restore: 'displays' };
   function parseHash() {
     const raw = decodeURIComponent(location.hash.slice(1));
     const [path, query = ''] = raw.split('?');
@@ -434,6 +441,36 @@
     const barPt = barOn ? (d.notched ? 38 : 34) : 0;
     return { barPt, w: d.w, h: d.h - barPt };
   }
+  // Scrolling, in display points: one group per stop, the focused one centred. Same rules as ../../scrolling-layout.
+  function scrollFrames(d, { W, H, g, peek, count, at = 0, beside = false, set = D().tiling.scrolling }) {
+    const up = d.portrait; const size = up ? H : W; const gap = up ? g.vertical : g.horizontal;
+    const [ea, eb] = up ? [g.top, g.bottom] : [g.left, g.right];
+    const area = { x: g.left, y: g.top, w: W - g.left - g.right, h: H - g.top - g.bottom };
+    const [pa, pb] = peek.map((v) => (v / 100) * size); const fill = count === 1 && set.single === 'fill';
+    const has = [!fill && pa > ea + 8, !fill && pb > eb + 8];
+    const start = has[0] ? pa + gap : ea; const end = size - (has[1] ? pb + gap : eb); const len = end - start;
+    return Array.from({ length: count }, (_, i) => {
+      let n = i - at; if (set.ends === 'wrap' && count > 2) { if (n > count / 2) n -= count; if (n < -(count - 1) / 2) n += count; }
+      const before = n < 0; const far = Math.abs(n); const room = before ? pa - ea : pb - eb;
+      let from = start; let l = len; let hidden = far > 1 || (far === 1 && !has[before ? 0 : 1]);
+      if (far === 1 && !hidden) {
+        if (set.sides === 'fit') { from = before ? ea : end + gap; l = room; }
+        else if (!before && beside && !up && set.shared === 'narrow') { l = Math.max(room, Math.min(420, len)); from = size - eb - l; }
+        else if (!before && beside && !up) from = size - eb - len;
+        else if (before && (up || set.sides === 'leading')) from = ea;
+        else from = before ? start - len - gap : end + gap;
+      }
+      return { ...(up ? { x: area.x, y: from, w: area.w, h: l } : { x: from, y: area.y, w: l, h: area.h }), n, hidden };
+    });
+  }
+  const besideRight = (d) => { const all = D().displays; const i = all.indexOf(d); return i >= 0 && i < all.length - 1; };
+  function splitMain(f, kind, g) {
+    const halfW = (f.w - g.horizontal) / 2; const halfH = (f.h - g.vertical) / 2; const big = (f.w - g.horizontal) * 0.64;
+    if (kind === 'top-and-bottom') return [{ ...f, h: halfH }, { ...f, y: f.y + halfH + g.vertical, h: halfH }];
+    if (kind === 'halves') return [{ ...f, w: halfW }, { ...f, x: f.x + halfW + g.horizontal, w: halfW }];
+    if (kind === 'main-and-two') return [{ ...f, w: big }, { ...f, x: f.x + big + g.horizontal, w: f.w - big - g.horizontal, h: halfH }, { ...f, x: f.x + big + g.horizontal, y: f.y + halfH + g.vertical, w: f.w - big - g.horizontal, h: halfH }];
+    return [f];
+  }
   function windowFrames(d, w, layout, count, barOn) {
     const g = gapsFor(d.id); const { w: W, h: H } = workArea(d, barOn);
     const ax = g.left; const ay = g.top; const aw = W - g.left - g.right; const ah = H - g.top - g.bottom;
@@ -450,6 +487,13 @@
       return frames;
     }
     if (count <= 0) return frames;
+    if (layout === 'scrolling') {
+      const per = MAIN_FITS[D().tiling.scrolling.zones]; const stops = Math.ceil(count / per); const at = stops > 2 ? 1 : 0;
+      const all = scrollFrames(d, { W, H, g, peek: peekFor(d.id), count: stops, at, beside: besideRight(d) });
+      const out = all.map((f, i) => ({ f, i })).filter(({ f }) => !f.hidden && f.n).sort((a, b) => a.f.n - b.f.n).map(({ f }) => ({ ...f, idx: f.n < 0 ? per : per + 1 }));
+      splitMain(all[at], D().tiling.scrolling.zones, g).slice(0, count).reverse().forEach((f, i, a) => out.push({ ...f, idx: a.length - 1 - i }));
+      return out;
+    }
     if (layout === 'accordion') {
       const off = D().tiling.accordion; const shown = Math.min(count, 4);
       for (let i = shown - 1; i >= 0; i--) frames.push({ x: ax + i * off, y: ay, w: aw - (shown - 1) * off, h: ah, idx: i });
@@ -644,6 +688,10 @@
       });
       const order = tiles.split('/>').filter(Boolean).map((t) => `${t}/>`);
       tiles = order.filter((t) => !t.includes('data-front')).join('') + order.filter((t) => t.includes('data-front')).join('');
+    } else if (layout === 'scrolling') {
+      const all = scrollFrames(d, { W, H, g, peek: peekFor(d.id), count: 3, at: 1, beside: besideRight(d) });
+      const rect = (f, cls) => `<rect class="ws-preview-tile ${cls}" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="${r}"/>`;
+      tiles = all.filter((f) => f.n && !f.hidden).map((f) => rect(f, 'back')).join('') + splitMain(all[1], D().tiling.scrolling.zones, g).map((f) => rect(f, 'front')).join('');
     } else if (layout === 'zones') {
       const z = displayZones(d.id).cols; const n = z.length - 1;
       for (let i = 0; i < n; i++) {
@@ -677,7 +725,7 @@
   // ---------------------------------------------------------------- toolbar, study strip, management strip
   function renderStudy() {
     const b = (label, on, fn, k) => `<button type="button" aria-pressed="${on}" data-k="${k}" data-study="${fn}">${label}</button>`;
-    $('#study').innerHTML = `<span class="st-title"><b>Workspaces page study</b> · Combined</span>
+    $('#study').innerHTML = `<span class="st-title"><b>Workspaces page study</b> · Combined, with Scrolling</span>
       <span class="st-group" role="group" aria-label="Theme"><span>Theme</span>${b('Dark', S.theme === 'dark', 'theme:dark', 'st-dark')}${b('Light', S.theme === 'light', 'theme:light', 'st-light')}</span>
       <span class="st-group" role="group" aria-label="Scenario"><span>Scenario</span>${[['one', 'One display'], ['three', 'Three displays'], ['problems', 'Problems'], ['paused', 'Paused'], ['first', 'First run']].map(([v, t]) => b(t, S.scenario === v, `scenario:${v}`, `st-${v}`)).join('')}</span>
       <span class="st-addr" title="This page’s address">${esc(routeHash().split('?')[0])}</span>`;
@@ -851,6 +899,8 @@
         setRule(x, (r) => { if (v) r.layout = v; else delete r.layout; });
       }, { inherit: { title: 'Use the default', layout: D().tiling.layout }, k: `lay-${x.id}`, compact: true })}
       ${lay === 'zones' ? `<div class="wp-zone-line">${zoneThumb(z, { portrait: x.portrait })}<span><strong>${esc(z.name)}</strong><small>${rule.zoneLayout ? `Only ${esc(x.name)}` : 'From the default'} · ${plural(z.cols.length - 1, 'zone')}</small></span><button type="button" class="btn sm" id="zones-${x.id}" data-cb="${cb(() => openDialog('zones', { display: x.id }))}">Edit zones…</button></div>` : ''}
+      ${lay === 'scrolling' || rule.peek ? `<div class="wp-field"><span>Side windows${lay === 'scrolling' ? '' : ' in Scrolling'}</span><div class="ws-gap-row">${[0, 1].map((i) => { const def = D().tiling.scrolling.peek; const name = (x.portrait ? ['Above', 'Below'] : ['Left', 'Right'])[i];
+        return num(name, rule.peek && rule.peek[i] !== def[i] ? rule.peek[i] : null, (v) => setRule(x, (r) => { const next = [...(r.peek || def)]; next[i] = v === null ? def[i] : v; if (next[0] === def[0] && next[1] === def[1]) delete r.peek; else r.peek = next; }), { k: `peek-${x.id}-${i}`, unit: '%', max: 40, placeholder: def[i], own: !!rule.peek && rule.peek[i] !== def[i], aria: `Shown ${name.toLowerCase()} on ${x.name}, percent` }); }).join('')}</div><small class="ws-muted">How much of each shows. Grey numbers are the default.</small></div>` : ''}
       ${overriding.length ? `<p class="wp-inherit">${ic('info')}<span>${overriding.map((w) => `<button type="button" class="ws-link" data-k="ov-${w.id}" data-go="workspace" data-ws="${w.id}">${esc(w.name)}</button> uses ${LAYOUT_NAME[wsLayout(w, x.id)]}`).join(', ')} instead.</span></p>` : ''}
     </section>`;
   }
@@ -1031,7 +1081,7 @@
   function pageLayout() {
     const d = D(); const t = d.tiling;
     const differ = [
-      ...d.displays.filter((x) => displayRule(x.id).layout || ownGaps(x.id)).map((x) => pointer(x.id, `<span class="nv-icon">${ic('display')}</span>`, x.name, [displayRule(x.id).layout && LAYOUT_NAME[displayRule(x.id).layout], ownGaps(x.id) && 'own gaps'].filter(Boolean).join(' · '), () => go('displays', { display: x.id }))),
+      ...d.displays.filter((x) => displayRule(x.id).layout || ownGaps(x.id) || displayRule(x.id).peek).map((x) => pointer(x.id, `<span class="nv-icon">${ic('display')}</span>`, x.name, [displayRule(x.id).layout && LAYOUT_NAME[displayRule(x.id).layout], ownGaps(x.id) && 'own gaps', displayRule(x.id).peek && 'own side windows'].filter(Boolean).join(' · '), () => go('displays', { display: x.id }))),
       ...d.workspaces.filter((w) => w.layout || Object.keys(w.displayLayouts).length).map((w) => pointer(w.id, `<span class="ws-plate nv-plate" style="background:${plateVar(w)}">${wsIndex(w) + 1}</span>`, w.name, [w.layout && LAYOUT_NAME[w.layout], ...Object.entries(w.displayLayouts).map(([id, l]) => `${LAYOUT_NAME[l]} on ${display(id).name}`)].filter(Boolean).join(' · '), () => go('workspace', { ws: w.id }))),
     ];
     const differCard = `<section class="ws-card wp-card" aria-labelledby="lay-diff-h"><div class="wp-card-h"><h2 id="lay-diff-h">Displays and Workspaces with their own</h2></div>
@@ -1040,6 +1090,13 @@
     const defaultCard = `<section class="ws-card wp-card" id="lay-default-card" tabindex="-1" aria-labelledby="lay-def-h">
       <div class="wp-card-h"><h2 id="lay-def-h">Default layout</h2></div>
       ${layoutPicker('Default layout', t.layout, (v) => { if (v === 'zones' && t.layout === 'zones') return openDialog('zones', {}); t.layout = v; saved(); }, { k: 'lay-default' })}
+      <fieldset class="wp-cycle"><legend>Include when you cycle layouts ${chord('win:cycle-layout') ? kc(chord('win:cycle-layout')) : kc('⌥T')}</legend>${LAYOUTS.map(([v, name]) => { const on = t.cycle.includes(v); const last = on && t.cycle.length === 1;
+        return `<label class="wp-check"><input type="checkbox" data-k="cyc-${v}" ${on ? 'checked' : ''} ${last ? 'disabled title="One layout always stays in"' : ''} data-cb="${cb(() => { t.cycle = LAYOUTS.map(([x]) => x).filter((x) => (x === v ? !on : t.cycle.includes(x))); saved(); })}">${name}</label>`; }).join('')}</fieldset>
+    </section>`;
+    const sc = t.scrolling;
+    const scrollCard = `<section class="ws-card wp-card" aria-labelledby="lay-scroll-h">
+      <div class="wp-card-h"><h2 id="lay-scroll-h">Scrolling</h2></div>
+      <div class="wp-zone-line"><span class="ws-layout-preview scrolling wp-scroll-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>${peekText(sc.peek)}</strong><small>${SIDES.find(([v]) => v === sc.sides)[1]} · ${MAIN_ZONES.find(([v]) => v === sc.zones)[1]}</small></span><button type="button" class="btn sm" id="lay-edit-scroll" data-cb="${cb(() => openDialog('scrolling', {}))}">Edit scrolling…</button></div>
     </section>`;
     const zonesCard = `<section class="ws-card wp-card" aria-labelledby="lay-zones-h">
       <div class="wp-card-h"><h2 id="lay-zones-h">Zones</h2></div>
@@ -1055,9 +1112,11 @@
     const anim = `<section class="ws-card wp-card" aria-labelledby="lay-anim-h">
       <div class="wp-card-h"><h2 id="lay-anim-h">Animation</h2></div>
       <div class="ws-toggle">${sw('Animate retiling', t.anim.on, (v) => { t.anim.on = v; saved(); }, { k: 'anim-on' })}<span aria-hidden="true">Animate retiling</span></div>
-      ${t.anim.on ? `<div class="wp-two">${num('Duration', t.anim.ms, (v) => { if (v !== null) t.anim.ms = v; }, { k: 'anim-ms', unit: 'ms', max: 1000 })}
-      <div class="wp-field"><span>Easing</span>${seg('Easing', t.anim.easing, [['ease-out', 'Ease out'], ['ease-in-out', 'Ease in-out'], ['linear', 'Linear']], (v) => { t.anim.easing = v; saved(); }, { k: 'easing' })}</div></div>
-      <p class="ws-muted">Workspace switches don’t animate, and nothing animates while macOS is set to Reduce motion.</p>` : ''}
+      ${t.anim.on ? `<div class="wp-two">${num('Duration', t.anim.ms, (v) => { if (v !== null) t.anim.ms = v; }, { k: 'anim-ms', unit: 'ms', max: 1000 })}</div>` : ''}
+      <div class="ws-toggle">${sw('Animate scrolling', sc.animate, (v) => { sc.animate = v; saved(); }, { k: 'anim-scroll' })}<span aria-hidden="true">Animate scrolling</span></div>
+      ${sc.animate ? `<div class="wp-two">${num('Duration', sc.ms, (v) => { if (v !== null) sc.ms = v; }, { k: 'scroll-ms', unit: 'ms', max: 500, aria: 'Scrolling duration' })}</div>` : ''}
+      ${t.anim.on || sc.animate ? `<div class="wp-field"><span>Easing</span>${seg('Easing', t.anim.easing, [['ease-out', 'Ease out'], ['ease-in-out', 'Ease in-out'], ['linear', 'Linear']], (v) => { t.anim.easing = v; saved(); },{ k: 'easing' })}</div>` : ''}
+      ${t.anim.on || sc.animate ? '<p class="ws-muted">Workspace switches don’t animate, and nothing animates while macOS is set to Reduce motion.</p>' : ''}
     </section>`;
     const ui = S.ui.preview;
     const pd = display(ui.display) || mainDisplay();
@@ -1083,7 +1142,7 @@
       </div>
     </section>`;
     return `<div class="wp-page wp-layout">${head('Layout and spacing', { scopeTag: scope('all', 'Default for everything'), sub: 'Used by every display and Workspace that doesn’t set its own.' })}
-      <div class="wp-layout-grid"><div class="wp-col">${defaultCard}${zonesCard}</div><div class="wp-col">${spacing}${anim}${differCard}</div></div></div>`;
+      <div class="wp-layout-grid"><div class="wp-col">${defaultCard}${scrollCard}${zonesCard}</div><div class="wp-col">${spacing}${anim}${differCard}</div></div></div>`;
   }
 
   // Workspace bar ---------------------------------------------------------------
@@ -1092,7 +1151,7 @@
     const presetCards = b.presets.map((p) => `<button type="button" class="wp-look${p.name === b.preset ? ' on' : ''}" role="radio" aria-checked="${p.name === b.preset}" data-k="look-${p.name}" data-cb="${cb(() => { b.preset = p.name; saved(); })}">
       <span class="wp-look-pv">${barPreview(p.values, { cls: 'thumb' })}</span><span class="wp-look-name">${esc(p.name)}${p.readOnly ? '<span class="badge">Read-only</span>' : ''}</span></button>`).join('');
     const notice = b.notice;
-    const styles = [['drop', 'Drop', 'A small tab drops from the notch with the new layout’s name.'], ['bar', 'In the bar', 'The new layout briefly takes the place of the Workspace numbers.'], ['all', 'All three', 'Tiles, Accordion and Zones drop from the notch with the new one marked.']];
+    const styles = [['drop', 'Drop', 'A small tab drops from the notch with the new layout’s name.'], ['bar', 'In the bar', 'The new layout briefly takes the place of the Workspace numbers.'], ['all', 'All layouts', 'All four layouts drop from the notch with the new one marked.']];
     const perDisplay = [...d.displays, ...d.away].map((x) => { const conf = b.displays[x.id];
       return pointer(x.id, `<span class="nv-icon">${ic('display')}</span>`, x.name, `${D().displays.includes(x) ? '' : 'Not connected · '}${BAR_LAYOUTS.find(([v]) => v === conf.layout)[1]} · ${plural(conf.widgets.filter((y) => y.enabled).length, 'reading')}`, () => go('displays', { display: x.id, flash: D().displays.includes(x) ? 'dsp-bar' : null }));
     }).join('');
@@ -1109,7 +1168,7 @@
             <div class="wp-looks" role="radiogroup" aria-label="Look">${presetCards}</div>
             <p class="ws-muted">${l.readOnly ? 'Default is read-only. Open Edit look to duplicate it and make your own.' : `${esc(l.name)} · ${l.values.theme === 'black' ? 'Black' : 'Glass'} · ${({ grouped: 'Grouped', separate: 'Single', tray: 'Tray', tabs: 'Tabs' })[l.values.group]} capsules · ${cap(l.values.cur)} marks the current Workspace`}</p></section>
           <section class="ws-card wp-card" aria-labelledby="bar-notice-h"><div class="wp-card-h"><h2 id="bar-notice-h">Layout changes</h2>${sw('Show layout changes', notice.enabled, (v) => { notice.enabled = v; saved(); }, { k: 'notice-on' })}</div>
-            <p class="ws-muted">Show the new layout at the notch when a Workspace switches between Tiles, Accordion and Zones.</p>
+            <p class="ws-muted">Show the new layout at the notch when a Workspace switches layout.</p>
             ${notice.enabled ? `<div class="wp-two"><div class="wp-field"><span>Style</span>${seg('Style', notice.style, styles.map(([v, t]) => [v, t]), (v) => { notice.style = v; saved(); }, { k: 'n-style' })}<small class="ws-muted">${styles.find(([v]) => v === notice.style)[2]}</small></div>
             <div class="wp-field"><span>Stays for</span>${seg('Stays for', String(notice.stay), [['800', '0.8 s'], ['1200', '1.2 s'], ['1800', '1.8 s']], (v) => { notice.stay = +v; saved(); }, { k: 'n-stay' })}</div></div>` : ''}</section>` : ''}
         </div>
@@ -1336,7 +1395,7 @@
   }
   function renderDialog() {
     const g = S.dialog; if (!g) return '';
-    const fn = { 'bar-look': dlgLook, zones: dlgZones, 'new-workspace': dlgNew, rename: dlgRename, remove: dlgRemove, 'add-rule': dlgAddRule, 'suggested-keys': dlgSuggest, restore: dlgRestore, forget: dlgForget, 'add-account': dlgAddAccount, account: dlgAccount }[g.kind];
+    const fn = { scrolling: dlgScrolling, 'bar-look': dlgLook, zones: dlgZones, 'new-workspace': dlgNew, rename: dlgRename, remove: dlgRemove, 'add-rule': dlgAddRule, 'suggested-keys': dlgSuggest, restore: dlgRestore, forget: dlgForget, 'add-account': dlgAddAccount, account: dlgAccount }[g.kind];
     return fn ? fn(g) : '';
   }
   function dlgLook(g) {
@@ -1367,6 +1426,47 @@
       ${ro ? `<p class="notice info wp-lk-ro">${ic('lock')}<span>Default is read-only. <button type="button" class="ws-link" data-cb="${dup}">Duplicate it</button> to make your own.</span></p>` : ''}</div>`;
     return dialog('Edit look', `<div class="wp-lk-body"><nav class="wp-lk-nav set-nav" aria-label="Look sections">${nav}</nav><div class="wp-lk-scroll" data-scroll="lk">${sections}</div></div>`,
       { eyebrow: 'Workspace bar', cls: 'wp-big wp-look-dlg', headTools: tools, below, foot: `<span class="why">Changes show on every bar as you make them.</span><button type="button" class="btn ink" data-cb="${cb(() => closeDialog())}">Done</button>` });
+  }
+  // The dialog's sample display. Its windows keep their elements, so a step scrolls them.
+  const SAMPLE = ['Editor', 'Browser', 'Terminal', 'Mail', 'Notes', 'Chat', 'Calendar', 'Music', 'Photos'];
+  function scrollScene() {
+    const d = mainDisplay(); const set = D().tiling.scrolling; const ui = S.ui.scroll; const { w: W, h: H, barPt } = workArea(d, D().bar.enabled); const g = gapsFor(d.id);
+    const per = MAIN_FITS[set.zones]; const count = ui.one ? 1 : 5; const at = ui.one ? 0 : ui.at;
+    const stops = scrollFrames(d, { W, H, g, peek: set.peek, count, at, beside: ui.beside });
+    return { d, barPt, set, wins: stops.flatMap((f, i) => splitMain(f, f.n && (set.sides === 'fit' || (ui.beside && f.n > 0)) ? 'whole' : set.zones, g).map((q, k) => ({ ...q, n: f.n, hidden: f.hidden, main: !f.n && !k, app: SAMPLE[(i * per + k) % SAMPLE.length] }))) ,
+      css: (f) => `left:${pct((f.x / W) * 100)};top:${pct((f.y / H) * 100)};width:${pct((f.w / W) * 100)};height:${pct((f.h / H) * 100)};z-index:${20 - Math.abs(f.n)};opacity:${f.hidden ? 0 : 1}` };
+  }
+  function scrollPreview() {
+    const { d, barPt, set, wins, css } = scrollScene(); const ui = S.ui.scroll; const ms = set.animate ? set.ms : 0;
+    return `<div class="wp-sc-desk" data-live-scroll style="--sc-ms:${ms}ms"><div class="dd wp-sc-dd" style="aspect-ratio:${d.w} / ${d.h}"><span class="dd-bezel"></span><div class="dd-screen"><div class="dd-bar" style="height:${pct((barPt / d.h) * 100)}"></div><div class="dd-area" style="top:${pct((barPt / d.h) * 100)}">${wins.map((f) => `<span class="dd-win${f.main ? ' focus' : ''}" style="${css(f)}"><span class="dd-app">${f.app}</span><em></em></span>`).join('')}</div></div></div>${ui.beside ? '<span class="wp-sc-next">Another display</span>' : ''}</div>`;
+  }
+  function moveScrollLive(by) {
+    const ui = S.ui.scroll; const n = 5; const wrap = D().tiling.scrolling.ends === 'wrap';
+    ui.at = wrap ? (ui.at + by + n) % n : Math.max(0, Math.min(n - 1, ui.at + by));
+    const { wins, css } = scrollScene();
+    $$('[data-live-scroll] .dd-win').forEach((el, i) => { el.style.cssText = css(wins[i]); el.classList.toggle('focus', wins[i].main); });
+    $('[data-k="sc-prev"]').disabled = !wrap && ui.at === 0; $('[data-k="sc-next"]').disabled = !wrap && ui.at === n - 1;
+  }
+  function dlgScrolling() {
+    const set = D().tiling.scrolling; const ui = S.ui.scroll; const wrap = set.ends === 'wrap'; const own = D().displays.filter((x) => displayRule(x.id).peek);
+    const put = (key) => (v) => { set[key] = v; saved(); };
+    const slider = (label, i) => `<div class="set-row"><div><b><label for="sc-p${i}">${label}</label></b></div><div class="row-actions bar-preset-slider"><input id="sc-p${i}" data-k="sc-p${i}" type="range" min="0" max="40" step="1" value="${set.peek[i]}" style="--p:${set.peek[i] * 2.5}%" data-in="${cb((x, el) => { set.peek = set.linked ? [+x, +x] : set.peek.map((v, k) => (k === i ? +x : v)); el.style.setProperty('--p', `${x * 2.5}%`); el.nextElementSibling.textContent = `${x}%`; })}"><output for="sc-p${i}">${set.peek[i]}%</output></div></div>`;
+    const row = (label, text, control, cls = '') => `<div class="set-row ${cls}"><div><b>${label}</b>${text ? `<p>${text}</p>` : ''}</div>${control}</div>`;
+    const below = `<div class="wp-lk-preview">${scrollPreview()}<div class="wp-lk-pv-tools">${seg('Preview with', ui.one ? 'one' : ui.beside ? 'beside' : 'alone', [['alone', 'One display'], ['beside', 'Another on the right'], ['one', 'Only one window']], (x) => { ui.beside = x === 'beside'; ui.one = x === 'one'; }, { k: 'sc-pv' })}
+      <span class="wp-sc-step"><button type="button" class="btn sm" data-k="sc-prev" ${ui.one || (!wrap && ui.at === 0) ? 'disabled' : ''} data-scroll-by="-1">Previous</button><button type="button" class="btn sm" data-k="sc-next" ${ui.one || (!wrap && ui.at === 4) ? 'disabled' : ''} data-scroll-by="1">Next window</button></span></div></div>`;
+    const body = `<div class="wp-lk-scroll wp-sc-fields" data-scroll="sc">
+      <section class="wp-lk-sec" aria-labelledby="sc-sides-h"><h3 id="sc-sides-h">Side windows</h3><div class="set-group">
+        ${set.linked ? slider('Show on each side', 0) : slider(mainDisplay().portrait ? 'Show above' : 'Show on the left', 0) + slider(mainDisplay().portrait ? 'Show below' : 'Show on the right', 1)}
+        ${row('Same on both sides', set.linked || set.peek[0] === set.peek[1] ? '' : 'The main window sits off centre.', sw('Same on both sides', set.linked, (v) => { set.linked = v; if (v) set.peek = [set.peek[0], set.peek[0]]; saved(); }, { k: 'sc-link' }))}
+        ${row('How they sit', SIDES.find(([v]) => v === set.sides)[2], seg('How they sit', set.sides, SIDES.map(([v, t]) => [v, t]), put('sides'), { k: 'sc-sides' }))}
+        ${set.sides === 'fit' ? '' : row('With a display on the right', set.shared === 'narrow' ? 'The right window narrows, so it stays on its own display.' : 'The right window tucks behind and shows its right side.', seg('With a display on the right', set.shared, [['narrow', 'Narrow it'], ['tuck', 'Tuck it behind']], put('shared'), { k: 'sc-shared' }))}</div>
+        ${own.length ? `<p class="ws-muted">${own.map((x) => `<button type="button" class="ws-link" data-k="sc-own-${x.id}" data-cb="${cb(() => { S.dialog = null; go('displays', { display: x.id, flash: 'dsp-layout' }); })}">${esc(x.name)}</button> shows ${peekText(displayRule(x.id).peek, x)}`).join('. ')}.</p>` : ''}</section>
+      <section class="wp-lk-sec" aria-labelledby="sc-main-h"><h3 id="sc-main-h">Main area</h3><div class="set-group">
+        ${row('Zones', 'New windows fill free zones first.', seg('Zones in the main area', set.zones, MAIN_ZONES, put('zones'), { k: 'sc-zones' }))}
+        ${row('Only one window', '', seg('Only one window', set.single, [['centre', 'Keep centred'], ['fill', 'Fill the display']], put('single'), { k: 'sc-single' }))}
+        ${row('First and last window', '', seg('First and last window', set.ends, [['space', 'Leave space'], ['wrap', 'Wrap around']], put('ends'), { k: 'sc-ends' }))}</div>
+        <p class="ws-muted">Gaps and animation are on Layout and spacing.</p></section></div>`;
+    return dialog('Edit scrolling', body, { eyebrow: 'Layout and spacing', cls: 'wp-big wp-look-dlg wp-sc-dlg', below, foot: `<span class="why">Changes show on every Workspace using Scrolling as you make them.</span><button type="button" class="btn ink" data-cb="${cb(() => closeDialog())}">Done</button>` });
   }
   function dlgZones(g) {
     const x = display(g.display) || mainDisplay(); const w = g.ws ? wsById(g.ws) : null;
@@ -1570,6 +1670,7 @@
       const x = display(el.dataset.disp); const w = S.route.page === 'workspace' && shownOn(wsById(S.route.ws)).d === x ? wsById(S.route.ws) : activeOn(x.id);
       $('.dd-screen', el).innerHTML = `${x.notched ? '<span class="dd-notch"></span>' : ''}${drawScreen(x, { w, parts: true, focusOn: D().focused && w && w.id === D().focused })}`;
     });
+    $$('[data-live-scroll]').forEach((el) => { el.outerHTML = scrollPreview(); });
     $$('[data-live-spacing]').forEach((el) => { el.outerHTML = spacingPreview(); });
     $$('[data-live-focus]').forEach((el) => { el.innerHTML = focusScene(D().focus, { moved: S.ui.focusMoved }); });
   }
@@ -1765,6 +1866,7 @@
   function start() {
     loadScenario('one');
     renderToolbar();
+    document.addEventListener('click', (e) => { const b = e.target.closest('[data-scroll-by]'); if (b) moveScrollLive(+b.dataset.scrollBy); });
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);

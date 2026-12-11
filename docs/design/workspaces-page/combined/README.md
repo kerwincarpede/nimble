@@ -1,4 +1,6 @@
-# Workspaces page: combined design
+# Workspaces page: combined design, with Scrolling
+
+> This copy, on `feature/scrolling-layout`, adds the [Scrolling layout](../../scrolling-layout/README.md) to the design built in #312. Its first commit is that design unchanged, so the diff after it is what Scrolling adds to the page.
 
 Open [index.html](index.html). The strip above the app switches theme and scenario. It starts from the [Claude Opus 5.5 study](../claude-opus-5.5/README.md) and takes the compact map with settings under it, the one-screen Workspace and the inheritance trail from the [Gemini 4 Neon study](../gemini-4-neon/README.md). See the [brief](../brief.md) for the problem.
 
@@ -30,7 +32,7 @@ The list on the left is the only navigation, and it is sorted by what a change a
 
 ## Addresses
 
-`#displays`, `#display-builtin`, `#display-lg`, `#display-hisense`, `#display-dell` (Problems), `#workspace-main`, `#workspace-dev`, `#workspace-w3` to `#workspace-w6`, `#layout`, `#bar`, `#focus`, `#keys`, `#rules`, `#events`, `#bar-look`, `#zones`, `#new-workspace`, `#rename-dev`, `#remove-dev`, `#add-rule`, `#suggested-keys`, `#restore`.
+`#displays`, `#display-builtin`, `#display-lg`, `#display-hisense`, `#display-dell` (Problems), `#workspace-main`, `#workspace-dev`, `#workspace-w3` to `#workspace-w6`, `#layout`, `#bar`, `#focus`, `#keys`, `#rules`, `#events`, `#bar-look`, `#scrolling`, `#zones`, `#new-workspace`, `#rename-dev`, `#remove-dev`, `#add-rule`, `#suggested-keys`, `#restore`.
 Add `?scenario=three`, `problems`, `paused` or `first`, and `&theme=light`.
 
 ## Removed
