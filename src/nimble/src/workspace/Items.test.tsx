@@ -268,13 +268,13 @@ describe("Items", () => {
     const user = userEvent.setup();
     const onToggleRerun = vi.fn();
     render(<Harness initial={[figma, docs]} rerunOnSwitch={["docs"]} onToggleRerun={onToggleRerun} />);
-    expect(screen.getByText("Reruns on switch")).toBeInTheDocument();
+    expect(screen.getByText("Reruns on Switch")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Figma" }));
-    expect(screen.queryByRole("checkbox", { name: "Rerun when switching to this Bench" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Run again on Switch" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Docs" }));
-    const checkbox = screen.getByRole("checkbox", { name: "Rerun when switching to this Bench" });
+    const checkbox = screen.getByRole("checkbox", { name: "Run again on Switch" });
     expect(checkbox).toBeChecked();
     await user.click(checkbox);
     expect(onToggleRerun).toHaveBeenCalledWith("docs", false);

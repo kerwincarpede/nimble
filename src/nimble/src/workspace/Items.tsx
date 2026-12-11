@@ -104,7 +104,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         </button>
         {target.type === "app" ? <AppTile name={item.label} app={target.app} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TARGET_ICONS[target.type]} /></span>}
         <div className="item-txt">
-          <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on switch</span>}</b>
+          <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on Switch</span>}</b>
           <span>{summary}</span>
         </div>
         <span className={`hc ${health.kind === "ok" ? "ok" : health.kind === "off" ? "off" : "warn"}`}>
@@ -162,7 +162,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
                 checked={rerun}
                 onChange={(e) => onToggleRerun(e.target.checked)}
               />
-              <span>Rerun when switching to this Bench</span>
+              <span>Run again on Switch</span>
             </label>
           )}
         </div>
