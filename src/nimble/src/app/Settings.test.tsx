@@ -1003,6 +1003,16 @@ describe("Settings › About", () => {
     expect(requests(calls, "revealLogsFolder")).toHaveLength(2);
   });
 
+  it("names every reason Nimble goes online", () => {
+    backend();
+    settings({ section: "about" });
+    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
+    cleanup();
+    backend();
+    settings({ section: "updates" });
+    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
+  });
+
   it("copies a link instead of opening it", async () => {
     const user = userEvent.setup();
     backend();

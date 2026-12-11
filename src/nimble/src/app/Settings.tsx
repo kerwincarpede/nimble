@@ -625,7 +625,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check GitHub for updates. No account, no analytics.</span>
+        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics.</span>
       </p>
     </>
   );
@@ -719,7 +719,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
       </section>
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check GitHub for updates. No account, no analytics, and your setup stays on this computer.</span>
+        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics, and your setup stays on this computer.</span>
       </p>
     </>
   );
