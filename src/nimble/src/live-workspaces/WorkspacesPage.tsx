@@ -281,7 +281,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     toast(done, "ok", {
       label: "Undo",
       run: () => void queue(async () => {
-        accept(await persist(next, undo));
+        accept(await persist(latest.current ?? next, undo));
         toast("Zone changes undone");
       }).catch((error: unknown) => toast(String(error), "warn")),
     });

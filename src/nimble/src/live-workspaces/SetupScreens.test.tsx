@@ -658,6 +658,22 @@ describe("Layout", () => {
     expect(await screen.findByText("Zone changes undone")).toBeVisible();
   });
 
+  it("undoes an earlier zone change after a later save", async () => {
+    const user = userEvent.setup();
+    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
+    const { calls } = backend({ tiling: { zoneLayouts: [focus] } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await open(user, /^Layout and spacing/);
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Mail");
+    expect(await screen.findByText("Applied zones for Mail")).toBeVisible();
+    await user.click(within(screen.getByText("Applied zones for Web").closest<HTMLElement>(".toast")!).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Zone changes undone")).toBeVisible();
+    const zoneEdits = calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"zones"'));
+    expect(zoneEdits).toHaveLength(3);
+  });
+
   it("saves the retile animation", async () => {
     const user = userEvent.setup();
     const { saves } = backend({});
