@@ -298,6 +298,8 @@ export default function FocusSettings() {
   const [settings, save] = useHighlight();
   const [support, setSupport] = useState<HighlightSupport | null>(null);
   const [ignoreText, setIgnoreText] = useState<string | null>(null);
+  const ignoreDraft = useRef<string | null>(null);
+  const saveIgnore = useRef(() => {});
   const [naming, setNaming] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
   const presetCards = useRef<HTMLDivElement>(null);
@@ -323,6 +325,21 @@ export default function FocusSettings() {
     save(next).catch((error: unknown) => toast(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`, "warn"));
   };
   const change = (next: Partial<HighlightSettings>) => replace({ ...settings, ...next });
+  useEffect(() => {
+    saveIgnore.current = () => {
+      const text = ignoreDraft.current;
+      if (text === null) return;
+      ignoreDraft.current = null;
+      const ignore = parseIgnore(text);
+      if (ignore.join("\n") !== settings.ignore.join("\n")) change({ ignore });
+    };
+  });
+  useEffect(() => {
+    if (ignoreText === null) return;
+    const timer = window.setTimeout(() => saveIgnore.current(), 500);
+    return () => window.clearTimeout(timer);
+  }, [ignoreText]);
+  useEffect(() => () => saveIgnore.current(), []);
   const shape = (next: Partial<Look>) => replace(tune(settings, next));
   const choice = currentChoice(settings);
   const custom = customLook(settings);
@@ -519,12 +536,13 @@ export default function FocusSettings() {
               aria-label="Skip these apps"
               rows={2}
               value={ignoreText ?? settings.ignore.join("\n")}
-              onChange={(event) => setIgnoreText(event.target.value)}
+              onChange={(event) => {
+                ignoreDraft.current = event.target.value;
+                setIgnoreText(event.target.value);
+              }}
               onBlur={() => {
-                if (ignoreText === null) return;
-                const ignore = parseIgnore(ignoreText);
+                saveIgnore.current();
                 setIgnoreText(null);
-                if (ignore.join("\n") !== settings.ignore.join("\n")) change({ ignore });
               }}
             />
           </div>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +45,23 @@ describe("FocusSettings", () => {
   beforeEach(() => {
     localStorage.clear();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(() => Promise.resolve()) } });
+  });
+
+  it("saves skipped apps while you type, without leaving the field", async () => {
+    const user = userEvent.setup();
+    const { saved } = start();
+    await user.type(screen.getByRole("textbox", { name: "Skip these apps" }), "Slack{Enter}zoom");
+    expect(screen.getByRole("textbox", { name: "Skip these apps" })).toHaveFocus();
+    await waitFor(() => expect(lastSaved(saved)?.ignore).toEqual(["Slack", "zoom"]));
+    expect(screen.getByRole("textbox", { name: "Skip these apps" })).toHaveValue("Slack\nzoom");
+  });
+
+  it("saves skipped apps typed just before the page closes", async () => {
+    const user = userEvent.setup();
+    const { saved } = start();
+    await user.type(screen.getByRole("textbox", { name: "Skip these apps" }), "Slack");
+    cleanup();
+    await waitFor(() => expect(lastSaved(saved)?.ignore).toEqual(["Slack"]));
   });
 
   it("starts off with Frame chosen and turns on from the switch", async () => {
