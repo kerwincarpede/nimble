@@ -440,6 +440,12 @@ describe("LeaderPage", () => {
     expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menuitem", { name: /^Action/ })).not.toBeInTheDocument();
+    expect(add()).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(add()).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(add()).toHaveAttribute("aria-expanded", "false");
+    expect(add()).toHaveFocus();
 
     await user.click(add());
     fireEvent.mouseDown(screen.getByRole("menuitem", { name: /^Menu/ }));

@@ -75,6 +75,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
   const addRoot = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
   const clashing = conflicts(leaders);
   const hyperLeader = leaders.find((other) => other.trigger.mode === "hyper");
@@ -436,13 +437,19 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">
               <p className="engrave">{leaderName(leader)}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
-              <div className="add-menu" ref={addRoot}>
-                <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
+              <div className="add-menu" ref={addRoot} onKeyDown={(e) => {
+                if (e.key !== "Escape" || !addOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setAddOpen(false);
+                addButton.current?.focus();
+              }}>
+                <button ref={addButton} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
                   <Icon name="plus" />
                   Add{target ? ` to ${target}` : ""}
                 </button>
                 {addOpen && (
-                  <div className="add-pop" role="menu" onKeyDown={(e) => e.key === "Escape" && setAddOpen(false)}>
+                  <div className="add-pop" role="menu">
                     {ADD_KINDS.map(({ kind, title, text, icon }) => (
                       <button key={kind} type="button" role="menuitem" onClick={() => addItem(kind)}>
                         <Icon name={icon} />
