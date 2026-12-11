@@ -294,10 +294,24 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
     inputs?.[inputs.length - 1]?.focus();
   }, [links.length]);
   const set = (index: number, value: string) => onChange(links.map((link, i) => (i === index ? value : link)));
+  const focusRow = (row: number, ...choices: string[]) => requestAnimationFrame(() => {
+    const rows = root.current?.querySelectorAll(".links > li") ?? [];
+    const target = rows.length > 1 ? choices.map((name) => rows[row]?.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]:not(:disabled)`)).find(Boolean)
+      : rows[0]?.querySelector("input");
+    target?.focus({ preventScroll: true });
+  });
   const move = (index: number, by: number) => {
     const next = [...links];
     [next[index], next[index + by]] = [next[index + by], next[index]];
     onChange(next);
+    const row = index + by;
+    const [same, other] = by < 0 ? ["up", "down"] : ["down", "up"];
+    focusRow(row, `Move address ${row + 1} ${same}`, `Move address ${row + 1} ${other}`);
+  };
+  const remove = (index: number) => {
+    onChange(links.filter((_, i) => i !== index));
+    const row = Math.min(index, links.length - 2);
+    focusRow(row, `Remove address ${row + 1}`);
   };
   return (
     <div className="field wide links-field" ref={root}>
@@ -327,7 +341,7 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
               <>
                 <button type="button" className="icon-btn" aria-label={`Move address ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><Icon name="chev" className="up" /></button>
                 <button type="button" className="icon-btn" aria-label={`Move address ${index + 1} down`} title="Move down" disabled={index === links.length - 1} onClick={() => move(index, 1)}><Icon name="chev" className="down" /></button>
-                <button type="button" className="icon-btn" aria-label={`Remove address ${index + 1}`} title="Remove" onClick={() => onChange(links.filter((_, i) => i !== index))}><Icon name="x" /></button>
+                <button type="button" className="icon-btn" aria-label={`Remove address ${index + 1}`} title="Remove" onClick={() => remove(index)}><Icon name="x" /></button>
               </>
             )}
           </li>

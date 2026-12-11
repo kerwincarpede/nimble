@@ -213,6 +213,17 @@ describe("TargetFields", () => {
     expect(screen.queryByRole("button", { name: /Remove address/ })).not.toBeInTheDocument();
   });
 
+  it("keeps focus with the website addresses after moving or removing one", async () => {
+    const user = userEvent.setup();
+    render(<Editable start={{ type: "urls", urls: ["https://a.example", "https://b.example", "https://c.example"] }} />);
+    await user.click(screen.getByRole("button", { name: "Move address 2 up" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Move address 1 down" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove address 3" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove address 2" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove address 2" }));
+    await waitFor(() => expect(screen.getByLabelText("Address")).toHaveFocus());
+  });
+
   it("names this computer on each field when the type is fixed", () => {
     render(<Editable start={{ type: "url", url: "" }} platform="linux" typeChoice={false} />);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
