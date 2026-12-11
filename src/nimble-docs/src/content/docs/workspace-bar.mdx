@@ -1,11 +1,11 @@
 ---
 title: Workspace bar
-description: Try the Workspace bar, switch layouts, check your Mac's readings and make the bar your own on each display.
+description: Try the Workspace bar, switch layouts, check your computer's readings and make the bar your own on each display.
 ---
 
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
 
-<p class="lead">Switch projects, rearrange your windows and find out which app is keeping your Mac busy, all from the edge of the screen.</p>
+<p class="lead">Switch projects, rearrange your windows and find out which app is keeping your computer busy, all from the edge of the screen.</p>
 <p class="only">macOS, Windows, and Linux on X11, Sway, Hyprland, KDE, and GNOME with Nimble's extension</p>
 
 ## Try it here
@@ -22,7 +22,7 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-On Windows the bar sits at the top of each display you choose, next to the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. The system, battery, sound and AI readings are not on Windows yet.
+On Windows the bar sits at the top of each display you choose, next to the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Every reading except **AI usage** works on Windows.
 
 ### On Linux with X11
 
@@ -33,13 +33,13 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
 - Capsules, the full bar, the centre wing and both rails all work. With a rail, Workspaces sit in a tab at the top of the display.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
-- The notch, layout notices at the notch and the menu bar options are macOS only.
+- The notch and the menu bar options are macOS only.
 
 ### On Sway, Hyprland and KDE
 
 On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using.
 
-The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail.
+The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail. It doesn't show Bench progress or layout changes.
 
 ### On GNOME
 
@@ -49,6 +49,9 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 - A fullscreen app covers the bar, and the windows behind it stay where they are.
 - Clicking a Workspace number leaves the keyboard with your app. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to your app.
 - The bar isn't listed in `Alt+Tab` or the Activities overview.
+- A left or right rail shows as capsules along the top. Layout changes don't show in the bar.
+- **Focus the Workspace bar** doesn't work. The Workspace overview and the panels that open on hover haven't been tested on GNOME.
+- After you turn the extension on or off, close **Settings** and open it again to see its state.
 
 ## Switch and rearrange Workspaces
 
@@ -57,6 +60,8 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 - In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
 
 ### Use the bar from the keyboard
+
+<p class="only">macOS and Linux with X11</p>
 
 With the suggested window keys installed, `⌥ B` moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app.
 
@@ -69,8 +74,8 @@ Hover over a reading for a quick look, or click it to keep the panel open as you
 | Reading | What you can do |
 | --- | --- |
 | **Front app** | See which app has focus. On narrow bars, you may see its icon on its own. |
-| **CPU** | Check the last minute of CPU use, sampled every two seconds, and see load by core and the **Top 10 by CPU**. Choose **Open Activity Monitor** to dig further. |
-| **Memory** | See used and installed memory, pressure, swap, a breakdown of apps, wired, compressed and cached memory, and the last minute of use. Check the **Top 10 by memory** or open Activity Monitor to find the tab collector in the room. |
+| **CPU** | Check the last minute of CPU use, sampled every two seconds. On macOS and Linux with X11, see load by core and the **Top 10 by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
+| **Memory** | See used and installed memory and the last minute of use. On macOS and Linux with X11, see swap too, and check the **Top 10 by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an available output in the **Sound** panel. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months. |

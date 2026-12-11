@@ -13,7 +13,7 @@ import Shot from '../../components/Shot.astro';
 2. Use the leader trigger you chose. With a Tap leader, one tap opens the menu. On Wayland, use your approved desktop shortcut.
 3. Press a key from the menu to open an app, folder or website, or to run a command or a Bench.
 4. Open **Benches** and choose **From what's open now** to save the windows you have open. If you already have a Bench, start with **New**. On a Wayland desktop where Nimble can't see windows, choose **Start blank**.
-5. On macOS, Windows or X11, or on a [Wayland desktop Nimble manages windows on](/nimble/compositors/), open **Workspaces** to group your windows and let Nimble arrange them.
+5. On macOS, Windows or X11, or on a [Wayland desktop Nimble manages windows on](/nimble/platforms/), open **Workspaces** to group your windows and let Nimble arrange them.
 
 <Shot name="leader-cuts" alt="Leader Cuts in Nimble: a keyboard map with a key for each app, folder, website, command and Bench" />
 
@@ -23,23 +23,11 @@ import Shot from '../../components/Shot.astro';
 - **[Benches](/nimble/benches/)** open a project's apps and put their windows back where you saved them.
 - **[Workspaces](/nimble/workspaces/)** group live windows, tile them and switch between groups.
 - **[Zones](/nimble/zones/)** give windows fixed areas you can draw, resize and reuse across displays. Try the editor in the guide.
-- **[Workspace bar](/nimble/workspace-bar/)** switches Workspaces, changes layouts and shows your Mac’s readings. Try it in the guide.
+- **[Workspace bar](/nimble/workspace-bar/)** switches Workspaces, changes layouts and shows readings such as CPU, battery and sound. Try it in the guide.
 - **[Focus highlight](/nimble/focus-highlight/)** marks the window you're typing in.
 
 Set up how Nimble starts, looks and gets desktop access in [Settings and permissions](/nimble/settings/). For backups and dotfiles, see [Config files](/nimble/config-files/).
 
 ## Where each part works
 
-| | macOS | Windows | Linux (X11) | Linux (Wayland) |
-| --- | --- | --- | --- | --- |
-| Leader Cuts | Yes | Yes | Yes | With a shortcut |
-| Hyper key | Yes | Yes | Yes | With the [keyboard helper](/nimble/wayland-keyboard-helper/) |
-| Benches | Yes | Yes | Yes | On supported desktops; elsewhere, launching and optional compositor commands |
-| Focus highlight | Yes | Yes | Yes | On supported desktops |
-| Live Workspaces, tiling and events | Yes | Yes | Yes | On supported desktops |
-| Drag windows to swap, insert or drop in a zone, and animate them | Yes | Yes | Yes | No |
-| Workspace bar | Yes | Yes | Yes | On Sway, Hyprland, KDE Plasma, and GNOME with Nimble's extension |
-| Zones editor and preview | Yes | Yes | Yes | Yes |
-| Edit zones directly on a display | Yes | Yes | Yes | On supported desktops |
-
-The supported Wayland desktops are [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and [GNOME 50 and 51](/nimble/gnome/) with Nimble's extension.
+Nimble runs on macOS, Windows and Linux. On Linux, what it can do depends on your desktop: GNOME on Wayland needs [Nimble's extension](/nimble/gnome/), for example. [What works on each system](/nimble/platforms/) has the full table and the limits.
