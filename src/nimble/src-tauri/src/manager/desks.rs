@@ -387,6 +387,9 @@ impl Desks {
     }
 
     pub fn retarget(&mut self, old: &str, target: Option<&str>, removing: bool) {
+        if !removing && let Some(new) = target {
+            super::desk_config::rename_live_id(old, new);
+        }
         self.members.retain(|id, name| {
             if name != old {
                 return true;
@@ -1360,6 +1363,28 @@ mod tests {
         assert!(sent.is_none_or(|sent| sent.focus.is_none_or(|id| id == 1)));
         assert_eq!(desks.members[&1], "1");
         assert_eq!(desks.last["1"].first(), Some(&1));
+    }
+
+    #[test]
+    fn a_renamed_workspace_keeps_its_id_for_event_commands() {
+        let screens = screens();
+        let config = |name: &str| {
+            Config::parse(Some(&json!({"named": [
+                {"id": "dev-tools", "name": name, "display": "ext"}
+            ]})))
+            .unwrap()
+        };
+        let mut desks = Desks::default();
+        desks.replace_config(config("Dev tools"), &screens);
+        assert_eq!(super::super::desk_config::live_id("Dev tools"), "dev-tools");
+
+        // The editor renames the running Workspace before it reloads the saved file.
+        desks.retarget("Dev tools", Some("Code"), false);
+        desks.config.named[0].name = "Code".into();
+        desks.replace_config(config("Code"), &screens);
+
+        assert_eq!(super::super::desk_config::live_id("Code"), "dev-tools");
+        assert_eq!(super::super::desk_config::live_name("dev-tools"), "Code");
     }
 
     #[test]
