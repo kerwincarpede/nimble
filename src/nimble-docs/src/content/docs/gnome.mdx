@@ -1,11 +1,11 @@
 ---
 title: GNOME on Wayland
-description: Turn on Nimble's GNOME extension so Benches, Workspaces, Leader Cuts and the focus highlight work on GNOME 50 and 51.
+description: Turn on Nimble's GNOME extension so Benches, Workspaces, the Workspace bar, Leader Cuts and the focus highlight work on GNOME 50 and 51.
 ---
 
 <p class="lead">GNOME doesn't let apps move other windows on Wayland. Nimble's small GNOME extension does it for Nimble.</p>
 
-With the extension on, Nimble captures and arranges Bench windows, runs Workspaces and their layouts, switches Workspaces, sends Bench windows to their Workspaces, brings apps forward or hides them from Leader Cuts, places the leader menu and zone editor, and draws the focus highlight on GNOME. Benches and Leader Cuts work as they do on X11. Without it, Nimble launches apps and runs your own [compositor command](/nimble/place-windows/#use-a-compositor-command).
+With the extension on, Nimble captures and arranges Bench windows, runs Workspaces and their layouts, switches Workspaces, sends Bench windows to their Workspaces, brings apps forward or hides them from Leader Cuts, shows the [Workspace bar](/nimble/workspace-bar/#on-gnome), places the leader menu and zone editor, and draws the focus highlight on GNOME. Benches and Leader Cuts work as they do on X11. Without it, Nimble launches apps and runs your own [compositor command](/nimble/place-windows/#use-a-compositor-command).
 
 ## Supported versions
 
@@ -22,7 +22,9 @@ An existing Bench [compositor command](/nimble/place-windows/#use-a-compositor-c
 
 ## Updates
 
-Each Nimble release bundles its copy of the extension. When it's newer than the one you have, **Settings** offers **Update**. GNOME keeps running the old copy until you sign in again, so Nimble asks you to sign in again and leaves GNOME's windows alone until you do.
+Each Nimble release bundles its copy of the extension. When it's newer than the one you have, **Settings** offers **Update**. GNOME keeps running the old copy until you sign in again, so Nimble asks you to sign in again. Until you do, everything the old copy could do keeps working.
+
+If you installed the extension before it could show the Workspace bar, choose **Update**, then sign out and sign in again. The bar appears only after that.
 
 ## How it behaves
 
@@ -33,7 +35,7 @@ Each Nimble release bundles its copy of the extension. When it's newer than the 
 - Turning the extension off, or choosing **Remove**, puts every window back where it was before Nimble moved it.
 - The highlight is a plain border: its colour, opacity, width, roundness, placement and skipped apps apply, but glow, dimming, the other marks and motion don't.
 - Tap, Hold and Hyper leaders need the [keyboard helper](/nimble/wayland-keyboard-helper/), as on other Wayland desktops.
-- The Workspace bar, dragging tiled windows and retiling animation aren't available on GNOME.
+- Dragging tiled windows and retiling animation aren't available on GNOME.
 
 ## Remove it
 

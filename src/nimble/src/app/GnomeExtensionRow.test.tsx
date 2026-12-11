@@ -32,6 +32,16 @@ describe("GNOME extension row", () => {
     expect(screen.getByText(/newer GNOME extension/)).toBeTruthy();
   });
 
+  it("says the Workspace bar waits for an update and a new sign-in, until the copy can show it", async () => {
+    backend({ state: "updateAvailable", installed: 2, bundled: 3 });
+    const old = render(<GnomeExtensionRow />);
+    expect(await screen.findByText(/Update it, then sign out and in again to show the Workspace bar\./)).toBeTruthy();
+    old.unmount();
+    backend({ state: "updateAvailable", installed: 3, bundled: 4 });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByText(/Update it, then sign out and in again\.$/)).toBeTruthy();
+  });
+
   it("removes the extension", async () => {
     const calls = backend({ state: "ready" });
     render(<GnomeExtensionRow />);

@@ -921,14 +921,14 @@ describe("Settings › About", () => {
       platform: "linux",
       wayland: true,
       pill: "Linux · Wayland",
-      statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.",
+      statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland, KDE, and GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.",
     },
     {
       platform: "linux",
       wayland: false,
       waylandSession: true,
       pill: "Linux · Wayland",
-      statement: "Benches, Workspaces, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. The Workspace bar isn't available on GNOME.",
+      statement: "Benches, Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.",
     },
   ])("says what works on $pill without claiming parity", ({ platform, wayland, waylandSession, pill, statement }) => {
     backend();
