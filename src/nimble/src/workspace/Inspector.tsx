@@ -126,7 +126,9 @@ export default function Inspector(props: Props) {
   const runningSetup = runSetup === null ? [] : (runnable.layouts ?? []).filter((setup) => setup.platform === platform).slice(runSetup, runSetup + 1);
   const changesWorkspaceLayout = managed && benchWorkspaces({ ...runnable, layouts: runningSetup }, platform)
     .some((name) => benchWorkspaceLayout(runnable, name) !== "unchanged");
-  const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state !== "saved" ? "Save your changes before running the Bench." : null);
+  const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state === "waiting" ? `${save.problem} Fix that, then run the Bench.`
+    : save.state === "failed" ? "Your changes aren't saved. Retry save or discard unsaved edits, then run the Bench."
+    : save.state === "saving" ? "Saving your changes…" : null);
   const apps = runnable.items.some((item) => item.targets[platform].type === "app");
   const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => runnable.items.some(({ id }) => id === itemId)));
   const windowsHint = !apps ? "Opens everything in order."

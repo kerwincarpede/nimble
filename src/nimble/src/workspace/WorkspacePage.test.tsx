@@ -1360,6 +1360,7 @@ describe("WorkspacePage", () => {
     await replaceText(user, within(await editApp(user, "Slack")).getByLabelText("Name"), "");
     expect(await within(inspector()).findByText("not saved yet: Give each thing a name.", undefined, { timeout: 2000 })).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
+    expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveAttribute("aria-description", "Give each thing a name. Fix that, then run the Bench.");
   });
 
   it("shows a failed save", async () => {
@@ -1387,6 +1388,7 @@ describe("WorkspacePage", () => {
     await user.click(within(inspector()).getByRole("heading", { name: "What opens" }));
     expect(await within(inspector()).findByText(/^not saved: .*changed outside Nimble/)).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Prose. Rename" })).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveAttribute("aria-description", "Your changes aren't saved. Retry save or discard unsaved edits, then run the Bench.");
     expect(requests(calls, "load").length).toBeGreaterThanOrEqual(2);
     expect(within(settings()).getByRole("button", { name: "Add a key in Leader Cuts" })).toBeDisabled();
     await user.click(within(inspector()).getByRole("button", { name: "Discard unsaved edits" }));
