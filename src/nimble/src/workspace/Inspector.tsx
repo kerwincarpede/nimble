@@ -384,7 +384,7 @@ export default function Inspector(props: Props) {
             <p className="bench-help">{managed ? "After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place."
               : available ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used where Nimble can manage Workspaces. It can't on this computer."}</p>
           </section>
-          {available && <WorkspaceLayouts profile={profile} platform={platform} onChange={(name, layout) => {
+          {available && (platform === "macos" || displays) && <WorkspaceLayouts profile={profile} platform={platform} onChange={(name, layout) => {
             props.onEdit((current) => withWorkspaceLayout(current, name, layout));
           }} />}
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />

@@ -13,6 +13,7 @@ const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 const BENCH_ATTEMPTS: usize = 4;
 pub(crate) const WINDOW_MOVING: &str = "A window kept moving. Run the Bench again.";
+const WINDOW_MINIMISED: &str = "The window is minimised. Restore it, then run the Bench again.";
 const TILING_UNREAD: &str =
     "Nimble won't place windows until the configuration is fixed, so no excluded app is moved.";
 
@@ -1450,17 +1451,24 @@ impl Manager {
         .map(|_| ())
     }
 
+    fn opens_on_name(&self, reference: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        if state.ownership() != "manager" {
+            return None;
+        }
+        desk_config::opens_on_target(&state.desks.config, Some(reference))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
+    fn opens_on_elsewhere(&self, reference: &str) -> bool {
+        self.opens_on_name(reference)
+            .is_some_and(|name| name != self.state.lock().unwrap().desks.focus().0)
+    }
+
     /// Switches to an Open app cut's Workspace before its app launches. Does nothing when the
     /// ID is unknown or Nimble isn't managing windows, so the app opens on the focused Workspace.
     fn switch_for_opens_on(&self, reference: &str) -> Result<(), String> {
-        let name = {
-            let state = self.state.lock().unwrap();
-            if state.ownership() != "manager" {
-                return Ok(());
-            }
-            desk_config::opens_on_target(&state.desks.config, Some(reference))
-        };
-        match name {
+        match self.opens_on_name(reference) {
             Some(name) => self.desk_command("desk-switch", Some(&name), false),
             None => Ok(()),
         }
@@ -1721,6 +1729,14 @@ impl Manager {
             topology.is_some(),
             &tiler.held_newcomers(),
         );
+        if bench
+            && sent.is_some_and(|id| {
+                !tiler.observed.iter().any(|window| window.id == id)
+                    && tiler.desktop().minimised(id) == Ok(true)
+            })
+        {
+            return Err(WINDOW_MINIMISED.into());
+        }
         let switch = match request {
             DeskRequest::Command { .. } => desks.switch(
                 command,
@@ -3832,6 +3848,14 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
     manager.refresh();
     let resolved = manager.resolve_workspace(desk);
     manager.set_bench_layout(&resolved, mode)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn opens_on_elsewhere(reference: &str) -> bool {
+    MANAGER.get().is_some_and(|manager| {
+        manager.refresh();
+        manager.opens_on_elsewhere(reference)
+    })
 }
 
 pub(crate) fn workspace_keys(reference: &str) -> [String; 2] {
@@ -6352,6 +6376,33 @@ mod tests {
         desktop.lock().unwrap().motion.resizes.clear();
         manager.send_bench("mail", |_| Ok(3)).unwrap();
         assert_eq!(minimised(), [2, 3].into());
+    }
+
+    #[test]
+    fn a_bench_asks_you_to_restore_a_window_you_minimised() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+        ]);
+        {
+            let mut desktop = desktop.lock().unwrap();
+            desktop.hidden_or_protected.insert(2);
+            desktop.minimised.as_mut().unwrap().insert(2);
+        }
+        assert_eq!(
+            manager.send_bench("mail", |_| Ok(2)),
+            Err(WINDOW_MINIMISED.into())
+        );
+    }
+
+    #[test]
+    fn opens_on_only_prepares_a_switch_to_another_known_workspace() {
+        let (_desktop, manager, _dir) = minimising_manager(vec![local_window(1, "terminal", 10)]);
+        assert!(manager.opens_on_elsewhere("mail"));
+        assert!(!manager.opens_on_elsewhere("1"));
+        assert!(!manager.opens_on_elsewhere("gone"));
+        manager.state.lock().unwrap().requested = false;
+        assert!(!manager.opens_on_elsewhere("mail"));
     }
 
     #[test]

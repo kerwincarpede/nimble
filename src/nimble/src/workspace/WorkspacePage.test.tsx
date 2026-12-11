@@ -1529,14 +1529,14 @@ describe.each<{ platform: "windows" | "linux"; editor: AppId; chat: AppId }>([
   const macSetup: SavedLayout = { ...measuredDesk, placements: [{ ...placement, id: "mac", itemId: "editor", desk: "mac-only" }] };
   const project: Profile = { id: "project", name: "Project", items: [item("editor", "Editor", editor), item("chat", "Chat", chat)], layouts: [setup, macSetup] };
 
-  function open(displays: Partial<Displays>) {
+  function open(displays: Partial<Displays> | null) {
     const config = mockWorkspaceConfig({ benches: { folder: "/config", revision: "w1", recoveredFrom: null, config: { profiles: [project] }, profileErrors: {} } });
     const calls = mockCommands({
       workspace_request: config.benches(({ request }) => {
         switch (request.kind) {
           case "deskNames": return ["Code", "Mail"];
           case "deskIds": return [{ id: "code", name: "Code" }, { id: "post", name: "Mail" }];
-          case "displays": return { platform, displays: [builtIn], wayland: false, unavailable: null, ...displays };
+          case "displays": return displays ? { platform, displays: [builtIn], wayland: false, unavailable: null, ...displays } : new Promise(() => {});
           case "excludedApps":
           case "checkApps": return request.apps.map(() => request.kind === "checkApps");
           case "activation": return null;
@@ -1584,6 +1584,13 @@ describe.each<{ platform: "windows" | "linux"; editor: AppId; chat: AppId }>([
     expect(within(settings()).getByText(/so runs leave the Workspace as it is/)).toBeInTheDocument();
     await user.click(orderItem("Editor"));
     expect(within(itemDetails()).getByText(/so the position below is used/)).toBeInTheDocument();
+  });
+
+  it("waits for the displays before it shows the layouts or says Workspaces are missing", async () => {
+    open(null);
+    await loaded();
+    expect(within(settings()).queryByRole("region", { name: "Workspace layouts" })).not.toBeInTheDocument();
+    expect(within(settings()).queryByText(/It can't on this computer/)).not.toBeInTheDocument();
   });
 
   it("leaves the layouts out where Nimble can't manage windows", async () => {

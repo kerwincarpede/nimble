@@ -549,12 +549,13 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     ) {
         (Some(opens_on), Some(target)) => {
             let handle = app.clone();
-            let running = tauri::async_runtime::spawn_blocking(move || {
-                crate::workspace::LeaderAppWindows::any(&handle, &target)
+            tauri::async_runtime::spawn_blocking(move || {
+                (crate::manager::opens_on_elsewhere(&opens_on)
+                    && !crate::workspace::LeaderAppWindows::any(&handle, &target))
+                .then_some(opens_on)
             })
             .await
-            .map_err(|error| error.to_string())?;
-            (!running).then_some(opens_on)
+            .map_err(|error| error.to_string())?
         }
         _ => None,
     };
