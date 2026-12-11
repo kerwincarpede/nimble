@@ -57,6 +57,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const [activityTicks, setActivityTicks] = useState<Record<string, number>>({});
   const [seenFocus, setSeenFocus] = useState(0);
   const benchList = useRef<HTMLUListElement>(null);
+  const emptyPage = useRef<HTMLDivElement>(null);
   if (focusBench && focusBench.request !== seenFocus) {
     setSeenFocus(focusBench.request);
     setSelected(focusBench.id);
@@ -140,7 +141,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
     return (
       <>
         {run && (runInProgress || needsRunPanel(run)) && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
-        <div className="emptyws">
+        <div className="emptyws" ref={emptyPage}>
           {save.state !== "saved" && <>
             <p className="wi-meta" role="status"><BenchSaveStatus save={save} /></p>
             <BenchSaveRecovery save={save} onRetry={retry} onDiscard={() => void discard()} />
@@ -255,7 +256,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
               onDelete={() => {
                 change((list) => list.filter(({ id }) => id !== current.id));
                 setSelected(null);
-                requestAnimationFrame(() => benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
+                requestAnimationFrame(() => (benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')
+                  ?? emptyPage.current?.querySelector<HTMLElement>(".row .btn"))?.focus({ preventScroll: true }));
               }}
               onAdjust={(setup) => setAdjusting({ setup })}
               onShowLeader={onShowLeader}

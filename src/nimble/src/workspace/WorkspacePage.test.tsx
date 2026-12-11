@@ -687,6 +687,17 @@ describe("WorkspacePage", () => {
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
   });
 
+  it("moves focus to the empty page after deleting the last Bench", async () => {
+    const user = userEvent.setup();
+    backend({ profiles: [writing] });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "More for Writing" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "From what's open now" })).toHaveFocus());
+  });
+
   it("moves focus to the first Bench after creating it from the empty page", async () => {
     const user = userEvent.setup();
     backend({ profiles: [] });
