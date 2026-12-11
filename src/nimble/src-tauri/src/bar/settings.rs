@@ -310,9 +310,9 @@ pub(crate) async fn bar_settings(
                 crate::runtime::announce_change(&app, &revision);
             }
             let saved = load(&app);
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             let ai_configured = super::ai_usage::configured(&app);
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "windows")]
             let ai_configured = false;
             let ids: Vec<&str> = connected
                 .iter()
