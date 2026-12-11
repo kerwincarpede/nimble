@@ -306,7 +306,17 @@ export default function Inspector(props: Props) {
   };
 
   const placed = wayland ? 0 : layout?.placements.filter(({ itemId }) => profile.items.some(({ id }) => id === itemId)).length ?? 0;
-  const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
+  const deleteReturn = useRef<HTMLElement | null>(null);
+  const remove = () => {
+    deleteReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSelected(null);
+    setSheetOpen(false);
+    setDeleting(true);
+  };
+  const keep = () => {
+    setDeleting(false);
+    requestAnimationFrame(() => (deleteReturn.current?.isConnected ? deleteReturn.current : renameButton.current)?.focus({ preventScroll: true }));
+  };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
         itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays} compact={props.compact}
@@ -492,10 +502,15 @@ export default function Inspector(props: Props) {
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
-        <div className="confirm" role="alert">
+        <div className="confirm" role="alert" onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          keep();
+        }}>
           <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working." : "This can't be undone."}</p>
           <button type="button" className="btn sm danger" onClick={props.onDelete}>Delete</button>
-          <button type="button" className="btn sm" autoFocus onClick={() => setDeleting(false)}>Keep</button>
+          <button type="button" className="btn sm" autoFocus onClick={keep}>Keep</button>
         </div>
       )}
       <div className="bench-board">
