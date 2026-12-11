@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use x11rb::{
     COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE,
@@ -19,7 +19,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
-use crate::session::{Frame, Image, wait_until};
+use crate::session::{Frame, Image, Resizing, wait_until};
 
 x11rb::atom_manager! {
     Atoms: AtomCookies {
@@ -586,24 +586,16 @@ impl System {
         })
     }
 
-    /// The virtual desktop a window is on.
-    pub fn keep_resizing(&self, title: &str, lasting: Duration) -> Result<(), String> {
+    pub fn keep_resizing(&self, title: &str) -> Result<Resizing, String> {
         let window = self.require(title)?;
         let (conn, _) = RustConnection::connect(None).map_err(text)?;
-        std::thread::spawn(move || {
-            let until = Instant::now() + lasting;
-            let widths = (0..40).map(|step| 300 + step).cycle();
-            for width in widths.take_while(|_| Instant::now() < until) {
-                let size = ConfigureWindowAux::new().width(width);
-                if conn.configure_window(window, &size).is_err() || conn.sync().is_err() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        });
-        Ok(())
+        Ok(Resizing::start(move |width| {
+            let size = ConfigureWindowAux::new().width(width);
+            conn.configure_window(window, &size).is_ok() && conn.sync().is_ok()
+        }))
     }
 
+    /// The virtual desktop a window is on.
     pub fn desktop_of(&self, title: &str) -> Result<Option<u32>, String> {
         Ok(self
             .values(

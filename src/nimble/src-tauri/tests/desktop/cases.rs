@@ -121,7 +121,7 @@ pub const CASES: &[(&str, Case)] = &[
         "Bench fills two Workspaces and lands in one",
         bench_two_workspaces,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Bench waits for a window that is still resizing",
         bench_resizing_window,
@@ -475,19 +475,31 @@ fn bench_two_workspaces() -> Result<(), String> {
         .map_err(|error| format!("{error} Nimble reported {run}"))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn bench_resizing_window() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_workspaces("Second")?;
     let _windows = nimble.open_windows(&system, 3)?;
     let [first, second, third] = [1, 2, 3].map(title);
     expect_workspace(&system, &nimble, "First", &[&first, &second, &third], &[])?;
-    nimble.save_workspace_bench("first", &[(&second, "second"), (&third, "second")])?;
-    system.keep_resizing(&second, Duration::from_millis(1500))?;
+    nimble.save_workspace_bench("first", &[(&third, "second")])?;
+    nimble.run_bench("activate")?;
+    expect_workspace(&system, &nimble, "First", &[&first, &second], &[&third])?;
+
+    nimble.save_workspace_bench("first", &[(&second, "second")])?;
+    let resizing = system.keep_resizing(&second)?;
     let before = frame(&system, 2)?;
     wait_until("the window resizes itself", || {
         Ok(frame(&system, 2)? != before)
     })?;
+    let run = nimble.run_bench("activate")?;
+    let placed = run["items"][0]["placements"].to_string();
+    let waited = placed.contains("Window joined workspace 'second'.")
+        || placed.contains("A window kept moving.");
+    if !waited || !system.minimised(&third)? {
+        return Err(format!("Nimble gave up on a moving window: {run}"));
+    }
+    drop(resizing);
     let run = nimble.run_bench("activate")?;
     expect_workspace(&system, &nimble, "First", &[&first], &[&second, &third])
         .map_err(|error| format!("{error} Nimble reported {run}"))

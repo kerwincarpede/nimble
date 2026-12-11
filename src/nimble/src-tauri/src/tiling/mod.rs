@@ -1739,8 +1739,8 @@ pub trait Desktop: Send {
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         Vec::new()
     }
-    fn settle(&mut self) -> bool {
-        false
+    fn settle(&mut self) -> Result<bool, String> {
+        Ok(false)
     }
     fn windows(&mut self) -> Result<Vec<Observed>, String>;
     fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {

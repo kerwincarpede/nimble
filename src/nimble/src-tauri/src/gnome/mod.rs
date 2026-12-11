@@ -10,6 +10,8 @@
 pub(crate) mod client;
 #[cfg(target_os = "linux")]
 pub(crate) mod desktop;
+#[cfg(all(target_os = "linux", test))]
+pub(crate) mod fake;
 #[cfg(any(target_os = "linux", test))]
 pub mod install;
 

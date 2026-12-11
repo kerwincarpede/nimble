@@ -848,7 +848,7 @@ fn begin_switch(
 fn bench_desks<'a, D: WindowAccess>(
     profile: &'a Profile,
     plan: &'a LayoutPlan<'_, D>,
-) -> Vec<(&'a str, [String; 2])> {
+) -> Vec<(&'a str, String)> {
     let LayoutPlan::Selected {
         desktop,
         placements,
@@ -857,7 +857,7 @@ fn bench_desks<'a, D: WindowAccess>(
     else {
         return Vec::new();
     };
-    let mut desks: Vec<(&str, [String; 2])> = Vec::new();
+    let mut desks: Vec<(&str, String)> = Vec::new();
     for name in placements
         .iter()
         .filter_map(|placement| placement.desk.as_deref())
@@ -865,9 +865,9 @@ fn bench_desks<'a, D: WindowAccess>(
         .map(str::trim)
         .filter(|name| !name.is_empty())
     {
-        let keys = desktop.desk_keys(name);
-        if !desks.iter().any(|(_, seen)| *seen == keys) {
-            desks.push((name, keys));
+        let id = desktop.desk_id(name);
+        if !desks.iter().any(|(_, seen)| *seen == id) {
+            desks.push((name, id));
         }
     }
     desks
@@ -898,7 +898,8 @@ fn apply_desk_layout<D: WindowAccess>(
             }
             if let LayoutPlan::Unavailable(reason) = plan {
                 let landing_mode = profile.landing_desk.as_deref().and_then(|name| {
-                    profile.workspace_mode_for(&crate::manager::workspace_keys(name.trim()))
+                    let id = crate::manager::workspace_id(name.trim());
+                    profile.workspace_mode_for(&id, crate::manager::workspace_id)
                 });
                 return (legacy || landing_mode.is_some())
                     .then(|| format!("Workspace layout unchanged: {reason}"));
@@ -912,8 +913,8 @@ fn apply_desk_layout<D: WindowAccess>(
             }
             let failed: Vec<String> = desks
                 .into_iter()
-                .filter_map(|(desk, keys)| {
-                    let mode = profile.workspace_mode_for(&keys)?;
+                .filter_map(|(desk, id)| {
+                    let mode = profile.workspace_mode_for(&id, |key| desktop.desk_id(key))?;
                     let reason = desktop.set_desk_layout(desk, mode).err()?;
                     Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
                 })

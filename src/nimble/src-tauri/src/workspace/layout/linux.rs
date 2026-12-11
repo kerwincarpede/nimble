@@ -187,6 +187,13 @@ impl WindowAccess for Desktop {
         each!(self, d => d.windows(app))
     }
 
+    fn restore(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
+        match self {
+            Self::X11(_) => Ok(()),
+            Self::Gnome(desktop) => desktop.restore(window, app),
+        }
+    }
+
     fn place(&self, window: &Self::Handle, app: &AppId, rect: Rect) -> Result<(), String> {
         each!(self, d => d.place(window, app, rect))
     }

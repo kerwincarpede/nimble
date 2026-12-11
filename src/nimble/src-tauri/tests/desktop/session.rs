@@ -9,6 +9,14 @@ use std::{
 
 #[cfg(target_os = "windows")]
 use std::process::Output;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+};
 
 use nimble_lib::test_build;
 use serde_json::{Value, json};
@@ -18,6 +26,8 @@ use crate::system::System;
 pub const WAIT: Duration = Duration::from_secs(8);
 const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const BENCH_WAIT: Duration = Duration::from_secs(30);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);
 const STALE_ATTEMPTS: usize = 5;
 const STALE_RUN: &str = "The configuration changed. Reload the benches before activating.";
@@ -960,7 +970,7 @@ impl Nimble {
     pub fn run_bench(&mut self, kind: &str) -> Result<Value, String> {
         self.request_with_revision(json!({ "kind": kind, "profileId": BENCH }), STALE_RUN)?;
         let mut run = Value::Null;
-        wait_until("the Bench finishes", || {
+        wait_within(BENCH_WAIT, "the Bench finishes", || {
             run = self.request(&json!({ "kind": "activation" }))?;
             Ok(run["state"] == "finished")
         })?;
@@ -1194,6 +1204,42 @@ fn work_area(display: &Value) -> Frame {
         y: side("y"),
         width: side("width"),
         height: side("height"),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub struct Resizing {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl Resizing {
+    pub fn start(mut resize: impl FnMut(u32) -> bool + Send + 'static) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = std::thread::spawn(move || {
+            for width in (400..440).cycle() {
+                if stopped.load(Ordering::Relaxed) || !resize(width) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl Drop for Resizing {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 

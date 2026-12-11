@@ -26,16 +26,17 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
-                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
-                IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
-                SetForegroundWindow, WM_CLOSE,
+                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowRect,
+                GetWindowTextW, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
+                SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetCursorPos,
+                SetForegroundWindow, SetWindowPos, WM_CLOSE,
             },
         },
     },
     core::HSTRING,
 };
 
-use crate::session::{Frame, Image, wait_until, wait_within};
+use crate::session::{Frame, Image, Resizing, wait_until, wait_within};
 
 pub struct System;
 
@@ -240,6 +241,28 @@ impl System {
             .map_err(text)?;
         }
         self.focus(title)
+    }
+
+    pub fn keep_resizing(&self, title: &str) -> Result<Resizing, String> {
+        let window = self.require(title)?;
+        let mut bounds = RECT::default();
+        unsafe { GetWindowRect(window, &raw mut bounds) }.map_err(text)?;
+        let height = bounds.bottom - bounds.top;
+        let window = window.0 as isize;
+        Ok(Resizing::start(move |width| {
+            unsafe {
+                SetWindowPos(
+                    HWND(window as *mut _),
+                    None,
+                    0,
+                    0,
+                    width as i32,
+                    height,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            }
+            .is_ok()
+        }))
     }
 
     pub fn minimised(&self, title: &str) -> Result<bool, String> {

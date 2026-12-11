@@ -15,6 +15,7 @@ struct Scripted {
     log: RefCell<Vec<String>>,
     managed: bool,
     moving: Cell<usize>,
+    minimised: Cell<bool>,
 }
 
 impl WindowAccess for Scripted {
@@ -53,6 +54,9 @@ impl WindowAccess for Scripted {
         if desk == "Gone" {
             return Err("Unknown Workspace.".into());
         }
+        if self.minimised.get() {
+            return Err("The window is minimised.".into());
+        }
         if self.moving.get() > 0 {
             self.moving.set(self.moving.get() - 1);
             return Err(crate::manager::WINDOW_MOVING.into());
@@ -71,12 +75,18 @@ impl WindowAccess for Scripted {
         self.log.borrow_mut().push(format!("{mode:?} {desk}"));
         Ok(())
     }
-    fn desk_keys(&self, desk: &str) -> [String; 2] {
-        if ["deep-work", "Deep work"].contains(&desk) {
-            ["deep-work".into(), "Deep work".into()]
-        } else {
-            [desk.into(), desk.into()]
+    fn desk_id(&self, desk: &str) -> String {
+        match desk {
+            "Deep work" => "deep-work".into(),
+            "Post" => "mail".into(),
+            _ => desk.into(),
         }
+    }
+    fn restore(&self, window: &u32, _: &AppId) -> Result<(), String> {
+        if self.minimised.take() {
+            self.log.borrow_mut().push(format!("restore {window}"));
+        }
+        Ok(())
     }
     fn manages_desks(&self) -> bool {
         self.managed
@@ -251,6 +261,34 @@ fn a_window_that_is_still_moving_joins_its_workspace_once_it_holds_still() {
         late.results()[..],
         [PlacementResult::Restored { .. }]
     ));
+}
+
+#[test]
+fn a_minimised_window_comes_back_before_it_joins_its_workspace() {
+    let slots = [slot("code", Some("Dev"))];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(7, "nimble".into())]),
+            managed: true,
+            minimised: Cell::new(true),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let placed = late.place(
+        &item("code", None),
+        &ItemResult::Reused,
+        Duration::ZERO,
+        Duration::ZERO,
+        || Ok(()),
+    );
+    assert_eq!(log(&plan), ["restore 7", "send 7 Dev"]);
+    assert!(
+        matches!(&placed[..], [PlacementResult::Restored { message, .. }]
+            if message == "Window joined workspace 'Dev'."),
+        "{placed:?}"
+    );
 }
 
 #[test]

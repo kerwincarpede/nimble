@@ -12,18 +12,28 @@ use super::{
     PROTOCOL, Window,
     client::{Extension, Shell},
 };
-use crate::tiling::{
-    Desktop, FocusedWindowApp, Hiding, Move, Observed, Rect, Support, WindowHandle, WindowId,
-    isolation::{Identity, IdentityError, Topology},
+use crate::{
+    backoff::{self, Clock, Rest, SystemClock},
+    tiling::{
+        Desktop, FocusedWindowApp, Hiding, Move, Observed, Rect, Support, WindowHandle, WindowId,
+        isolation::{Identity, IdentityError, Topology},
+    },
 };
 
-const SETTLE: Duration = Duration::from_millis(600);
-const SETTLE_HOLD: Duration = Duration::from_millis(60);
-const POLL: Duration = Duration::from_millis(15);
+const SETTLE: Rest = Rest {
+    hold: Duration::from_millis(60),
+    limit: Duration::from_millis(600),
+    poll: Duration::from_millis(15),
+};
+const PLACED: Rest = Rest {
+    hold: Duration::from_millis(200),
+    ..SETTLE
+};
 
 pub struct GnomeDesktop {
     shell: Arc<dyn Extension>,
     known: BTreeMap<WindowId, Window>,
+    clock: Box<dyn Clock>,
 }
 
 impl GnomeDesktop {
@@ -37,9 +47,14 @@ impl GnomeDesktop {
     }
 
     pub fn new(shell: Arc<dyn Extension>) -> Self {
+        Self::with_clock(shell, Box::new(SystemClock))
+    }
+
+    pub(crate) fn with_clock(shell: Arc<dyn Extension>, clock: Box<dyn Clock>) -> Self {
         Self {
             shell,
             known: BTreeMap::new(),
+            clock,
         }
     }
 
@@ -118,22 +133,15 @@ impl Desktop for GnomeDesktop {
             .ok_or_else(|| "The window closed.".into())
     }
 
-    fn settle(&mut self) -> bool {
-        crate::backoff::wait_still(
-            || {
-                let windows = self.shell.windows().unwrap_or_default();
-                let shown = windows
-                    .into_iter()
-                    .filter(|window| window.manageable() && !window.minimised);
-                shown
-                    .map(|window| (window.id, window.frame))
-                    .collect::<Vec<_>>()
-            },
-            SETTLE_HOLD,
-            SETTLE,
-            POLL,
-        );
-        true
+    fn settle(&mut self) -> Result<bool, String> {
+        backoff::wait_still(&*self.clock, &SETTLE, || {
+            let windows = self.shell.windows()?.into_iter().filter(|window| {
+                window.manageable() && !window.minimised && window.on_current_workspace()
+            });
+            let frames: Vec<_> = windows.map(|window| (window.id, window.frame)).collect();
+            Ok::<_, String>(frames)
+        })?;
+        Ok(true)
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
@@ -285,6 +293,27 @@ impl Desktop for GnomeDesktop {
             .is_ok_and(|window| !window.minimised)
     }
 
+    fn place(&mut self, moves: &[Move]) -> Result<(), String> {
+        let targets: BTreeMap<WindowId, Rect> = moves
+            .iter()
+            .filter(|change| !self.elsewhere(change.id))
+            .map(|change| (change.id, change.frame))
+            .collect();
+        let shell = self.shell.clone();
+        let frames = || -> Result<BTreeMap<WindowId, Rect>, String> {
+            let windows = shell.windows()?.into_iter();
+            Ok(windows
+                .filter(|window| targets.contains_key(&window.id))
+                .map(|window| (window.id, window.frame.into()))
+                .collect())
+        };
+        let before = frames()?;
+        self.apply(moves);
+        let reached =
+            |now: &BTreeMap<WindowId, Rect>| now.iter().all(|(id, at)| targets[id] == *at);
+        backoff::wait_placed(&*self.clock, &PLACED, &before, reached, frames)
+    }
+
     fn apply(&mut self, moves: &[Move]) {
         for change in moves.iter().filter(|change| !self.elsewhere(change.id)) {
             if let Err(error) = self.shell.move_window(change.id, change.frame) {
@@ -296,127 +325,8 @@ impl Desktop for GnomeDesktop {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use super::*;
-    use crate::gnome::{Display, Frame};
-
-    #[derive(Default)]
-    struct Fake {
-        windows: Mutex<Vec<Window>>,
-        focused: Mutex<WindowId>,
-        locked: Mutex<bool>,
-        held: Mutex<bool>,
-        raised: Mutex<Vec<WindowId>>,
-        moves: Mutex<Vec<(WindowId, Rect)>>,
-        starts: BTreeMap<i32, u64>,
-    }
-
-    impl Extension for Fake {
-        fn displays(&self) -> Result<Vec<Display>, String> {
-            Ok(vec![Display {
-                id: "monitor-0".into(),
-                index: 0,
-                frame: frame(0, 0, 1000, 800),
-                primary: true,
-                ..Display::default()
-            }])
-        }
-        fn windows(&self) -> Result<Vec<Window>, String> {
-            Ok(self.windows.lock().unwrap().clone())
-        }
-        fn focused(&self) -> Result<WindowId, String> {
-            Ok(*self.focused.lock().unwrap())
-        }
-        fn pointer(&self) -> Result<(i32, i32), String> {
-            Ok((1, 2))
-        }
-        fn button_held(&self) -> Result<bool, String> {
-            Ok(*self.held.lock().unwrap())
-        }
-        fn raise(&self, id: WindowId) -> Result<(), String> {
-            self.raised.lock().unwrap().push(id);
-            Ok(())
-        }
-        fn locked(&self) -> Result<bool, String> {
-            Ok(*self.locked.lock().unwrap())
-        }
-        fn move_window(&self, id: WindowId, rect: Rect) -> Result<(), String> {
-            self.moves.lock().unwrap().push((id, rect));
-            let mut windows = self.windows.lock().unwrap();
-            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
-            window.frame = Frame {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
-            };
-            Ok(())
-        }
-        // Like the extension: focusing shows a window and clears Nimble's
-        // mark, and Workspace hiding sets it.
-        fn focus(&self, id: WindowId) -> Result<(), String> {
-            *self.focused.lock().unwrap() = id;
-            if let Some(window) = self.windows.lock().unwrap().iter_mut().find(|w| w.id == id) {
-                window.minimised = false;
-                window.hidden_by_nimble = false;
-            }
-            Ok(())
-        }
-        fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
-            let mut windows = self.windows.lock().unwrap();
-            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
-            window.minimised = minimised;
-            window.hidden_by_nimble = minimised;
-            Ok(())
-        }
-        fn close(&self, id: WindowId) -> Result<(), String> {
-            self.windows.lock().unwrap().retain(|w| w.id != id);
-            Ok(())
-        }
-        fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
-            let mut windows = self.windows.lock().unwrap();
-            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
-            window.minimised = true;
-            window.hidden_by_nimble = false;
-            Ok(())
-        }
-        fn process_start(&self, pid: i32) -> Option<u64> {
-            self.starts.get(&pid).copied()
-        }
-    }
-
-    fn frame(x: i32, y: i32, width: i32, height: i32) -> Frame {
-        Frame {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    fn window(id: WindowId, pid: i32, class: &str) -> Window {
-        Window {
-            id,
-            pid,
-            title: format!("{class} {id}"),
-            wm_class: class.into(),
-            frame: frame(10, 10, 300, 200),
-            normal: true,
-            resizable: true,
-            current_workspace: Some(true),
-            ..Window::default()
-        }
-    }
-
-    fn desktop(windows: Vec<Window>) -> (Arc<Fake>, GnomeDesktop) {
-        let fake = Arc::new(Fake {
-            windows: Mutex::new(windows),
-            starts: BTreeMap::from([(40, 900), (41, 901)]),
-            ..Fake::default()
-        });
-        (fake.clone(), GnomeDesktop::new(fake))
-    }
+    use crate::gnome::fake::{Step, desktop, frame, window};
 
     #[test]
     fn lays_out_only_ordinary_windows_on_this_gnome_workspace() {
@@ -504,26 +414,79 @@ mod tests {
 
     #[test]
     fn a_bench_identifies_a_window_and_waits_for_it_to_hold_still() {
-        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        let (_, mut desktop) = desktop(vec![window(1, 40, "editor")]);
         let handle = WindowHandle::new(WindowId::from(1u32));
         assert_eq!(desktop.identify(40, &handle), Ok(1));
         assert!(desktop.identify(41, &handle).is_err());
         let gone = WindowHandle::new(WindowId::from(9u32));
         assert!(desktop.identify(40, &gone).is_err());
         assert_eq!(desktop.window_handles(), [(1, handle)]);
+    }
 
-        let moving = std::thread::spawn({
-            let fake = fake.clone();
-            move || {
-                for step in 1..=20 {
-                    fake.windows.lock().unwrap()[0].frame.x = step;
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
-        });
-        assert!(desktop.settle());
-        assert_eq!(fake.windows.lock().unwrap()[0].frame.x, 20);
-        moving.join().unwrap();
+    #[test]
+    fn settling_waits_for_the_last_move_before_a_window_holds_still() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        *fake.steps.lock().unwrap() = (1..=20)
+            .map(|step| Step::Frame(1, frame(step, 10, 300, 200)))
+            .collect();
+        assert_eq!(desktop.settle(), Ok(true));
+        assert!(fake.steps.lock().unwrap().is_empty());
+        assert!(*fake.reads.lock().unwrap() > 20);
+        assert_eq!(desktop.live_frame(1).unwrap().x, 20);
+    }
+
+    #[test]
+    fn settling_stops_at_the_first_failed_read() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        *fake.steps.lock().unwrap() = [Step::Same, Step::Fails].into();
+        assert!(desktop.settle().is_err());
+        assert_eq!(*fake.reads.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn placing_waits_for_the_app_to_draw_the_window_at_its_new_size() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        *fake.redraw.lock().unwrap() = 12;
+        let target = Rect {
+            x: 1000,
+            y: 0,
+            width: 600,
+            height: 400,
+        };
+        let moves = [Move {
+            id: 1,
+            frame: target,
+        }];
+        desktop.place(&moves).unwrap();
+        assert_eq!(desktop.live_frame(1), Ok(target));
+        assert_eq!(fake.moves.lock().unwrap().len(), 1);
+
+        let before = *fake.reads.lock().unwrap();
+        fake.steps.lock().unwrap().push_back(Step::Fails);
+        assert!(desktop.place(&moves).is_err());
+        assert_eq!(*fake.reads.lock().unwrap() - before, 1);
+    }
+
+    #[test]
+    fn placing_leaves_a_window_that_rests_at_another_size() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        *fake.redraw.lock().unwrap() = usize::MAX;
+        let smallest = frame(1000, 0, 700, 500);
+        *fake.steps.lock().unwrap() = [Step::Same, Step::Same, Step::Frame(1, smallest)].into();
+        let target = Rect {
+            x: 1000,
+            y: 0,
+            width: 600,
+            height: 400,
+        };
+        desktop
+            .place(&[Move {
+                id: 1,
+                frame: target,
+            }])
+            .unwrap();
+        assert_eq!(desktop.live_frame(1), Ok(smallest.into()));
+        assert!(*fake.reads.lock().unwrap() < 40, "stops once it rests");
     }
 
     #[test]

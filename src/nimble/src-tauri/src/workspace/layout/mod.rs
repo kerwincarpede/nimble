@@ -930,8 +930,11 @@ pub(super) trait WindowAccess {
     fn manages_desks(&self) -> bool {
         false
     }
-    fn desk_keys(&self, desk: &str) -> [String; 2] {
-        crate::manager::workspace_keys(desk)
+    fn desk_id(&self, desk: &str) -> String {
+        crate::manager::workspace_id(desk)
+    }
+    fn restore(&self, _window: &Self::Handle, _app: &AppId) -> Result<(), String> {
+        Ok(())
     }
     fn place_slot(
         &self,
@@ -991,8 +994,8 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     fn manages_desks(&self) -> bool {
         self.desktop.manages_desks()
     }
-    fn desk_keys(&self, desk: &str) -> [String; 2] {
-        self.desktop.desk_keys(desk)
+    fn desk_id(&self, desk: &str) -> String {
+        self.desktop.desk_id(desk)
     }
     fn app_identity(&self, app: &AppId) -> WindowIdentity {
         self.desktop.app_identity(app)
@@ -1017,7 +1020,8 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
         if self.routing.get()
             && let Some(desk) = desk.map(str::trim).filter(|d| !d.is_empty())
         {
-            match self.desktop.send_to_desk(window, desk) {
+            let restored = self.desktop.restore(window, app);
+            match restored.and_then(|()| self.desktop.send_to_desk(window, desk)) {
                 Ok(()) => return Ok(None),
                 Err(reason) if reason == crate::manager::WINDOW_MOVING => return Err(reason),
                 Err(reason) => {

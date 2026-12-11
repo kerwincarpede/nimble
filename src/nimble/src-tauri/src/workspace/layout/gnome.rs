@@ -297,6 +297,14 @@ impl WindowAccess for Desktop {
             .collect())
     }
 
+    fn restore(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
+        let found = self.verify(window, app)?;
+        if found.minimised && !found.hidden_by_nimble {
+            self.shell.set_minimised(found.id, false)?;
+        }
+        Ok(())
+    }
+
     fn place(&self, window: &Self::Handle, app: &AppId, target: Rect) -> Result<(), String> {
         let found = self.verify(window, app)?;
         if found.fullscreen {
@@ -594,6 +602,23 @@ mod tests {
         let now = fake.windows.lock().unwrap()[0].clone();
         assert!(!now.minimised);
         assert_eq!(rect(now.frame), target);
+    }
+
+    #[test]
+    fn bench_restores_a_window_you_minimised_but_not_one_nimble_hid() {
+        let (fake, desktop) = desktop(vec![
+            window(1, "org.gnome.Calculator", true),
+            window(2, "org.gnome.TextEditor", true),
+        ]);
+        fake.hide_for_user(1).unwrap();
+        fake.set_minimised(2, true).unwrap();
+        for (id, name) in [(1, "org.gnome.Calculator"), (2, "org.gnome.TextEditor")] {
+            let app = app(name);
+            let found = desktop.windows(&app).unwrap();
+            desktop.restore(&found[0].handle, &app).unwrap();
+            let minimised = fake.windows.lock().unwrap()[id - 1].minimised;
+            assert_eq!(minimised, id == 2);
+        }
     }
 
     #[test]
