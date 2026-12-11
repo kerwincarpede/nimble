@@ -1,0 +1,76 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { mockCommands } from "../test/mockCommands";
+import type { GnomeExtensionState } from "./gnomeExtension";
+import GnomeExtensionRow from "./GnomeExtensionRow";
+
+afterEach(cleanup);
+
+function backend(start: GnomeExtensionState, after: GnomeExtensionState = { state: "signInNeeded" }) {
+  let current = start;
+  return mockCommands({
+    gnome_extension: () => current,
+    gnome_extension_install: () => (current = after),
+    gnome_extension_remove: () => (current = { state: "notInstalled" }),
+  });
+}
+
+describe("GNOME extension row", () => {
+  it("installs the extension and asks for a new sign-in", async () => {
+    const calls = backend({ state: "notInstalled" });
+    render(<GnomeExtensionRow />);
+    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/Sign out and in again to load the extension/)).toBeTruthy();
+    expect(calls.some((call) => call.cmd === "gnome_extension_install")).toBe(true);
+  });
+
+  it("offers an update when this Nimble bundles a newer copy", async () => {
+    backend({ state: "updateAvailable", installed: 1, bundled: 2 });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByRole("button", { name: "Update" })).toBeTruthy();
+    expect(screen.getByText(/newer GNOME extension/)).toBeTruthy();
+  });
+
+  it("removes the extension", async () => {
+    const calls = backend({ state: "ready" });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByText("On")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+    expect(calls.some((call) => call.cmd === "gnome_extension_remove")).toBe(true);
+  });
+
+  it("explains an unsupported GNOME and offers nothing to install", async () => {
+    backend({ state: "unsupported", shell: 46, supported: [50, 51] });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByText(/supports GNOME 50 and 51\. You have GNOME 46/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("asks to turn the extension on when GNOME has it off", async () => {
+    backend({ state: "off" }, { state: "ready" });
+    render(<GnomeExtensionRow />);
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText("On")).toBeTruthy();
+  });
+
+  it("shows nothing outside GNOME on Wayland", async () => {
+    const calls = backend({ state: "notNeeded" });
+    const { container } = render(<GnomeExtensionRow />);
+    await waitFor(() => expect(calls.some((call) => call.cmd === "gnome_extension")).toBe(true));
+    expect(container.textContent).toBe("");
+  });
+
+  it("shows why an install failed", async () => {
+    mockCommands({
+      gnome_extension: () => ({ state: "notInstalled" }),
+      gnome_extension_install: () => {
+        throw new Error("Could not install Nimble's GNOME extension.");
+      },
+    });
+    render(<GnomeExtensionRow />);
+    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Could not install/);
+  });
+});

@@ -211,6 +211,22 @@ fn create(
 }
 
 fn size_then_place(window: &WebviewWindow, area: Rect) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let logical = |value: i32| (f64::from(value) / scale).round() as i32;
+        crate::gnome::place_window(
+            window,
+            Rect {
+                x: logical(area.x),
+                y: logical(area.y),
+                width: logical(area.width),
+                height: logical(area.height),
+            },
+            false,
+            true,
+        );
+    }
     if cfg!(target_os = "macos") {
         window.set_size(tauri::LogicalSize::new(area.width, area.height))?;
         window.set_position(tauri::LogicalPosition::new(area.x, area.y))
@@ -315,6 +331,13 @@ pub(crate) async fn zone_overlay_cancel(window: WebviewWindow) -> Result<(), Str
 }
 
 pub(crate) fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    #[cfg(target_os = "linux")]
+    if matches!(event, WindowEvent::Destroyed)
+        && window.label().starts_with(LABEL_PREFIX)
+        && let Ok(title) = window.title()
+    {
+        crate::gnome::release_window(title);
+    }
     if matches!(event, WindowEvent::Destroyed)
         && let Some(session) = take(window.label())
     {

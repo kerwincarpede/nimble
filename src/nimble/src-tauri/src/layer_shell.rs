@@ -159,6 +159,7 @@ impl Missing {
 pub const fn availability(
     linux: bool,
     wayland: bool,
+    gnome: bool,
     library: bool,
     protocol: bool,
 ) -> Result<(), Missing> {
@@ -166,6 +167,9 @@ pub const fn availability(
         Err(Missing::NotLinux)
     } else if !wayland {
         Err(Missing::NotWayland)
+    } else if gnome {
+        // GNOME has no layer-shell, so installing the library can't help.
+        Err(Missing::Protocol)
     } else if !library {
         Err(Missing::Library)
     } else if !protocol {
@@ -183,21 +187,24 @@ pub fn available() -> Result<(), Missing> {
         static FOUND: std::sync::OnceLock<Result<(), Missing>> = std::sync::OnceLock::new();
         *FOUND.get_or_init(|| {
             if !crate::leader::menu::wayland() {
-                return availability(true, false, false, false);
+                return availability(true, false, false, false, false);
             }
             // The desktop tests check the fallback by hiding the library.
             #[cfg(feature = "desktop-tests")]
             if std::env::var_os("NIMBLE_TEST_NO_LAYER_SHELL").is_some() {
-                return availability(true, true, false, false);
+                return availability(true, true, false, false, false);
+            }
+            if crate::gnome::in_gnome_wayland() {
+                return availability(true, true, true, false, false);
             }
             let library = native::library();
             let protocol = library.is_some_and(native::Library::supported);
-            availability(true, true, library.is_some(), protocol)
+            availability(true, true, false, library.is_some(), protocol)
         })
     }
     #[cfg(not(target_os = "linux"))]
     {
-        availability(false, false, false, false)
+        availability(false, false, false, false, false)
     }
 }
 
@@ -585,22 +592,32 @@ mod tests {
     #[test]
     fn availability_names_the_first_missing_piece() {
         assert_eq!(
-            availability(false, true, true, true),
+            availability(false, true, false, true, true),
             Err(Missing::NotLinux)
         );
         assert_eq!(
-            availability(true, false, true, true),
+            availability(true, false, false, true, true),
             Err(Missing::NotWayland)
         );
         assert_eq!(
-            availability(true, true, false, false),
+            availability(true, true, false, false, false),
             Err(Missing::Library)
         );
         assert_eq!(
-            availability(true, true, true, false),
+            availability(true, true, false, true, false),
             Err(Missing::Protocol)
         );
-        assert_eq!(availability(true, true, true, true), Ok(()));
+        assert_eq!(availability(true, true, false, true, true), Ok(()));
+    }
+
+    #[test]
+    fn gnome_is_never_told_to_install_the_library() {
+        for library in [false, true] {
+            assert_eq!(
+                availability(true, true, true, library, false),
+                Err(Missing::Protocol)
+            );
+        }
     }
 
     #[test]

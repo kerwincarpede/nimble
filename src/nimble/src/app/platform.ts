@@ -3,9 +3,18 @@ import type { BarSupport, Platform } from "../runtime/types";
 
 export interface Host {
   platform: Platform;
+  /** Nimble cannot place windows itself: Wayland without Nimble's GNOME extension. */
   wayland: boolean;
+  /** A Wayland session, even where Nimble's GNOME extension places windows. */
+  waylandSession?: boolean;
   /** What the bar backend reported, once it has answered. */
   bar?: BarSupport;
+}
+
+/** Whether Wayland decides which keys Nimble hears: true on GNOME too, where
+ * Nimble's extension places windows but doesn't watch keys. */
+export function waylandKeys(host: Host): boolean {
+  return host.waylandSession ?? host.wayland;
 }
 
 /** Whether the bar can sit over a system menu bar that hides itself. Until

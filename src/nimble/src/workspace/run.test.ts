@@ -177,6 +177,13 @@ describe("unplaced windows", () => {
     expect(run(["Visual Studio Code"])).toBe("Dev is ready · 1 of 1. 1 of 2 windows placed. Visual Studio Code wasn't placed: several windows match.");
     expect(run(["A", "B", "C", "D"])).toMatch(/B wasn't placed: several windows match\. 2 more in Step results\.$/);
   });
+
+  it("keep the capital letter of a name that starts the reason", () => {
+    const reason = (message: string) => runSummary({ id: 1, profileId: "d", profileName: "Dev", mode: "activate", state: "finished", items: [{ id: "c", label: "Calculator", result: { state: "reused" }, placements: [{ state: "skipped", message }] }], layout: { state: "partial", message: "0 of 1 windows placed." } }).text;
+    expect(reason("GNOME or the application did not accept the requested placement. Leave full screen.")).toMatch(/Calculator wasn't placed: GNOME or the application did not accept the requested placement\.$/);
+    expect(reason("X11 window manager refused.")).toMatch(/wasn't placed: X11 window manager refused\.$/);
+    expect(reason("Windows denied the window move.")).toMatch(/wasn't placed: Windows denied the window move\.$/);
+  });
 });
 
 describe("launched apps", () => {

@@ -347,36 +347,34 @@ impl System {
     /// Opens a console window whose title contains `name` and waits for it to
     /// show. Windows may prefix the title (as for an administrator) or host the
     /// console differently, so this matches any visible top-level window whose
-    /// title contains `name` and keeps the exact title it found. Returns `None`
-    /// when no console window appears, as on GitHub's Windows runner, which
-    /// shows none.
-    pub fn open_console(&self, name: &str) -> Result<Option<Console>, String> {
+    /// title contains `name` and keeps the exact title it found.
+    pub fn open_console(&self, name: &str) -> Result<Console, String> {
         use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
         const CREATE_NEW_CONSOLE: u32 = 0x10;
-        let child = std::process::Command::new("cmd.exe")
+        // The shell exits, closing its window, once its input ends. On CI the
+        // tests' own input has already ended, so give it one that stays open.
+        let child = Command::new("cmd.exe")
             .args(["/k", "title", name])
             .stdin(std::process::Stdio::piped())
             .creation_flags(CREATE_NEW_CONSOLE)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
             .spawn()
             .map_err(|error| error.to_string())?;
         let mut console = Console {
             child,
             title: String::new(),
         };
-        let mut titles = Vec::new();
-        let shown = wait_until(&format!("the console {name} shows"), || {
-            titles = visible_titles()?;
-            if let Some(title) = titles.iter().find(|title| title.contains(name)) {
-                console.title.clone_from(title);
-                return Ok(true);
-            }
-            Ok(false)
-        });
-        if shown.is_err() {
-            eprintln!("No console window {name} appeared. Visible windows: {titles:?}");
-            return Ok(None);
-        }
-        Ok(Some(console))
+        wait_until(&format!("the console {name} shows"), || {
+            let titles = visible_titles()?;
+            let Some(title) = titles.iter().find(|title| title.contains(name)) else {
+                return Err(format!("Visible windows: {titles:?}"));
+            };
+            console.title.clone_from(title);
+            Ok(true)
+        })?;
+        Ok(console)
     }
 
     /// Moves the pointer without clicking, as a person resting on a widget.

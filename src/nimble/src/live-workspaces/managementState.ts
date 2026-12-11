@@ -20,8 +20,22 @@ export function conflictNotice(conflict: string): string {
 
 export const SHAPES: Record<StripState["shape"], string> = { on: "●", off: "○", paused: "‖", working: "◌", attention: "⚠" };
 
+/** GNOME Wayland, with Nimble's extension not set up, off or not answering. */
+export function gnomeExtensionOff(status: ManagementStatus): boolean {
+  return status.access === "gnomeExtension"
+    && (status.ownership === "unsupported" || status.ownership === "permissionRequired" || status.permission === false);
+}
+
 export function stripState(status: ManagementStatus, empty: boolean): StripState {
   const managing = status.ownership === "manager";
+  // Turning the extension off already put every window back, so say what
+  // is missing rather than wait for windows.
+  if (gnomeExtensionOff(status)) {
+    return {
+      shape: "attention", heading: "Nimble’s GNOME extension is off", primary: "permissions",
+      reason: "Nimble needs it to see and move windows. Turn it on in Settings or in GNOME’s Extensions app. Nothing moves until it’s on.",
+    };
+  }
   if (status.workspaceMode === "recoveryPending") {
     return {
       shape: "attention", heading: "Waiting for windows to come back", primary: "recover",

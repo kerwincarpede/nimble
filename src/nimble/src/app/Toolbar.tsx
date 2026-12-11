@@ -3,7 +3,7 @@ import NimbleLogo from "./NimbleLogo";
 import HyperMark from "./HyperMark";
 import { Icon } from "./icons";
 import { keyLabel, settingsShortcut } from "./keys";
-import { useHost } from "./platform";
+import { useHost, waylandKeys } from "./platform";
 import { useLeaders } from "../leader/useLeaders";
 import { capsLockTapStatusProblem, conflicts, triggerPhrase } from "../leader/triggers";
 import { leaderName } from "../leader/types";
@@ -41,7 +41,8 @@ function UpdateChip({ updates }: { updates: Props["updates"] }) {
 }
 
 export default function Toolbar({ view, onView, onLeader, onSettings, updates, onUpdates, landed = 0 }: Props) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const { saved, status } = useLeaders();
   const leaders = saved?.leaders ?? [];
   const clashing = conflicts(leaders);
@@ -68,7 +69,7 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
             <span className="tb-label">Leaders</span>
             {leaders.map((leader) => {
               const unbound = !leader.trigger.key;
-              const problem = capsLockTapStatusProblem(leader.trigger, platform, wayland, status);
+              const problem = capsLockTapStatusProblem(leader.trigger, platform, waylandKeys(host), status);
               const warn = clashing.has(leader.id) || failed || !!problem;
               const phrase = triggerPhrase(leader.trigger, platform);
               return (

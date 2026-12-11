@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import type { ManagementStatus, NamedWorkspace } from "../api";
+import { gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
 import { displayState, matchDisplay, plateStyle } from "../presentation";
 import { allDisplays, effectiveGaps, type TilingSettings } from "../tiling";
@@ -169,7 +170,7 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
 
   return (
     <section ref={board} className="dk-board" aria-label="Your displays">
-      {!sizes.length && <p className="ws-muted dk-none">No connected displays were reported.</p>}
+      {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : "No connected displays were reported."}</p>}
       <div className="dk-row" style={{ gap }}>
         {displays.map((display, index) => {
           const size = displaySize(display);

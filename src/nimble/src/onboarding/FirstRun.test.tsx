@@ -393,6 +393,14 @@ describe("FirstRun", () => {
     expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
   });
 
+  it("explains shortcut approval on GNOME with Nimble's extension", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show({ platform: "linux", wayland: false, waylandSession: true });
+    await next(user, "Get started");
+    expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
+  });
+
   it("leaves out the permissions step on X11", async () => {
     const user = userEvent.setup();
     backend();

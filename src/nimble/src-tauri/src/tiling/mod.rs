@@ -1686,6 +1686,10 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
         x11_glide::follow_reduced_motion(_app);
         return Box::new(x11_desktop::X11Desktop::new());
     }
+    #[cfg(target_os = "linux")]
+    if let Some(gnome) = crate::gnome::desktop::GnomeDesktop::connect() {
+        return Box::new(gnome);
+    }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Box::new(Unsupported)
@@ -1701,7 +1705,8 @@ pub fn system_support() -> Support {
     let support = if x11_desktop::x11_session() {
         x11_desktop::X11Desktop::new().support()
     } else {
-        Unsupported.support()
+        crate::gnome::desktop::GnomeDesktop::connect()
+            .map_or_else(|| Unsupported.support(), |gnome| gnome.support())
     };
     #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     let support = Unsupported.support();

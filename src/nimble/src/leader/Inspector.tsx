@@ -5,7 +5,7 @@ import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useOpenSettings } from "../app/openSettings";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
 import { runtime } from "../runtime/api";
 import { TargetFields } from "../runtime/TargetFields";
@@ -33,9 +33,10 @@ interface LeaderProps {
 }
 
 export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus }: LeaderProps) {
-  const { platform, wayland: waylandSession } = useHost();
+  const host = useHost();
+  const { platform } = host;
   // With the keyboard helper running, Wayland captures keys like X11 does.
-  const wayland = waylandSession && !status?.nativeInput;
+  const wayland = waylandKeys(host) && !status?.nativeInput;
   const openSettings = useOpenSettings();
   const toast = useToast();
   const ids = useId();

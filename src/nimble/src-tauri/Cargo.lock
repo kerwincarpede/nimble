@@ -2545,6 +2545,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
  "toml",
  "toml_edit",
  "url",
@@ -2552,6 +2553,7 @@ dependencies = [
  "windows",
  "windows-core",
  "x11rb",
+ "zbus",
  "zip",
 ]
 

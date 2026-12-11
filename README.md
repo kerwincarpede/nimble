@@ -75,7 +75,7 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows and Linux with X11, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. Drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
+On macOS, Windows, Linux with X11, and GNOME 50 and 51, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>
@@ -100,7 +100,7 @@ A bar above your windows switches Workspaces and changes layouts. On Linux it ru
 
 ### Focus highlight: always know where you're typing
 
-A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you're typing in, on Windows, macOS and Linux with X11.
+A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you're typing in, on Windows, macOS, Linux with X11, and GNOME 50 and 51.
 
 [Read about the focus highlight →](https://kerwincarpede.github.io/nimble/focus-highlight/)
 
@@ -110,13 +110,15 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 | --- | :---: | :---: | :---: | :---: |
 | Leader Cuts | ✓ | ✓ | ✓ | With a shortcut |
 | Hyper key | ✓ | ✓ | ✓ | — |
-| Benches | ✓ | ✓ | ✓ | Launching and optional compositor commands |
-| Focus highlight | ✓ | ✓ | ✓ | — |
-| Live Workspaces, tiling and events | ✓ | ✓ | ✓ | — |
+| Benches | ✓ | ✓ | ✓ | GNOME 50 and 51\*; elsewhere, launching and optional compositor commands |
+| Focus highlight | ✓ | ✓ | ✓ | GNOME 50 and 51\* |
+| Live Workspaces, tiling and events | ✓ | ✓ | ✓ | GNOME 50 and 51\* |
 | Drag windows to swap, insert or drop in a zone, and animate them | ✓ | ✓ | ✓ | — |
 | Workspace bar | ✓ | ✓ | — | Sway, Hyprland and KDE, with `gtk-layer-shell` |
 | Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
-| Edit zones directly on a display | ✓ | ✓ | ✓ | — |
+| Edit zones directly on a display | ✓ | ✓ | ✓ | GNOME 50 and 51\* |
+
+\* With [Nimble's GNOME extension](https://kerwincarpede.github.io/nimble/gnome/), which you install from **Settings → Permissions**.
 
 ## Updates and privacy
 

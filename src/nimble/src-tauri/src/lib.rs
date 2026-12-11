@@ -9,6 +9,7 @@ mod bar;
 pub mod dropzone;
 #[cfg(target_os = "windows")]
 mod foreground;
+pub mod gnome;
 pub mod highlight;
 #[cfg(target_os = "linux")]
 pub mod keyd;
@@ -79,6 +80,8 @@ pub fn run() {
             leader::start(app.handle());
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args);
+            #[cfg(target_os = "linux")]
+            gnome::start();
             #[cfg(feature = "desktop-tests")]
             test_build::start_probe(app.handle());
             Ok(())
@@ -145,6 +148,9 @@ pub fn run() {
             workspace::workspace_request,
             manager::editor::live_workspace_request,
             highlight::highlight_request,
+            gnome::gnome_extension,
+            gnome::gnome_extension_install,
+            gnome::gnome_extension_remove,
             dropzone::dropzone_state,
             tiling::zone_overlay::zone_overlay_open,
             tiling::zone_overlay::zone_overlay_state,

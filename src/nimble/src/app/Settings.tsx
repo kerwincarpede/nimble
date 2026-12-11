@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
+import GnomeExtensionRow from "./GnomeExtensionRow";
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime, type KeyboardHelper } from "../runtime/api";
-import type { BackgroundStatus, PermissionName, Permissions, Platform } from "../runtime/types";
+import type { BackgroundStatus, PermissionName, Permissions } from "../runtime/types";
 import MenuSettingsSection from "../leader/MenuSettingsSection";
 import { useLeaders } from "../leader/useLeaders";
 import { useWorkspaces, workspacesSettled } from "../workspace/useWorkspaces";
@@ -13,7 +14,7 @@ import Dialog from "./Dialog";
 import NimbleLogo from "./NimbleLogo";
 import { Icon, type IconName } from "./icons";
 import { keyLabel, settingsShortcut } from "./keys";
-import { fileManager, trayName, useHost } from "./platform";
+import { fileManager, trayName, useHost, waylandKeys, type Host } from "./platform";
 import { openConfigFile, useVsCode } from "../runtime/editor";
 import { liveWorkspaces } from "../live-workspaces/api";
 import { useToast } from "./toast";
@@ -379,7 +380,9 @@ function KeyboardHelperRow() {
 }
 
 function PermissionsSection({ permissions, onChange }: { permissions: Permissions | null; onChange: (next: Permissions) => void }) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
+  const wayland = waylandKeys(host);
   const { saved, status } = useLeaders();
   const [message, setMessage] = useState<string | null>(null);
   const open = (which: PermissionName) => {
@@ -417,6 +420,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
           {portal?.state === "bound" ? <span className="pill ok"><Icon name="check" />Approved</span> : portal?.state === "unavailable" ? <span className="pill warn"><Icon name="warn" />Not available</span> : null}
         </div>
         <KeyboardHelperRow />
+        <GnomeExtensionRow />
         <div className="set-row">
           <div>
             <b>No portal on your desktop?</b>
@@ -618,13 +622,15 @@ function UpdatesSection({ updates }: { updates: Updates }) {
   );
 }
 
-function systemName(platform: Platform, wayland: boolean): string {
+function systemName(host: Host): string {
+  const { platform } = host;
   if (platform === "macos") return "macOS";
   if (platform === "windows") return "Windows";
-  return wayland ? "Linux · Wayland" : "Linux · X11";
+  return waylandKeys(host) ? "Linux · Wayland" : "Linux · X11";
 }
 
-function systemSummary(platform: Platform, wayland: boolean): string {
+function systemSummary(host: Host): string {
+  const { platform, wayland } = host;
   if (platform === "macos") {
     return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight all work on macOS.";
   }
@@ -634,11 +640,14 @@ function systemSummary(platform: Platform, wayland: boolean): string {
   if (wayland) {
     return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces aren't available in a Wayland session.";
   }
+  if (waylandKeys(host)) {
+    return "Benches, Workspaces, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. The Workspace bar isn't available on GNOME.";
+  }
   return "Benches, Leader Cuts, Workspaces and the focus highlight work on X11. The Workspace bar runs on macOS.";
 }
 
 function About({ version, updates, onUpdates }: { version: string | null; updates: Updates; onUpdates: () => void }) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
   const toast = useToast();
   const shown = version ?? updates.version;
   const copy = (url: string) => {
@@ -665,9 +674,9 @@ function About({ version, updates, onUpdates }: { version: string | null; update
         <div className="set-row">
           <div>
             <b>Running on</b>
-            <p>{systemSummary(platform, wayland)}</p>
+            <p>{systemSummary(host)}</p>
           </div>
-          <span className="pill">{systemName(platform, wayland)}</span>
+          <span className="pill">{systemName(host)}</span>
         </div>
         <div className="set-row">
           <div>
