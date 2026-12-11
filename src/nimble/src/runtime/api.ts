@@ -64,6 +64,8 @@ export interface RuntimeResults {
   setKeyboardHelper: KeyboardHelper;
 }
 
+export const MAIN_SHOWN_EVENT = "main-window://shown";
+
 export const CONFIG_CHANGED_EVENT = "runtime://config-changed";
 
 export function runtime<K extends RuntimeRequest["kind"]>(

@@ -216,7 +216,7 @@ describe("Keys", () => {
     const wrap = screen.getByRole("radio", { name: "Wrap around" });
     expect(wrap).toBeDisabled();
     expect(screen.getByRole("radio", { name: "Stop" })).toBeDisabled();
-    expect(screen.getByText(/^Set a Previous or Next key first\./)).toBeVisible();
+    expect(screen.getByText("Set a Previous or Next key first. Leader Cuts keep their own setting.")).toBeVisible();
     await user.click(wrap);
     expect(saves).toHaveLength(0);
 

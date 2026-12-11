@@ -586,22 +586,6 @@ html.highlight-window #root {
   color: var(--ink-2);
 }
 
-@media (max-width: 1280px) {
-  .focus-parts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 1060px) {
-  .focus-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .focus-side {
-    position: static;
-  }
-}
-
 @media (max-width: 560px) {
   .focus-row {
     gap: 6px;

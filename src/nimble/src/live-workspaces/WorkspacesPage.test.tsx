@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
@@ -26,7 +26,7 @@ const initial: WorkspaceSnapshot = {
   status: { ownership: "disabled", permission: true, displays: [builtin] },
 };
 
-function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<WorkspaceSnapshot> = {}, pendingEdit?: Promise<void>) {
+function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<WorkspaceSnapshot> = {}, pendingEdit?: Promise<void>, problems: string[] = [], pendingSetting?: Promise<void>) {
   let fail = "";
   const edits = vi.fn<(edit: WorkspaceEdit) => void>(() => {
     if (fail) throw fail;
@@ -42,9 +42,14 @@ function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<Workspace
         return [{ name: "Spotify", app: { kind: "bundleId", id: "com.spotify.client" } }];
       }
       if (request.kind === "appRules") {
-        return { folder: "/test/nimble", revision: "r1", problem: null, float: [], exclude: [], pendingReleases: [], problems: [] };
+        return { folder: "/test/nimble", revision: "r1", problem: null, float: [], exclude: [], pendingReleases: [], problems };
       }
       return [];
+    },
+    runtime_request: async ({ request }) => {
+      if (request.kind !== "setSetting") throw new Error(`Unexpected ${request.kind}`);
+      await pendingSetting;
+      return { revision: "r2" };
     },
   });
   return {
@@ -109,6 +114,63 @@ describe("Workspaces", () => {
     expect(edits).toHaveBeenCalledWith({ kind: "reorder", name: "Mail", position: 0 });
     expect(await entry("Mail")).toHaveFocus();
     expect((await menu()).getAllByRole("listitem")[1]).toHaveTextContent("⌥1");
+  });
+
+  it("leaves focus alone after a reorder that moved nothing or wasn't saved", async () => {
+    const user = userEvent.setup();
+    const { edits, reject, replaceWorkspaces } = backend([first, second]);
+    render(<WorkspacesPage />);
+    const typeAndReload = async () => {
+      await user.click((await menu()).getByRole("button", { name: /^Events/ }));
+      const command = screen.getAllByRole("textbox", { name: "Command" })[0];
+      await user.click(command);
+      replaceWorkspaces([{ ...first }, { ...second }]);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(command).toHaveFocus();
+    };
+    (await entry("Code")).focus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect(edits).not.toHaveBeenCalled();
+    await typeAndReload();
+
+    reject("The disk is full");
+    (await entry("Code")).focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(await screen.findByText("The disk is full")).toBeVisible();
+    await typeAndReload();
+  });
+
+  it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string }>([
+    { name: "keys another app holds", overrides: { shortcutError: "Cannot register alt+Digit7, alt+Digit8: taken" }, label: "Keys, 2 keys held by another app" },
+    { name: "keys that are off", overrides: { shortcutError: "The shortcut service stopped." }, label: "Keys, Keys are off" },
+    { name: "a window a rule hasn't released", overrides: { pendingExclusionReleases: [{ bundleId: "com.grabit.app", appName: "Grab-it", workspace: "Code", state: "blocked" }] }, label: "App rules, 1 window not released yet" },
+    { name: "a failed Event", overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
+    { name: "failed Workspace actions", overrides: { actionResults: { Mail: { enter: [{ ok: false, message: "No app", atMs: 1 }], leave: [{ ok: false, message: "No app", atMs: 1 }] } } }, label: "Mail, Workspace 1 of 1, 2 actions failed" },
+  ])("marks the menu entry for $name", async ({ overrides, label }) => {
+    backend([{ ...second, display: "" }], { status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
+    render(<WorkspacesPage />);
+    const marked = (await menu()).getByRole("button", { name: label });
+    expect(within(marked).getByText(label.slice(label.lastIndexOf(", ") + 2))).toHaveClass("ws-warn");
+  });
+
+  it("marks App rules when a rule matches nothing", async () => {
+    backend([first], {}, undefined, ["“Grab” matches no app."]);
+    render(<WorkspacesPage />);
+    expect(await screen.findByRole("button", { name: "App rules, 1 rule matches nothing" })).toBeVisible();
+  });
+
+  it("says Saving… while a focus highlight change is written, then Saved", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const written = new Promise<void>((resolve) => { finish = resolve; });
+    backend([first], {}, undefined, [], written);
+    render(<WorkspacesPage />);
+    await user.click((await menu()).getByRole("button", { name: /^Focus highlight/ }));
+    expect(screen.getByText("Saved")).toBeVisible();
+    await user.click(screen.getByRole("switch", { name: "Highlight the focused window" }));
+    expect(await screen.findByText("Saving…")).toBeVisible();
+    finish();
+    expect(await screen.findByText("Saved")).toBeVisible();
   });
 
   it("reorders Workspaces by dragging in the menu", async () => {

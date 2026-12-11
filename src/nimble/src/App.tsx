@@ -23,7 +23,7 @@ import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed } from "./onboarding/dismissed";
 import FirstRun from "./onboarding/FirstRun";
 import type { SetupExisting } from "./onboarding/steps";
-import { runtime } from "./runtime/api";
+import { MAIN_SHOWN_EVENT, runtime } from "./runtime/api";
 import { workspace } from "./workspace/api";
 import { useLanded } from "./workspace/useLanded";
 import { WorkspacesContext, useWorkspaceStore } from "./workspace/useWorkspaces";
@@ -97,7 +97,8 @@ function App() {
   }, [go]);
 
   useEffect(() => {
-    const stop = listen("tauri://close-requested", () => {
+    const stop = listen(MAIN_SHOWN_EVENT, () => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       setPage(DISPLAYS);
       setPageRequest((count) => count + 1);
     }, { target: "main" });
@@ -154,7 +155,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage key={pageRequest} start={page} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

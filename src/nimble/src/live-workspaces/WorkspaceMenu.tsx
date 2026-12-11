@@ -41,7 +41,7 @@ export default function WorkspaceMenu({ page, rows, status, away, displays, entr
   editable: boolean;
   onOpen: (page: Page) => void;
   onCreate: () => void;
-  onReorder: (name: string, position: number) => void;
+  onReorder: (name: string, position: number) => Promise<boolean>;
 }) {
   const { platform } = useHost();
   const nav = useRef<HTMLElement>(null);
@@ -54,12 +54,14 @@ export default function WorkspaceMenu({ page, rows, status, away, displays, entr
     if (!moved.current) return;
     const name = moved.current;
     moved.current = null;
+    if (document.activeElement !== document.body && !nav.current?.contains(document.activeElement)) return;
     [...nav.current?.querySelectorAll<HTMLElement>("[data-workspace]") ?? []].find((button) => button.dataset.workspace === name)?.focus();
   }, [rows]);
 
-  const reorder = (name: string, position: number) => {
+  const reorder = (name: string, position: number, keepFocus = false) => {
     if (!editable || position < 0 || position >= rows.length || rows[position].name === name) return;
-    onReorder(name, position);
+    if (keepFocus) moved.current = name;
+    void onReorder(name, position).then((saved) => { if (!saved) moved.current = null; });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
@@ -70,8 +72,7 @@ export default function WorkspaceMenu({ page, rows, status, away, displays, entr
     if (event.altKey) {
       const name = button.dataset.workspace;
       if (name === undefined) return;
-      moved.current = name;
-      reorder(name, rows.findIndex((row) => row.name === name) + step);
+      reorder(name, rows.findIndex((row) => row.name === name) + step, true);
       return;
     }
     const all = [...nav.current?.querySelectorAll<HTMLElement>(".nv:not(:disabled)") ?? []];

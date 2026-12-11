@@ -246,6 +246,19 @@ export function clearDisplayGapsAt(settings: TilingSettings, index: number): Til
   return others;
 }
 
+export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer")[]): TilingSettings {
+  const rules = [...(settings.displays ?? [])];
+  const index = findRule(rules, rule, -1);
+  const next: DisplayRule = index >= 0 ? { ...rules[index] } : { ...(rule.id !== undefined && { id: rule.id }), ...(rule.name !== undefined && { name: rule.name }) };
+  for (const field of fields) {
+    if (rule[field] === undefined) delete next[field];
+    else Object.assign(next, { [field]: rule[field] });
+  }
+  if (index >= 0) rules[index] = next;
+  else rules.push(next);
+  return { ...settings, displays: rules };
+}
+
 export function hasOwnGaps(settings: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): boolean {
   const rules = settings?.displays ?? [];
   const index = ruleFor(rules, display, displays);

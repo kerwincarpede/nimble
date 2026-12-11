@@ -108,6 +108,15 @@ describe("remembered displays", () => {
     expect(actions).toHaveLength(2);
   });
 
+  it("puts a closed MacBook's waiting Workspaces and settings on the one built-in display", () => {
+    const known = [{ id: "UUID-1", name: "Built-in Retina Display" }, { id: "H1", name: "HISENSE" }];
+    const settings = { displays: [{ name: "Built-in Retina Display", inner: 12 }] };
+    const closed = { ...unplugged, displays: [hisense] };
+    expect(awayDisplays(known, closed, settings, [row("Code", "built-in"), row("Mail", "HISENSE")])).toEqual([
+      { id: "UUID-1", name: "Built-in Retina Display", workspaces: ["Code"], layout: false, gaps: true, bar: false },
+    ]);
+  });
+
   it("lists displays only the configuration names, so each can still be opened and forgotten", () => {
     const settings = { displays: [{ name: "SAMSUNG", outer: { top: 40 } }, { name: "Built-in", inner: 2 }] };
     const away = awayDisplays([{ id: "1", name: "Built-in" }], unplugged, settings, [row("Code", "DELL"), row("Mail", "built-in"), row("Docs", "SAMSUNG")]);

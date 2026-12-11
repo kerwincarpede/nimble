@@ -89,6 +89,41 @@ it("saves each display's layout, readings and their order on its own", async () 
   expect(onOpen).toHaveBeenCalledWith({ kind: "displays", display: "external", part: "bar" });
 });
 
+it("keeps quick changes made before the first one is saved, and writes them one at a time", async () => {
+  const user = userEvent.setup();
+  let displays = [{ id: "built-in", name: "Built-in Display", notched: true, layout: "auto" as const, widgets: [] as { id: string; enabled: boolean }[] }];
+  let layoutNotice = { enabled: true, style: "drop" as "drop" | "bar" | "all", stayMs: 1200 };
+  const open: (() => void)[] = [];
+  let writing = 0;
+  let most = 0;
+  mockCommands({ bar_settings: async (request) => {
+    if (request.display || request.layoutNotice) {
+      writing += 1;
+      most = Math.max(most, writing);
+      await new Promise<void>((resolve) => open.push(resolve));
+      writing -= 1;
+    }
+    const { widgets } = request.display ?? {};
+    if (widgets) displays = displays.map((display) => ({ ...display, widgets }));
+    layoutNotice = request.layoutNotice ?? layoutNotice;
+    return { enabled: true, menuBarAutoHide: true, displays, layoutNotice };
+  } });
+  render(page());
+  await user.click(await screen.findByRole("switch", { name: "Show CPU on Built-in Display" }));
+  await user.click(screen.getByRole("switch", { name: "Show Memory on Built-in Display" }));
+  await user.click(screen.getByRole("radio", { name: "All three" }));
+  await user.click(screen.getByRole("radio", { name: "1.8 s" }));
+  expect(screen.getByRole("switch", { name: "Show CPU on Built-in Display" })).not.toBeChecked();
+  for (let write = 0; write < 4; write += 1) {
+    await waitFor(() => expect(open).toHaveLength(write + 1));
+    await act(async () => open[write]());
+  }
+  expect(most).toBe(1);
+  expect(displays[0].widgets.filter((widget) => !widget.enabled).map((widget) => widget.id)).toEqual(["cpu", "memory", "ai"]);
+  expect(layoutNotice).toEqual({ enabled: true, style: "all", stayMs: 1800 });
+  expect(screen.getByRole("switch", { name: "Show Memory on Built-in Display" })).not.toBeChecked();
+});
+
 it("turns layout changes off and on, and picks their style and how long they stay", async () => {
   const user = userEvent.setup();
   let layoutNotice = { enabled: true, style: "drop" as "drop" | "bar" | "all", stayMs: 1200 };

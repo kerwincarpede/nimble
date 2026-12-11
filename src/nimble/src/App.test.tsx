@@ -3,12 +3,13 @@ import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "./app/updates";
 import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Platform } from "./runtime/types";
+import { emitTo } from "./test/emitTo";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { WorkspaceSnapshot } from "./workspace/api";
@@ -34,6 +35,7 @@ interface Backend {
   benches?: WorkspaceSnapshot;
   textScale?: number;
   saveFails?: boolean;
+  excluded?: boolean;
 }
 
 function offer(version: string): UpdateInfo {
@@ -42,7 +44,7 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -88,6 +90,8 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
           return { platform, displays: [], wayland: false, unavailable: null };
         case "checkApps":
           return request.apps.map(() => true);
+        case "excludedApps":
+          return request.apps.map(() => excluded);
         case "appRules":
           return { folder: WORKSPACES.folder, revision: "r1", problem: null, float: [], exclude: [], pendingReleases: [], problems: [] };
         case "openWindows":
@@ -198,7 +202,7 @@ it("ignores saved Focus and Bar views and older page selections, and starts on D
   expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeInTheDocument();
 });
 
-it("keeps the open page while you visit Benches, and starts on Displays again once the window closes", async () => {
+it("keeps the open page while you visit Benches, and starts on Displays when the window comes back", async () => {
   const user = userEvent.setup();
   localStorage.clear();
   backend({ platform: "macos" });
@@ -210,8 +214,40 @@ it("keeps the open page while you visit Benches, and starts on Displays again on
   await user.click(within(sections()).getByRole("button", { name: "Benches" }));
   await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
   expect(await screen.findByRole("heading", { name: "Events", level: 1 })).toBeVisible();
-  await act(() => emit("tauri://close-requested"));
+  await act(() => emitTo("main", "main-window://shown"));
   expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeVisible();
+});
+
+it("saves text that was still being typed when the window went away", async () => {
+  const user = userEvent.setup();
+  localStorage.clear();
+  const calls = backend({ platform: "macos" });
+  localStorage.setItem("nimble.view", "live-workspaces");
+  render(<App />);
+  await ready("⌘ ,");
+  await user.click(await screen.findByRole("button", { name: /^Events/ }));
+  await user.type((await screen.findAllByRole("textbox", { name: "Command" }))[0], "echo hi");
+  await act(() => emitTo("main", "main-window://shown"));
+  expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeVisible();
+  await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+    cmd: "runtime_request", payload: { request: expect.objectContaining({ kind: "saveNamespace", namespace: "tiling", value: { hooks: { deskChanged: "echo hi" } } }) },
+  })));
+});
+
+it("goes from a Bench straight to App rules", async () => {
+  const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1400);
+  const user = userEvent.setup();
+  localStorage.clear();
+  const none = { type: "unavailable" } as const;
+  const code = { id: "code", label: "Code", targets: { macos: { type: "app", app: { kind: "bundleId", id: "com.example.code" } }, windows: none, linux: none } } as const;
+  backend({ platform: "macos", excluded: true, benches: { ...WORKSPACES, config: { profiles: [{ id: "work", name: "Client work", items: [code] }] } } });
+  render(<App />);
+  await ready("⌘ ,");
+  await user.click(await screen.findByRole("button", { name: /^1\. Code,/ }));
+  await user.click((await screen.findAllByRole("button", { name: "Open App rules" }))[0]);
+  expect(await screen.findByRole("heading", { name: "App rules", level: 1 })).toBeVisible();
+  width.mockRestore();
+  expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
 });
 
 it("opens a saved Bar view as Workspaces off macOS without the bar", async () => {

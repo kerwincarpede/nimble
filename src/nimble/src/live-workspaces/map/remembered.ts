@@ -117,10 +117,17 @@ export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, ti
     const name = rule.name ?? rule.id;
     if (name && !matched.has(index)) add(rule.id ?? name, name);
   });
-  for (const { display } of rows) {
-    if (display && !matchDisplay(display, status.displays)) add(display, display === "built-in" ? "Built-in display" : display);
-  }
-  return notConnected([...known, ...named], status, tiling, rows, barKept);
+  const gone = known.filter(({ id }) => !status.displays.some((display) => display.id === id))
+    .map((display) => ({ ...display, primary: false, workArea: { x: 0, y: 0, width: 0, height: 0 } }));
+  const settled = rows.map((row) => {
+    const { display } = row;
+    if (!display || matchDisplay(display, status.displays)) return row;
+    const remembered = matchDisplay(display, gone);
+    if (remembered) return { ...row, display: remembered.id };
+    add(display, display === "built-in" ? "Built-in display" : display);
+    return row;
+  });
+  return notConnected([...known, ...named], status, tiling, settled, barKept);
 }
 
 export function forgetRule(settings: TilingSettings, display: KnownDisplay, all: KnownDisplay[]): TilingSettings {

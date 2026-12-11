@@ -14,10 +14,10 @@ const dell = { id: "D", name: "DELL", primary: false, workArea: { x: 1512, y: 0,
 const row = (name: string, display: string): NamedWorkspace =>
   ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
 
-function backend() {
+function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accordion" }] }) {
   let value: WorkspaceSnapshot = {
     folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
-    workspaces: [row("Code", ""), row("Mail", "H")], tiling: { displays: [{ id: "H", layout: "accordion" }] }, leaderKeys: [],
+    workspaces: [row("Code", ""), row("Mail", "H")], tiling, leaderKeys: [],
     status: { ownership: "manager", enabled: true, permission: true, displays: [builtIn, dell] },
   };
   let revision = 1;
@@ -139,6 +139,23 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(edits[edits.length - 1]).toEqual({ kind: "display", name: "Mail", display: "H" }));
   });
 
+  it("puts back only what each Undo removed, whatever changed since", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ displays: [{ id: "H", layout: "accordion", inner: 4 }] });
+    const latest = () => saves[saves.length - 1];
+    page();
+    await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
+    await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
+    await waitFor(() => expect(latest()).toEqual({ displays: [{ id: "H", inner: 4 }] }));
+    await user.click(screen.getByRole("button", { name: "Remove the gaps for HISENSE" }));
+    await waitFor(() => expect(latest()).toEqual({}));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(2));
+    await user.click(screen.getAllByRole("button", { name: "Undo" })[0]);
+    await waitFor(() => expect(latest()).toEqual({ displays: [{ id: "H", layout: "accordion" }] }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(latest()).toEqual({ displays: [{ id: "H", layout: "accordion", inner: 4 }] }));
+  });
+
   it("forgets a display that isn't connected: its layout, bar settings and Workspaces", async () => {
     const user = userEvent.setup();
     const { edits, saves, bars } = backend();
@@ -169,7 +186,7 @@ describe("the Workspaces map", () => {
     const own = within(screen.getByRole("region", { name: "Displays and Workspaces with their own" }));
     expect(own.getAllByRole("button").map((button) => button.textContent)).toEqual(["Built-in Accordion", "HISENSE Not connected · own layout"]);
     await user.click(own.getByRole("button", { name: /^Built-in/ }));
-    expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus());
   });
 
   it("reopens the setup checklist from More after it was hidden", async () => {

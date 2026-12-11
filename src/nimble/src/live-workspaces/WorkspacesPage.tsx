@@ -29,12 +29,13 @@ import { displayLayout } from "./map/layout";
 import { mapBar, readingsOn } from "./map/readings";
 import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
+import { usePageFit } from "./pageFit";
 import { PageHead, SaveStatus, ScopeTag, type SaveState } from "./PageParts";
 import { displayPreference, displayState } from "./presentation";
 import { ruleRows } from "./ruleModel";
 import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
-import { allDisplays, clearDisplayGaps, setDisplayLayout } from "./tiling";
+import { allDisplays, clearDisplayGaps, restoreRule, ruleFor, setDisplayLayout } from "./tiling";
 import { useAppRules } from "./useAppRules";
 import { useBarSettings } from "./useBarSettings";
 import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
@@ -58,8 +59,9 @@ function focusOn(id: string) {
   element?.focus({ preventScroll: true });
 }
 
-export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
+export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
+  request?: number;
   onPage?: (page: Page) => void;
 } = {}) {
   const host = useHost();
@@ -72,6 +74,11 @@ export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
   const [highlight] = useHighlight();
   const settingsSaving = useSyncExternalStore(subscribeSettings, savingSettings);
   const [page, setPage] = useState<Page>(start);
+  const [answered, setAnswered] = useState(request);
+  if (answered !== request) {
+    setAnswered(request);
+    setPage(start);
+  }
   const [flash, setFlash] = useState(0);
   const [hideGuide, setHideGuide] = useState(guideHidden);
   const [guideOpened, setGuideOpened] = useState(false);
@@ -95,6 +102,8 @@ export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
   }, []);
   const [upgradeDismissed, setUpgradeDismissed] = useState(() => remembered(UPGRADE_DISMISSED_KEY) === "true");
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+
+  const fit = usePageFit(main, !!snapshot);
 
   const openKey = pageKey(page);
   useEffect(() => {
@@ -354,10 +363,16 @@ export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
     toast(`Forgot ${display.name}`);
   };
   const removeKept = (display: NotConnected, part: "layout" | "gaps") => {
-    const before = latest.current?.tiling?.displays;
-    void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, awayInfo(display), ruleDisplays(display)) : setDisplayLayout(settings, awayInfo(display), ruleDisplays(display), null))
+    const info = awayInfo(display);
+    const displays = ruleDisplays(display);
+    const rules = latest.current?.tiling?.displays ?? [];
+    const rule = rules[ruleFor(rules, info, displays)];
+    if (!rule) return;
+    void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
       .then((saved) => {
-        if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", { label: "Undo", run: () => void saveSettings((settings) => ({ ...settings, displays: before })) });
+        if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", {
+          label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, part === "gaps" ? ["inner", "outer"] : ["layout"])),
+        });
       });
   };
   const awayInfo = (display: NotConnected) => everyDisplay.find((entry) => entry.id === display.id)
@@ -507,7 +522,7 @@ export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
   };
   const menu = (icons: boolean, fold?: ReactNode) => (
     <WorkspaceMenu page={page} rows={rows} status={status} away={away} displays={displaysEntry} entries={entries} icons={icons} fold={fold} editable={editable}
-      onOpen={openPage} onCreate={create} onReorder={(name, position) => void save({ kind: "reorder", name, position })} />
+      onOpen={openPage} onCreate={create} onReorder={async (name, position) => (await save({ kind: "reorder", name, position })) ?? false} />
   );
 
   return (
@@ -538,7 +553,7 @@ export default function WorkspacesPage({ start = DISPLAYS, onPage }: {
       <div className="ws-announcement" role="status">{announcement}</div>
       {platform === "linux" && host.bar?.unavailable && <p className="notice info" role="note"><Icon name="info" /><span>{host.bar.unavailable}</span></p>}
       <PanelRow panel="workspaces" compact={compact} first={compact ? menu(true) : (fold) => menu(false, fold)} folded={menu(true)}
-        second={<article ref={main} className="wp-main" aria-label="Open page">{currentPage()}</article>} />
+        second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
         onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings) => bindDigit(settings, name, digit))} onClose={() => { setDialogue(null); setFailure(null); }}

@@ -150,8 +150,8 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const wrap = wrapState(tiling);
   const [stopPreference, setStopPreference] = useState(true);
   const stop = wrap === null || wrap === "mixed" ? stopPreference : wrap === "stop";
-  const wrapDisabled = wrap === null ? "Set a Previous or Next key first."
-    : disabled ? "Fix the configuration first." : undefined;
+  const wrapDisabled = wrap === null ? "Set a Previous or Next key first"
+    : disabled ? "Fix the configuration first" : undefined;
   const refused = refusedChords(snapshot.status.shortcutError);
   const works = platform === "macos" || !!snapshot.status.capabilities?.automation;
 
@@ -301,7 +301,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
                 const sendCell: KeyCell = { kind: "send", workspace: row.name };
                 return (
                   <tr key={row.name}>
-                    <th scope="row"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</th>
+                    <th scope="row"><span className="wp-named"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span><span title={row.name}>{row.name}</span></span></th>
                     <td><ChordButton {...cellProps(switchCell)} />{inline(switchCell)}</td>
                     <td><ChordButton {...cellProps(sendCell)} />{inline(sendCell)}</td>
                   </tr>
