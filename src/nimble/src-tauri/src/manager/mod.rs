@@ -2456,7 +2456,7 @@ impl Manager {
     /// that pausing brought back are hidden without the user switching. The
     /// current Workspace goes last so it keeps the focus.
     fn rehide_after_resume(&self) {
-        let desks = {
+        let (desks, previous) = {
             let mut state = self.state.lock().unwrap();
             if state.rehide != Rehide::Ready || !state.tiling() {
                 return;
@@ -2472,16 +2472,18 @@ impl Manager {
                 .filter(|desk| *desk != current)
                 .collect::<Vec<_>>();
             desks.push(current);
-            desks
+            (desks, state.desks.previous().to_owned())
         };
         for desk in desks {
             if self
                 .desk_command("desk-switch", Some(&desk), false)
                 .is_err()
             {
-                return;
+                break;
             }
         }
+        // Selecting again is not a switch the user made.
+        self.state.lock().unwrap().desks.set_previous(previous);
     }
 
     #[cfg(test)]
@@ -6198,6 +6200,42 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         assert!(journey.parked(2));
         assert!(!journey.parked(1));
+    }
+
+    #[test]
+    fn resuming_keeps_the_previous_workspace_for_workspace_back() {
+        let journey = FocusJourney::start();
+        let screens = journey.manager.state.lock().unwrap().screens().to_vec();
+        let other = {
+            let state = journey.manager.state.lock().unwrap();
+            state
+                .desks
+                .view(&screens)
+                .selected
+                .into_values()
+                .find(|desk| desk != "1")
+        };
+        assert!(other.is_some(), "the other display has a Workspace");
+        journey
+            .manager
+            .desk_command("desk-switch", Some("3"), false)
+            .unwrap();
+        journey
+            .manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
+        journey.manager.pause(true);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        journey.manager.pause(false);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        journey
+            .manager
+            .desk_command("desk-back", None, false)
+            .unwrap();
+        assert_eq!(journey.workspace(), "3");
     }
 
     #[test]

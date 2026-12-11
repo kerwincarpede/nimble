@@ -153,6 +153,15 @@ impl Desks {
             .map(|d| d.name.as_str())
     }
 
+    /// The Workspace `workspace-back` goes to.
+    pub(super) fn previous(&self) -> &str {
+        &self.previous
+    }
+
+    pub(super) fn set_previous(&mut self, previous: String) {
+        self.previous = previous;
+    }
+
     fn select(&mut self, name: &str, screens: &[Screen]) {
         let Some(index) = self.config.index(name) else {
             return;
