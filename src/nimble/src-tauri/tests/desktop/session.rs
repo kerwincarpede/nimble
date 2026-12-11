@@ -332,6 +332,7 @@ a = {{ type = "action", action = {{ label = "Test app", targets = {{ {targets} }
 b = {{ type = "action", action = {{ label = "Two windows", targets = {{ {} }} }} }}
 c = {{ type = "action", action = {{ label = "Opens on Workspace", targets = {{ {targets} }} }}, opensOn = "second" }}
 d = {{ type = "action", action = {{ label = "Opens on missing Workspace", targets = {{ {targets} }} }}, opensOn = "gone" }}
+e = {{ type = "action", action = {{ label = "New window opens on Workspace", targets = {{ {one_window} }} }}, opensOn = "second" }}
 "#,
         new_window(2)
     ));

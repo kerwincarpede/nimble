@@ -130,6 +130,11 @@ pub const CASES: &[(&str, Case)] = &[
         "Opens on follows a renamed Workspace",
         leader_opens_on_workspace,
     ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Opens on leaves a running app in its Workspace",
+        leader_opens_on_running_app,
+    ),
     #[cfg(target_os = "windows")]
     ("Workspace bar gallery in light", bar_gallery_light),
     #[cfg(target_os = "windows")]
@@ -546,6 +551,35 @@ fn leader_opens_on_workspace() -> Result<(), String> {
         &nimble,
         "First",
         &[OTHER_WINDOW, LAUNCHED_WINDOW],
+        &[],
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn leader_opens_on_running_app() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    nimble.open_other_app(&system)?;
+    let running = title(1);
+    leaders_ready(&mut nimble)?;
+    expect_workspace(&system, &nimble, "First", &[&running, OTHER_WINDOW], &[])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "C")?;
+    expect_lasting_focus(&system, &running)?;
+    expect_no_launch(&system)?;
+    expect_workspace(&system, &nimble, "First", &[&running, OTHER_WINDOW], &[])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "E")?;
+    wait_until("the running app opens another window", || {
+        system.shown(LAUNCHED_WINDOW)
+    })?;
+    expect_workspace(
+        &system,
+        &nimble,
+        "First",
+        &[&running, OTHER_WINDOW, LAUNCHED_WINDOW],
         &[],
     )
 }
