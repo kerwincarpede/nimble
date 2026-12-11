@@ -137,6 +137,22 @@ describe("UpdateDialog", () => {
     expect(updates.install).toHaveBeenCalledOnce();
   });
 
+  it("keeps focus in the dialog when Try again gives way to the next step", async () => {
+    const user = userEvent.setup();
+    const failed = updatesValue({ state: "failed", error: "Could not check for updates: offline" });
+    const { rerender } = render(<UpdateDialog updates={failed} />);
+    const box = screen.getByRole("dialog", { name: "Updates" });
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
+    rerender(<UpdateDialog updates={{ ...failed, state: "checking", error: null }} />);
+    expect(box).toContainElement(document.activeElement as HTMLElement);
+
+    const broken = updatesValue({ available: AVAILABLE, installError: "bad signature" });
+    rerender(<UpdateDialog updates={broken} />);
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
+    rerender(<UpdateDialog updates={{ ...broken, installError: null, installing: { downloaded: 0, total: null } }} />);
+    expect(box).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("says why a check failed and checks again", async () => {
     const user = userEvent.setup();
     const { updates, dialog: box } = dialog({ state: "failed", error: "Could not check for updates: offline" });

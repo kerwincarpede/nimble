@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Dialog from "./Dialog";
 import { Icon } from "./icons";
 import NimbleMark, { type MarkPose } from "./NimbleMark";
@@ -48,6 +48,13 @@ const warn = <span className="upd-icon" aria-hidden="true"><Icon name="warn" /><
 export default function UpdateDialog({ updates }: { updates: Updates }) {
   const { version, available, state, error, installing, installError, closeDialog } = updates;
   const current = available?.info.current ?? version ?? "";
+  const phase = installing && available ? "installing" : installError && available ? "installError" : available ? "available" : state;
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = content.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!panel || panel.contains(document.activeElement)) return;
+    (panel.querySelector<HTMLElement>("[data-autofocus]") ?? panel).focus();
+  }, [phase]);
   let body: ReactNode;
   let footer: ReactNode = null;
   if (installing && available) {
@@ -125,7 +132,7 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
   }
   return (
     <Dialog title="Updates" className="upd" top onClose={closeDialog} footer={footer}>
-      <div className="dlg-body upd-body">{body}</div>
+      <div ref={content} className="dlg-body upd-body">{body}</div>
     </Dialog>
   );
 }
