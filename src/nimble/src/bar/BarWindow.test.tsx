@@ -1300,7 +1300,7 @@ describe("Workspaces overview", () => {
     const { push } = mockOverview("notch-tab");
     await screen.findByRole("main");
     await act(() => push({ ...openPanel, overview: null }));
-    expect(screen.getByRole("status")).toHaveTextContent("Loading Workspaces");
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent("Loading Workspaces");
     await act(() => push(openPanel));
     expect(screen.getByRole("button", { name: longName })).toHaveFocus();
     await act(() => emit(BAR_STATE_EVENT, { ...displayState(12), panel: null }));

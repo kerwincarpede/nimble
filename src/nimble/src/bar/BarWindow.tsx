@@ -7,7 +7,7 @@ import { HostContext, type Host } from "../app/platform";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
-import { LayoutNoticeCard } from "./notice/LayoutNoticeCard";
+import { LayoutAnnouncement, LayoutNoticeCard } from "./notice/LayoutNoticeCard";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
@@ -598,8 +598,9 @@ function Bar() {
         />
       </div>
     ) : null;
-    const layoutChange = layoutNotice.shown && (
-      <LayoutNoticeCard
+    const layoutChange = <>
+      <LayoutAnnouncement notice={layoutNotice.shown} />
+      {layoutNotice.shown && <LayoutNoticeCard
         key={layoutNotice.shown.style}
         notice={layoutNotice.shown}
         open={layoutNotice.open}
@@ -609,8 +610,8 @@ function Bar() {
         corner={centreWing ? WING_RADIUS : preset.sleeveR}
         flare={centreWing ? WING_RADIUS : preset.flare}
         fullBar={display.layout === "full"}
-      />
-    );
+      />}
+    </>;
     const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && benchNotch.fastFlash > 0 ? (
       <span key={benchNotch.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
     ) : null;
