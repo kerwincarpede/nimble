@@ -70,7 +70,7 @@ describe("Settings › Leader menu", () => {
     expect(within(place).getByRole("radio", { name: "Centre" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(within(place).getByRole("radio", { name: "Right" })).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(saves().at(-1)).toMatchObject({ style: "ring", place: "right" }));
+    await waitFor(() => expect(saves()[saves().length - 1]).toMatchObject({ style: "ring", place: "right" }));
   });
 
   it("opens in the centre of the pointer's screen until changed", async () => {
