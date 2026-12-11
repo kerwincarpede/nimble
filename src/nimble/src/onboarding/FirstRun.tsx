@@ -154,7 +154,7 @@ export default function FirstRun({ existing, onDone }: Props) {
           <span className="pill ok"><Icon name="check" />Allowed</span>
         ) : (
           <div className="perm-act">
-            {state === "needed" && <span className="pill warn">Not allowed yet</span>}
+            {state === "needed" && <span className="pill warn"><Icon name="warn" />Needed</span>}
             <button type="button" className="btn sm" aria-label={`Open System Settings for ${title}`} onClick={() => allow(which)}>Open System Settings</button>
           </div>
         )}

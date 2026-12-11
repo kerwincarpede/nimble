@@ -3,7 +3,6 @@ import FileText from "./FileText";
 import { Icon } from "./icons";
 import { gnomeExtension, installGnomeExtension, removeGnomeExtension, type GnomeExtensionState } from "./gnomeExtension";
 
-/** The first version of the extension that can show the Workspace bar, as `BAR_VERSION` in `gnome/mod.rs`. */
 const BAR_VERSION = 3;
 
 function explain(extension: GnomeExtensionState): string {

@@ -147,7 +147,7 @@ describe("FirstRun", () => {
     expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toBeInTheDocument();
     expect(screen.getByText("Allowed")).toBeInTheDocument();
-    expect(screen.getByText("Not allowed yet")).toBeInTheDocument();
+    expect(screen.getByText("Needed")).toBeInTheDocument();
     expect(requests(calls, "openPermission")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
@@ -552,11 +552,11 @@ describe("FirstRun", () => {
     });
     await show();
     await next(user, "Get started");
-    expect(screen.getAllByText("Not allowed yet")).toHaveLength(2);
+    expect(screen.getAllByText("Needed")).toHaveLength(2);
     expect(screen.getByText(/allow them later in Settings → Permissions/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open System Settings for Accessibility" }));
-    await waitFor(() => expect(screen.getAllByText("Not allowed yet")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText("Needed")).toHaveLength(1));
 
     const before = requests(calls, "permissions").length;
     fireEvent.focus(window);
