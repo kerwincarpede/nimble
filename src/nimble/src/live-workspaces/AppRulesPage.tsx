@@ -187,7 +187,12 @@ function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: str
     <div className="ar-manual">
       <label className="ws-field">
         <span>{OVERLAY_ENTRY[platform]}</span>
-        <input className="mono" value={text} autoComplete="off" spellCheck={false} onChange={(event) => setText(event.currentTarget.value)} />
+        <input className="mono" value={text} autoComplete="off" spellCheck={false} onChange={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !text.trim()) return;
+            event.preventDefault();
+            onSet(text.trim());
+          }} />
       </label>
       <button type="button" className="btn" disabled={!text.trim()} onClick={() => onSet(text.trim())}>Use this app</button>
     </div>

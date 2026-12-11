@@ -458,6 +458,16 @@ describe("App rules", () => {
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
   });
 
+  it("chooses the overlay app typed by hand with Enter", async () => {
+    const user = userEvent.setup();
+    const fake = backend({ platform: "linux" });
+    await openRules(user, "linux");
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    await replaceText(user, screen.getByRole("textbox", { name: "Or enter its desktop ID" }), "org.whispr.Whispr");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "org.whispr.Whispr" }]));
+  });
+
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {
     const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
