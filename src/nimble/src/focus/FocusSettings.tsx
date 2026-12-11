@@ -295,6 +295,21 @@ export default function FocusSettings() {
   const [support, setSupport] = useState<HighlightSupport | null>(null);
   const [ignoreText, setIgnoreText] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const presetCards = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<{ card: string | null } | "save" | null>(null);
+
+  useEffect(() => {
+    const target = focusNext.current;
+    if (target === null) return;
+    const cards = [...(presetCards.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];
+    const element = target === "save"
+      ? saveButton.current
+      : cards.find((card) => (target.card === null ? card.getAttribute("aria-checked") === "true" : card.getAttribute("aria-label") === target.card));
+    if (!element) return;
+    focusNext.current = null;
+    element.focus();
+  });
 
   useEffect(() => {
     highlight({ kind: "support" }).then(setSupport).catch(() => {});
@@ -325,7 +340,7 @@ export default function FocusSettings() {
             <span className="hint">{choiceHint(choice)}</span>
           </p>
           {choice.kind === "custom" && !naming && (
-            <button type="button" className="btn sm" onClick={() => setNaming(true)}>
+            <button ref={saveButton} type="button" className="btn sm" onClick={() => setNaming(true)}>
               <Icon name="plus" />
               Save as preset
             </button>
@@ -334,8 +349,12 @@ export default function FocusSettings() {
         {naming && (
           <SaveForm
             settings={settings}
-            onCancel={() => setNaming(false)}
+            onCancel={() => {
+              focusNext.current = "save";
+              setNaming(false);
+            }}
             onSave={(name) => {
+              focusNext.current = { card: name.trim() };
               replace(savePreset(settings, name));
               setNaming(false);
               toast(`Saved ${name.trim()}`, "ok");
@@ -357,7 +376,7 @@ export default function FocusSettings() {
       </section>
 
         <Card id="ws-focus-presets" title="Presets">
-          <div className="focus-presets" role="radiogroup" aria-label="Presets">
+          <div ref={presetCards} className="focus-presets" role="radiogroup" aria-label="Presets">
             {PRESETS.map((preset) => (
               <PresetCard
                 key={preset.id}
@@ -380,6 +399,7 @@ export default function FocusSettings() {
                 checked={choice.kind === "saved" && choice.name === preset.name}
                 onChoose={() => replace(applyLook(settings, preset))}
                 onDelete={() => {
+                  focusNext.current = { card: null };
                   replace(deletePreset(settings, preset.name));
                   toast(`Deleted ${preset.name}`, "ok");
                 }}

@@ -106,6 +106,7 @@ describe("FocusSettings", () => {
     expect(await screen.findByText("Saved Bold corners")).toBeInTheDocument();
     const presets = screen.getByRole("radiogroup", { name: "Presets" });
     expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveAttribute("aria-checked", "true");
+    expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveFocus();
     expect(within(presets).queryByRole("radio", { name: "Custom" })).toBeNull();
     fireEvent.change(screen.getByRole("slider", { name: "Width" }), { target: { value: "8" } });
     await user.click(await screen.findByRole("button", { name: "Save as preset" }));
@@ -116,6 +117,7 @@ describe("FocusSettings", () => {
     await user.click(screen.getByRole("button", { name: "Delete bold corners" }));
     await waitFor(() => expect(lastSaved(saved).presets).toEqual([]));
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveFocus();
   });
 
   it("closes the name field on Cancel or Escape", async () => {
@@ -124,10 +126,12 @@ describe("FocusSettings", () => {
     await user.click(screen.getByRole("button", { name: "Save as preset" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save as preset" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Save as preset" }));
     expect(screen.getByRole("textbox", { name: "Preset name" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save as preset" })).toHaveFocus();
   });
 
   it("draws the preview's mark above the window, so an inside mark stays visible", () => {
