@@ -264,10 +264,16 @@ loop((dt) => {
 });
 
 // The theme button and the install command
-$('[data-theme-button]').onclick = () => {
-  const root = document.documentElement; root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-  try { localStorage.setItem('starlight-theme', root.dataset.theme); } catch { /* storage blocked */ }
-};
+{
+  const root = document.documentElement, button = $('[data-theme-button]');
+  const pressed = () => button.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  pressed();
+  button.onclick = () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    pressed();
+    try { localStorage.setItem('starlight-theme', root.dataset.theme); } catch { /* storage blocked */ }
+  };
+}
 $$('.cmd button').forEach((button) => (button.onclick = async () => {
   const code = $('code', button.parentElement);
   try { await navigator.clipboard.writeText(code.textContent); button.textContent = 'Copied'; } catch { getSelection().selectAllChildren(code); button.textContent = 'Selected'; }

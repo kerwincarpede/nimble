@@ -5,10 +5,15 @@ import ThemeButton from './ThemeButton.astro';
 <ThemeButton />
 
 <script>
-	document.querySelectorAll<HTMLButtonElement>('[data-theme-button]').forEach((button) => {
+	// The button is a Dark theme switch, so screen readers hear which theme is on.
+	const root = document.documentElement;
+	const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme-button]');
+	const pressed = () => buttons.forEach((button) => button.setAttribute('aria-pressed', String(root.dataset.theme === 'dark')));
+	pressed();
+	buttons.forEach((button) => {
 		button.onclick = () => {
-			const root = document.documentElement;
 			root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+			pressed();
 			try { localStorage.setItem('starlight-theme', root.dataset.theme); } catch { /* storage blocked */ }
 		};
 	});
