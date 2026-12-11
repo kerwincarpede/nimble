@@ -269,12 +269,12 @@ describe("Overlay", () => {
   it("shows why the backend refused to run", async () => {
     const { press } = open(leaderWith("delayed"), {}, {
       leader_request: () => {
-        throw "This action has no target on Linux.";
+        throw "This action isn’t set up on Linux.";
       },
     });
     press("s");
     await act(async () => vi.advanceTimersByTime(140));
-    expect(screen.getByRole("status")).toHaveTextContent("This action has no target on Linux.");
+    expect(screen.getByRole("status")).toHaveTextContent("This action isn’t set up on Linux.");
   });
 
   it("dismisses with Escape, or Backspace at the top", async () => {
