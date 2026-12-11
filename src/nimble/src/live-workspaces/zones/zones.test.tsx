@@ -260,6 +260,8 @@ describe("zone editor", () => {
       <ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn().mockRejectedValue("Changed on disk")} onClose={close} />
     </HostContext.Provider>);
     expect(screen.getByRole("button", { name: "Edit on Built-in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit on Built-in" })).toHaveAccessibleDescription("Editing on the display isn’t available on Wayland.");
+    expect(screen.getByText("Editing on the display isn’t available on Wayland.")).toBeVisible();
     await user.click(screen.getByRole("switch", { name: "Use zones" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Changed on disk");

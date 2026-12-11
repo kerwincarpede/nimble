@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import Dialog from "../../app/Dialog";
 import { Switch } from "../../app/controls";
 import Dropdown from "../../app/Dropdown";
@@ -71,6 +71,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const displayGaps = effectiveGaps(tiling ?? {}, display, displays);
   const gaps = spacedGaps(displayGaps, spacing);
   const geometry = zoneGeometry(display, gaps);
+  const overlayReasonId = useId();
   const overlayReason = wayland ? "Editing on the display isn’t available on Wayland."
     : !shown || !connectedIds.has(shown) ? "Connect this display to edit zones on it." : undefined;
   const parent = resolveDraft(draft, level, base, displays, true);
@@ -261,9 +262,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
                 </small>}
               </span>
             </div>
-            <button type="button" className="btn" disabled={!!overlayReason || !!overlay} title={overlayReason} onClick={startOverlay}>
+            <button type="button" className="btn" disabled={!!overlayReason || !!overlay} aria-describedby={overlayReason ? overlayReasonId : undefined} onClick={startOverlay}>
               <Icon name="display" /> Edit on {display?.name ?? "the display"}
             </button>
+            {overlayReason && <small id={overlayReasonId} className="zone-overlay-reason">{overlayReason}</small>}
           </div>
           <ZoneCanvas zones={zones} geometry={geometry} selected={edits.selected} onSelect={edits.select} onSelectMany={edits.selectMany} onMerge={edits.merge}
             onEdit={(next) => { edits.setMessage(""); edits.commit(next); }} onSplit={edits.split} onKeyEdit={edits.keyEdit} />
