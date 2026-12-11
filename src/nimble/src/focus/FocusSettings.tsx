@@ -247,7 +247,7 @@ function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings;
 
 function SupportNote({ support, settings }: { support: HighlightSupport | null; settings: HighlightSettings }) {
   const toast = useToast();
-  if (!support || support.backend === "macos" || support.backend === "windows") return null;
+  if (!support || support.backend === "macos" || support.backend === "windows" || support.backend === "compositor") return null;
   if (support.backend === "gnome") {
     return <p className="msg info">On GNOME, Nimble's extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow, dimming, the other marks and motion don't.</p>;
   }

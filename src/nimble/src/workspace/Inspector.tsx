@@ -4,7 +4,7 @@ import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
-import { useHost } from "../app/platform";
+import { runsCompositorCommand, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
@@ -68,7 +68,9 @@ interface Props {
 
 export default function Inspector(props: Props) {
   const { profile, profiles, displays, save, activation, running, busy, arrive } = props;
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
+  const wayland = runsCompositorCommand(host, profile);
   const { config } = useLeaders();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);

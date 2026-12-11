@@ -16,8 +16,9 @@ use std::{
 };
 
 use super::{HighlightSettings, Placement, Roundness};
-use crate::gnome::{Window, client::Shell};
+use crate::gnome::client::Shell;
 use crate::tiling::Rect;
+use crate::wayland::model::Window;
 
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
@@ -150,7 +151,7 @@ pub(super) fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gnome::Frame;
+    use crate::wayland::model::Frame;
 
     fn window() -> Window {
         Window {

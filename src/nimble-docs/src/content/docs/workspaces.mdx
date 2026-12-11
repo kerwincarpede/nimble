@@ -1,12 +1,12 @@
 ---
 title: Workspaces
-description: Group live windows on macOS, Windows and Linux with X11, switch between groups, and let Nimble arrange them.
+description: Group live windows on macOS, Windows and Linux, switch between groups, and let Nimble arrange them.
 ---
 
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">A Workspace holds the windows for one job. Switch to it and your other windows wait their turn.</p>
-<p class="only">macOS, Windows and Linux with X11</p>
+<p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
 <Shot name="workspaces" alt="The Displays page, with two displays on the map, four Workspaces in the menu and the focused display's layout and gaps" />
 
@@ -25,7 +25,7 @@ Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Ta
 
 On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
 
-On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. On Wayland, Workspaces work on GNOME 50 and 51 with [Nimble's GNOME extension](/nimble/gnome/), and not yet on other desktops.
+On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. On Wayland, Workspaces run on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on [GNOME 50 and 51 with Nimble's extension](/nimble/gnome/).
 
 ## Workspace IDs
 

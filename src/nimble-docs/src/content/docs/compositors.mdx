@@ -1,0 +1,68 @@
+---
+title: Sway, KDE Plasma and Hyprland
+description: What Nimble needs to manage windows on Sway, KDE Plasma 6 and Hyprland, and how it behaves on each.
+---
+
+<p class="lead">Wayland has no common way to move other apps' windows. Sway, KDE Plasma and Hyprland each offer their own, and Nimble uses it.</p>
+
+There, Nimble captures and arranges Bench windows, runs Workspaces and their layouts, sends Bench windows to their Workspaces, brings apps forward or hides them from Leader Cuts, names the app in front in the Workspace bar, opens the zone editor on a display and draws the focus highlight. You install nothing, and your desktop asks for no permission.
+
+## Supported versions
+
+| Desktop | What Nimble needs | Tested with |
+| --- | --- | --- |
+| Sway | Any version that also runs the [Workspace bar](/nimble/workspace-bar/) | Sway 1.9 and 1.11 |
+| KDE Plasma | Plasma 6, in a Wayland session | KWin 6.6.7 |
+| Hyprland | Hyprland 0.55 or later with a Lua config, `hyprland.lua` | Hyprland 0.57.2 |
+
+**Settings → Permissions** says whether Nimble can manage windows on your desktop, and why not if it can't. On an older Plasma, or on Hyprland with `hyprland.conf`, Nimble still launches apps and runs your own [compositor command](/nimble/place-windows/#use-a-compositor-command).
+
+## Turn it on
+
+Benches, Leader Cuts and the focus highlight work straight away. Window management stays off until you turn it on in **Workspaces**.
+
+A Bench that already has a compositor command keeps running it, and Nimble doesn't place that Bench's windows. Clear the command to arrange them in Nimble instead.
+
+## How it behaves
+
+- Nimble Workspaces sit within the workspace or virtual desktop showing on each display. Windows on your desktop's other workspaces are left alone.
+- In the [Scrolling layout](/nimble/layouts/#scrolling), a window you click at the side moves to the centre as soon as you press it. These desktops don't tell Nimble when you release the button. If focus follows your mouse, the default on Sway and Hyprland, pointing at a side window does the same.
+- If Nimble stops unexpectedly, it brings hidden windows back the next time it starts in the same session. Until then you can reach them yourself, as below.
+- Dragging tiled windows to rearrange them and animating them aren't available. Tap, Hold and Hyper leaders need the [keyboard helper](/nimble/wayland-keyboard-helper/).
+
+### Sway
+
+- Nimble floats only the windows it manages or a Bench places. Managed windows tile again in Sway when you turn window management off.
+- Hidden windows go to the scratchpad, where `swaymsg scratchpad show` reaches them. Windows you put there yourself stay there.
+
+### KDE Plasma
+
+- Hidden windows are minimised, so they stay on the taskbar. Windows you minimised yourself stay minimised.
+- Nimble loads a small KWin script while it needs to see windows and removes it when it quits. Nothing is installed in your system.
+
+### Hyprland
+
+- Nimble floats only the windows it manages or a Bench places. Managed windows tile again in Hyprland when you turn window management off.
+- Hidden windows go to a special workspace named `nimble`. To show it yourself, run `hyprctl dispatch 'hl.dsp.workspace.toggle_special("nimble")'`.
+
+## Workspace keys
+
+Nimble asks your desktop's shortcuts portal for its keys. KDE Plasma asks you to approve them. Sway has no such portal, and Hyprland leaves the keys unbound until you bind them, so add the keys you want to your own config and run the [`nimble` command](/nimble/commands/) from them:
+
+```sh
+# ~/.config/sway/config
+bindsym Mod1+1 exec nimble workspace-switch 1
+bindsym Mod1+Shift+1 exec nimble workspace-send-and-follow 1
+bindsym Mod1+t exec nimble cycle-layout
+```
+
+```lua
+-- ~/.config/hypr/hyprland.lua
+hl.bind("ALT + 1", hl.dsp.exec_cmd("nimble workspace-switch 1"))
+hl.bind("ALT + SHIFT + 1", hl.dsp.exec_cmd("nimble workspace-send-and-follow 1"))
+hl.bind("ALT + T", hl.dsp.exec_cmd("nimble cycle-layout"))
+```
+
+## Privacy
+
+Nimble talks to your desktop over a socket or message bus on your own computer, for the session you're signed in to. It never uses the network for this.

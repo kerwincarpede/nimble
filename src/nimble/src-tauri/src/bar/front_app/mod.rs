@@ -1,5 +1,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
@@ -7,6 +9,8 @@ mod windows;
 
 use serde::Serialize;
 
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{report, wanted};
 #[cfg(target_os = "macos")]
 pub(in crate::bar) use macos::{current_front_app, is_running};
 #[cfg(target_os = "windows")]

@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createThrowawayFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
@@ -11,6 +12,7 @@ const features = windows ? 'desktop-tests,windows-cli' : 'desktop-tests';
 const cargo = ['--manifest-path', join('src-tauri', 'Cargo.toml'), '--features', features];
 const running = new Set();
 let throwaway;
+let shortRuntime;
 let stopping;
 
 function start(program, args, options = {}) {
@@ -31,6 +33,18 @@ function start(program, args, options = {}) {
   });
   child.failed.catch(() => {});
   return child;
+}
+
+// Leaves the suite beside the app, for a container or virtual machine to run.
+function keepBinary() {
+  const messages = execFileSync('cargo', ['test', ...cargo, '--test', 'desktop', '--no-run', '--message-format=json'], {
+    cwd: project, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const built = messages.split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    .find((message) => message.target?.name === 'desktop' && message.executable);
+  const kept = join(process.env.CARGO_TARGET_DIR ?? join(project, 'src-tauri', 'target'), 'debug', 'desktop-tests');
+  copyFileSync(built.executable, kept);
+  console.log(`Built ${kept}`);
 }
 
 async function run(program, args, options) {
@@ -79,12 +93,14 @@ async function swayDesktop() {
   const ready = join(throwaway.path, 'sway-ready');
   const config = join(throwaway.path, 'sway-config');
   writeFileSync(config, [
-    'output HEADLESS-1 resolution 1280x800 bg #3a6ea5 solid_color',
+    'output HEADLESS-1 resolution 1280x800 position 0 0 bg #3a6ea5 solid_color',
+    'output HEADLESS-2 resolution 1000x700 position 1280 0 bg #3a6ea5 solid_color',
+    'focus output HEADLESS-1',
     'xwayland disable',
     `exec sh -c 'echo "$WAYLAND_DISPLAY $SWAYSOCK" > "${ready}"'`,
     '',
   ].join('\n'));
-  const headless = { WLR_BACKENDS: 'headless', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' };
+  const headless = { WLR_BACKENDS: 'headless', WLR_HEADLESS_OUTPUTS: '2', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' };
   const sway = start('sway', ['--config', config], { env: { ...isolated, ...headless, DBUS_SESSION_BUS_ADDRESS: bus } });
   const deadline = Date.now() + 20000;
   while (!existsSync(ready) || !readFileSync(ready, 'utf8').trim()) {
@@ -96,6 +112,99 @@ async function swayDesktop() {
   return { ...real, XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
 }
 
+async function appears(check, failed, problem) {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    const found = check();
+    if (found) return found;
+    if (Date.now() > deadline) throw new Error(problem);
+    await Promise.race([new Promise((resolve) => setTimeout(resolve, 100)), failed]);
+  }
+}
+
+// A real KWin with two outputs on its own session bus. Its outputs are windows
+// on a private X display, where the suite can read the screen and press keys:
+// without a graphics device KWin's virtual outputs cannot be captured.
+async function kwinDesktop(virtual) {
+  throwaway = createThrowawayFolder();
+  const real = { ...process.env };
+  for (const name of ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']) delete real[name];
+  const session = { XDG_RUNTIME_DIR: throwaway.runtime, XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'KDE' };
+  const isolated = { LANG: 'C.UTF-8', ...real, ...throwaway.env, ...session };
+  session.DBUS_SESSION_BUS_ADDRESS = await serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
+  const output = ['--virtual'];
+  if (!virtual) {
+    session.NIMBLE_DESKTOP_SCREEN = `:${await serve('Xvfb', ['-displayfd', '3', '-screen', '0', '2560x800x24', '-nolisten', 'tcp'], real)}`;
+    output.splice(0, 1, '--x11-display', session.NIMBLE_DESKTOP_SCREEN);
+  }
+  const socket = 'wayland-desktop-tests';
+  const kwin = start('kwin_wayland', [...output, '--width', '1280', '--height', '800', '--output-count', '2', '--socket', socket, '--no-lockscreen'], {
+    env: { ...isolated, ...session, QT_LOGGING_RULES: '*.debug=false' },
+  });
+  await appears(() => existsSync(join(throwaway.runtime, socket)), kwin.failed, 'KWin did not start within 20 seconds.');
+  if (!virtual) {
+    const screen = { env: { ...real, DISPLAY: session.NIMBLE_DESKTOP_SCREEN }, encoding: 'utf8' };
+    const [second] = await appears(() => {
+      const outputs = execFileSync('xwininfo', ['-root', '-children'], screen).match(/0x[0-9a-f]+(?= "KDE Wayland Compositor)/g) ?? [];
+      return outputs.length === 2 && outputs;
+    }, kwin.failed, 'KWin did not show its two outputs within 20 seconds.');
+    execFileSync('xdotool', ['windowmove', second, '1280', '0'], screen);
+  }
+  // Set for apps only: KWin itself crashes on them without the rest of Plasma.
+  const plasma = { KDE_FULL_SESSION: 'true', KDE_SESSION_VERSION: '6' };
+  return { ...real, ...session, ...plasma, WAYLAND_DISPLAY: socket, NIMBLE_DESKTOP_SESSION: 'kwin' };
+}
+
+// A real Hyprland with two displays. It needs a graphics device, which the
+// machine or virtual machine running this must have.
+async function hyprlandDesktop() {
+  throwaway = createThrowawayFolder();
+  const real = { ...process.env };
+  for (const name of ['DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']) delete real[name];
+  // Hyprland adds 80 characters to this folder, and a socket path holds 107.
+  shortRuntime = mkdtempSync(join(tmpdir(), 'nd-'));
+  const session = { XDG_RUNTIME_DIR: shortRuntime, XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'Hyprland' };
+  const isolated = { ...real, ...throwaway.env, ...session };
+  session.DBUS_SESSION_BUS_ADDRESS = await serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
+  const ready = join(throwaway.path, 'hyprland-ready');
+  const config = join(throwaway.path, 'hyprland.lua');
+  const second = 'HEADLESS-1';
+  const monitors = ['', second].map((output, index) =>
+    `hl.monitor({ output = "${output}", mode = "1280x800", position = "${index * 1280}x0", scale = 1 })`);
+  writeFileSync(config, [
+    ...monitors,
+    'hl.config({',
+    '  general = { gaps_in = 0, gaps_out = 0, border_size = 0 },',
+    '  animations = { enabled = false },',
+    '  decoration = { shadow = { enabled = false }, blur = { enabled = false } },',
+    '  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(3a6ea5)" },',
+    '  ecosystem = { no_update_news = true, no_donation_nag = true },',
+    '})',
+    `hl.on("hyprland.start", function() hl.exec_cmd([[sh -c 'echo "$WAYLAND_DISPLAY $HYPRLAND_INSTANCE_SIGNATURE" > "${ready}"']]) end)`,
+    '',
+  ].join('\n'));
+  const hyprland = start('Hyprland', ['--config', config], {
+    env: { ...isolated, ...session },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  await appears(() => existsSync(ready) && readFileSync(ready, 'utf8').trim(), hyprland.failed, 'Hyprland did not start within 20 seconds.');
+  const [wayland, signature] = readFileSync(ready, 'utf8').trim().split(' ');
+  Object.assign(session, { WAYLAND_DISPLAY: wayland, HYPRLAND_INSTANCE_SIGNATURE: signature });
+  const hyprctl = (...args) => {
+    try {
+      return execFileSync('hyprctl', args, { env: { ...isolated, ...session }, encoding: 'utf8' });
+    } catch {
+      return '';
+    }
+  };
+  await appears(() => {
+    if (hyprctl('-j', 'monitors').includes(`"${second}"`)) return true;
+    hyprctl('output', 'create', 'headless', second);
+    return false;
+  }, hyprland.failed, 'Hyprland did not add its second display within 20 seconds.');
+  return { ...real, ...session, NIMBLE_DESKTOP_SESSION: 'hyprland' };
+}
+
 function stop() {
   stopping ??= (async () => {
     const children = [...running].reverse();
@@ -104,6 +213,7 @@ function stop() {
     await Promise.all(children.map((child) => child.closed));
     clearTimeout(force);
     if (throwaway) await removeThrowawayFolder(throwaway.path);
+    if (shortRuntime) rmSync(shortRuntime, { recursive: true, force: true });
   })();
   return stopping;
 }
@@ -125,14 +235,21 @@ try {
     throw new Error('Run the macOS desktop suite on GitHub-hosted runners or in an isolated macOS VM only.');
   }
   rmSync(report, { recursive: true, force: true });
-  if (process.env.NIMBLE_DESKTOP_TESTS_KEEP_DIST !== '1') {
+  const prebuilt = process.env.NIMBLE_DESKTOP_TESTS_BINARY;
+  if (!prebuilt && process.env.NIMBLE_DESKTOP_TESTS_KEEP_DIST !== '1') {
     await run(process.execPath, [process.env.npm_execpath, 'run', 'build']);
   }
   const companion = windows ? ['--bin', 'nimble-cli'] : [];
-  await run('cargo', ['build', ...cargo, '--bin', 'nimble', ...companion, '--example', 'test-windows', '--test', 'desktop']);
-  const sway = process.env.NIMBLE_DESKTOP_SESSION === 'sway';
-  const env = process.platform !== 'linux' ? process.env : sway ? await swayDesktop() : await virtualDesktop();
-  await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...process.argv.slice(2)], { env });
+  if (!prebuilt) await run('cargo', ['build', ...cargo, '--bin', 'nimble', ...companion, '--example', 'test-windows', '--test', 'desktop']);
+  if (process.argv[2] === '--build') {
+    keepBinary();
+  } else {
+    const sessions = { sway: swayDesktop, hyprland: hyprlandDesktop, kwin: () => kwinDesktop(false), 'kwin-virtual': () => kwinDesktop(true) };
+    const env = process.platform === 'linux' ? await (sessions[process.env.NIMBLE_DESKTOP_SESSION] ?? virtualDesktop)() : process.env;
+    const chosen = process.argv.slice(2);
+    if (prebuilt) await run(prebuilt, chosen, { env });
+    else await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...chosen], { env });
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

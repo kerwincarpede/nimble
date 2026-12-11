@@ -47,9 +47,9 @@ pub(crate) struct ZoneOverlayState {
 }
 
 #[derive(Clone, Serialize)]
-pub(super) struct ZoneReferenceWindow {
-    pub(super) app: String,
-    pub(super) frame: Rect,
+pub(crate) struct ZoneReferenceWindow {
+    pub(crate) app: String,
+    pub(crate) frame: Rect,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -127,7 +127,11 @@ pub(crate) async fn zone_overlay_open(
         #[cfg(windows)]
         let windows = Some(super::win32_desktop::zone_reference_windows(work_area));
         #[cfg(target_os = "linux")]
-        let windows = Some(super::x11_desktop::zone_reference_windows(work_area));
+        let windows = Some(if crate::wayland::session().is_some() {
+            crate::wayland::zone_reference_windows(work_area)
+        } else {
+            super::x11_desktop::zone_reference_windows(work_area)
+        });
         #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         let windows = None;
         create(
@@ -213,6 +217,9 @@ fn create(
 fn size_then_place(window: &WebviewWindow, area: Rect) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     {
+        if crate::wayland::place_own_window(window, area) {
+            return window.set_size(tauri::LogicalSize::new(area.width, area.height));
+        }
         let scale = window.scale_factor().unwrap_or(1.0);
         let logical = |value: i32| (f64::from(value) / scale).round() as i32;
         crate::gnome::place_window(

@@ -388,7 +388,7 @@ fn workspace_restored_window() -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn active_workspace(nimble: &Nimble) -> Result<String, String> {
+pub fn active_workspace(nimble: &Nimble) -> Result<String, String> {
     let status = nimble.cli(&["status"])?;
     status["workspaces"]
         .as_array()

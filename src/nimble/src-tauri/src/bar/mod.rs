@@ -6,6 +6,8 @@ pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
 mod front_app;
+#[cfg(target_os = "linux")]
+pub(crate) use front_app::{report as report_front_app, wanted as shows_front_app};
 pub(crate) mod glass;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;

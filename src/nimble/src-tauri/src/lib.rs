@@ -23,6 +23,8 @@ mod startup;
 pub mod test_build;
 pub mod tiling;
 mod update;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod wayland;
 pub mod workspace;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -81,7 +83,7 @@ pub fn run() {
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args);
             #[cfg(target_os = "linux")]
-            gnome::start();
+            wayland::start(app.handle());
             #[cfg(feature = "desktop-tests")]
             test_build::start_probe(app.handle());
             Ok(())
@@ -173,6 +175,7 @@ pub fn run() {
                     bar::shutdown();
                     leader::hyper::restore(app);
                     highlight::stop();
+                    wayland::stop();
                 }
                 _ => {}
             }

@@ -3,7 +3,7 @@ import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
-import { useHost } from "../app/platform";
+import { runsCompositorCommand, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import type { LeaderFocus } from "../leader/LeaderPage";
@@ -38,7 +38,8 @@ const LIBRARY_LAYOUT = 260 + 9 + 520;
 const WIDE_LAYOUT = LIBRARY_LAYOUT + 9 + 360;
 
 export default function WorkspacePage({ onShowLeader, initialStart = null, focusBench = null }: Props) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
   const { config } = useLeaders();
   const toast = useToast();
@@ -192,7 +193,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
             const damaged = snapshot.profileErrors[profile.id];
             return (
               <li key={profile.id} className={profile.id === current?.id ? "on" : undefined}>
-                <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, wayland)}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} title={slim ? profile.name : undefined} onClick={() => setSelected(profile.id)}>
+                <button type="button" className={`wsr${profile.id === current?.id ? " sel" : ""}${profile.id === arrived ? " flash" : ""}`} aria-current={profile.id === current?.id} aria-label={`${profile.name}, ${damaged ? "needs fixing" : metaLine(profile, platform, runsCompositorCommand(host, profile))}${keys ? `, keys ${keys.keys.join(" ")}` : ""}${issues > 0 || damaged ? ", needs attention" : ""}`} title={slim ? profile.name : undefined} onClick={() => setSelected(profile.id)}>
                   <Plate profile={profile} />
                   <span className="wsr-txt">
                     <b>{profile.name}</b>

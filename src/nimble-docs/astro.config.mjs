@@ -24,7 +24,7 @@ export default defineConfig({
 				ThemeSelect: './src/components/ThemeSelect.astro',
 			},
 			sidebar: [
-				{ label: 'Start here', items: ['get-started', 'install', 'gnome', 'settings', 'updates'] },
+				{ label: 'Start here', items: ['get-started', 'install', 'compositors', 'gnome', 'settings', 'updates'] },
 				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'wayland-keyboard-helper'] },
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
 				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'workspace-rules', 'workspace-bar'] },

@@ -1,12 +1,12 @@
 ---
 title: Focus highlight
-description: Mark the window you're typing in on macOS, Windows and X11.
+description: Mark the window you're typing in on macOS, Windows and Linux.
 ---
 
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">Give the window you're typing in its own little spotlight.</p>
-<p class="only">macOS, Windows and X11</p>
+<p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
 <Shot name="focus" alt="Focus highlight settings, with presets and a preview" />
 
@@ -34,4 +34,4 @@ Change the shape, colour and effects below the presets. Your changes are kept un
 - **Hide while moving** hides it while you drag or resize.
 - **Skip these apps** leaves apps out.
 
-Wayland doesn't let apps draw over other windows. On GNOME 50 and 51, [Nimble's GNOME extension](/nimble/gnome/) draws the highlight. Elsewhere, use your compositor's own focus border.
+On Wayland, the highlight works on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/). On GNOME 50 and 51, [Nimble's GNOME extension](/nimble/gnome/) draws it. Elsewhere, use your compositor's own focus border.

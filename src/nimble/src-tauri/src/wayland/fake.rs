@@ -3,10 +3,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::{Display, Frame, Window, client::Extension, desktop::GnomeDesktop};
+use super::{
+    Compositor, Session,
+    desktop::WaylandDesktop,
+    model::{Display, Frame, Window},
+};
 use crate::{
     backoff::fake::FakeClock,
-    tiling::{Rect, WindowId},
+    tiling::{Move, Rect, WindowId},
 };
 
 #[derive(Default)]
@@ -31,7 +35,11 @@ pub(crate) enum Step {
     Fails,
 }
 
-impl Extension for Fake {
+impl Compositor for Fake {
+    fn session(&self) -> Session {
+        Session::Gnome
+    }
+
     fn displays(&self) -> Result<Vec<Display>, String> {
         Ok(self.displays.lock().unwrap().clone())
     }
@@ -80,15 +88,17 @@ impl Extension for Fake {
         Ok(*self.locked.lock().unwrap())
     }
 
-    fn move_window(&self, id: WindowId, rect: Rect) -> Result<(), String> {
-        self.moves.lock().unwrap().push((id, rect));
-        let target = frame(rect.x, rect.y, rect.width, rect.height);
+    fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
         let mut windows = self.windows.lock().unwrap();
-        let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
-        match *self.redraw.lock().unwrap() {
-            0 => window.frame = target,
-            reads => {
-                self.redrawing.lock().unwrap().insert(id, (reads, target));
+        for &Move { id, frame } in moves {
+            self.moves.lock().unwrap().push((id, frame));
+            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
+            match *self.redraw.lock().unwrap() {
+                0 => window.frame = frame.into(),
+                reads => {
+                    let late = (reads, frame.into());
+                    self.redrawing.lock().unwrap().insert(id, late);
+                }
             }
         }
         Ok(())
@@ -166,13 +176,13 @@ pub(crate) fn window(id: WindowId, pid: i32, class: &str) -> Window {
     }
 }
 
-pub(crate) fn desktop(windows: Vec<Window>) -> (Arc<Fake>, GnomeDesktop) {
+pub(crate) fn desktop(windows: Vec<Window>) -> (Arc<Fake>, WaylandDesktop) {
     let fake = Arc::new(Fake {
         displays: Mutex::new(vec![display(0, frame(0, 0, 1000, 800))]),
         windows: Mutex::new(windows),
         starts: BTreeMap::from([(40, 900), (41, 901)]),
         ..Fake::default()
     });
-    let desktop = GnomeDesktop::with_clock(fake.clone(), Box::new(FakeClock::new()));
+    let desktop = WaylandDesktop::with_clock(fake.clone(), Box::new(FakeClock::new()));
     (fake, desktop)
 }

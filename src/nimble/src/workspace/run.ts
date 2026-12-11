@@ -69,7 +69,7 @@ export function needsRunPanel(activation: Activation): boolean {
 }
 
 // Names keep their capital letter when a reason follows a colon.
-const PROPER_START = /^(?:[A-Z][A-Z0-9]|(?:Accessibility|Nimble|Wayland|Windows)\b)/;
+const PROPER_START = /^(?:[A-Z][A-Z0-9]|(?:Accessibility|Hyprland|KDE|KWin|Nimble|Sway|Wayland|Windows)\b)/;
 
 function lowerStart(reason: string): string {
   return PROPER_START.test(reason) ? reason : `${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;

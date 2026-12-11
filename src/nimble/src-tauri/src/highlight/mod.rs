@@ -21,7 +21,7 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 #[cfg(target_os = "linux")]
-mod x11;
+pub(crate) mod x11;
 #[cfg(target_os = "linux")]
 use x11 as platform;
 #[cfg(target_os = "linux")]
@@ -774,7 +774,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
             start_drawing(handle.clone(), true);
         } else if enabled && watcher {
             start_drawing(handle.clone(), false);
-        } else if was {
+        } else if was && !enabled {
             stop_drawing(watcher);
             lock().focused = None;
         }
@@ -875,7 +875,7 @@ fn display_in_desktop_units(physical: (i32, i32, u32, u32), scale: f64) -> Displ
         width: f64::from(width),
         height: f64::from(height),
     };
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") || wayland() {
         Display {
             area: Rect {
                 x: area.x / scale,
@@ -987,8 +987,9 @@ fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
     let overlay = window.clone();
     let layer = move || {
         if let Ok(gtk) = overlay.gtk_window() {
-            use crate::layer_shell::{Role, plan, setup};
+            use crate::layer_shell::{Role, plan, set_input_region, setup};
             setup(&gtk, plan(Role::Highlight), monitor);
+            set_input_region(&gtk, &[]);
         }
     };
     // On the main thread `show` maps the window at once, so the surface must
@@ -1027,6 +1028,12 @@ pub fn report_frame<R: Runtime>(app: &AppHandle<R>, focused: Option<Focused>) {
         apply(app);
     }
     report(app, focused);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn drawing() -> bool {
+    let inner = lock();
+    inner.frames && inner.running
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
@@ -1084,6 +1091,8 @@ pub fn highlight_request<R: Runtime>(
         HighlightRequest::Support => {
             let backend = if extension_draws() {
                 "gnome"
+            } else if crate::wayland::ready() {
+                "compositor"
             } else if wayland() {
                 "wayland"
             } else if !platform::supported() {

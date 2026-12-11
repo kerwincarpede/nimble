@@ -308,6 +308,12 @@ describe("FocusSettings", () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("border_size = 2"));
   });
 
+  it("offers the normal controls where Nimble follows windows on Wayland", async () => {
+    start({ backend: "compositor", compositor: null, composited: true });
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Highlight the focused window" })).toBeEnabled());
+    expect(screen.queryByText(/Wayland/)).not.toBeInTheDocument();
+  });
+
   it("explains where nothing can be drawn", async () => {
     start({ backend: "wayland", compositor: "other", composited: true });
     expect(await screen.findByText(/Wayland doesn't let apps draw over other windows/)).toBeInTheDocument();

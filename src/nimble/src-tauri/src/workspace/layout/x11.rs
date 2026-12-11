@@ -750,7 +750,7 @@ fn belongs_to(window: u32, selected: u32, owner: impl Fn(u32) -> Option<u32>) ->
         .any(|window| window == selected)
 }
 
-fn startup_class(id: &str) -> Option<String> {
+pub(super) fn startup_class(id: &str) -> Option<String> {
     let entry = KeyFile::new();
     entry
         .load_from_data_dirs(format!("applications/{id}.desktop"), KeyFileFlags::NONE)
@@ -760,6 +760,35 @@ fn startup_class(id: &str) -> Option<String> {
         .ok()
         .map(|class| class.to_string())
         .filter(|class| !class.is_empty())
+}
+
+pub(crate) fn desktop_entry_named(names: &[&str]) -> Option<String> {
+    let installed = entry_ids();
+    let names: Vec<&str> = names
+        .iter()
+        .map(|name| name.strip_suffix(".desktop").unwrap_or(name))
+        .filter(|name| !name.is_empty())
+        .collect();
+    let exact = names.iter().find(|name| installed.contains(**name));
+    if let Some(id) = exact {
+        return Some((*id).to_owned());
+    }
+    let classes = startup_classes(&installed);
+    let mut by_class: Vec<&String> = classes
+        .iter()
+        .filter(|(class, _)| names.iter().any(|name| class.eq_ignore_ascii_case(name)))
+        .flat_map(|(_, ids)| ids)
+        .collect();
+    by_class.sort();
+    by_class
+        .first()
+        .copied()
+        .or_else(|| {
+            installed
+                .iter()
+                .find(|id| names.iter().any(|name| id.eq_ignore_ascii_case(name)))
+        })
+        .cloned()
 }
 
 fn startup_classes(installed: &HashSet<String>) -> BTreeMap<String, Vec<String>> {
