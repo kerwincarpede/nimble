@@ -392,11 +392,11 @@ mod tests {
         let hold = Arc::new(());
         glides.run(Arc::clone(&hold));
         glides.run(Arc::clone(&hold));
-        assert!(crate::backoff::wait_until(
-            || Arc::strong_count(&hold) == 1,
-            Duration::from_secs(10),
-            Duration::from_millis(20),
-        ));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&hold) > 1 {
+            assert!(Instant::now() < deadline, "the glide never landed");
+            std::thread::sleep(FRAME);
+        }
         assert!(glides.gliding().is_empty());
         assert_eq!(writes(&glides).last(), Some(&(1, TO)));
         glides.run(Arc::clone(&hold));
