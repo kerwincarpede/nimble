@@ -1853,9 +1853,7 @@ impl Manager {
             let view = desks.view(&screens);
             let candidates = tiler.isolation_candidates(&effective_config);
             if sent.is_some_and(|id| !candidates.iter().any(|window| window.id == id)) {
-                return Err(
-                    "The bench window is ineligible for isolated Workspace placement.".into(),
-                );
+                return Err("Nimble can't move this Bench window into its Workspace.".into());
             }
             let unparked_transfers = tiler
                 .observed
@@ -2067,7 +2065,7 @@ impl Manager {
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
             return Err(
-                "Restore the pending Workspace windows before placing a bench window.".into(),
+                "Restore the pending Workspace windows before placing a Bench window.".into(),
             );
         }
         let id = identify(&mut tiler);
@@ -3775,14 +3773,14 @@ impl Manager {
             state.isolation.parked_frame(id)
         });
         let assignment = if state.ownership() != "manager" || state.paused {
-            Err("Enable and unpause window management to capture workspaces and order.".into())
+            Err("Turn on and resume window management to capture each window's Workspace and order.".into())
         } else if state.recovery_pending() {
             Err(
-                "Restore the pending Workspace windows before capturing workspaces and order."
+                "Restore the pending Workspace windows before capturing each window's Workspace and order."
                     .into(),
             )
         } else if state.desk_error.is_some() || state.tiling_error.is_some() {
-            Err("Window management could not read the current workspace layout.".into())
+            Err("Window management could not read the current Workspace layout.".into())
         } else {
             let windows = tiler
                 .capture_windows()
@@ -3844,7 +3842,7 @@ fn match_captured_element(
     );
     match matches.as_slice() {
         [(desk, order)] => Ok((desk.clone(), *order)),
-        [] => Err("Unmanaged window, or no live workspace tree position.".into()),
+        [] => Err("Nimble doesn't manage this window, so it has no Workspace or order.".into()),
         _ => Err("More than one managed Accessibility element matched; skipped.".into()),
     }
 }
@@ -4148,10 +4146,9 @@ mod tests {
             match_captured_element(&a, vec![(equal.clone(), "Code".into(), 2)]),
             Ok(("Code".into(), 2))
         );
-        assert!(
-            match_captured_element(&a, vec![(other, "Code".into(), 2)])
-                .unwrap_err()
-                .contains("Unmanaged")
+        assert_eq!(
+            match_captured_element(&a, vec![(other, "Code".into(), 2)]).unwrap_err(),
+            "Nimble doesn't manage this window, so it has no Workspace or order."
         );
         assert!(
             match_captured_element(
@@ -4217,10 +4214,9 @@ mod tests {
         let (assignment, _) = manager.capture_window(&crate::tiling::WindowHandle::new(
             CFString::new("window").as_CFType(),
         ));
-        assert!(
-            assignment
-                .unwrap_err()
-                .contains("pending Workspace windows")
+        assert_eq!(
+            assignment.unwrap_err(),
+            "Restore the pending Workspace windows before capturing each window's Workspace and order."
         );
     }
 
