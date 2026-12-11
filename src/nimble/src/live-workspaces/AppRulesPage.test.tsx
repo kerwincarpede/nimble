@@ -313,6 +313,11 @@ describe("App rules", () => {
     expect(rows()).toHaveLength(2);
 
     await user.click(ruleButton("Grab-it"));
+    const changes = fake.changes.length;
+    await replaceText(user, screen.getByRole("textbox", { name: "Add another ID to Grab-it, such as a helper app" }), "com.grabit.app");
+    await user.click(screen.getByRole("button", { name: "Add ID" }));
+    expect(screen.getByText("com.grabit.app is already in this rule.")).toBeVisible();
+    expect(fake.changes).toHaveLength(changes);
     await user.click(screen.getByRole("button", { name: "Remove com.grabit.helper from Grab-it" }));
     await waitFor(() => expect(screen.queryByText("com.grabit.app · com.grabit.helper")).not.toBeInTheDocument());
     expect(last(fake.changes)).toEqual({

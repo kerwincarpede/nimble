@@ -80,6 +80,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
 }) {
   const name = useId();
   const [choice, setChoice] = useState<RuleChoice>(row.kind);
+  const [covered, setCovered] = useState<string | null>(null);
   const currentRule = useRef<HTMLInputElement>(null);
   useEffect(() => currentRule.current?.focus(), []);
   const others = row.ids.length > 1;
@@ -123,8 +124,11 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
         </ul>
         <ManualId platform={platform} label={`Add another ID to ${label}, such as a helper app`} action="Add ID"
           onAdd={(rule) => {
-            if (!row.ids.some((id) => sameRule(id, rule))) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
+            const existing = row.ids.find((id) => sameRule(id, rule));
+            setCovered(existing ? `${ruleIdText(existing)} is already in this rule.` : null);
+            if (!existing) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
           }} />
+        {covered && <p className="ws-muted" role="status">{covered}</p>}
       </div>
     </div>
   );
