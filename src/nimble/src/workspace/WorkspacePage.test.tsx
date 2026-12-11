@@ -1477,6 +1477,7 @@ describe("WorkspacePage", () => {
     open = () => openWindows([]);
     await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await screen.findByText("No windows are open.")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog", { name: "Update from what's open" })).getByText("Client work")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 

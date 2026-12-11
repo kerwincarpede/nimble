@@ -285,7 +285,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           })}
         </ul>
       </Dialog>, document.body)}
-      {capture && createPortal(<Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
+      {capture && createPortal(<Dialog title="Update from what's open" eyebrow={profile.name} onClose={() => setCapture(null)} footer={
         <><button type="button" className="btn ghost" onClick={() => setCapture(null)}>Cancel</button>
           <button type="button" className="btn ink" disabled={!selectedWindows.size} onClick={() => {
             change((list) => list.map((current) => current.id === profile.id ? mergeCapturedWindows(current, capture, selectedWindows, platform, assignments) : current));
