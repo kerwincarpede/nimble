@@ -90,6 +90,22 @@ const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it("asks before clearing a single Workspace key, naming only Workspace keys", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+H": "focus left" } } } });
+    page();
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
+    expect(screen.getByText("Remove 1 Workspace key? Window keys stay.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Clear Workspace keys" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
+    expect(screen.queryByRole("button", { name: "Clear all keys" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear 1 key" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+H": "focus left" });
+  });
+
   it.each(["windows", "linux"] as const)("sets keys that work on %s where the backend manages windows", async (platform) => {
     const user = userEvent.setup();
     backend({ status: { capabilities: { management: true, automation: true } } });

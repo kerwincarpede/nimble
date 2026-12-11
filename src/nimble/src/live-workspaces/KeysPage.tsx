@@ -11,6 +11,7 @@ import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
   setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
+import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -147,6 +148,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const [clash, setClash] = useState<{ cell: KeyCell; chord: string; does: string } | null>(null);
   const [plan, setPlan] = useState<{ scope: "all" | "window"; steps: Planned[] } | null>(null);
   const [clearing, setClearing] = useState(false);
+  const clearButton = useRef<HTMLButtonElement>(null);
   const [skipped, setSkipped] = useState<Planned[]>([]);
   const wrap = wrapState(tiling);
   const [stopPreference, setStopPreference] = useState(true);
@@ -260,7 +262,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             void apply((current) => renumber(current, names).settings);
           }}>Match digit keys to the order</button>}
           <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
-          <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
+          <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
         </>} />
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
@@ -282,9 +284,13 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         </div>
       </Dialog>}
       {clearing && <section className="confirm" role="alert">
-        <p>Remove all {bound} Workspace keys? Window keys stay.</p>
-        <button type="button" className="btn danger" disabled={disabled} onClick={() => { setClearing(false); void apply((current) => clearAll(current, names)); }}>Clear all keys</button>
-        <button type="button" className="btn ghost" onClick={() => setClearing(false)}>Cancel</button>
+        <p>Remove {bound === 1 ? "1 Workspace key" : `all ${bound} Workspace keys`}? Window keys stay.</p>
+        <button type="button" className="btn danger" disabled={disabled} onClick={() => {
+          setClearing(false);
+          focusOn(TITLE_ID);
+          void apply((current) => clearAll(current, names));
+        }}>Clear {plural(bound, "key")}</button>
+        <button type="button" className="btn ghost" onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Cancel</button>
       </section>}
       {skipped.length > 0 && <section className="notice info" role="status">
         <Icon name="info" />
