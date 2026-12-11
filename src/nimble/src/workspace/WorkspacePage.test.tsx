@@ -758,7 +758,7 @@ describe("WorkspacePage", () => {
     const input = screen.getByRole("textbox", { name: "Bench name" });
 
     await replaceText(user, input, " writing ");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is called writing. Choose another name.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “writing”. Choose another name.");
     expect(input).toHaveAttribute("aria-invalid", "true");
     await user.keyboard("{Enter}");
     expect(input).toBeInTheDocument();

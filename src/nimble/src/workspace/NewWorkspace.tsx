@@ -68,7 +68,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   }, [phase, open]);
 
   const name = profile.name.trim();
-  const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”.` : null;
+  const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”. Choose another name.` : null;
   const problems = [
     nameProblem && { step: 0, text: nameProblem },
     !profile.items.length && { step: 1, text: "Add something to open first." },

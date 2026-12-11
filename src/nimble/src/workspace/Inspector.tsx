@@ -113,7 +113,7 @@ export default function Inspector(props: Props) {
   const restoreNameFocus = useRef(false);
   const nameHintId = useId();
   const duplicate = duplicateName(profiles, name, profile.id);
-  const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
+  const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is already called “${name.trim()}”. Choose another name.` : null;
   const mine = activation?.profileId === profile.id;
   const visibleRun = activation && (mine || isRunning(activation)) ? activation : null;
   const panelRun = visibleRun && needsRunPanel(visibleRun) ? visibleRun : null;

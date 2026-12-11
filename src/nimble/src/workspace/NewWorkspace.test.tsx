@@ -103,9 +103,9 @@ describe("NewWorkspace", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.type(name, " client WORK ");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “client WORK”.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “client WORK”. Choose another name.");
     expect(name).toHaveAttribute("aria-invalid", "true");
-    expect(name).toHaveAccessibleDescription("Another Bench is already called “client WORK”.");
+    expect(name).toHaveAccessibleDescription("Another Bench is already called “client WORK”. Choose another name.");
     expect(tab(/Name/)).toHaveTextContent("Name already used");
 
     await user.clear(name);
