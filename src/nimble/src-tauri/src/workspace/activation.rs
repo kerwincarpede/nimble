@@ -175,7 +175,7 @@ impl Activation {
         let verb = match self.mode {
             ActivationMode::Activate => "launched",
             ActivationMode::Switch => "switched to",
-            ActivationMode::Restore => "restored",
+            ActivationMode::Restore => "rearranged",
         };
         (!parts.is_empty()).then(|| {
             let sentences: Vec<String> = parts.iter().map(|part| sentence(part)).collect();
@@ -1723,7 +1723,7 @@ mod tests {
         let message = activations.current().unwrap().shortfall().unwrap();
         assert_eq!(
             message,
-            "Work was not fully restored. Browser was not placed: No matching window was found. \
+            "Work was not fully rearranged. Browser was not placed: No matching window was found. \
              No windows were moved (1 placement skipped)."
         );
         assert!(!message.contains("unavailable on this platform"));
