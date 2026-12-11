@@ -128,7 +128,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
-            <input id={`${ids}-path`} type="text" className="mono" value={path} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+            <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
               setPath(e.target.value);
               setProblem(null);
             }} />
@@ -140,7 +140,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         </div>
         <div className="row">
           <button type="submit" className="btn ink">Add folder</button>
-          {problem && <p className="msg bad" role="alert">{problem}</p>}
+          {problem && <p className="msg bad" role="alert" id={`${ids}-problem`}>{problem}</p>}
         </div>
       </form>
     );
@@ -163,7 +163,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
-            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
+            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!(issue ?? problem)} aria-describedby={issue ?? problem ? `${ids}-problem` : undefined} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
               setUrl(e.target.value);
               setProblem(null);
             }} />
@@ -173,7 +173,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
             <input id={`${ids}-name`} type="text" value={name} placeholder="Linear" autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </div>
         </div>
-        {(issue ?? problem) && <p className="msg bad" role="alert">{issue ?? problem}</p>}
+        {(issue ?? problem) && <p className="msg bad" role="alert" id={`${ids}-problem`}>{issue ?? problem}</p>}
         <p className="faint small">Nimble hands the address to your browser, or to the app that owns it, such as raycast:// links.</p>
         <div className="row">
           <button type="submit" className="btn ink">Add website</button>
@@ -181,16 +181,17 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       </form>
     );
   }
-  const submit = () => {
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
     if (!command.mode || (command.mode === "shell" && !command.script.trim())) return setProblem("Enter a command to run.");
     add(name.trim() || (command.mode === "shell" ? command.script.trim().split("\n")[0].slice(0, 40) : command.program), { type: "command", command });
   };
   return (
-    <div className={className}>
+    <form className={className} onSubmit={submit}>
       {head("Add a command")}
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
-        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
+        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
           setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
           setProblem(null);
         }} />
@@ -206,9 +207,9 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         </div>
       </div>
       <div className="row">
-        <button type="button" className="btn ink" onClick={submit}>Add command</button>
-        {problem && <p className="msg bad" role="alert">{problem}</p>}
+        <button type="submit" className="btn ink">Add command</button>
+        {problem && <p className="msg bad" role="alert" id={`${ids}-problem`}>{problem}</p>}
       </div>
-    </div>
+    </form>
   );
 }

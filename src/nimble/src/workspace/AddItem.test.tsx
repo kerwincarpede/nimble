@@ -258,6 +258,34 @@ describe("Adder", () => {
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "linear.app" }));
   });
 
+  it("adds a command when Enter is pressed in its Name field", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn<(action: Action) => void>();
+    render(<Adder kind="command" taken={[]} onAdd={onAdd} onClose={() => {}} />, { wrapper: host("linux") });
+    await replaceText(user, screen.getByLabelText("Command"), "npm start");
+    await user.type(screen.getByLabelText("Name"), "Start{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Start" }));
+  });
+
+  it("ties each add problem to the field it is about", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(screen.getByLabelText("Folder")).toHaveAccessibleDescription("Choose a folder.");
+    expect(screen.getByLabelText("Folder")).toHaveAttribute("aria-invalid", "true");
+    unmount();
+
+    const second = render(<Adder kind="url" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Address"), "nope");
+    expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(screen.getByRole("alert").textContent ?? "");
+    second.unmount();
+
+    render(<Adder kind="command" taken={[]} onAdd={() => {}} onClose={() => {}} />, { wrapper: host("linux") });
+    await user.click(screen.getByRole("button", { name: "Add command" }));
+    expect(screen.getByLabelText("Command")).toHaveAccessibleDescription("Enter a command to run.");
+    expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("clears the missing folder message once a folder is typed", async () => {
     const user = userEvent.setup();
     render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
