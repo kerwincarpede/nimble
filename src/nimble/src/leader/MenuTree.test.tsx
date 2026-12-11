@@ -137,6 +137,12 @@ describe("MenuTree", () => {
     expect(within(row("Twin")).getByText("a")).toHaveAttribute("title", "Another item in this menu uses this key");
   });
 
+  it("names a shared key the way its keycap shows it", () => {
+    const up = (id: string, label: string): MenuItem => ({ ...slack, key: "ArrowUp", action: { ...slack.action, id, label } });
+    show({ leader: { ...leader, items: [up("one", "First"), up("two", "Second")] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Two items in this menu use ↑. Give one of them another key.");
+  });
+
   it("shows ? for an item with no key yet", () => {
     show({ leader: { ...leader, items: [{ ...slack, key: "" }] } });
     expect(within(row("Slack")).getByText("?")).toBeInTheDocument();

@@ -125,7 +125,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 ) : <span />}
               </div>
               {dup.has(item.key) && items.findIndex((other) => other.key === item.key) === index && (
-                <p className="msg bad dup-note" role="alert"><Icon name="warn" />Two items in this menu use {item.key}. Give one of them another key.</p>
+                <p className="msg bad dup-note" role="alert"><Icon name="warn" />Two items in this menu use {keyText(item.key, platform)}. Give one of them another key.</p>
               )}
               {open && item.items.length > 0 && <Branch items={item.items} parent={path} render={rows} />}
             </li>
