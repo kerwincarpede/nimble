@@ -343,7 +343,7 @@ function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionN
         <b>{title}</b>
         <p>{text}</p>
       </div>
-      {state === "allowed" ? (
+      {state === "allowed" || state === "notNeeded" ? (
         <span className="pill ok"><Icon name="check" />Allowed</span>
       ) : (
         <span className="row">

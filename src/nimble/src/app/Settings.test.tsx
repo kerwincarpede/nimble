@@ -376,6 +376,15 @@ describe("Settings", () => {
       expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).not.toBeInTheDocument();
     });
 
+    it("on macOS shows Input Monitoring as allowed when this Mac doesn't ask for it", async () => {
+      backend({ permissions: { accessibility: "allowed", inputMonitoring: "notNeeded" } });
+      settings({ platform: "macos", section: "permissions" });
+      const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
+      expect(await within(input).findByText("Allowed")).toBeInTheDocument();
+      expect(within(input).queryByRole("button")).not.toBeInTheDocument();
+      expect(within(input).queryByText("Needed")).not.toBeInTheDocument();
+    });
+
     it("rechecks when the window comes back into focus", async () => {
       let permissions: Permissions = { accessibility: "allowed", inputMonitoring: "needed" };
       backend({ permissions: () => permissions });
