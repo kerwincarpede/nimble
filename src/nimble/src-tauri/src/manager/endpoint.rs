@@ -277,6 +277,32 @@ fn stopped(error: io::Error) -> String {
     }
 }
 
+/// Turns a refusal code from the host into a sentence for the terminal; other
+/// refusals are already sentences.
+fn explain(error: &str, response: &Value) -> String {
+    match error {
+        "permissionRequired" => match response["access"].as_str() {
+            Some("gnomeExtension") => "Window management needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app.".into(),
+            Some("compositor") => "Window management needs your compositor, which is not answering Nimble. Nimble tries again every few seconds.".into(),
+            _ => "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions.".into(),
+        },
+        "conflict" => match response["conflict"]
+            .as_str()
+            .filter(|name| !name.starts_with("Cannot "))
+        {
+            Some(name) => format!("Window management stays off because {name} is running. Quit it, then try again."),
+            None => "Window management stays off because another window manager may be running. Quit it, then try again.".into(),
+        },
+        "unsupported" => "Window management isn't available on this system.".into(),
+        "quitting" => "Nimble is quitting.".into(),
+        "unknownCommand" | "incompatibleVersion" => {
+            "The running Nimble doesn't know this command. Restart Nimble after updating it.".into()
+        }
+        "invalidRequest" => "The running Nimble refused this command's arguments.".into(),
+        _ => error.into(),
+    }
+}
+
 pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Result<(), String> {
     let mut stream = transport::connect().map_err(stopped)?;
     let io_error = |e: io::Error| e.to_string();
@@ -305,7 +331,7 @@ pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Resu
             .and_then(|()| output.flush())
             .map_err(io_error)?;
         if let Some(error) = response["error"].as_str() {
-            return Err(error.into());
+            return Err(explain(error, &response));
         }
         if command != "subscribe" {
             return Ok(());

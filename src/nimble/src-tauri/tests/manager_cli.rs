@@ -143,3 +143,44 @@ fn cli_prints_command_refusals_and_exits_with_status_one() {
     }
     host.join().unwrap();
 }
+
+#[test]
+fn cli_explains_why_nimble_refused_to_turn_management_on() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::{fs::DirBuilderExt, net::UnixListener},
+    };
+
+    let home = tempfile::tempdir().unwrap();
+    let private = home.path().join(".nimble-ipc");
+    fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
+    let listener = UnixListener::bind(private.join("v1.sock")).unwrap();
+    let replies = [
+        serde_json::json!({"version": 1, "access": "accessibility", "error": "permissionRequired"}),
+        serde_json::json!({"version": 1, "conflict": "yabai", "error": "conflict"}),
+        serde_json::json!({"version": 1, "error": "unsupported"}),
+        serde_json::json!({"version": 1, "error": "unknownCommand"}),
+    ];
+    let host = std::thread::spawn(move || {
+        for reply in replies {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            writeln!(stream, "{reply}").unwrap();
+        }
+    });
+
+    let binary = Path::new(env!("CARGO_BIN_EXE_nimble"));
+    for (command, explanation) in [
+        ("enable", "needs Accessibility permission"),
+        ("enable", "yabai is running"),
+        ("restore", "isn't available"),
+        ("pause", "doesn't know this command"),
+    ] {
+        let output = cli(binary, home.path(), command);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(explanation), "{command}: {stderr}");
+    }
+    host.join().unwrap();
+}
