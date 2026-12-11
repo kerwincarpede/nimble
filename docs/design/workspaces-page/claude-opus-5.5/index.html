@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-GB" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspaces page · Claude Opus 5.5 study</title>
+  <link rel="stylesheet" href="../shared/nimble.css">
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+  <div class="study" id="study" role="region" aria-label="Study controls"></div>
+  <div class="frame">
+    <div class="app" id="app">
+      <div class="wp-frame" id="frame-inert">
+        <header class="toolbar" id="toolbar"></header>
+        <section class="ws-strip wp-strip" id="mgmt" aria-label="Window management"></section>
+        <div class="wp">
+          <nav class="wp-nav" id="nav" aria-label="Workspaces page"></nav>
+          <main class="wp-main" id="main" tabindex="-1"></main>
+        </div>
+      </div>
+      <div class="ws-announcement" id="announce" role="status" aria-live="polite"></div>
+      <div class="toasts" id="toasts" aria-live="polite"></div>
+      <div id="dlg-root"></div>
+    </div>
+  </div>
+  <script src="study.js"></script>
+</body>
+</html>
