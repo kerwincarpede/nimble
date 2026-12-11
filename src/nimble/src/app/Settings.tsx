@@ -603,7 +603,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
     <>
       <div>
         <h3>Updates</h3>
-        <p className="sub">Nimble checks when it starts and every few hours, and shows Update available in the toolbar. Nothing installs until you choose to.</p>
+        <p className="sub">Nimble checks when it starts and every six hours, and shows Update available in the toolbar. Nothing installs until you choose to.</p>
       </div>
       <section className="set-group">
         <div className="set-row">
@@ -700,7 +700,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
         <div className="set-row">
           <div>
             <b>Version</b>
-            <p>{updates.available ? `Nimble ${updates.available.info.version} is available.` : "Nimble checks for updates when it starts and every few hours."}</p>
+            <p>{updates.available ? `Nimble ${updates.available.info.version} is available.` : "Nimble checks for updates when it starts and every six hours."}</p>
           </div>
           <span className="row">
             <span className="mono about-ver">{shown ?? "…"}</span>

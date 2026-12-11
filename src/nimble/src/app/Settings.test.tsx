@@ -977,8 +977,10 @@ describe("Settings › About", () => {
     expect(screen.getByText(/^Workspaces, Benches and Leader Cuts for Windows, macOS and Linux\./)).toBeInTheDocument();
     expect(await screen.findByText("0.4.0", { selector: ".about-ver" })).toBeInTheDocument();
     expect(screen.getByText("Linux · Wayland")).toBeInTheDocument();
+    expect(screen.getByText("Nimble checks for updates when it starts and every six hours.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Updates…" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
+    expect(screen.getByText(/^Nimble checks when it starts and every six hours,/)).toBeInTheDocument();
     expect(within(nav()).getByRole("button", { name: "Updates" })).toHaveFocus();
   });
 
