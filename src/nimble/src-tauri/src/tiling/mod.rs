@@ -599,8 +599,18 @@ impl Engine {
         config: &TilingConfig,
         joins: &mut Vec<(Arc<str>, Vec<WindowId>)>,
         dirty: &mut BTreeSet<Arc<str>>,
+        finish: bool,
     ) {
-        for (key, ids) in joins.drain(..) {
+        if joins.is_empty() {
+            return;
+        }
+        // Windows returning to a tree that left all at once wait for the end
+        // of the step, so they come back together in their old places.
+        let (now, waiting): (Vec<_>, Vec<_>) = std::mem::take(joins)
+            .into_iter()
+            .partition(|(key, _)| finish || !self.away.contains_key(&**key));
+        *joins = waiting;
+        for (key, ids) in now {
             let base = self.layout_for(screens, config, &key);
             let mode = self.workspace_modes.get(&*key).copied().unwrap_or(base);
             if self.restore_away(screens, &key, &ids, mode) {
@@ -1012,7 +1022,7 @@ impl Engine {
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
             if floating {
-                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                 if self.zone_floats.contains(&id)
                     && self.dropped.as_ref().is_some_and(|drop| {
                         drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
@@ -1109,7 +1119,7 @@ impl Engine {
                     .remove(&id)
                     .filter(|slot| *slot.tree == *key);
                 let tracked = if slot.is_some() {
-                    self.flush_joins(screens, config, &mut joins, &mut dirty);
+                    self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                     self.windows.get_mut(&id).expect("tracked above")
                 } else {
                     tracked
@@ -1142,7 +1152,7 @@ impl Engine {
             let tracked = if joins.is_empty() {
                 tracked
             } else {
-                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                 self.windows.get_mut(&id).expect("tracked above")
             };
             let rehomed = tracked.target.is_none()
@@ -1334,7 +1344,7 @@ impl Engine {
                 }
             }
         }
-        self.flush_joins(screens, config, &mut joins, &mut dirty);
+        self.flush_joins(screens, config, &mut joins, &mut dirty, true);
         merges.sort();
         for (_, id, next) in merges {
             self.join_window(screens, config, &next, id);
@@ -3665,6 +3675,47 @@ mod tests {
 
         assert_eq!(scenario.engine.trees["A"].windows(), vec![1, 3, 2, 4]);
         assert_eq!(scenario.step().1, arranged);
+    }
+
+    #[test]
+    fn windows_back_on_one_display_keep_their_order_while_another_display_keeps_its_window() {
+        use actions::{Action, Direction};
+        let mut windows: Vec<Observed> = [1, 3, 5, 7]
+            .into_iter()
+            .map(|id| window(id, "Editor", rect(100 * id as i32, 100, 400, 300)))
+            .collect();
+        windows.push(window(4, "Editor", rect(1700, 100, 400, 300)));
+        let mut scenario = Scenario::new(
+            vec![
+                screen("A", "Built-in", rect(0, 0, 1600, 800), true),
+                screen("B", "External", rect(1600, 0, 1600, 800), false),
+            ],
+            windows,
+            TilingConfig::default(),
+        );
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        let tree = scenario.engine.trees.get_mut("A").expect("display A tiles");
+        tree.edit(Action::Move(Direction::Left), 5, area, gaps, 0)
+            .expect("move");
+        scenario.engine.invalidate();
+        for _ in 0..3 {
+            scenario.step();
+        }
+        let order = scenario.engine.trees["A"].windows();
+        assert_eq!(order, vec![1, 5, 3, 7]);
+
+        let (away, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut scenario.windows)
+            .into_iter()
+            .partition(|w| w.id != 4);
+        scenario.windows = stay;
+        scenario.step();
+        scenario.windows.extend(away);
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), order);
     }
 
     #[test]
