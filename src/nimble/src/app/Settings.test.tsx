@@ -747,8 +747,9 @@ describe("Settings", () => {
       backend();
       const { updates } = settings({ section: "updates" });
       expect(await screen.findByText("Nimble 0.4.0", { selector: "b" })).toBeInTheDocument();
-      expect(screen.getByText("Stable · Up to date.")).toBeInTheDocument();
+      expect(screen.getByText("Stable", { selector: "p" })).toBeInTheDocument();
       expect(screen.getByText("Up to date")).toBeInTheDocument();
+      expect(screen.queryByText(/Up to date\./)).not.toBeInTheDocument();
       expect(screen.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
       expect(screen.getByText("Get updates after they've been tried on Edge.")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Check now" }));
@@ -761,6 +762,7 @@ describe("Settings", () => {
       const available = { info: { current: "0.4.0", version: "0.5.0", date: null, changes: [] }, fake: false };
       const { updates } = settings({ section: "updates", updates: { available } });
       expect(screen.getByText("Nimble 0.5.0 is available")).toBeInTheDocument();
+      expect(screen.queryByText(/is available\./)).not.toBeInTheDocument();
       expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Install…" }));
       expect(updates.openDialog).toHaveBeenCalledOnce();
@@ -793,7 +795,7 @@ describe("Settings", () => {
     it("explains Edge and that moving back keeps this version", () => {
       backend();
       settings({ section: "updates", updates: { channel: "edge" } });
-      expect(screen.getByText("Edge · Up to date.")).toBeInTheDocument();
+      expect(screen.getByText("Edge", { selector: "p" })).toBeInTheDocument();
       expect(screen.getByText("Get new features and fixes sooner. You may run into bugs.")).toBeInTheDocument();
       expect(screen.getByText(/moving back to Stable keeps this version/)).toBeInTheDocument();
     });
@@ -1043,7 +1045,7 @@ describe("Settings › About", () => {
     await user.click(button);
     await waitFor(() => expect(requests(calls, "revealLogsFolder")).toHaveLength(1));
     await user.click(button);
-    expect(await screen.findByText(/Could not open logs: .*File manager unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't open the logs folder: .*File manager unavailable/)).toBeInTheDocument();
     expect(requests(calls, "revealLogsFolder")).toHaveLength(2);
   });
 

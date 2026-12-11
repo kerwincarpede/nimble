@@ -592,9 +592,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
       ? "Checking for updates…"
       : state === "failed"
         ? "Couldn't check for updates."
-        : available
-          ? `Nimble ${available.info.version} is available.`
-          : "Up to date.";
+        : null;
   const switchTo = (next: UpdateChannel) => {
     if (next === channel) return;
     setMessage(null);
@@ -610,7 +608,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
         <div className="set-row">
           <div>
             <b>Nimble {version ?? ""}</b>
-            <p>{name ? `${name} · ` : ""}{status}</p>
+            <p>{[name, status].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="row">
             {available ? (
@@ -721,7 +719,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
             <b>Command logs</b>
             <p>Recent window manager command results are kept on this computer.</p>
           </div>
-          <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealLogsFolder" }).catch((error: unknown) => toast(`Could not open logs: ${String(error)}`, "warn"))}>
+          <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealLogsFolder" }).catch((error: unknown) => toast(`Couldn't open the logs folder: ${String(error)}`, "warn"))}>
             Open logs folder
           </button>
         </div>
