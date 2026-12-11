@@ -46,6 +46,7 @@ describe("GNOME extension row", () => {
     const calls = backend({ state: "ready" });
     render(<GnomeExtensionRow />);
     expect(await screen.findByText("On")).toBeTruthy();
+    expect(screen.getByText("The extension is on. Turning it off in GNOME's Extensions app, or choosing Remove, puts every window back where it was.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Remove the GNOME extension" }));
     expect(await screen.findByRole("button", { name: "Install the GNOME extension" })).toHaveFocus();
     expect(calls.some((call) => call.cmd === "gnome_extension_remove")).toBe(true);

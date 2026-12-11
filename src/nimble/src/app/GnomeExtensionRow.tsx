@@ -19,7 +19,7 @@ function explain(extension: GnomeExtensionState): string {
     case "off":
       return "The extension is installed but turned off. Turn it on here or in GNOME's Extensions app.";
     case "ready":
-      return "The extension is on. Turning it off puts every window back where it was.";
+      return "The extension is on. Turning it off in GNOME's Extensions app, or choosing Remove, puts every window back where it was.";
     default:
       return "";
   }
