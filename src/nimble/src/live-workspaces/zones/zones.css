@@ -63,7 +63,7 @@
 .zone-preset { display: inline-flex; position: relative; align-items: center; gap: 6px; padding: 4px 8px 4px 5px; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .zone-preset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .zone-preset:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-.zone-preset:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.zone-preset:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .zone-preset .zone-thumbnail { width: 43px; }
 .zone-preset .zone-thumbnail.portrait { width: 17px; }
 .zone-start .dropdown, .zone-stage-head .dropdown { width: auto; max-width: 100%; }
