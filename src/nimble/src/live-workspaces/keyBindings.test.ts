@@ -1,12 +1,23 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder,
-  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, type KeyCell,
+  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 
 const keys = (direct: Record<string, string | { run: string }>): TilingSettings => ({
   inner: 8, shortcuts: { direct, service: { R: "reload" } }, hooks: { deskChanged: "bar" },
+});
+
+describe("window command hints", () => {
+  it("names the keys and units each system uses", () => {
+    expect(windowHint("bar-focus", "macos")).toBe("Arrows move, Return switches, Esc leaves");
+    expect(windowHint("bar-focus", "windows")).toBe("Arrows move, Enter switches, Esc leaves");
+    expect(windowHint("bar-focus", "linux")).toBe("Arrows move, Enter switches, Esc leaves");
+    expect(windowHint("resize grow", "macos")).toBe("By 50 points");
+    expect(windowHint("resize shrink", "windows")).toBe("By 50 pixels");
+    expect(windowHint("resize grow", "linux")).toBe("By 50 pixels");
+  });
 });
 
 describe("reading Workspace commands", () => {

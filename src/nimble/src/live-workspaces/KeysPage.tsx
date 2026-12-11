@@ -9,7 +9,7 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
 import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
@@ -372,7 +372,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           <div className="wp-singles">
             {SINGLE_COMMANDS.map((command) => {
               const cell = windowCell(command);
-              const hint = WINDOW_HINTS[command];
+              const hint = windowHint(command, platform);
               return (
                 <div key={command} className="ws-step wp-single">
                   <span>{WINDOW_NAMES[command]}</span>

@@ -236,7 +236,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     editor.rebind(chord, shortChord(recorded));
   };
   const convertible = binding.grouped && !binding.shifted;
-  const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run" });
+  const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run", platform });
   const choose = (next: string) => {
     const kind = kindChoice(next);
     if (kind) editor.convert(chord, binding.key, kind);
@@ -305,7 +305,7 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
   const { profiles } = useWorkspaces();
   const { platform } = useHost();
   const { binding, item, itemPath, layer } = editor;
-  const groups = workspaceActions({ named: !!editor.snapshot?.workspaces.length, actions: true, run: false });
+  const groups = workspaceActions({ named: !!editor.snapshot?.workspaces.length, actions: true, run: false, platform });
   const chooseFor = (path: string[], current: MenuItem, next: string) => {
     const kind = kindChoice(next);
     if (!kind) return editor.replaceItem(path[0], shortcutChoice(editor, next));
