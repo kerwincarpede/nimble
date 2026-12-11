@@ -254,7 +254,9 @@ describe("TargetFields", () => {
     expect(screen.queryByLabelText("Identify by")).not.toBeInTheDocument();
     const id = screen.getByLabelText("Bundle ID");
     expect(id).toHaveAttribute("aria-invalid", "true");
+    expect(id).toHaveAccessibleDescription(/\S/);
     await replaceText(user, id, "com.apple.Terminal");
+    expect(id).not.toHaveAccessibleDescription(/\S/);
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.apple.Terminal" } });
     expect(id).toHaveAttribute("aria-invalid", "false");
 
@@ -279,6 +281,19 @@ describe("TargetFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\wt.exe" } });
     await choose(user, kind, "App ID");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "aumid", id: "C:\\wt.exe" } });
+  });
+
+  it("describes an empty folder or address field by its problem", () => {
+    const { unmount } = render(<Editable start={blankTarget("folder", "macos")} onChange={() => {}} />);
+    const folder = screen.getByRole("textbox", { name: /^Folder/ });
+    expect(folder).toHaveAttribute("aria-invalid", "true");
+    expect(folder).toHaveAccessibleDescription(/\S/);
+    unmount();
+
+    render(<Editable start={blankTarget("url", "macos")} onChange={() => {}} />);
+    const address = screen.getByRole("textbox", { name: /^Address/ });
+    expect(address).toHaveAttribute("aria-invalid", "true");
+    expect(address).toHaveAccessibleDescription(/\S/);
   });
 
   it("chooses a folder with the system picker on this computer", async () => {

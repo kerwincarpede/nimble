@@ -223,6 +223,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
   const [picking, setPicking] = useState(false);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
   const problem = targetProblem(target, platform);
+  const problemId = problem ? `${ids}-problem` : undefined;
   const label = platformLabel;
   const suffix = typeChoice || !typeLabel ? "" : ` on ${label}`;
   const setAppKind = (value: string) => {
@@ -257,6 +258,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               value={appIdText(target.app)}
               placeholder={APP_ID_HELP[platform]}
               aria-invalid={!!problem}
+              aria-describedby={problemId}
               autoComplete="off"
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: e.target.value } : { ...target.app, id: e.target.value } as AppId })}
             />
@@ -276,7 +278,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={problemId} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
               setPickProblem(null);
               onChange({ type: "folder", path: e.target.value });
             }} />
@@ -290,10 +292,10 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         </div>
       )}
       {(target.type === "url" || target.type === "urls") && (
-        <LinksField links={linksOf(target)} invalid={!!problem} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
+        <LinksField links={linksOf(target)} invalid={!!problem} describedBy={problemId} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
       )}
       {target.type === "command" && <CommandFields command={target.command} chooseFolder={chooseFolder} onChange={(command) => onChange({ type: "command", command })} />}
-      {problem && <p className="msg bad wide">{problem}</p>}
+      {problem && <p className="msg bad wide" id={problemId}>{problem}</p>}
       {target.type === "folder" && pickProblem && <p className="msg bad wide" role="alert">{pickProblem}</p>}
       {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
       {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
@@ -301,7 +303,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
   );
 }
 
-function LinksField({ links, invalid, suffix, onChange }: { links: string[]; invalid: boolean; suffix: string; onChange: (links: string[]) => void }) {
+function LinksField({ links, invalid, describedBy, suffix, onChange }: { links: string[]; invalid: boolean; describedBy?: string; suffix: string; onChange: (links: string[]) => void }) {
   const ids = useId();
   const many = links.length > 1;
   const root = useRef<HTMLDivElement>(null);
@@ -346,6 +348,7 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
               value={link}
               aria-label={many ? `Address ${index + 1}` : undefined}
               aria-invalid={invalid && !validUrl(link)}
+              aria-describedby={invalid && !validUrl(link) ? describedBy : undefined}
               placeholder="https://example.com or raycast://…"
               autoComplete="off"
               onChange={(e) => set(index, e.target.value)}
