@@ -221,6 +221,7 @@ interface FieldsProps {
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
+  const [pickProblem, setPickProblem] = useState<string | null>(null);
   const problem = targetProblem(target, platform);
   const label = platformLabel;
   const suffix = typeChoice || !typeLabel ? "" : ` on ${label}`;
@@ -275,8 +276,14 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => onChange({ type: "folder", path: e.target.value })} />
-            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+              setPickProblem(null);
+              onChange({ type: "folder", path: e.target.value });
+            }} />
+            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
+              setPickProblem(null);
+              if (path) onChange({ type: "folder", path });
+            }).catch((reason: unknown) => setPickProblem(String(reason)))}>
               Choose folder…
             </button>}
           </div>
@@ -287,6 +294,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
       )}
       {target.type === "command" && <CommandFields command={target.command} chooseFolder={chooseFolder} onChange={(command) => onChange({ type: "command", command })} />}
       {problem && <p className="msg bad wide">{problem}</p>}
+      {target.type === "folder" && pickProblem && <p className="msg bad wide" role="alert">{pickProblem}</p>}
       {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
       {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
     </div>
@@ -376,12 +384,22 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   onChange: (path: string) => void;
   onClear?: () => void;
 }) {
+  const [problem, setProblem] = useState<string | null>(null);
   return (
-    <div className="row nowrap folder-input">
-      <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
-      {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
-      <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => { if (path) onChange(path); }).catch(() => {})}>Choose…</button>
-    </div>
+    <>
+      <div className="row nowrap folder-input">
+        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" onChange={(event) => {
+          setProblem(null);
+          onChange(event.target.value);
+        }} />
+        {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
+        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
+          setProblem(null);
+          if (path) onChange(path);
+        }).catch((reason: unknown) => setProblem(String(reason)))}>Choose…</button>
+      </div>
+      {problem && <p className="msg bad" role="alert">{problem}</p>}
+    </>
   );
 }
 

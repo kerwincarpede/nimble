@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { InstalledApp } from "../workspace/api";
-import { AppPicker, AppTile, CommandFields, TargetFields } from "./TargetFields";
+import { AppPicker, AppTile, CommandFields, FolderInput, TargetFields } from "./TargetFields";
 import { blankTarget, newShellCommand, type CommandSpec, type Platform, type Target } from "./types";
 
 const APPS: InstalledApp[] = [
@@ -316,6 +316,15 @@ describe("TargetFields", () => {
     await waitFor(() => expect(calls).toHaveLength(2));
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
+  });
+
+  it("says why the folder picker for a command failed", async () => {
+    const user = userEvent.setup();
+    mockCommands({ runtime_request: () => { throw new Error("no picker"); } });
+    render(<FolderInput id="cwd" label="the folder to run in" value="" onChange={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Choose the folder to run in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
   });
 
   it("edits a command target", async () => {
