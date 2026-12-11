@@ -173,14 +173,14 @@ impl Activation {
             Some(LayoutOutcome::Restored { .. }) | None => {}
         }
         let verb = match self.mode {
-            ActivationMode::Activate => "launched",
-            ActivationMode::Switch => "switched to",
-            ActivationMode::Restore => "rearranged",
+            ActivationMode::Activate => "launch",
+            ActivationMode::Switch => "switch",
+            ActivationMode::Restore => "rearrange",
         };
         (!parts.is_empty()).then(|| {
             let sentences: Vec<String> = parts.iter().map(|part| sentence(part)).collect();
             format!(
-                "{} was not fully {verb}. {}",
+                "{} didn't fully {verb}. {}",
                 self.profile_name,
                 sentences.join(" ")
             )
@@ -1668,7 +1668,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully launched. 1 of 4 items failed. Editor: Not found \
+            "Work didn't fully launch. 1 of 4 items failed. Editor: Not found \
              (gtk-launch exited with code 2). 1 of 4 items is unavailable on this platform."
         );
 
@@ -1679,7 +1679,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully launched. It was cancelled, so 3 of 4 items were skipped."
+            "Work didn't fully launch. It was cancelled, so 3 of 4 items were skipped."
         );
 
         let single = Profile {
@@ -1693,14 +1693,23 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully launched. It was cancelled."
+            "Work didn't fully launch. It was cancelled."
         );
 
         activations.start(&single).unwrap();
         activations.execute(single.clone(), |_| ItemResult::Unavailable);
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully launched. 1 of 1 item is unavailable on this platform."
+            "Work didn't fully launch. 1 of 1 item is unavailable on this platform."
+        );
+
+        activations.start_switch_run(&single).unwrap();
+        activations.execute(single.clone(), |_| ItemResult::Failed {
+            reason: "Not found".into(),
+        });
+        assert_eq!(
+            activations.current().unwrap().shortfall().unwrap(),
+            "Work didn't fully switch. 1 of 1 item failed. Browser: Not found."
         );
 
         activations.start_restore(&single, &single.items).unwrap();
@@ -1723,7 +1732,7 @@ mod tests {
         let message = activations.current().unwrap().shortfall().unwrap();
         assert_eq!(
             message,
-            "Work was not fully rearranged. Browser was not placed: No matching window was found. \
+            "Work didn't fully rearrange. Browser was not placed: No matching window was found. \
              No windows were moved (1 placement skipped)."
         );
         assert!(!message.contains("unavailable on this platform"));
