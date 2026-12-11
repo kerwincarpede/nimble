@@ -218,7 +218,12 @@ pub(crate) async fn bar_panel_place(
         use tauri::Manager;
         super::windows::place_card(window.app_handle(), window.label(), session, start)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_card(window.app_handle(), window.label(), session, start)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, session, start);
         Ok(())

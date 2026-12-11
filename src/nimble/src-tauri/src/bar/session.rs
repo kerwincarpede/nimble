@@ -54,7 +54,7 @@ pub(super) fn start(app: &AppHandle) {
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     if x11::available() {
-        x11::connected(app)
+        x11::connected()
     } else {
         layer_shell::connected(app)
     }
@@ -77,10 +77,16 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
     }
 }
 
+pub(super) fn on_close_request(api: &tauri::CloseRequestApi) {
+    if x11::available() {
+        x11::on_close_request(api);
+    }
+}
+
 pub(super) fn on_focus_lost(app: &AppHandle, label: &str) {
     if x11::available() {
-        x11::on_blur(app, label);
-    } else {
+        x11::on_blur(app);
+    } else if registry::display_label_is_bar(label) {
         layer_shell::on_focus_lost(app, label);
     }
 }
@@ -179,6 +185,39 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
     }
 }
 
+pub(super) fn place_card(
+    app: &AppHandle,
+    label: &str,
+    session: u64,
+    start: f64,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::place_card(app, label, session, start)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
+    if x11::available() {
+        x11::pass_keyboard(app, from, forward)
+    } else {
+        Ok(false)
+    }
+}
+
+pub(super) fn release_keyboard() {
+    if let Some(app) = APP.get().filter(|_| x11::available()) {
+        x11::release_keyboard(app);
+    }
+}
+
+pub(super) fn on_scale_change(app: &AppHandle) {
+    if x11::available() {
+        x11::redraw(app);
+    }
+}
+
 pub(super) fn release(app: &AppHandle, label: &str) -> bool {
     let shown = x11::available() && snapshot(app, label).is_some();
     if shown {
@@ -215,7 +254,9 @@ pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     if !workspaces.managing {
         for (label, _) in open_sessions(app, PanelId::Overview) {
-            let _ = close_panel(app, &label);
+            if !release(app, &label) {
+                let _ = close_panel(app, &label);
+            }
         }
     }
     let state = app.state::<registry::State>();

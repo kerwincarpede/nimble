@@ -285,9 +285,6 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    /// Where a bar draws the part a selector names, as fractions of the bar
-    /// window, so a case can point at it and click it as a person does. There
-    /// is no point while another part covers it, as when one slides past.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn bar_point(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
@@ -303,7 +300,11 @@ mod probe {
                 const x = rect.left + rect.width / 2;
                 const y = rect.top + rect.height / 2;
                 if (!part.contains(document.elementFromPoint(x, y))) return null;
-                return {{ x: x / innerWidth, y: y / innerHeight }};
+                const moving = document.getAnimations().some(animation =>
+                    animation.playState === "running" &&
+                    Number.isFinite(animation.effect?.getComputedTiming().endTime));
+                const page = [innerWidth, innerHeight].map(size => Math.round(size * devicePixelRatio));
+                return {{ x: x / innerWidth, y: y / innerHeight, page, moving, hovered: part.matches(":hover") }};
             }})()"#,
                 json!(selector)
             ),

@@ -506,7 +506,7 @@ impl Engine {
         strips.raised.retain(|key| self.areas.contains_key(key));
     }
 
-    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub(super) fn strip_tiles(
         &self,
         desk: &str,

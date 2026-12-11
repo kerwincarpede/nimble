@@ -4,6 +4,8 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+#[cfg(target_os = "linux")]
+use crate::system::Edge;
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -177,8 +179,38 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
-        "X11 bar beside another display leaves the inner edge to tiling",
+        "X11 bar sits beside the desktop's own panels",
+        x11_bar_beside_panels,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bars on offset displays take space only from their own display",
+        x11_bar_offset_displays,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar under another display leaves the inner edge to tiling",
         x11_bar_inner_edge,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar gives the keyboard back however its panel closes",
+        x11_bar_keyboard,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar gives the keyboard back after hovering another bar",
+        x11_bar_second_display,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar stays open when its window is asked to close",
+        x11_bar_close_request,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar keeps tiles still for fullscreen",
+        x11_bar_fullscreen_tiles,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -232,16 +264,12 @@ fn x11_bar() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_bar(&[])?;
     let _windows = nimble.open_windows(&system, 1)?;
-    system.focus(&title(1))?;
     wait_until("the bar shows with a top strut", || {
         Ok(system.viewable(BAR)
             && system
                 .struts(BAR)
                 .iter()
                 .any(|strut| strut[2] > 0 && strut[9] > strut[8]))
-    })?;
-    wait_until("showing the bar leaves the app in front", || {
-        Ok(system.focused()? == title(1))
     })?;
     bar_painted(&system, &mut nimble, "capsules")?;
     wait_until("clicks pass through the room under the capsule row", || {
@@ -251,39 +279,8 @@ fn x11_bar() -> Result<(), String> {
             .any(|&(height, input)| input > 0 && input + 20 <= height))
     })?;
 
-    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
-    wait_until("the clock panel opens", || {
-        Ok(bar_panel(&mut nimble)? == json!("clock"))
-    })?;
-    nimble.request(&json!({ "probe": "barClosePanel" }))?;
-    wait_until("closing the panel gives the app the keyboard back", || {
-        Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1))
-    })?;
-
-    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
-    wait_until("the clock panel opens again", || {
-        Ok(bar_panel(&mut nimble)? == json!("clock"))
-    })?;
-    let mut closed = Err(String::new());
-    for _ in 0..4 {
-        system.click(system.client_fraction(&title(1), 0.5, 0.5)?)?;
-        closed = wait_within(
-            Duration::from_secs(2),
-            "clicking the app closes the panel",
-            || Ok(bar_panel(&mut nimble)?.is_null() && system.focused()? == title(1)),
-        );
-        if closed.is_ok() {
-            break;
-        }
-    }
-    closed.map_err(|error| {
-        format!(
-            "{error} The bars are {:?} and {:?} has focus.",
-            bar_panels(&mut nimble),
-            system.focused()
-        )
-    })?;
-
+    system.focus(&title(1))?;
+    let app = system.watch(&title(1))?;
     system.set_fullscreen(&title(1), true)?;
     wait_until("a fullscreen app hides the bar", || {
         Ok(!system.viewable(BAR))
@@ -292,6 +289,17 @@ fn x11_bar() -> Result<(), String> {
     wait_until("the bar comes back after fullscreen", || {
         Ok(system.viewable(BAR))
     })?;
+    rest_on(&system, &mut nimble, "capsules", CLOCK)?;
+    wait_until("resting on the clock opens its panel", || {
+        Ok(bar_panel(&mut nimble)? == json!("clock"))
+    })?;
+    part_point(&mut nimble, "capsules", CLOCK_PANEL)?;
+    let seen = app.seen()?;
+    if seen.lost_focus > 0 {
+        return Err(format!(
+            "Showing the bar and resting on it took the keyboard from the app: {seen:?}"
+        ));
+    }
 
     let killed = std::process::Command::new("kill")
         .args(["-9", &nimble.pid.to_string()])
@@ -303,6 +311,371 @@ fn x11_bar() -> Result<(), String> {
     wait_until("a killed Nimble frees the bar's space", || {
         Ok(system.struts(BAR).is_empty())
     })
+}
+
+#[cfg(target_os = "linux")]
+const CLOCK: &str = ".bar-device-clock";
+#[cfg(target_os = "linux")]
+const CLOCK_PANEL: &str = ".bar-panel[data-panel='clock']";
+
+#[cfg(target_os = "linux")]
+fn expect_bar(system: &System, what: &str, wanted: Frame) -> Result<(), String> {
+    wait_until(what, || {
+        let bars = system.frames(BAR);
+        if bars.iter().any(|bar| {
+            (bar.x, bar.y, bar.width) == (wanted.x, wanted.y, wanted.width)
+                && (wanted.height == 0 || bar.height == wanted.height)
+        }) {
+            Ok(true)
+        } else {
+            Err(format!("The bar windows are {bars:?}, not {wanted:?}."))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn expect_tile(
+    system: &System,
+    number: usize,
+    what: &str,
+    fits: impl Fn(Frame) -> bool,
+) -> Result<(), String> {
+    wait_until(what, || {
+        let tile = require(system, number)?;
+        if fits(tile) {
+            Ok(true)
+        } else {
+            Err(format!("{} is at {tile:?}.", title(number)))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn bar_row(nimble: &mut Nimble, wanted: &str) -> Result<i32, String> {
+    let bar = bar_like(nimble, wanted)?;
+    bar["hits"]
+        .get(0)
+        .and_then(rect_of)
+        .map(|[_, top, _, bottom]| bottom - top)
+        .ok_or_else(|| format!("The bar takes no clicks: {bar}"))
+}
+
+#[cfg(target_os = "linux")]
+const GAP: i32 = 8;
+
+#[cfg(target_os = "linux")]
+fn x11_bar_beside_panels() -> Result<(), String> {
+    const TOP: i32 = 28;
+    const BOTTOM: i32 = 40;
+    let frame = |x, y, width, height| Frame {
+        x,
+        y,
+        width,
+        height,
+    };
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bar()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    expect_bar(
+        &system,
+        "the bar starts on the top edge",
+        frame(0, 0, 1280, 0),
+    )?;
+    let row = bar_row(&mut nimble, "capsules")?;
+    expect_tile(
+        &system,
+        1,
+        "the window fills the space under the bar",
+        |tile| tile.y == row + GAP,
+    )?;
+
+    let top = system.open_panel(Edge::Top, TOP as u16)?;
+    expect_bar(
+        &system,
+        "the bar moves below the desktop's top panel",
+        frame(0, TOP, 1280, 0),
+    )?;
+    expect_tile(&system, 1, "the window makes room for both", |tile| {
+        tile.y == TOP + row + GAP
+    })?;
+    let bottom = system.open_panel(Edge::Bottom, BOTTOM as u16)?;
+    expect_tile(
+        &system,
+        1,
+        "the window ends above the bottom panel",
+        |tile| tile.y == TOP + row + GAP && tile.y + tile.height == 800 - BOTTOM - GAP,
+    )?;
+
+    let display = bar_like(&mut nimble, "capsules")?["displayId"]
+        .as_str()
+        .ok_or("The bar names no display.")?
+        .to_owned();
+    set_bar_layout(&nimble, &display, "rail-left")?;
+    let rail = |top: i32, bottom: i32| frame(0, top, 48, 800 - top - bottom);
+    expect_bar(
+        &system,
+        "the rail stays between the desktop's panels",
+        rail(TOP, BOTTOM),
+    )?;
+    drop(bottom);
+    expect_bar(
+        &system,
+        "the rail grows when the bottom panel closes",
+        rail(TOP, 0),
+    )?;
+    drop(top);
+    expect_bar(
+        &system,
+        "the rail grows when the top panel closes",
+        rail(0, 0),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_offset_displays() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bars_on("LEFT=800x800+0+0 RIGHT=480x600+800+200")?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bar = |x, y, width| Frame {
+        x,
+        y,
+        width,
+        height: 0,
+    };
+    expect_bar(&system, "the left display has a bar", bar(0, 0, 800))?;
+    expect_bar(&system, "the right display has a bar", bar(800, 200, 480))?;
+    let row = bar_row(&mut nimble, "LEFT")?;
+    for number in [1, 2] {
+        expect_tile(
+            &system,
+            number,
+            "the left display loses only its own bar's row",
+            |tile| tile.y == row + GAP && tile.y + tile.height == 800 - GAP,
+        )?;
+    }
+
+    set_bar_layout(&nimble, "LEFT", "rail-right")?;
+    expect_bar(
+        &system,
+        "the rail stands on the inner edge between the displays",
+        Frame {
+            x: 752,
+            y: 0,
+            width: 48,
+            height: 800,
+        },
+    )?;
+    wait_until("the windows end beside the rail", || {
+        let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+        let end = (first.x + first.width).max(second.x + second.width);
+        if end == 752 - GAP {
+            Ok(true)
+        } else {
+            Err(format!("The windows are at {first:?} and {second:?}."))
+        }
+    })?;
+    expect_bar(&system, "the right bar stays put", bar(800, 200, 480))
+}
+
+#[cfg(target_os = "linux")]
+fn open_clicked_clock(system: &System, nimble: &mut Nimble, bar: &str) -> Result<(), String> {
+    click_part(system, nimble, bar, CLOCK)?;
+    part_point(nimble, bar, CLOCK_PANEL)?;
+    expect_keys(system, BAR, "a clicked panel takes the keyboard")
+}
+
+#[cfg(target_os = "linux")]
+fn expect_keys(system: &System, title: &str, what: &str) -> Result<(), String> {
+    wait_until(what, || {
+        let (active, keys) = (system.focused()?, system.typing_in()?);
+        if active == title && keys == title {
+            Ok(true)
+        } else {
+            Err(format!("{active:?} is active and {keys:?} gets the keys."))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn expect_returned(
+    system: &System,
+    nimble: &mut Nimble,
+    title: &str,
+    what: &str,
+) -> Result<(), String> {
+    wait_until(&format!("{what} closes the panel"), || {
+        Ok(bar_panel(nimble)?.is_null())
+    })?;
+    expect_keys(
+        system,
+        title,
+        &format!("{what} leaves the keyboard with {title}"),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_keyboard() -> Result<(), String> {
+    let system = System::open()?;
+    let panel = system.open_panel(Edge::Bottom, 40)?;
+    let mut nimble = Nimble::start_with_bar(&[])?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    bar_painted(&system, &mut nimble, "capsules")?;
+    let (first, second) = (title(1), title(2));
+
+    system.focus(&first)?;
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.tap("Escape")?;
+    expect_returned(&system, &mut nimble, &first, "Escape")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.click(system.client_fraction(&first, 0.5, 0.9)?)?;
+    expect_returned(&system, &mut nimble, &first, "clicking the app")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.click((640, 780))?;
+    expect_returned(
+        &system,
+        &mut nimble,
+        &first,
+        "clicking the desktop's own panel",
+    )?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.click((20, 700))?;
+    expect_returned(&system, &mut nimble, &first, "clicking the empty desktop")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.click(system.client_fraction(&second, 0.5, 0.9)?)?;
+    expect_returned(&system, &mut nimble, &second, "clicking another app")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.focus(&second)?;
+    expect_returned(&system, &mut nimble, &second, "switching back to the app")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.focus(&first)?;
+    expect_returned(&system, &mut nimble, &first, "switching to another app")?;
+
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.key("Alt", true)?;
+    let tabbed = system.tap("Tab");
+    system.key("Alt", false)?;
+    tabbed?;
+    wait_until("Alt+Tab closes the panel", || {
+        Ok(bar_panel(&mut nimble)?.is_null())
+    })?;
+    let mut chosen = String::new();
+    wait_until("Alt+Tab gives an app the keyboard", || {
+        chosen = system.typing_in()?;
+        Ok((chosen == first || chosen == second) && system.focused()? == chosen)
+    })?;
+    let app = system.watch(&chosen)?;
+    part_gone(&mut nimble, "capsules", CLOCK_PANEL)?;
+    let seen = app.seen()?;
+    drop(panel);
+    if seen.lost_focus > 0 || system.typing_in()? != chosen {
+        return Err(format!("{chosen} lost the keyboard again: {seen:?}"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_second_display() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bars_on("LEFT=640x800+0+0 RIGHT=640x800+640+0")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    open_clicked_clock(&system, &mut nimble, "LEFT")?;
+    rest_on(&system, &mut nimble, "RIGHT", CLOCK)?;
+    wait_until("only the hovered bar shows its panel", || {
+        let (left, right) = (
+            bar_like(&mut nimble, "LEFT")?,
+            bar_like(&mut nimble, "RIGHT")?,
+        );
+        if left["panel"].is_null() && right["panel"] == "clock" {
+            Ok(true)
+        } else {
+            Err(format!("The bars are {left} and {right}."))
+        }
+    })?;
+    expect_keys(
+        &system,
+        &title(1),
+        "hovering the second bar leaves the keyboard with the app",
+    )?;
+    click_part(&system, &mut nimble, "RIGHT", CLOCK)?;
+    expect_keys(&system, BAR, "clicking the second clock takes the keyboard")?;
+    part_point(&mut nimble, "LEFT", CLOCK)?;
+    click_part(&system, &mut nimble, "LEFT", CLOCK)?;
+    part_point(&mut nimble, "LEFT", CLOCK_PANEL)?;
+    part_gone(&mut nimble, "RIGHT", CLOCK_PANEL)?;
+    expect_keys(&system, BAR, "the keyboard moves to the first bar")?;
+    system.tap("Escape")?;
+    wait_until("Escape closes the last panel", || {
+        Ok(bar_like(&mut nimble, "LEFT")?["panel"].is_null())
+    })?;
+    expect_keys(
+        &system,
+        &title(1),
+        "the app gets back the keyboard two bars held",
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_close_request() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar(&[])?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    bar_painted(&system, &mut nimble, "capsules")?;
+    system.focus(&title(1))?;
+    open_clicked_clock(&system, &mut nimble, "capsules")?;
+    system.ask_to_close(BAR)?;
+    wait_until("Nimble answers the request to close the bar", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["closeRequests"] == 1)
+    })?;
+    part_point(&mut nimble, "capsules", CLOCK_PANEL)?;
+    if !system.viewable(BAR) {
+        return Err("The bar closed.".into());
+    }
+    system.tap("Escape")?;
+    expect_returned(&system, &mut nimble, &title(1), "Escape")
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_fullscreen_tiles() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_bar()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let mut before = None;
+    wait_until("two windows share the space under the bar", || {
+        before = tiled(&system)?.filter(|pair| system.viewable(BAR) && pair[0].y > 30);
+        Ok(before.is_some())
+    })?;
+    let beside = system.watch(&title(2))?;
+    system.set_fullscreen(&title(1), true)?;
+    wait_until("a fullscreen app hides the bar", || {
+        Ok(!system.viewable(BAR))
+    })?;
+    nimble.cli(&["status"])?;
+    nimble.cli(&["reload"])?;
+    system.set_fullscreen(&title(1), false)?;
+    wait_until("the bar comes back after fullscreen", || {
+        Ok(system.viewable(BAR))
+    })?;
+    let rows = |pair: [Frame; 2]| pair.map(|frame| (frame.y, frame.height));
+    let mut after = None;
+    wait_until("both windows share the space under the bar again", || {
+        after = tiled(&system)?;
+        Ok(after.map(rows) == before.map(rows))
+    })?;
+    let seen = beside.seen()?;
+    if seen.heights.len() > 1 {
+        return Err(format!(
+            "The window beside the fullscreen app changed height: it was {before:?}, now {after:?}, with {seen:?}."
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -2373,7 +2746,10 @@ fn bar_panels(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
 #[cfg(target_os = "linux")]
 fn x11_bar_inner_edge() -> Result<(), String> {
     let system = System::open()?;
-    let mut nimble = Nimble::start_with_bar(&[("NIMBLE_TEST_X11_SPLIT", "1")])?;
+    let mut nimble = Nimble::start_with_bar(&[(
+        "NIMBLE_TEST_X11_DISPLAYS",
+        "TOP=1280x400+0+0 BOTTOM=1280x400+0+400",
+    )])?;
     wait_until("both displays show a bar", || {
         let panels = bar_panels(&mut nimble)?;
         Ok(panels.len() == 2 && panels.iter().all(|panel| panel["shown"] == json!(true)))
@@ -2387,8 +2763,8 @@ fn x11_bar_inner_edge() -> Result<(), String> {
                 .cloned()
                 .ok_or_else(|| format!("No bar on {id}: {panels:?}"))
         };
-        let (top, bottom) = (find("TEST-TOP")?, find("TEST-BOTTOM")?);
-        let top_reserves = top["strut"][2].as_u64().unwrap_or(0) > 0 && top["tilingTop"].is_null();
+        let (top, bottom) = (find("TOP")?, find("BOTTOM")?);
+        let top_reserves = top["strut"][2].as_u64().unwrap_or(0) > 0;
         let bottom_leaves = bottom["strut"].is_null() && !bottom["tilingTop"].is_null();
         if top_reserves && bottom_leaves {
             Ok(true)
@@ -2413,10 +2789,10 @@ fn bar_like(nimble: &mut Nimble, layout: &str) -> Result<Value, String> {
     let mut found = Value::Null;
     wait_until(&format!("the {layout} bar shows"), || {
         let panels = bar_panels(nimble)?;
-        match panels
-            .iter()
-            .find(|panel| panel["layout"] == layout && panel["shown"] == json!(true))
-        {
+        match panels.iter().find(|panel| {
+            (panel["layout"] == layout || panel["displayId"] == layout)
+                && panel["shown"] == json!(true)
+        }) {
             Some(panel) => {
                 found = panel.clone();
                 Ok(true)
@@ -2428,48 +2804,101 @@ fn bar_like(nimble: &mut Nimble, layout: &str) -> Result<Value, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn bar_part(nimble: &mut Nimble, layout: &str, selector: &str) -> Result<(i32, i32), String> {
-    const STEADY: Duration = Duration::from_millis(500);
-    let mut last: Option<((i32, i32), Instant)> = None;
-    let mut point = None;
-    wait_until(
-        &format!("the {layout} bar rests with {selector} in place"),
-        || {
-            let bar = bar_like(nimble, layout)?;
-            let at = nimble.request(&json!({
-                "probe": "barPoint",
-                "label": bar["label"],
-                "selector": selector,
-            }))?;
-            let (Some([left, top, right, bottom]), Some(x), Some(y)) =
-                (rect_of(&bar["window"]), at["x"].as_f64(), at["y"].as_f64())
-            else {
-                last = None;
-                return Err(format!("{selector} is at {at} in {bar}"));
-            };
-            let found = (
-                left + (x * f64::from(right - left)) as i32,
-                top + (y * f64::from(bottom - top)) as i32,
-            );
-            let inside = bar["hits"]
-                .as_array()
-                .is_some_and(|hits| hits.iter().filter_map(rect_of).any(|hit| holds(hit, found)));
-            if !inside {
-                last = None;
-                return Err(format!("{selector} at {found:?} takes no clicks in {bar}"));
-            }
-            match last {
-                Some((before, since)) if before == found => {
-                    if since.elapsed() >= STEADY {
-                        point = Some(found);
-                    }
-                }
-                _ => last = Some((found, Instant::now())),
-            }
-            Ok(point.is_some())
-        },
-    )?;
-    point.ok_or_else(|| format!("The bar shows no {selector}."))
+fn part_at(
+    nimble: &mut Nimble,
+    layout: &str,
+    selector: &str,
+) -> Result<((i32, i32), bool), String> {
+    let bar = bar_like(nimble, layout)?;
+    let at = nimble.request(&json!({
+        "probe": "barPoint",
+        "label": bar["label"],
+        "selector": selector,
+    }))?;
+    let (Some([left, top, right, bottom]), Some(x), Some(y)) =
+        (rect_of(&bar["window"]), at["x"].as_f64(), at["y"].as_f64())
+    else {
+        return Err(format!("{selector} is at {at} in {bar}"));
+    };
+    if at["moving"] != json!(false) || at["page"] != json!([right - left, bottom - top]) {
+        return Err(format!("{selector} is still settling at {at} in {bar}"));
+    }
+    let found = (
+        left + (x * f64::from(right - left)) as i32,
+        top + (y * f64::from(bottom - top)) as i32,
+    );
+    let inside = bar["hits"]
+        .as_array()
+        .is_some_and(|hits| hits.iter().filter_map(rect_of).any(|hit| holds(hit, found)));
+    if !inside {
+        return Err(format!("{selector} at {found:?} takes no clicks in {bar}"));
+    }
+    Ok((found, at["hovered"] == json!(true)))
+}
+
+#[cfg(target_os = "linux")]
+fn part_point(nimble: &mut Nimble, layout: &str, selector: &str) -> Result<(i32, i32), String> {
+    let mut point = (0, 0);
+    wait_until(&format!("the {layout} bar shows {selector}"), || {
+        point = part_at(nimble, layout, selector)?.0;
+        Ok(true)
+    })?;
+    Ok(point)
+}
+
+#[cfg(target_os = "linux")]
+fn part_gone(nimble: &mut Nimble, layout: &str, selector: &str) -> Result<(), String> {
+    wait_until(&format!("the {layout} bar drops {selector}"), || {
+        let bar = bar_like(nimble, layout)?;
+        let at = nimble.request(&json!({
+            "probe": "barPoint",
+            "label": bar["label"],
+            "selector": selector,
+        }))?;
+        Ok(at.is_null())
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn rest_on(
+    system: &System,
+    nimble: &mut Nimble,
+    layout: &str,
+    selector: &str,
+) -> Result<(i32, i32), String> {
+    let mut resting = None;
+    wait_until(&format!("the pointer rests on {selector}"), || {
+        let (point, hovered) = part_at(nimble, layout, selector)?;
+        if hovered && resting == Some(point) {
+            return Ok(true);
+        }
+        if resting != Some(point) {
+            system.point_at(point)?;
+            resting = Some(point);
+        }
+        Err(format!("{selector} at {point:?} does not see the pointer."))
+    })?;
+    resting.ok_or_else(|| format!("{selector} has no place."))
+}
+
+#[cfg(target_os = "linux")]
+fn click_part(
+    system: &System,
+    nimble: &mut Nimble,
+    layout: &str,
+    selector: &str,
+) -> Result<(i32, i32), String> {
+    let point = rest_on(system, nimble, layout, selector)?;
+    system.click(point)?;
+    Ok(point)
+}
+
+#[cfg(target_os = "linux")]
+fn set_bar_layout(nimble: &Nimble, display: &str, layout: &str) -> Result<(), String> {
+    let settings = nimble.settings_path();
+    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let next = nimble_lib::test_build::bar_layout_settings(&current, display, layout)?;
+    std::fs::write(&settings, next).map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -2486,8 +2915,7 @@ fn click_workspace(
     what: &str,
     done: impl Fn() -> Result<bool, String>,
 ) -> Result<(), String> {
-    let point = bar_part(nimble, layout, selector)?;
-    system.click(point)?;
+    let point = click_part(system, nimble, layout, selector)?;
     wait_until(what, done).map_err(|error| {
         format!(
             "{error} {selector} was clicked at {point:?}. {:?} has focus. The bar state is {:?}.",
@@ -2529,6 +2957,11 @@ fn x11_bar_workspaces() -> Result<(), String> {
         || Ok(shown(&system, 1)? && shown(&system, 2)?),
     )?;
 
+    nimble.cli(&["status"])?;
+    wait_until("an app has the keyboard again", || {
+        let keys = system.typing_in()?;
+        Ok(keys == system.focused()? && (keys == title(1) || keys == title(2)))
+    })?;
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
     click_workspace(
         &system,
@@ -2552,26 +2985,34 @@ fn x11_bar_workspaces() -> Result<(), String> {
     })?;
 
     system.focus(&title(1))?;
-    expect_lasting_focus(&system, &title(1))?;
-    let clock = bar_part(&mut nimble, "capsules", ".bar-device-clock")?;
-    system.point_at(clock)?;
+    rest_on(&system, &mut nimble, "capsules", CLOCK)?;
     wait_until("resting on the clock opens its panel", || {
         Ok(bar_panel(&mut nimble)? == json!("clock"))
     })?;
-    expect_lasting_focus(&system, &title(1))
-        .map_err(|error| format!("{error} (while the pointer rests on the clock)"))?;
-    system.click(clock)?;
-    expect_focus(&system, BAR).map_err(|error| format!("{error} (after clicking the clock)"))?;
-    if bar_panel(&mut nimble)? != json!("clock") {
-        return Err("Clicking the clock closed its panel instead of pinning it.".into());
+    part_point(&mut nimble, "capsules", CLOCK_PANEL)?;
+    expect_keys(
+        &system,
+        &title(1),
+        "a panel opened by resting on it leaves the keyboard with the app",
+    )?;
+    click_part(&system, &mut nimble, "capsules", CLOCK)?;
+    expect_keys(&system, BAR, "clicking the clock pins its panel")?;
+    part_point(&mut nimble, "capsules", CLOCK_PANEL)?;
+    let [first, second] = tiled(&system)?.ok_or("The windows are not tiled.")?;
+    let towards = if first.x < second.x { "right" } else { "left" };
+    nimble.cli(&["focus", towards])?;
+    expect_returned(&system, &mut nimble, &title(2), "a window shortcut")?;
+    nimble.cli(&["bar-focus"])?;
+    expect_keys(&system, BAR, "the bar takes the keyboard when asked")?;
+    part_point(&mut nimble, "capsules", ".bar-slot:focus")?;
+    system.focus(&title(1))?;
+    expect_keys(&system, &title(1), "switching to an app takes the keyboard")?;
+    let app = system.watch(&title(1))?;
+    part_gone(&mut nimble, "capsules", ".bar-slot:focus")?;
+    let seen = app.seen()?;
+    if seen.lost_focus > 0 {
+        return Err(format!("The bar took the keyboard back: {seen:?}"));
     }
-    system.tap("Escape")?;
-    wait_until("Escape closes the clicked Clock panel", || {
-        Ok(bar_panel(&mut nimble)?.is_null())
-    })?;
-    system.point_at(system.client_fraction(&title(1), 0.5, 0.8)?)?;
-    expect_lasting_focus(&system, &title(1))
-        .map_err(|error| format!("{error} (after Escape closes the clicked Clock panel)"))?;
 
     let height = |nimble: &mut Nimble| -> Result<i32, String> {
         let bar = bar_like(nimble, "capsules")?;
@@ -2599,10 +3040,7 @@ fn x11_rail_workspace_tab() -> Result<(), String> {
         .as_str()
         .ok_or("The bar names no display.")?
         .to_owned();
-    let settings = nimble.settings_path();
-    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-    let next = nimble_lib::test_build::bar_layout_settings(&current, &display, "rail-left")?;
-    std::fs::write(&settings, next).map_err(|error| error.to_string())?;
+    set_bar_layout(&nimble, &display, "rail-left")?;
     bar_like(&mut nimble, "rail-left")?;
     bar_painted(&system, &mut nimble, "notch-tab")?;
     click_workspace(

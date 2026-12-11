@@ -403,6 +403,7 @@ impl Connected {
     fn active(&self) -> Option<u32> {
         self.first(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
             .filter(|&window| window != 0)
+            .map(crate::bar::x11_app_behind)
     }
 
     fn manager_name(&self) -> Option<String> {

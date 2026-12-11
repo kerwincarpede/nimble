@@ -187,6 +187,8 @@ On Windows and X11 the leader cases use native text fields to check that the men
 
 The X11 and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the cases every Wayland desktop shares are in `wayland.rs`, run by `sway.rs`, `kwin.rs` and `hyprland.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. The Scrolling case in `scrolling.rs` runs on all of them. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `reset <n>`, `fullscreen <n> on|off` or `quit`.
 
+On X11, `NIMBLE_TEST_X11_DISPLAYS` gives a build with the `desktop-tests` feature its own list of displays, such as `LEFT=800x800+0+0 RIGHT=480x600+800+200`, so a case can use displays of different sizes.
+
 Two Cargo features make the test build:
 
 | Feature | What it does |

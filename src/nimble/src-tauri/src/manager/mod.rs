@@ -51,6 +51,24 @@ pub fn desks_schema() -> schemars::Schema {
 pub fn check_desks(value: &serde_json::Value) -> Result<(), String> {
     desk_config::Config::parse(Some(value)).map(|_| ())
 }
+
+#[doc(hidden)]
+#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub fn bar_rows_to_measure(
+    names: &[&str],
+    windows: crate::tiling::WindowId,
+    screens: Vec<crate::tiling::Screen>,
+) -> Result<impl Fn() -> usize, String> {
+    let named: Vec<_> = names.iter().map(|name| json!({ "name": name })).collect();
+    let config = desk_config::Config::parse(Some(&json!({ "named": named })))?;
+    let mut desks = desks::Desks::default();
+    desks.replace_config(config, &screens);
+    for (id, name) in (1..=windows).zip(names.iter().cycle()) {
+        desks.assign(id, name);
+    }
+    Ok(move || desks.bar_rows(&screens).iter().map(|row| row.windows).sum())
+}
+
 pub(crate) fn desk_names(value: Option<&serde_json::Value>) -> Result<Vec<String>, String> {
     Ok(desk_config::Config::parse(value)?
         .named

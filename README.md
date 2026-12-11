@@ -88,7 +88,7 @@ On macOS, Windows and Linux, group live windows into Workspaces and switch betwe
 
 ### Workspace bar: your computer at a glance
 
-A bar above your windows switches Workspaces and changes layouts, on macOS, Windows and Linux. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
+A bar above your windows switches Workspaces and changes layouts. On Linux it runs on X11 and on Sway, Hyprland and KDE. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
 
 <p align="center">
   <img src="src/nimble-docs/src/shots/panel-cpu.webp" width="260" alt="The CPU panel, showing every core and the busiest apps">

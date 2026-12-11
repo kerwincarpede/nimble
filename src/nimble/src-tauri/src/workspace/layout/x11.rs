@@ -66,6 +66,7 @@ pub(in crate::workspace) struct Desktop {
     conn: RustConnection,
     root: u32,
     atoms: Atoms,
+    display_atoms: crate::x11_displays::Atoms,
 }
 
 fn error(error: impl std::fmt::Display) -> String {
@@ -105,8 +106,16 @@ impl Desktop {
         }
         let (conn, screen) = RustConnection::connect(Some(&display)).map_err(error)?;
         let root = conn.setup().roots[screen].root;
-        let atoms = Atoms::new(&conn).map_err(error)?.reply().map_err(error)?;
-        Ok(Self { conn, root, atoms })
+        let atoms = Atoms::new(&conn).map_err(error)?;
+        let display_atoms = crate::x11_displays::Atoms::new(&conn).map_err(error)?;
+        let atoms = atoms.reply().map_err(error)?;
+        let display_atoms = display_atoms.reply().map_err(error)?;
+        Ok(Self {
+            conn,
+            root,
+            atoms,
+            display_atoms,
+        })
     }
 
     pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
@@ -179,58 +188,25 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
-        let desktop = self.desktop_index()?.unwrap_or(0) as usize;
-        let areas = self.values(self.root, self.atoms._NET_WORKAREA, AtomEnum::CARDINAL)?;
-        let (chunks, _) = areas.as_chunks::<4>();
-        let area = chunks
-            .get(desktop)
-            .or_else(|| chunks.first())
-            .and_then(|values| xywh(values.as_slice()))
-            .ok_or("No X11 work area could be read for the current desktop.")?;
-        let resources = self
-            .conn
-            .randr_get_screen_resources_current(self.root)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
-        let primary = self
-            .conn
-            .randr_get_output_primary(self.root)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?
-            .output;
+        let found = crate::x11_displays::read(&self.conn, self.root, &self.display_atoms)?;
+        let rect = |area: crate::tiling::Rect| Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+        };
         let mut displays = Vec::new();
-        for output in resources.outputs {
-            let info = self
-                .conn
-                .randr_get_output_info(output, CURRENT_TIME)
-                .map_err(error)?
-                .reply()
-                .map_err(error)?;
-            if info.crtc == 0 {
+        for output in &found.outputs {
+            let bounds = rect(output.bounds);
+            let work_area = rect(found.work_area(output.bounds));
+            if work_area.width == 0 || work_area.height == 0 {
                 continue;
             }
-            let crtc = self
-                .conn
-                .randr_get_crtc_info(info.crtc, CURRENT_TIME)
-                .map_err(error)?
-                .reply()
-                .map_err(error)?;
-            let bounds = Rect {
-                x: i32::from(crtc.x),
-                y: i32::from(crtc.y),
-                width: i32::from(crtc.width),
-                height: i32::from(crtc.height),
-            };
-            let Some(work_area) = bounds.intersection(area) else {
-                continue;
-            };
-            let id = String::from_utf8_lossy(&info.name).into_owned();
+            let id = output.id.clone();
             let name = self
                 .conn
                 .randr_get_output_property(
-                    output,
+                    output.output,
                     self.atoms.EDID,
                     AtomEnum::ANY,
                     0,
@@ -250,7 +226,7 @@ impl Desktop {
                 id,
                 name,
                 work_area,
-                primary: output == primary,
+                primary: output.primary,
                 screen: super::Screen {
                     built_in,
                     resolution: Some((bounds.width, bounds.height)),
@@ -691,18 +667,6 @@ fn leader_window_from(
     })
 }
 
-fn xywh(values: &[u32]) -> Option<Rect> {
-    let &[x, y, width, height] = values else {
-        return None;
-    };
-    Some(Rect {
-        x: x as i32,
-        y: y as i32,
-        width: i32::try_from(width).ok()?,
-        height: i32::try_from(height).ok()?,
-    })
-}
-
 pub(super) fn app_identity(app: &AppId) -> super::WindowIdentity {
     super::WindowIdentity {
         wm_class: desktop_id(app).ok().and_then(startup_class),
@@ -1068,18 +1032,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_x11_workarea_quads_and_desktop_ids() {
-        assert_eq!(
-            xywh(&[0, 32, 1920, 1048]),
-            Some(Rect {
-                x: 0,
-                y: 32,
-                width: 1920,
-                height: 1048,
-            })
-        );
-        assert_eq!(xywh(&[0, 0, 100]), None);
-        assert_eq!(xywh(&[0, 0, u32::MAX, 100]), None);
+    fn parses_x11_desktop_ids() {
         assert_eq!(
             desktop_id(&AppId::DesktopId {
                 id: "org.example.App.desktop".into()

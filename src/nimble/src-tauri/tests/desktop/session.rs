@@ -641,34 +641,42 @@ impl Terminal {
 pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tiles\"\nzoneLayout = \"thirds\"\naccordionPadding = 30\n\n[workspaces]\noverlay = \"\"\n\n[[workspaces.named]]\nname = \"1\"\n\n[[workspaces.named]]\nname = \"2\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+const BAR_ON: &str = "\n[bar]\nenabled = true\n";
+
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed("", WORKSPACES)
+        Self::managed("", WORKSPACES, &[])
     }
 
     /// Starts Nimble managing two Workspaces in Scrolling.
     pub fn start_managed_scrolling() -> Result<Self, String> {
-        Self::managed(
-            "",
-            &WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\""),
-        )
+        Self::managed("", &scrolling(), &[])
     }
 
     #[cfg(target_os = "linux")]
     pub fn start_managed_with(settings: &str) -> Result<Self, String> {
-        Self::managed(settings, WORKSPACES)
+        Self::managed(settings, WORKSPACES, &[])
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed("\n[bar]\nenabled = true\n", WORKSPACES)
+        Self::managed(BAR_ON, WORKSPACES, &[])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_managed_with_bars_on(displays: &str) -> Result<Self, String> {
+        Self::managed(
+            BAR_ON,
+            WORKSPACES,
+            &[("NIMBLE_TEST_X11_DISPLAYS", displays)],
+        )
     }
 
     pub fn start_with_workspaces(second: &str) -> Result<Self, String> {
         let home = new_home()?;
         write_workspaces(&home, &named_workspaces(second))?;
-        Self::manage(home)
+        Self::manage(home, &[])
     }
 
     pub fn rename_second_workspace(&self, name: &str) -> Result<(), String> {
@@ -681,14 +689,14 @@ impl Nimble {
         })
     }
 
-    fn managed(extra: &str, workspaces: &str) -> Result<Self, String> {
+    fn managed(extra: &str, workspaces: &str, env: &[(&str, &str)]) -> Result<Self, String> {
         let home = new_home()?;
         add_settings(&home, extra)?;
         write_workspaces(&home, workspaces)?;
-        Self::manage(home)
+        Self::manage(home, env)
     }
 
-    fn manage(home: PathBuf) -> Result<Self, String> {
+    fn manage(home: PathBuf, env: &[(&str, &str)]) -> Result<Self, String> {
         // Minimised windows are left alone, so minimising everything keeps
         // the console running the suite out of the cases' layouts. The X11
         // suite runs on its own display, where no other window is open.
@@ -710,7 +718,7 @@ impl Nimble {
                 String::from_utf8_lossy(&minimised.stderr)
             ));
         }
-        let nimble = Self::start_in(home)?;
+        let nimble = Self::start_home(home, env)?;
         let enabled = nimble.cli(&["enable"])?;
         if enabled["ownership"] != "manager" {
             return Err(format!("Nimble did not manage windows: {enabled}"));
@@ -748,6 +756,11 @@ impl Nimble {
         }
         Ok(home)
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn scrolling() -> String {
+    WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\"")
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

@@ -26,12 +26,13 @@ On Windows the bar sits at the top of each display you choose, next to the taskb
 
 ### On Linux with X11
 
-The bar sits beside your desktop's own panel or taskbar and never replaces it. Showing the bar or clicking it leaves your app in front; the bar takes the keyboard only while a panel is open, and `Esc` or a click elsewhere closes the panel and returns the keyboard to your app.
+The bar sits beside your desktop's own panel or taskbar and never replaces it: a bar at the top runs below a panel at the top, and a rail stops above a panel at the bottom. Showing the bar or resting the pointer on it leaves the keyboard with your app. The bar takes the keyboard while a panel you clicked is open, or while you move through it with the **Focus the Workspace bar** [shortcut](/nimble/workspace-shortcuts/). `Esc`, a click elsewhere or a window shortcut gives the keyboard back to your app.
 
-- Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it.
+- Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
 - Capsules, the full bar, the centre wing and both rails all work. With a rail, Workspaces sit in a tab at the top of the display.
+- The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - The notch, layout notices at the notch and the menu bar options are macOS only.
 
 ### On Sway, Hyprland and KDE

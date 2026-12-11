@@ -1,5 +1,5 @@
 pub(crate) mod ai_usage;
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
 mod appbar;
 pub(crate) mod bench;
 pub(crate) mod device;
@@ -252,9 +252,12 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
     #[cfg(target_os = "linux")]
     match event {
         WindowEvent::Destroyed => session::on_close(window.app_handle(), window.label()),
-        WindowEvent::Focused(false) if registry::display_label_is_bar(window.label()) => {
+        _ if !window.label().starts_with("bar-") => {}
+        WindowEvent::CloseRequested { api, .. } => session::on_close_request(api),
+        WindowEvent::Focused(false) => {
             session::on_focus_lost(window.app_handle(), window.label());
         }
+        WindowEvent::ScaleFactorChanged { .. } => session::on_scale_change(window.app_handle()),
         _ => {}
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -300,7 +303,12 @@ pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 pub(crate) fn release_keyboard() {
     #[cfg(target_os = "macos")]
     macos::release_keyboard();
+    #[cfg(target_os = "linux")]
+    session::release_keyboard();
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use x11::app_behind as x11_app_behind;
 
 /// Why a bar command found no bar: this window has none, or this system
 /// has no bar backend at all.
@@ -332,7 +340,9 @@ pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
 pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     return macos::pass_keyboard(window.app_handle(), window.label(), forward);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return session::pass_keyboard(window.app_handle(), window.label(), forward);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (window, forward);
         Ok(false)

@@ -66,8 +66,6 @@ async function serve(program, args, env) {
   return Promise.race([address, server.failed, closed]);
 }
 
-// Compiling WebKit's shaders for a software renderer takes seconds of CPU, so
-// the cases share one cache that outlives the home each of them deletes.
 function shaderCache() {
   return { MESA_SHADER_CACHE_DIR: join(throwaway.path, 'shaders') };
 }
