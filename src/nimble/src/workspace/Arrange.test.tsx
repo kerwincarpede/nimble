@@ -102,6 +102,25 @@ describe("Arrange", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("moves between display setups with the arrow keys and keeps only tabs in the tab list", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={profile({ layouts: [desk, laptopOnly] })} displays={connected([builtIn])} />);
+    const tabs = within(screen.getByRole("tablist", { name: "Display setups" })).getAllByRole("tab");
+    expect(within(screen.getByRole("tablist", { name: "Display setups" })).queryByRole("button")).not.toBeInTheDocument();
+    const [deskTab, laptopTab] = tabs;
+    expect(laptopTab).toHaveAttribute("tabindex", "0");
+    expect(deskTab).toHaveAttribute("tabindex", "-1");
+    laptopTab.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(deskTab).toHaveFocus();
+    expect(deskTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{End}");
+    expect(laptopTab).toHaveFocus();
+    expect(laptopTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(deskTab).toHaveFocus();
+  });
+
   it("keeps a second setup for the same display IDs when their geometry changes", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

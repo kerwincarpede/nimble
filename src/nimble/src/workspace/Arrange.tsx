@@ -169,6 +169,10 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
     setLayout({ ...current.layout, placements: current.layout.placements.map((p) => (p.id === placement.id ? { ...p, ...patch } : p)) }, quiet);
   };
 
+  const chooseSetup = (index: number) => {
+    setSetup(index);
+    setSelected(null);
+  };
   const setupLabels = mine.map(({ layout }) => layoutTopologyLabel(layout, live));
   const removePlacement = () => {
     if (!current || !placement) return;
@@ -185,18 +189,25 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
       <p className="sub">While Nimble manages windows, they join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
       <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
       {current && ambiguousPlacements(profile, current.layout).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
-      <div className="setups" role="tablist" aria-label="Display setups">
-        {mine.map(({ layout }, index) => (
-          <button key={index} type="button" role="tab" className="tab" aria-selected={index === setup} onClick={() => {
-            setSetup(index);
-            setSelected(null);
-          }}>
-            {setupLabels[index]}
-            <small>{index === runSetup ? (currentSetupMatches(layout, live) ? "connected now" : "used for runs") : plural(layout.displays.length, "display")}
-              {setupLabels.some((label, row) => index !== row && setupLabels[index] === label) && ` · ${setupGeometryLabel(layout)}`}
-            </small>
-          </button>
-        ))}
+      <div className="setups">
+        {mine.length > 0 && <div className="setup-tabs" role="tablist" aria-label="Display setups" onKeyDown={(event) => {
+          const shown = Math.min(setup, mine.length - 1);
+          const next = { ArrowLeft: shown - 1, ArrowUp: shown - 1, ArrowRight: shown + 1, ArrowDown: shown + 1, Home: 0, End: mine.length - 1 }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          const index = (next + mine.length) % mine.length;
+          chooseSetup(index);
+          event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
+        }}>
+          {mine.map(({ layout }, index) => (
+            <button key={index} type="button" role="tab" className="tab" aria-selected={index === setup} tabIndex={index === Math.min(setup, mine.length - 1) ? 0 : -1} onClick={() => chooseSetup(index)}>
+              {setupLabels[index]}
+              <small>{index === runSetup ? (currentSetupMatches(layout, live) ? "connected now" : "used for runs") : plural(layout.displays.length, "display")}
+                {setupLabels.some((label, row) => index !== row && setupLabels[index] === label) && ` · ${setupGeometryLabel(layout)}`}
+              </small>
+            </button>
+          ))}
+        </div>}
         <button type="button" className="btn sm" disabled={!live.length} onClick={useConnected}>
           <Icon name="plus" />
           Use connected displays
