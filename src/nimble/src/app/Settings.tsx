@@ -540,7 +540,7 @@ function Configuration() {
             </button>
             {vscode && (
               <button type="button" className="btn sm" onClick={() => runtime({ kind: "openFolderInVsCode" }).catch(fail)}>
-                Open in VS Code
+                Open folder in VS Code
               </button>
             )}
           </div>

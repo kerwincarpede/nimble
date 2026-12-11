@@ -679,7 +679,8 @@ describe("Settings", () => {
       await user.click(await screen.findByRole("button", { name: "Open settings.toml in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "settings" }]));
       expect(screen.queryByRole("button", { name: "Open settings.toml in editor" })).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
+      expect(screen.getAllByText(/^Open (folder )?in VS Code$/).map((label) => label.textContent)).toEqual(["Open folder in VS Code", "Open in VS Code"]);
+      await user.click(screen.getByRole("button", { name: "Open folder in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFolderInVsCode")).toEqual([{ kind: "openFolderInVsCode" }]));
     });
 
@@ -688,7 +689,7 @@ describe("Settings", () => {
       settings({ section: "configuration" });
       await screen.findByRole("button", { name: "Open settings.toml in editor" });
       await waitFor(() => expect(requests(calls, "vscode")).toHaveLength(1));
-      expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open folder in VS Code" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /as code/ })).not.toBeInTheDocument();
     });
 
@@ -696,7 +697,7 @@ describe("Settings", () => {
       const user = userEvent.setup();
       backend({ vscode: true, openFolderInVsCode: () => { throw new Error("VS Code could not be opened."); } });
       settings({ section: "configuration" });
-      await user.click(await screen.findByRole("button", { name: "Open in VS Code" }));
+      await user.click(await screen.findByRole("button", { name: "Open folder in VS Code" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("VS Code could not be opened.");
     });
 
