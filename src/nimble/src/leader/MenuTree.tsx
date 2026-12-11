@@ -11,6 +11,11 @@ import { keyText } from "./menuKeys";
 import { countItems, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
 
+/** The item's label, or a stand-in so its controls are never nameless. */
+function nameOf(item: MenuItem): string {
+  return labelOf(item).trim() || (item.type === "submenu" ? "Untitled menu" : "Untitled item");
+}
+
 export interface Drop {
   menu: string[];
   index: number;
@@ -95,7 +100,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 <button
                   type="button"
                   className="grip"
-                  aria-label={`Move ${labelOf(item)}. Use the arrow keys.`}
+                  aria-label={`Move ${nameOf(item)}. Use the arrow keys.`}
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => {
                     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -124,11 +129,11 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                   e.stopPropagation();
                   onSelect(path);
                 }}>
-                  {labelOf(item)}
+                  {nameOf(item)}
                 </button>
                 <span className="node-meta">{meta(item, platform, profiles)}</span>
                 {item.type === "submenu" ? (
-                  <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${item.label}`} onClick={(e) => {
+                  <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${nameOf(item)}`} onClick={(e) => {
                     e.stopPropagation();
                     onToggle(path);
                   }}>

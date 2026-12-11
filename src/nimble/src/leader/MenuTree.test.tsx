@@ -110,6 +110,14 @@ describe("MenuTree", () => {
     expect(screen.queryByRole("button", { name: "Empty" })).not.toBeInTheDocument();
   });
 
+  it("names a menu whose label is empty", () => {
+    const blank: MenuItem = { type: "submenu", key: "n", label: "  ", items: [] };
+    show({ leader: { ...leader, items: [blank] } });
+    expect(screen.getByRole("button", { name: "Untitled menu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse Untitled menu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Untitled menu. Use the arrow keys." })).toBeInTheDocument();
+  });
+
   it("moves an item up or down with the arrow keys on its grip", async () => {
     const user = userEvent.setup();
     const { onMove, onSelect } = show();
