@@ -3,6 +3,7 @@ import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { OLD_HYPRLAND, SWAY } from "../test/compositors";
 import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import type { Platform } from "../runtime/types";
@@ -901,6 +902,21 @@ describe("Management strip", () => {
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
     expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
     setUp.unmount();
+
+    backend({ status: { ownership: "permissionRequired", permission: false, enabled: true, access: "compositor", displays: [] } });
+    const silent = render(<HostContext.Provider value={{ ...SWAY, compositor: { ...SWAY.compositor!, ready: false, reason: "Sway is not answering." } }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    expect(await screen.findByText("Sway isn’t answering Nimble")).toBeVisible();
+    expect(screen.getByText(/Nimble tries again every few seconds/)).toBeVisible();
+    expect(screen.getByText("Your displays appear here once your desktop answers Nimble.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open permissions" })).not.toBeInTheDocument();
+    silent.unmount();
+
+    backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "compositor", displays: [] } });
+    const old = render(<HostContext.Provider value={OLD_HYPRLAND}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    expect(await screen.findByText("Window management isn’t available on this Hyprland")).toBeVisible();
+    expect(screen.getByText(/Nimble manages windows on Hyprland 0.55 or later with a Lua config/)).toBeVisible();
+    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    old.unmount();
 
     backend({ status: { ownership: "disabled", enabled: false, permission: false } });
     const off = page();

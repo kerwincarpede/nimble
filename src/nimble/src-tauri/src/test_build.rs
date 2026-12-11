@@ -194,6 +194,23 @@ mod probe {
                 Ok(json!(keys))
             }
             #[cfg(target_os = "linux")]
+            "zoneEditor" => {
+                use crate::tiling::zone_overlay::{zone_overlay_cancel, zone_overlay_open};
+                let main = app.get_webview_window("main").ok_or("No main window.")?;
+                tauri::async_runtime::block_on(async {
+                    match value.get("input").cloned() {
+                        Some(input) => {
+                            let input =
+                                serde_json::from_value(input).map_err(|error| error.to_string())?;
+                            zone_overlay_open(main, input, tauri::ipc::Channel::new(|_| Ok(())))
+                                .await
+                        }
+                        None => zone_overlay_cancel(main).await,
+                    }
+                })?;
+                Ok(json!(true))
+            }
+            #[cfg(target_os = "linux")]
             "barSupport" => serde_json::to_value(crate::bar::window::report())
                 .map_err(|error| error.to_string()),
             #[cfg(target_os = "linux")]

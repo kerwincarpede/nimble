@@ -27,11 +27,13 @@ pub(super) use macos::{Desktop, focused_app, last_app, window_manager_conflict};
 #[cfg(target_os = "windows")]
 pub(super) use windows::{Desktop, display_dpi};
 #[cfg(target_os = "linux")]
-mod gnome;
-#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Desktop;
+#[cfg(target_os = "linux")]
+mod wayland;
+#[cfg(target_os = "linux")]
+pub(crate) use x11::desktop_entry_named;
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod unsupported;
@@ -47,9 +49,6 @@ pub(super) const WINDOW_CHANGED: &str = "The window changed before it could be m
 pub(super) const POLL: Duration = Duration::from_millis(125);
 
 pub(super) const WAYLAND_GUIDANCE: &str = "Native window placement is unavailable on Wayland. Configure a compositor command to arrange windows.";
-
-pub(super) const GNOME_EXTENSION_OFF: &str =
-    "Nimble's GNOME extension is off. Turn it on in Nimble's Settings or GNOME's Extensions app.";
 
 pub(super) const WAYLAND_CAPTURE: &str =
     "Wayland doesn't let Nimble see other apps' windows. Start blank instead.";
@@ -269,9 +268,8 @@ pub(super) struct Displays {
     pub(super) platform: Platform,
     pub(super) displays: Vec<Display>,
     pub(super) wayland: bool,
-    /// A Wayland session, even where Nimble's GNOME extension places
-    /// windows. Settings uses it for the shortcuts portal and the extension.
     pub(super) wayland_session: bool,
+    pub(super) compositor: Option<crate::wayland::Support>,
     pub(super) unavailable: Option<String>,
 }
 
@@ -339,41 +337,26 @@ pub(super) enum LayoutOutcome {
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(clippy::missing_const_for_fn))]
-/// A Wayland session where Nimble cannot place windows itself. GNOME with
-/// Nimble's extension running is not one.
 pub(super) fn wayland() -> bool {
-    session_wayland() && !gnome_ready()
+    session_wayland() && !compositor_ready()
 }
 
-/// Like [`wayland`], but a Bench with a compositor command keeps running it
-/// instead of native placement, even on GNOME with the extension.
 pub(super) fn wayland_for(compositor_command: bool) -> bool {
-    session_wayland() && (compositor_command || !gnome_ready())
+    session_wayland() && (compositor_command || !compositor_ready())
 }
 
-/// Nimble's GNOME extension is running and speaks this protocol. Cached
-/// briefly, as Bench and Leader code asks often.
-pub(super) fn gnome_ready() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        crate::gnome::ready()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+pub(super) fn compositor_ready() -> bool {
+    crate::wayland::ready()
 }
 
-/// GNOME on Wayland, where Nimble's extension does the placing.
-fn gnome_session() -> bool {
+fn wayland_reason() -> String {
     #[cfg(target_os = "linux")]
-    {
-        crate::gnome::in_gnome_wayland()
+    if crate::gnome::in_gnome_wayland() {
+        return crate::gnome::EXTENSION_OFF.into();
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    crate::wayland::support()
+        .and_then(|support| support.reason)
+        .unwrap_or_else(|| WAYLAND_GUIDANCE.into())
 }
 
 fn session_wayland() -> bool {
@@ -397,11 +380,8 @@ pub(super) fn inspect(app: &AppHandle) -> Displays {
             displays: Vec::new(),
             wayland,
             wayland_session: true,
-            unavailable: Some(if gnome_session() {
-                GNOME_EXTENSION_OFF.into()
-            } else {
-                WAYLAND_GUIDANCE.into()
-            }),
+            compositor: crate::wayland::support(),
+            unavailable: Some(wayland_reason()),
         };
     }
     let result = Desktop::open(app).and_then(|desktop| {
@@ -417,6 +397,7 @@ pub(super) fn inspect(app: &AppHandle) -> Displays {
         displays,
         wayland,
         wayland_session: session_wayland(),
+        compositor: crate::wayland::support(),
         unavailable,
     }
 }

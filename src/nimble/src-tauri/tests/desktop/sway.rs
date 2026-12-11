@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::session::{Nimble, wait_until, wait_within};
+use crate::{
+    session::{Frame, Image, Nimble, title, wait_until, wait_within},
+    wayland::{self, BAR_ON, Seen, Shell},
+};
 
 type Case = fn() -> Result<(), String>;
 
@@ -31,13 +34,273 @@ pub const CASES: &[(&str, Case)] = &[
         "Sway: a clicked bar panel takes keys, closes on Escape and gives them back",
         bar_panel_click_away,
     ),
+    ("Sway: Workspace layouts", || on_sway(wayland::layouts)),
+    ("Sway: Scrolling keeps four windows in their places", || {
+        on_sway(|shell| wayland::scrolling(shell, capture, second_display))
+    }),
+    (
+        "Sway: Workspace switching leaves your hidden windows alone",
+        || on_sway(wayland::switching),
+    ),
+    (
+        "Sway: windows on other Sway workspaces are left alone",
+        || on_sway(wayland::elsewhere),
+    ),
+    ("Sway: a killed Nimble gets every window back", || {
+        on_sway(wayland::recovery)
+    }),
+    ("Sway: turning management off tiles windows again", || {
+        on_sway(wayland::tiles_again)
+    }),
+    ("Sway: each display has its own Workspace", two_displays),
+    (
+        "Sway: a Bench captures windows and places them, also late ones",
+        || on_sway(wayland::bench),
+    ),
+    (
+        "Sway: a Bench fills two Workspaces and lands in one",
+        || on_sway(wayland::bench_workspaces),
+    ),
+    ("Sway: a Bench sends a late window to its Workspace", || {
+        on_sway(wayland::bench_late_workspace)
+    }),
+    (
+        "Sway: a Leader Cut follows its app to its Workspace",
+        || on_sway(wayland::leader_workspaces),
+    ),
+    ("Sway: a Leader Cut focuses and hides an app", || {
+        on_sway(wayland::leader)
+    }),
+    ("Sway: the highlight follows the focused window", || {
+        on_sway(|shell| wayland::highlight(shell, capture))
+    }),
+    ("Sway: the bar names the app in front", || {
+        on_sway(wayland::front_app)
+    }),
+    ("Sway: the zone editor covers a display", || {
+        on_sway(wayland::zone_editor)
+    }),
+    (
+        "Sway: a Leader Cut leaves your scratchpad window in the scratchpad",
+        || on_sway(your_scratchpad),
+    ),
+    (
+        "Sway: three tiled windows with the bar and the highlight",
+        || on_sway(|shell| wayland::showcase(shell, capture)),
+    ),
 ];
+
+struct Sway;
+
+fn on_sway(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), String> {
+    close_windows()?;
+    case(&Sway)
+}
+
+fn close_windows() -> Result<(), String> {
+    for (node, ..) in all_windows()? {
+        swaymsg(&["-r", &format!("[con_id={}] kill", node["id"])])?;
+    }
+    wait_until("windows from earlier cases close", || {
+        Ok(all_windows()?.is_empty())
+    })
+}
+
+pub fn capture() -> Result<Image, String> {
+    wayland::capture(Command::new("grim").args(["-t", "ppm", "-"]))
+}
+
+fn collect(node: &Value, output: &str, visible: bool, seen: &mut Vec<(Value, Seen, bool)>) {
+    if node["pid"].is_i64() {
+        let side = |rect: &str, name: &str| node[rect][name].as_i64().unwrap_or(0) as i32;
+        let bar = side("deco_rect", "height");
+        seen.push((
+            node.clone(),
+            Seen {
+                title: node["name"].as_str().unwrap_or_default().into(),
+                frame: Frame {
+                    x: side("rect", "x"),
+                    y: side("rect", "y") - bar,
+                    width: side("rect", "width"),
+                    height: side("rect", "height") + bar,
+                },
+                hidden: output == "__i3",
+                focused: node["focused"] == true,
+            },
+            visible,
+        ));
+        return;
+    }
+    for key in ["nodes", "floating_nodes"] {
+        for child in node[key].as_array().into_iter().flatten() {
+            collect(child, output, visible, seen);
+        }
+    }
+}
+
+fn all_windows() -> Result<Vec<(Value, Seen, bool)>, String> {
+    let tree = swaymsg(&["-r", "-t", "get_tree"])?;
+    let mut seen = Vec::new();
+    for output in tree["nodes"].as_array().into_iter().flatten() {
+        for workspace in output["nodes"].as_array().into_iter().flatten() {
+            collect(
+                workspace,
+                output["name"].as_str().unwrap_or_default(),
+                workspace["name"] == output["current_workspace"],
+                &mut seen,
+            );
+        }
+    }
+    Ok(seen)
+}
+
+fn find(title: &str) -> Result<(Value, Seen, bool), String> {
+    all_windows()?
+        .into_iter()
+        .find(|(_, seen, _)| seen.title == title)
+        .ok_or_else(|| format!("{title} is not open."))
+}
+
+fn tell(title: &str, commands: &str) -> Result<(), String> {
+    let id = &find(title)?.0["id"];
+    swaymsg(&["-r", &format!("[con_id={id}] {commands}")]).map(drop)
+}
+
+impl Shell for Sway {
+    fn windows(&self) -> Result<Vec<Seen>, String> {
+        Ok(all_windows()?
+            .into_iter()
+            .map(|(_, seen, _)| seen)
+            .collect())
+    }
+
+    fn focus(&self, title: &str) -> Result<(), String> {
+        tell(title, "focus")
+    }
+
+    fn hide(&self, title: &str) -> Result<(), String> {
+        tell(title, "move scratchpad")
+    }
+
+    fn move_to(&self, title: &str, frame: Frame) -> Result<(), String> {
+        tell(
+            title,
+            &format!(
+                "floating enable, resize set width {} px height {} px, move absolute position {} px {} px",
+                frame.width, frame.height, frame.x, frame.y
+            ),
+        )
+    }
+
+    fn send_elsewhere(&self, title: &str) -> Result<(), String> {
+        tell(title, "move container to workspace 9")
+    }
+
+    fn is_elsewhere(&self, title: &str) -> Result<bool, String> {
+        let (_, seen, visible) = find(title)?;
+        Ok(!visible && !seen.hidden)
+    }
+
+    fn stacking(&self) -> Result<Vec<String>, String> {
+        let shown = self
+            .windows()?
+            .into_iter()
+            .rev()
+            .filter(|seen| !seen.hidden);
+        Ok(shown.map(|seen| seen.title).collect())
+    }
+
+    fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        let at = format!("cursor set {x} {y}");
+        for step in [
+            at.as_str(),
+            "cursor press button1",
+            "cursor release button1",
+        ] {
+            swaymsg(&["-r", &format!("seat seat0 {step}")])?;
+        }
+        Ok(())
+    }
+
+    fn float(&self, title: &str) -> Result<(), String> {
+        tell(title, "floating enable")
+    }
+
+    fn floats(&self, title: &str) -> Result<bool, String> {
+        Ok(find(title)?.0["type"] == "floating_con")
+    }
+
+    fn marks(&self, title: &str) -> Result<usize, String> {
+        Ok(find(title)?.0["marks"].as_array().map_or(0, Vec::len))
+    }
+}
+
+fn second_display(on: bool) -> Result<(), String> {
+    let state = if on { "enable" } else { "disable" };
+    swaymsg(&["-r", &format!("output HEADLESS-2 {state}")])?;
+    wayland::displays_are(1 + usize::from(on), || {
+        let outputs = swaymsg(&["-r", "-t", "get_outputs"])?;
+        Ok(outputs
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|output| output["active"] == true)
+            .count())
+    })
+}
+
+fn your_scratchpad(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    let app = title(1);
+    shell.hide(&app)?;
+    let cut = json!({ "kind": "run", "leaderId": "main", "keys": ["o"] });
+    for _ in 0..2 {
+        nimble.leader(cut.clone())?;
+        wait_until("the Leader Cut shows the stashed window", || {
+            let seen = shell.require(&app)?;
+            Ok(!seen.hidden && seen.focused)
+        })?;
+        let state = find(&app)?.0["scratchpad_state"].clone();
+        if state == "none" {
+            return Err("The window left your scratchpad.".into());
+        }
+        nimble.leader(cut.clone())?;
+        wait_until("the next Leader Cut stashes it again", || {
+            Ok(shell.require(&app)?.hidden)
+        })?;
+    }
+    if shell.marks(&app)? != 0 {
+        return Err("Nimble marked a window it doesn't manage.".into());
+    }
+    Ok(())
+}
+
+fn two_displays() -> Result<(), String> {
+    close_windows()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(&Sway, 2)?;
+    wayland::tiled(&Sway, &nimble, 2)?;
+    tell(&title(2), "move absolute position 1400 px 100 px")?;
+    let names = wayland::numbers(2);
+    wayland::settled(&Sway, &names, "each window fills its own display", |now| {
+        now[0].x < 1280 && now[0].width > 1200 && now[1].x >= 1280 && now[1].width > 900
+    })?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("only the sent window is hidden", || {
+        let hidden = names
+            .iter()
+            .map(|name| Ok(Sway.require(name)?.hidden))
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(hidden.iter().filter(|hidden| **hidden).count() == 1)
+    })
+    .map_err(|error| wayland::explain(&Sway, &error))
+}
 
 pub fn active() -> bool {
     std::env::var("NIMBLE_DESKTOP_SESSION").as_deref() == Ok("sway")
 }
-
-const BAR_ON: &str = "\n[bar]\nenabled = true\n";
 
 fn wayland_vars() -> Vec<(&'static str, String)> {
     vec![
@@ -374,7 +637,7 @@ fn leader_menu() -> Result<(), String> {
     // The click-away surface is up only while the menu is open. Clicking it
     // needs a pointer device, which the headless session lacks.
     open(&mut nimble)?;
-    if click_away(&mut nimble)? != ["leader@0"] {
+    if click_away(&mut nimble)? != ["leader@0", "leader@1"] {
         return Err("No click-away surface sat under the open menu.".into());
     }
     key("Escape")?;
@@ -400,7 +663,7 @@ fn bar_panel_click_away() -> Result<(), String> {
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
     wait_until("the panel opens", || Ok(open_panels(&mut nimble)? == 1))?;
     wait_until("a click-away surface sits under the panel", || {
-        Ok(click_away(&mut nimble)?.len() == 1)
+        Ok(click_away(&mut nimble)?.len() == 2)
     })?;
     // Escape reaches the panel only if it holds the keys. The panel takes
     // them a moment after it opens, so Escape is pressed until it closes.

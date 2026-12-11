@@ -1,12 +1,20 @@
 import { createContext, useContext } from "react";
 import type { BarSupport, Platform } from "../runtime/types";
 
+export interface CompositorSupport {
+  code: "sway" | "kde" | "hyprland";
+  name: string;
+  ready: boolean;
+  reason: string | null;
+}
+
 export interface Host {
   platform: Platform;
-  /** Nimble cannot place windows itself: Wayland without Nimble's GNOME extension. */
+  /** Nimble cannot place windows itself: a Wayland desktop that gives it no way to. */
   wayland: boolean;
-  /** A Wayland session, even where Nimble's GNOME extension places windows. */
+  /** A Wayland session, even where Nimble places windows. */
   waylandSession?: boolean;
+  compositor?: CompositorSupport | null;
   /** What the bar backend reported, once it has answered. */
   bar?: BarSupport;
 }
@@ -15,6 +23,10 @@ export interface Host {
  * Nimble's extension places windows but doesn't watch keys. */
 export function waylandKeys(host: Host): boolean {
   return host.waylandSession ?? host.wayland;
+}
+
+export function runsCompositorCommand(host: Host, bench: { waylandCommand?: unknown }): boolean {
+  return host.wayland || (waylandKeys(host) && !!bench.waylandCommand);
 }
 
 /** Whether the bar can sit over a system menu bar that hides itself. Until

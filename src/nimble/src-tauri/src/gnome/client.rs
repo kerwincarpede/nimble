@@ -1,16 +1,19 @@
 //! The session bus connection to the extension. Nimble owns [`OWNER`] on this
 //! connection; the extension refuses callers that do not own it.
 
-use std::future::Future;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
 use serde::{Serialize, de::DeserializeOwned};
-use tokio::runtime::Runtime;
 use zbus::Connection;
 
-use super::{Display, INTERFACE, OWNER, PATH, SHELL, Window, parse_displays, parse_windows};
-use crate::tiling::{Rect, WindowId};
+use super::{INTERFACE, OWNER, PATH, SHELL, parse_displays, parse_windows};
+use crate::tiling::{Move, Rect, WindowId};
+use crate::wayland::{
+    Compositor, Session,
+    model::{Display, Window},
+    runtime::{RUNTIME, wait},
+};
 
 /// A change the extension reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,36 +35,6 @@ impl Event {
             _ => None,
         }
     }
-}
-
-/// Reads the extension's replies. zbus's blocking API shares one runtime with
-/// every other user in the process, and `nimble --leader` arrives on it: the
-/// single-instance plugin calls Nimble from a worker there. Were the extension
-/// on it too, a Leader Cut could wait on the very thread that reads its reply,
-/// and Nimble would stop for good.
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .thread_name("nimble-gnome")
-        .enable_all()
-        .build()
-        .expect("the GNOME extension's runtime starts")
-});
-
-/// Waits for `work` on the extension's runtime. It waits on a thread of its
-/// own, as tokio refuses to block a thread already inside an async runtime and
-/// Nimble's callers may be async commands or D-Bus callbacks.
-fn wait<F>(work: F) -> F::Output
-where
-    F: Future + Send,
-    F::Output: Send,
-{
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| RUNTIME.block_on(work))
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
 }
 
 /// How long Nimble waits for the extension, which answers at once.
@@ -289,29 +262,10 @@ impl Shell {
     }
 }
 
-/// What the GNOME backend needs from the extension, so tests can use a fake.
-pub trait Extension: Send + Sync {
-    fn displays(&self) -> Result<Vec<Display>, String>;
-    fn windows(&self) -> Result<Vec<Window>, String>;
-    fn focused(&self) -> Result<WindowId, String>;
-    fn pointer(&self) -> Result<(i32, i32), String>;
-    fn button_held(&self) -> Result<bool, String>;
-    fn locked(&self) -> Result<bool, String>;
-    fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String>;
-    fn focus(&self, id: WindowId) -> Result<(), String>;
-    fn raise(&self, id: WindowId) -> Result<(), String>;
-    fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
-    fn close(&self, id: WindowId) -> Result<(), String>;
-    /// Minimises a window for the user without marking it hidden by Nimble.
-    fn hide_for_user(&self, id: WindowId) -> Result<(), String>;
-    /// The start time of a process, which tells a recovered window from a
-    /// new one that reused its process id.
-    fn process_start(&self, pid: i32) -> Option<u64> {
-        super::stat_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+impl Compositor for Shell {
+    fn session(&self) -> Session {
+        Session::Gnome
     }
-}
-
-impl Extension for Shell {
     fn displays(&self) -> Result<Vec<Display>, String> {
         Shell::displays(self)
     }
@@ -330,8 +284,14 @@ impl Extension for Shell {
     fn locked(&self) -> Result<bool, String> {
         Shell::locked(self)
     }
-    fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String> {
-        Shell::move_window(self, id, frame)
+    fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
+        let mut result = Ok(());
+        for change in moves {
+            if let Err(error) = self.move_window(change.id, change.frame) {
+                result = Err(error);
+            }
+        }
+        result
     }
     fn focus(&self, id: WindowId) -> Result<(), String> {
         Shell::focus(self, id)
@@ -383,33 +343,6 @@ mod tests {
             .expect("the reader stopped behind a stuck listener");
         assert_eq!(read.load(Ordering::SeqCst), 1000);
         drop(release);
-    }
-
-    #[test]
-    fn a_busy_zbus_runtime_does_not_hold_up_the_extension() {
-        // `nimble --leader` runs on a worker of zbus's shared runtime. Wait for
-        // the extension from more tasks there than it has workers.
-        let (done, finished) = std::sync::mpsc::channel();
-        let tasks = 2 * std::thread::available_parallelism().map_or(1, usize::from);
-        std::thread::spawn(move || {
-            zbus::block_on(async move {
-                for _ in 0..tasks {
-                    let done = done.clone();
-                    tokio::spawn(async move {
-                        // Like a call's timeout, the timer starts where it is awaited.
-                        wait(async {
-                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                        });
-                        let _ = done.send(());
-                    });
-                }
-            });
-        });
-        for _ in 0..tasks {
-            finished
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .expect("the extension's reply waited for a busy zbus worker");
-        }
     }
 
     #[test]

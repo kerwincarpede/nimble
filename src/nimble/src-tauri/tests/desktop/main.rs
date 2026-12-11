@@ -11,6 +11,10 @@ mod cases;
 mod cases;
 #[cfg(target_os = "linux")]
 mod drag_cases;
+#[cfg(target_os = "linux")]
+mod hyprland;
+#[cfg(target_os = "linux")]
+mod kwin;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod scrolling;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -26,6 +30,8 @@ mod system;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod system;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() {
@@ -118,12 +124,16 @@ mod runner {
         let mut stuck = false;
         #[cfg(target_os = "linux")]
         let cases = if crate::sway::active() {
-            crate::sway::CASES
+            crate::sway::CASES.to_vec()
+        } else if crate::kwin::active() {
+            crate::kwin::cases()
+        } else if crate::hyprland::active() {
+            crate::hyprland::CASES.to_vec()
         } else {
-            CASES
+            CASES.to_vec()
         };
         #[cfg(not(target_os = "linux"))]
-        let cases = CASES;
+        let cases = CASES.to_vec();
         for (name, case) in cases.iter().filter(|(name, _)| name.contains(&filter)) {
             let outcome = if stuck {
                 Outcome {
@@ -238,8 +248,19 @@ mod runner {
     }
 
     fn screenshot(folder: &Path, name: &str) -> Result<String, String> {
-        let file = format!("{}.png", name.replace(' ', "-"));
+        let file = format!("{}.png", name.replace(": ", "-").replace(' ', "-"));
         let path: PathBuf = folder.join(&file);
+        #[cfg(target_os = "linux")]
+        let image = if crate::sway::active() {
+            crate::sway::capture()?
+        } else if crate::kwin::active() {
+            crate::kwin::capture()?
+        } else if crate::hyprland::active() {
+            crate::hyprland::capture()?
+        } else {
+            System::open()?.capture()?
+        };
+        #[cfg(not(target_os = "linux"))]
         let image = System::open()?.capture()?;
         let output = fs::File::create(path).map_err(|error| error.to_string())?;
         let mut encoder = png::Encoder::new(output, image.width, image.height);

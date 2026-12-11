@@ -1,13 +1,10 @@
-//! Bench capture and placement, and Leader app cuts, on GNOME Wayland through
-//! Nimble's extension. It offers the same calls as the X11 desktop.
-
 use std::{collections::BTreeMap, sync::Arc, thread, time::Duration};
 
-use crate::gnome::{
-    PROTOCOL, Window as ShellWindow,
-    client::{Extension, Shell},
-};
 use crate::runtime::action::AppId;
+use crate::wayland::{
+    Compositor,
+    model::{Frame, Window as ShellWindow},
+};
 
 use super::{
     Display, Rect, RunningApp, Screen, Window, WindowAccess,
@@ -15,18 +12,42 @@ use super::{
 };
 
 pub(in crate::workspace) struct Desktop {
-    shell: Arc<dyn Extension>,
+    compositor: Arc<dyn Compositor>,
 }
 
-/// The windows of an app: its desktop id, or its window class.
-fn belongs(window: &ShellWindow, app: &AppId) -> bool {
-    let AppId::DesktopId { id } = app else {
+struct App<'a> {
+    id: &'a str,
+    class: Option<String>,
+}
+
+impl<'a> App<'a> {
+    fn of(app: &'a AppId) -> Option<Self> {
+        let AppId::DesktopId { id } = app else {
+            return None;
+        };
+        let id = id.strip_suffix(".desktop").unwrap_or(id);
+        Some(Self {
+            id,
+            class: super::x11::startup_class(id),
+        })
+    }
+}
+
+fn belongs(window: &ShellWindow, app: Option<&App>) -> bool {
+    let Some(App { id, class }) = app else {
         return false;
     };
-    let id = id.strip_suffix(".desktop").unwrap_or(id);
-    window
-        .desktop_id()
-        .is_some_and(|own| own.eq_ignore_ascii_case(id))
+    let named = |name: &str| {
+        !name.is_empty()
+            && class
+                .as_ref()
+                .is_some_and(|class| class.eq_ignore_ascii_case(name))
+    };
+    named(&window.wm_class)
+        || named(&window.app_id)
+        || window
+            .desktop_id()
+            .is_some_and(|own| own.eq_ignore_ascii_case(id))
         || (!window.wm_class.is_empty() && window.wm_class.eq_ignore_ascii_case(id))
         || id
             .rsplit('.')
@@ -34,7 +55,7 @@ fn belongs(window: &ShellWindow, app: &AppId) -> bool {
             .is_some_and(|last| window.wm_class.eq_ignore_ascii_case(last))
 }
 
-fn rect(frame: crate::gnome::Frame) -> Rect {
+fn rect(frame: Frame) -> Rect {
     Rect {
         x: frame.x,
         y: frame.y,
@@ -75,21 +96,20 @@ fn handle(window: &ShellWindow) -> (u32, String) {
 }
 
 impl Desktop {
-    /// The desktop, when GNOME's extension is running and speaks this protocol.
     pub(in crate::workspace) fn open() -> Option<Self> {
-        if !crate::gnome::in_gnome_wayland() {
-            return None;
-        }
-        let shell = Shell::shared().ok()?;
-        (shell.protocol().ok()? == PROTOCOL).then(|| Self::new(shell))
+        crate::wayland::compositor().map(Self::new)
     }
 
-    pub(in crate::workspace) fn new(shell: Arc<dyn Extension>) -> Self {
-        Self { shell }
+    fn name(&self) -> &'static str {
+        self.compositor.session().name()
+    }
+
+    pub(in crate::workspace) fn new(compositor: Arc<dyn Compositor>) -> Self {
+        Self { compositor }
     }
 
     fn all(&self) -> Result<Vec<ShellWindow>, String> {
-        self.shell.windows()
+        self.compositor.windows()
     }
 
     fn window(&self, id: u64) -> Option<ShellWindow> {
@@ -97,16 +117,17 @@ impl Desktop {
     }
 
     fn app_windows(&self, app: &AppId) -> Result<Vec<ShellWindow>, String> {
+        let app = App::of(app);
         Ok(self
             .all()?
             .into_iter()
             .filter(|window| window.manageable() && window.on_current_workspace() && window.shown())
-            .filter(|window| belongs(window, app))
+            .filter(|window| belongs(window, app.as_ref()))
             .collect())
     }
 
     pub(in crate::workspace) fn foreground(&self) -> Option<usize> {
-        let id = self.shell.focused().ok().filter(|id| *id != 0)?;
+        let id = self.compositor.focused().ok().filter(|id| *id != 0)?;
         usize::try_from(id).ok()
     }
 
@@ -126,12 +147,12 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
-        self.shell.displays().map(|_| ())
+        self.compositor.displays().map(|_| ())
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
         Ok(self
-            .shell
+            .compositor
             .displays()?
             .iter()
             .map(|display| Display {
@@ -152,11 +173,15 @@ impl Desktop {
     }
 
     pub(super) fn leader_windows(&self, app: &AppId) -> Result<Vec<LeaderWindow>, String> {
+        let app = App::of(app);
         Ok(self
             .all()?
             .into_iter()
             .filter(|window| {
-                window.normal && !window.transient && !window.nimble && belongs(window, app)
+                window.normal
+                    && !window.transient
+                    && !window.nimble
+                    && belongs(window, app.as_ref())
             })
             .map(|window| LeaderWindow {
                 id: window.id,
@@ -175,7 +200,7 @@ impl Desktop {
     }
 
     pub(super) fn leader_front(&self) -> Option<u64> {
-        self.shell.focused().ok().filter(|id| *id != 0)
+        self.compositor.focused().ok().filter(|id| *id != 0)
     }
 
     fn same(&self, selected: LeaderWindow) -> Option<ShellWindow> {
@@ -201,10 +226,10 @@ impl Desktop {
             return Err("The application window closed or changed.".into());
         }
         if minimise {
-            self.shell.hide_for_user(selected.id)?;
+            self.compositor.hide_for_user(selected.id)?;
         } else {
-            self.shell.set_minimised(selected.id, false)?;
-            self.shell.focus(selected.id)?;
+            self.compositor.set_minimised(selected.id, false)?;
+            self.compositor.focus(selected.id)?;
         }
         let observed = crate::backoff::wait_until(
             || self.leader_minimised(selected) == minimise,
@@ -214,7 +239,10 @@ impl Desktop {
         if observed {
             Ok(MinimiseRequest { observed })
         } else {
-            Err("GNOME did not change the application's minimised state.".into())
+            Err(format!(
+                "{} did not change the application's minimised state.",
+                self.name()
+            ))
         }
     }
 
@@ -223,7 +251,7 @@ impl Desktop {
             return Err("The window changed before it could be focused.".into());
         }
         // GNOME brings the window's workspace forward as it activates it.
-        self.shell.focus(selected.id)?;
+        self.compositor.focus(selected.id)?;
         if crate::backoff::wait_until(
             || self.leader_front() == Some(selected.id),
             Duration::from_millis(450),
@@ -231,7 +259,10 @@ impl Desktop {
         ) {
             Ok(())
         } else {
-            Err("GNOME did not focus the application window.".into())
+            Err(format!(
+                "{} did not focus the application window.",
+                self.name()
+            ))
         }
     }
 
@@ -241,9 +272,11 @@ impl Desktop {
             if !window.normal || window.nimble {
                 continue;
             }
-            if let Some(id) = window.desktop_id() {
-                apps.entry(id).or_insert_with(|| window.app_name());
-            }
+            let Some(id) = crate::wayland::apps::entry_id(&window).or_else(|| window.desktop_id())
+            else {
+                continue;
+            };
+            apps.entry(id).or_insert_with(|| window.app_name());
         }
         apps.into_iter()
             .map(|(id, name)| RunningApp {
@@ -260,8 +293,9 @@ impl Desktop {
     }
 
     fn verify(&self, (window, title): &(u32, String), app: &AppId) -> Result<ShellWindow, String> {
+        let app = App::of(app);
         self.window(u64::from(*window))
-            .filter(|found| &found.title == title && belongs(found, app))
+            .filter(|found| &found.title == title && belongs(found, app.as_ref()))
             .ok_or_else(|| super::WINDOW_CHANGED.into())
     }
 }
@@ -300,7 +334,7 @@ impl WindowAccess for Desktop {
     fn restore(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
         let found = self.verify(window, app)?;
         if found.minimised && !found.hidden_by_nimble {
-            self.shell.set_minimised(found.id, false)?;
+            self.compositor.set_minimised(found.id, false)?;
         }
         Ok(())
     }
@@ -314,12 +348,13 @@ impl WindowAccess for Desktop {
             return Err("The window is in a hidden Workspace.".into());
         }
         if found.minimised {
-            self.shell.set_minimised(found.id, false)?;
+            self.compositor.set_minimised(found.id, false)?;
         }
         // A new window can still resize itself after its first frame, so ask
         // again if it has not landed half way through the wait.
         for attempt in 0..2 {
-            self.shell.move_window(found.id, shell_rect(target))?;
+            self.compositor
+                .place_bench_window(found.id, shell_rect(target))?;
             for _ in 0..PLACE_CHECKS {
                 if self
                     .window(found.id)
@@ -333,12 +368,15 @@ impl WindowAccess for Desktop {
                 break;
             }
         }
-        Err("GNOME or the application did not accept the requested placement. Leave full screen and check its minimum window size.".into())
+        Err(format!(
+            "{} or the application did not accept the requested placement. Leave full screen and check its minimum window size.",
+            self.name()
+        ))
     }
 
     fn focus(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
         let found = self.verify(window, app)?;
-        self.shell.focus(found.id)
+        self.compositor.focus(found.id)
     }
 }
 
@@ -347,8 +385,10 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::gnome::{Display as ShellDisplay, Frame};
-    use crate::tiling::WindowId;
+    use crate::{
+        tiling::{Move, WindowId},
+        wayland::{Session, model::Display as ShellDisplay},
+    };
 
     #[derive(Default)]
     struct Fake {
@@ -356,7 +396,10 @@ mod tests {
         focused: Mutex<WindowId>,
     }
 
-    impl Extension for Fake {
+    impl Compositor for Fake {
+        fn session(&self) -> Session {
+            Session::Gnome
+        }
         fn displays(&self) -> Result<Vec<ShellDisplay>, String> {
             Ok(vec![ShellDisplay {
                 id: "monitor-0".into(),
@@ -380,24 +423,18 @@ mod tests {
         fn pointer(&self) -> Result<(i32, i32), String> {
             Ok((0, 0))
         }
-        fn button_held(&self) -> Result<bool, String> {
-            Ok(false)
-        }
         fn raise(&self, _: WindowId) -> Result<(), String> {
             Ok(())
         }
-        fn locked(&self) -> Result<bool, String> {
-            Ok(false)
-        }
-        fn move_window(&self, id: WindowId, rect: crate::tiling::Rect) -> Result<(), String> {
+        fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
             let mut windows = self.windows.lock().unwrap();
-            let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
-            window.frame = Frame {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
-            };
+            for change in moves {
+                let window = windows
+                    .iter_mut()
+                    .find(|w| w.id == change.id)
+                    .ok_or("gone")?;
+                window.frame = change.frame.into();
+            }
             Ok(())
         }
         fn focus(&self, id: WindowId) -> Result<(), String> {
@@ -686,21 +723,32 @@ mod tests {
 
     #[test]
     fn apps_match_by_desktop_id_or_window_class() {
+        let owns = |window: &ShellWindow, app: AppId| belongs(window, App::of(&app).as_ref());
         let editor = window(1, "org.gnome.TextEditor", true);
-        assert!(belongs(&editor, &app("org.gnome.TextEditor")));
-        assert!(belongs(&editor, &app("org.gnome.TextEditor.desktop")));
-        assert!(!belongs(&editor, &app("org.gnome.Nautilus")));
+        assert!(owns(&editor, app("org.gnome.TextEditor")));
+        assert!(owns(&editor, app("org.gnome.TextEditor.desktop")));
+        assert!(!owns(&editor, app("org.gnome.Nautilus")));
         let firefox = ShellWindow {
             wm_class: "firefox".into(),
             ..ShellWindow::default()
         };
-        assert!(belongs(&firefox, &app("firefox")));
-        assert!(belongs(&firefox, &app("org.mozilla.firefox")));
-        assert!(!belongs(
+        assert!(owns(&firefox, app("firefox")));
+        assert!(owns(&firefox, app("org.mozilla.firefox")));
+        assert!(!owns(
             &firefox,
-            &AppId::Exe {
+            AppId::Exe {
                 path: "firefox".into()
             }
         ));
+        let code = App {
+            id: "code",
+            class: Some("Code-OSS".into()),
+        };
+        let editor = ShellWindow {
+            app_id: "code-oss".into(),
+            ..ShellWindow::default()
+        };
+        assert!(belongs(&editor, Some(&code)));
+        assert!(!belongs(&ShellWindow::default(), Some(&code)));
     }
 }

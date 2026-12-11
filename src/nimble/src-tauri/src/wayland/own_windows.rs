@@ -1,0 +1,45 @@
+use std::time::Duration;
+
+use tauri::{Runtime, WebviewWindow};
+
+use super::{Session, compositor, session};
+use crate::tiling::{Rect, zone_overlay::ZoneReferenceWindow};
+
+const ATTEMPTS: usize = 40;
+const PAUSE: Duration = Duration::from_millis(50);
+
+pub(crate) fn place_own_window<R: Runtime>(window: &WebviewWindow<R>, area: Rect) -> bool {
+    if matches!(session(), None | Some(Session::Gnome)) {
+        return false;
+    }
+    let Ok(title) = window.title() else {
+        return false;
+    };
+    std::thread::spawn(move || {
+        let Some(compositor) = compositor() else {
+            return;
+        };
+        for _ in 0..ATTEMPTS {
+            if compositor.place_surface(&title, area).is_ok() {
+                return;
+            }
+            std::thread::sleep(PAUSE);
+        }
+    });
+    true
+}
+
+pub(crate) fn zone_reference_windows(area: Rect) -> Vec<ZoneReferenceWindow> {
+    let windows = compositor().and_then(|compositor| compositor.windows().ok());
+    windows
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|window| window.manageable() && !window.minimised && window.on_current_workspace())
+        .map(|window| ZoneReferenceWindow {
+            app: window.app_name(),
+            frame: window.frame.into(),
+        })
+        .filter(|window| crate::tiling::x11::overlaps(window.frame, area))
+        .take(128)
+        .collect()
+}

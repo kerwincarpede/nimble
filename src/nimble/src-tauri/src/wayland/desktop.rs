@@ -1,17 +1,10 @@
-//! The tiling backend for GNOME Wayland, carried out by Nimble's extension.
-//! Hidden Workspace windows are minimised, so they stay reachable from the
-//! dock and overview if Nimble or the extension stops.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
-use super::{
-    PROTOCOL, Window,
-    client::{Extension, Shell},
-};
+use super::{Compositor, model::Window};
 use crate::{
     backoff::{self, Clock, Rest, SystemClock},
     tiling::{
@@ -20,6 +13,15 @@ use crate::{
     },
 };
 
+pub(crate) const SUPPORT: Support = Support {
+    management: true,
+    layout: true,
+    drag: false,
+    animation: false,
+    automation: true,
+};
+
+const SETTLING: Duration = Duration::from_secs(2);
 const SETTLE: Rest = Rest {
     hold: Duration::from_millis(60),
     limit: Duration::from_millis(600),
@@ -29,72 +31,170 @@ const PLACED: Rest = Rest {
     hold: Duration::from_millis(200),
     ..SETTLE
 };
+const SIZE_STEP: i32 = 40;
+const LATE_SIZE_CORRECTIONS: u8 = 3;
 
-pub struct GnomeDesktop {
-    shell: Arc<dyn Extension>,
+struct Asked {
+    frame: Rect,
+    settled: Option<Rect>,
+    at: Instant,
+    corrections: u8,
+}
+
+impl Asked {
+    fn reported(&mut self, real: Rect, now: Instant) -> Option<Rect> {
+        if now.duration_since(self.at) < SETTLING {
+            self.settled = (real != self.frame && fits(real, self.frame)).then_some(real);
+        }
+        (self.settled == Some(real)).then_some(self.frame)
+    }
+
+    fn spilled(&mut self, real: Rect, now: Instant) -> bool {
+        let (x, y) = real.centre();
+        let late = now.duration_since(self.at) < SETTLING
+            && self.corrections < LATE_SIZE_CORRECTIONS
+            && (real.x, real.y) == (self.frame.x, self.frame.y)
+            && !self.frame.contains(x, y);
+        self.corrections += u8::from(late);
+        late
+    }
+}
+
+fn fits(real: Rect, asked: Rect) -> bool {
+    let short = |real: i32, asked: i32| (0..SIZE_STEP).contains(&(asked - real));
+    (real.x, real.y) == (asked.x, asked.y)
+        && short(real.width, asked.width)
+        && short(real.height, asked.height)
+}
+
+pub(crate) struct WaylandDesktop {
+    link: OnceLock<Arc<dyn Compositor>>,
     known: BTreeMap<WindowId, Window>,
+    kept: BTreeSet<WindowId>,
+    asked: Mutex<BTreeMap<WindowId, Asked>>,
+    released: bool,
     clock: Box<dyn Clock>,
 }
 
-impl GnomeDesktop {
-    /// The backend, when the extension is running and speaks this protocol.
-    pub fn connect() -> Option<Self> {
-        if !super::in_gnome_wayland() {
-            return None;
-        }
-        let shell = Shell::shared().ok()?;
-        (shell.protocol().ok()? == PROTOCOL).then(|| Self::new(shell))
-    }
-
-    pub fn new(shell: Arc<dyn Extension>) -> Self {
-        Self::with_clock(shell, Box::new(SystemClock))
-    }
-
-    pub(crate) fn with_clock(shell: Arc<dyn Extension>, clock: Box<dyn Clock>) -> Self {
+impl Default for WaylandDesktop {
+    fn default() -> Self {
         Self {
-            shell,
+            link: OnceLock::new(),
             known: BTreeMap::new(),
-            clock,
+            kept: BTreeSet::new(),
+            asked: Mutex::default(),
+            released: false,
+            clock: Box::new(SystemClock),
         }
+    }
+}
+
+impl WaylandDesktop {
+    #[cfg(test)]
+    pub(crate) fn new(compositor: Arc<dyn Compositor>) -> Self {
+        Self::with_clock(compositor, Box::new(SystemClock))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_clock(compositor: Arc<dyn Compositor>, clock: Box<dyn Clock>) -> Self {
+        Self {
+            link: OnceLock::from(compositor),
+            clock,
+            ..Self::default()
+        }
+    }
+
+    fn compositor(&self) -> Result<&Arc<dyn Compositor>, String> {
+        if let Some(compositor) = self.link.get() {
+            return Ok(compositor);
+        }
+        match super::connection() {
+            Some(Ok(found)) => Ok(self.link.get_or_init(|| found)),
+            Some(Err(refusal)) => Err(refusal.reason().to_owned()),
+            None => Err("Tiling is unsupported in this session.".into()),
+        }
+    }
+
+    fn read(&self) -> Result<Vec<Window>, String> {
+        let mut windows = self.compositor()?.windows()?;
+        let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        for window in &mut windows {
+            if let Some(asked) = asked.get_mut(&window.id)
+                && let Some(frame) = asked.reported(window.frame.into(), now)
+            {
+                window.frame = frame.into();
+            }
+        }
+        Ok(windows)
     }
 
     fn refresh(&mut self) -> Result<&BTreeMap<WindowId, Window>, String> {
-        self.known = self
-            .shell
-            .windows()?
+        let mut windows = self.read()?;
+        self.correct_late_sizes(&mut windows);
+        self.known = windows
             .into_iter()
             .map(|window| (window.id, window))
             .collect();
+        let known = &self.known;
+        self.kept.retain(|id| known.contains_key(id));
+        self.asked
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|id, _| known.contains_key(id));
         Ok(&self.known)
     }
 
-    /// A known window on another GNOME workspace. Nimble keeps it as a
-    /// Workspace member but never hides or moves it from there.
+    fn correct_late_sizes(&mut self, windows: &mut [Window]) {
+        let asked = self.asked.get_mut().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        let mut again = Vec::new();
+        for window in windows.iter_mut().filter(|window| !window.minimised) {
+            if let Some(asked) = asked.get_mut(&window.id)
+                && asked.spilled(window.frame.into(), now)
+            {
+                window.frame = asked.frame.into();
+                again.push(Move {
+                    id: window.id,
+                    frame: asked.frame,
+                });
+            }
+        }
+        if !again.is_empty() {
+            let _ = self
+                .compositor()
+                .and_then(|compositor| compositor.move_windows(&again));
+        }
+    }
+
     fn elsewhere(&self, id: WindowId) -> bool {
-        self.known
-            .get(&id)
-            .is_some_and(|window| !window.on_current_workspace())
+        self.known.get(&id).is_some_and(Window::left_alone)
     }
 
     fn fresh(&self, id: WindowId) -> Result<Window, String> {
-        self.shell
-            .windows()?
+        self.read()?
             .into_iter()
             .find(|window| window.id == id)
             .ok_or_else(|| "The window closed.".into())
     }
+
+    fn frames(&self, of: impl Fn(&Window) -> bool) -> Result<BTreeMap<WindowId, Rect>, String> {
+        let windows = self.read()?.into_iter().filter(of);
+        Ok(windows
+            .filter(|window| !window.minimised && window.on_current_workspace())
+            .map(|window| (window.id, window.frame.into()))
+            .collect())
+    }
+
+    fn started(&self, pid: i32) -> Option<(u64, u64)> {
+        let compositor = self.compositor().ok()?;
+        Some((compositor.process_start(pid)?, compositor.session_started()))
+    }
 }
 
-impl Desktop for GnomeDesktop {
+impl Desktop for WaylandDesktop {
     fn support(&self) -> Support {
-        // Dragging tiled windows and retiling animation are out of scope here.
-        Support {
-            management: true,
-            layout: true,
-            drag: false,
-            animation: false,
-            automation: true,
-        }
+        SUPPORT
     }
 
     fn hiding(&self) -> Hiding {
@@ -106,13 +206,11 @@ impl Desktop for GnomeDesktop {
     }
 
     fn set_minimised(&mut self, id: WindowId, minimised: bool) -> Result<(), String> {
-        // Showing a window again is always safe and lets crash recovery bring
-        // back hidden windows wherever they are; hiding leaves other GNOME
-        // workspaces alone.
         if minimised && self.elsewhere(id) {
             return Ok(());
         }
-        self.shell.set_minimised(id, minimised)
+        self.released = false;
+        self.compositor()?.set_minimised(id, minimised)
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
@@ -134,13 +232,7 @@ impl Desktop for GnomeDesktop {
     }
 
     fn settle(&mut self) -> Result<bool, String> {
-        backoff::wait_still(&*self.clock, &SETTLE, || {
-            let windows = self.shell.windows()?.into_iter().filter(|window| {
-                window.manageable() && !window.minimised && window.on_current_workspace()
-            });
-            let frames: Vec<_> = windows.map(|window| (window.id, window.frame)).collect();
-            Ok::<_, String>(frames)
-        })?;
+        backoff::wait_still(&*self.clock, &SETTLE, || self.frames(Window::manageable))?;
         Ok(true)
     }
 
@@ -148,22 +240,16 @@ impl Desktop for GnomeDesktop {
         Ok(self
             .refresh()?
             .values()
-            // As on Windows, windows Nimble hid for another Workspace stay
-            // observed, at the frame they come back to, so switching to their
-            // Workspace can focus them. Windows the user minimised do not.
             .filter(|window| {
                 window.manageable()
                     && (!window.minimised || window.hidden_by_nimble)
-                    && window.on_current_workspace()
+                    && !window.left_alone()
             })
-            .map(Window::observed)
+            .map(super::apps::observed)
             .collect())
     }
-
-    /// Like Windows and X11, Nimble's own windows, dialogs and other windows
-    /// it does not tile are not an eligible focus.
     fn focused(&self) -> Result<WindowId, String> {
-        match self.shell.focused()? {
+        match self.compositor()?.focused()? {
             0 => Err("No eligible focused window.".into()),
             id if self
                 .known
@@ -179,28 +265,37 @@ impl Desktop for GnomeDesktop {
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
-        let id = self.shell.focused().ok().filter(|id| *id != 0)?;
+        let id = self
+            .compositor()
+            .ok()?
+            .focused()
+            .ok()
+            .filter(|id| *id != 0)?;
         let window = self.fresh(id).ok()?;
         Some(FocusedWindowApp {
             window: window.manageable().then_some(id),
             name: Some(window.app_name()),
             bundle_id: None,
-            app_ids: window.observed().app_ids,
+            app_ids: super::apps::observed(&window).app_ids,
         })
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {
-        self.shell.pointer().ok()
+        self.compositor().ok()?.pointer().ok()
     }
 
     fn button_down(&self) -> bool {
-        self.shell.button_held().unwrap_or(false)
+        self.compositor()
+            .and_then(|compositor| compositor.button_held())
+            .unwrap_or(false)
     }
 
     /// Nimble leaves windows alone while the screen is locked, and puts the
     /// layout back once it is unlocked.
     fn away(&mut self) -> bool {
-        self.shell.locked().unwrap_or(false)
+        self.compositor()
+            .and_then(|compositor| compositor.locked())
+            .unwrap_or(false)
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
@@ -208,15 +303,15 @@ impl Desktop for GnomeDesktop {
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
-        self.shell.focus(id)
+        self.compositor()?.focus(id)
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
-        self.shell.raise(id)
+        self.compositor()?.raise(id)
     }
 
     fn close(&self, id: WindowId) -> Result<(), String> {
-        self.shell.close(id)
+        self.compositor()?.close(id)
     }
 
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -224,7 +319,7 @@ impl Desktop for GnomeDesktop {
     }
 
     fn isolation_topology(&self) -> Result<Topology, String> {
-        let displays = self.shell.displays()?;
+        let displays = self.compositor()?.displays()?;
         if displays.is_empty() {
             return Err("No display is available for Workspace recovery.".into());
         }
@@ -248,17 +343,16 @@ impl Desktop for GnomeDesktop {
             number: Some(number),
             reason: "The window closed.",
         })?;
-        let started = self
-            .shell
-            .process_start(window.pid)
-            .ok_or(IdentityError::Window {
-                number: Some(number),
-                reason: "This window has no recoverable identity.",
-            })?;
+        let started = self.started(window.pid).ok_or(IdentityError::Window {
+            number: Some(number),
+            reason: "This window has no recoverable identity.",
+        })?;
         Ok(Identity {
             pid: window.pid,
-            started: (started, 0),
-            bundle_id: window.desktop_id().unwrap_or_default(),
+            started,
+            bundle_id: window
+                .desktop_id()
+                .unwrap_or_else(|| format!("process-{}", window.pid)),
             identifier: window.wm_class.clone(),
             number,
         })
@@ -268,8 +362,6 @@ impl Desktop for GnomeDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        // Mutter keeps window ids for the whole session, so after a crash the
-        // same id still names the same window if its process is unchanged.
         let id = WindowId::from(identity.number);
         let Some(window) = self
             .refresh()
@@ -280,7 +372,7 @@ impl Desktop for GnomeDesktop {
             return Ok(None);
         };
         if window.pid != identity.pid
-            || self.shell.process_start(window.pid) != Some(identity.started.0)
+            || self.started(window.pid) != Some(identity.started)
             || window.wm_class != identity.identifier
         {
             return Ok(None);
@@ -293,32 +385,103 @@ impl Desktop for GnomeDesktop {
             .is_ok_and(|window| !window.minimised)
     }
 
+    fn keeps(&self) -> bool {
+        true
+    }
+
+    fn keep(&mut self, windows: &[WindowId]) {
+        self.released = false;
+        let new: Vec<WindowId> = windows
+            .iter()
+            .filter(|id| !self.kept.contains(id))
+            .copied()
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        match self
+            .compositor()
+            .and_then(|compositor| compositor.keep(&new))
+        {
+            Ok(()) => self.kept.extend(new),
+            Err(error) => eprintln!("Nimble could not take over a window. {error}"),
+        }
+    }
+
+    fn release(&mut self, windows: Option<&[WindowId]>) {
+        let result = match windows {
+            None if self.released => return,
+            None => {
+                self.kept.clear();
+                let result = self
+                    .compositor()
+                    .and_then(|compositor| compositor.release(None));
+                self.released = result.is_ok();
+                result
+            }
+            Some(windows) => {
+                let kept: Vec<WindowId> = windows
+                    .iter()
+                    .filter(|id| self.kept.remove(id))
+                    .copied()
+                    .collect();
+                if kept.is_empty() {
+                    return;
+                }
+                self.compositor()
+                    .and_then(|compositor| compositor.release(Some(&kept)))
+            }
+        };
+        if let Err(error) = result {
+            eprintln!("Nimble could not give a window back. {error}");
+        }
+    }
+
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         let targets: BTreeMap<WindowId, Rect> = moves
             .iter()
             .filter(|change| !self.elsewhere(change.id))
             .map(|change| (change.id, change.frame))
             .collect();
-        let shell = self.shell.clone();
-        let frames = || -> Result<BTreeMap<WindowId, Rect>, String> {
-            let windows = shell.windows()?.into_iter();
-            Ok(windows
-                .filter(|window| targets.contains_key(&window.id))
-                .map(|window| (window.id, window.frame.into()))
-                .collect())
-        };
-        let before = frames()?;
+        let placed = |window: &Window| targets.contains_key(&window.id);
+        let before = self.frames(placed)?;
         self.apply(moves);
         let reached =
             |now: &BTreeMap<WindowId, Rect>| now.iter().all(|(id, at)| targets[id] == *at);
-        backoff::wait_placed(&*self.clock, &PLACED, &before, reached, frames)
+        backoff::wait_placed(&*self.clock, &PLACED, &before, reached, || {
+            self.frames(placed)
+        })
     }
 
     fn apply(&mut self, moves: &[Move]) {
-        for change in moves.iter().filter(|change| !self.elsewhere(change.id)) {
-            if let Err(error) = self.shell.move_window(change.id, change.frame) {
-                eprintln!("Nimble could not move a GNOME window. {error}");
-            }
+        let moves: Vec<Move> = moves
+            .iter()
+            .filter(|change| !self.elsewhere(change.id))
+            .copied()
+            .collect();
+        if moves.is_empty() {
+            return;
+        }
+        self.released = false;
+        let at = Instant::now();
+        self.asked
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(moves.iter().map(|change| {
+                let asked = Asked {
+                    frame: change.frame,
+                    settled: None,
+                    at,
+                    corrections: 0,
+                };
+                (change.id, asked)
+            }));
+        self.kept.extend(moves.iter().map(|change| change.id));
+        if let Err(error) = self
+            .compositor()
+            .and_then(|compositor| compositor.move_windows(&moves))
+        {
+            eprintln!("Nimble could not move a window. {error}");
         }
     }
 }
@@ -326,7 +489,7 @@ impl Desktop for GnomeDesktop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gnome::fake::{Step, desktop, frame, window};
+    use crate::wayland::fake::{Step, desktop, frame, window};
 
     #[test]
     fn lays_out_only_ordinary_windows_on_this_gnome_workspace() {
@@ -544,6 +707,42 @@ mod tests {
     }
 
     #[test]
+    fn an_old_size_that_arrives_late_does_not_change_a_windows_display() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), window(2, 40, "editor")]);
+        desktop.windows().unwrap();
+        let target = |x| Rect {
+            x,
+            y: 0,
+            width: 400,
+            height: 800,
+        };
+        let changes = [1, 2].map(|id| Move {
+            id,
+            frame: target(600 * (id as i32 - 1)),
+        });
+        desktop.apply(&changes);
+        fake.moves.lock().unwrap().clear();
+        let late = |id: usize| {
+            fake.windows.lock().unwrap()[id - 1].frame.width = 1280;
+        };
+        late(2);
+        assert_eq!(desktop.windows().unwrap()[1].frame, target(600));
+        assert_eq!(*fake.moves.lock().unwrap(), [(2, target(600))]);
+        assert_eq!(desktop.live_frame(2).unwrap(), target(600));
+
+        for _ in 1..LATE_SIZE_CORRECTIONS {
+            late(2);
+            assert_eq!(desktop.windows().unwrap()[1].frame, target(600));
+        }
+        late(2);
+        assert_eq!(desktop.windows().unwrap()[1].frame.width, 1280);
+
+        fake.windows.lock().unwrap()[0].frame = frame(900, 0, 400, 800);
+        let moved = desktop.windows().unwrap();
+        assert_eq!(moved[0].frame, frame(900, 0, 400, 800).into());
+    }
+
+    #[test]
     fn workspace_switches_leave_other_gnome_workspaces_alone() {
         let mut elsewhere = window(3, 40, "files");
         elsewhere.current_workspace = Some(false);
@@ -650,7 +849,7 @@ mod tests {
         assert!(!desktop.isolation_window_visible(&identity, &topology));
 
         // A new Nimble finds the same window and can show it again.
-        let mut fresh = GnomeDesktop::new(fake.clone());
+        let mut fresh = WaylandDesktop::new(fake.clone());
         let (id, _) = fresh.resolve_isolation(&identity).unwrap().unwrap();
         assert_eq!(id, 7);
         fresh.set_minimised(id, false).unwrap();

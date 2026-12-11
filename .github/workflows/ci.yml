@@ -256,6 +256,47 @@ jobs:
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
+  # Ubuntu 24.04 has KWin 5, so the suite built here runs on KWin 6 in a
+  # container, and on Hyprland in a virtual machine, which needs a graphics
+  # device to start.
+  wayland-tests:
+    if: inputs.release_id == ''
+    name: Desktop tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: KDE Plasma
+            desktop: kwin
+          - name: Hyprland
+            desktop: hyprland
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: desktop-tests
+
+      - name: Build the suite
+        working-directory: src/nimble
+        run: npm run test:desktop -- --build
+
+      - name: Let the virtual machine use KVM
+        if: matrix.desktop == 'hyprland'
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Test on ${{ matrix.name }}
+        run: .github/desktops/${{ matrix.desktop }}/run.sh
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-${{ matrix.desktop }}
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+
   # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
   # distributions that ship the two supported GNOME versions.
   gnome-shell:

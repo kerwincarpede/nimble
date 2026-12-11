@@ -390,12 +390,22 @@ e = {{ type = "action", action = {{ label = "New window opens on Workspace", tar
             entries.join(format!("{TEST_APP}.desktop")),
             // GLib adds a cut's folder to the end, where the test app ignores it.
             format!(
-                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\" 1\n",
-                test_app_path().display()
+                "[Desktop Entry]\nType=Application\nName=Test windows\nExec=\"{}\" 1\n{}",
+                test_app_path().display(),
+                if wayland_session() {
+                    "StartupWMClass=test-windows\n"
+                } else {
+                    ""
+                }
             ),
         )?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_session() -> bool {
+    std::env::var_os("NIMBLE_DESKTOP_SESSION").is_some()
 }
 
 fn isolate(command: &mut Command, home: &Path) {
@@ -411,6 +421,16 @@ fn isolate(command: &mut Command, home: &Path) {
         .env("MESA_SHADER_CACHE_DISABLE", "true")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("APPIMAGE");
+    #[cfg(target_os = "linux")]
+    if wayland_session() {
+        command
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env("GDK_BACKEND", "wayland")
+            .env(
+                "WAYLAND_DISPLAY",
+                std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default(),
+            );
+    }
 }
 
 fn start(name: &'static str, mut command: Command) -> Result<(u32, ChildStdout), String> {
@@ -472,6 +492,26 @@ pub struct TestWindows {
 }
 
 impl TestWindows {
+    #[cfg(target_os = "linux")]
+    pub fn quit(self) -> Result<(), String> {
+        let taken = {
+            let mut open = lock(&OPEN);
+            open.iter()
+                .position(|(_, child)| child.id() == self.pid)
+                .map(|index| open.remove(index))
+        };
+        let Some((_, mut child)) = taken else {
+            return Ok(());
+        };
+        drop(child.stdin.take());
+        wait_until("the test app quits", || {
+            child
+                .try_wait()
+                .map(|status| status.is_some())
+                .map_err(|error| error.to_string())
+        })
+    }
+
     pub fn tell(&self, command: &str) -> Result<(), String> {
         tell(self.pid, command)
     }
@@ -601,29 +641,34 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed(false, WORKSPACES, false)
+        Self::managed("", WORKSPACES, false)
     }
 
     /// Starts Nimble managing two Workspaces with more `tiling.toml`
     /// settings, and optionally with animations off in the desktop.
     #[cfg(target_os = "linux")]
     pub fn start_tiling(settings: &str, reduced_motion: bool) -> Result<Self, String> {
-        Self::managed(false, &format!("{settings}{WORKSPACES}"), reduced_motion)
+        Self::managed("", &format!("{settings}{WORKSPACES}"), reduced_motion)
     }
 
     /// Starts Nimble managing two Workspaces in Scrolling.
     pub fn start_managed_scrolling() -> Result<Self, String> {
         Self::managed(
-            false,
+            "",
             &WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\""),
             false,
         )
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn start_managed_with(settings: &str) -> Result<Self, String> {
+        Self::managed(settings, WORKSPACES, false)
+    }
+
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed(true, WORKSPACES, false)
+        Self::managed("\n[bar]\nenabled = true\n", WORKSPACES, false)
     }
 
     pub fn start_with_workspaces(second: &str) -> Result<Self, String> {
@@ -642,7 +687,7 @@ impl Nimble {
         })
     }
 
-    fn managed(bar: bool, workspaces: &str, reduced_motion: bool) -> Result<Self, String> {
+    fn managed(extra: &str, workspaces: &str, reduced_motion: bool) -> Result<Self, String> {
         let home = new_home()?;
         if reduced_motion {
             let folder = home.join(".config").join("gtk-3.0");
@@ -655,12 +700,7 @@ impl Nimble {
                 })
                 .map_err(|error| error.to_string())?;
         }
-        if bar {
-            let settings = home.join(".config").join("nimble").join("settings.toml");
-            let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-            fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
-                .map_err(|error| error.to_string())?;
-        }
+        add_settings(&home, extra)?;
         write_workspaces(&home, workspaces)?;
         Self::manage(home)
     }
@@ -754,6 +794,15 @@ impl Drop for Terminal {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn add_settings(home: &Path, extra: &str) -> Result<(), String> {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(home.join(".config").join("nimble").join("settings.toml"))
+        .and_then(|mut file| file.write_all(extra.as_bytes()))
+        .map_err(|error| format!("Could not write the settings. {error}"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn new_home() -> Result<PathBuf, String> {
     let home = tempfile::Builder::new()
         .prefix("nimble-desktop-home-")
@@ -799,13 +848,8 @@ impl Nimble {
     /// the Sway cases.
     #[cfg(target_os = "linux")]
     pub fn start_with(extra: &str, vars: &[(&str, &str)]) -> Result<Self, String> {
-        use std::io::Write;
         let home = new_home()?;
-        fs::OpenOptions::new()
-            .append(true)
-            .open(home.join(".config").join("nimble").join("settings.toml"))
-            .and_then(|mut file| file.write_all(extra.as_bytes()))
-            .map_err(|error| format!("Could not write the settings. {error}"))?;
+        add_settings(&home, extra)?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command
@@ -824,6 +868,13 @@ impl Nimble {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
         Self::start_home(new_home()?)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_with_settings(extra: &str) -> Result<Self, String> {
+        let home = new_home()?;
+        add_settings(&home, extra)?;
+        Self::start_home(home)
     }
 
     /// Starts Nimble with the Workspace bar turned on.
@@ -881,6 +932,28 @@ impl Nimble {
     }
 
     pub fn open_windows(&self, system: &System, count: usize) -> Result<TestWindows, String> {
+        self.open_windows_seen(count, |title| {
+            #[cfg(target_os = "macos")]
+            return Ok(system.identified(title));
+            #[cfg(not(target_os = "macos"))]
+            system.frame(title).map(|frame| frame.is_some())
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn open_shell_windows(
+        &self,
+        shell: &dyn crate::wayland::Shell,
+        count: usize,
+    ) -> Result<TestWindows, String> {
+        self.open_windows_seen(count, |title| shell.find(title).map(|seen| seen.is_some()))
+    }
+
+    fn open_windows_seen(
+        &self,
+        count: usize,
+        seen: impl Fn(&str) -> Result<bool, String>,
+    ) -> Result<TestWindows, String> {
         #[cfg(target_os = "windows")]
         let mut command = Command::new(test_app_path());
         #[cfg(target_os = "linux")]
@@ -906,10 +979,7 @@ impl Nimble {
         let (pid, output) = start("The test app", command)?;
         for number in 1..=count {
             wait_until(&format!("{} is open", title(number)), || {
-                #[cfg(target_os = "macos")]
-                return Ok(system.identified(&title(number)));
-                #[cfg(not(target_os = "macos"))]
-                system.frame(&title(number)).map(|frame| frame.is_some())
+                seen(&title(number))
             })?;
         }
         Ok(TestWindows {
@@ -923,6 +993,19 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn open_other_app(&self, system: &System) -> Result<(), String> {
+        self.open_other_app_seen(|| system.frame(OTHER_WINDOW).map(|frame| frame.is_some()))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn open_other_shell_app(&self, shell: &dyn crate::wayland::Shell) -> Result<(), String> {
+        self.open_other_app_seen(|| shell.find(OTHER_WINDOW).map(|seen| seen.is_some()))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn open_other_app_seen(
+        &self,
+        seen: impl FnMut() -> Result<bool, String>,
+    ) -> Result<(), String> {
         let program = self
             .home
             .join(format!("other-app{}", std::env::consts::EXE_SUFFIX));
@@ -931,9 +1014,7 @@ impl Nimble {
         isolate(&mut command, &self.home);
         command.env("NIMBLE_TEST_WINDOW_PREFIX", "Other window");
         start("The other app", command)?;
-        wait_until("the other app is open", || {
-            system.frame(OTHER_WINDOW).map(|frame| frame.is_some())
-        })
+        wait_until("the other app is open", seen)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -986,8 +1067,13 @@ impl Nimble {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn begin_bench(&mut self, kind: &str) -> Result<Value, String> {
+        self.request_with_revision(json!({ "kind": kind, "profileId": BENCH }), STALE_RUN)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn run_bench(&mut self, kind: &str) -> Result<Value, String> {
-        self.request_with_revision(json!({ "kind": kind, "profileId": BENCH }), STALE_RUN)?;
+        self.begin_bench(kind)?;
         let mut run = Value::Null;
         wait_within(BENCH_WAIT, "the Bench finishes", || {
             run = self.request(&json!({ "kind": "activation" }))?;

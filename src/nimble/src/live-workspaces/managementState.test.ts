@@ -11,6 +11,7 @@ describe("the management strip", () => {
       [{ ownership: "disabled", enabled: false }, "Window management is off", "enable"],
       [{ ownership: "permissionRequired", permission: false }, "Needs Accessibility access", "permissions"],
       [{ ownership: "permissionRequired", permission: false, access: "gnomeExtension", workspaceMode: "recoveryPending" }, "Nimble’s GNOME extension is off", "permissions"],
+      [{ ownership: "permissionRequired", permission: false, access: "compositor", workspaceMode: "recoveryPending" }, "Your desktop isn’t answering Nimble", undefined],
       [{ ownership: "permissionRequired", permission: false, access: "accessibility" }, "Needs Accessibility access", "permissions"],
       [{ ownership: "disabled", enabled: false, conflict: "AeroSpace" }, "AeroSpace is running", "enable"],
       [{ ownership: "disabled", enabled: false, conflict: "Cannot determine whether yabai is running" }, "Another window manager may be running", "enable"],

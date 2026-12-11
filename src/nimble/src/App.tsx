@@ -56,11 +56,27 @@ function App() {
   const [focusBench, setFocusBench] = useState<{ id: string; request: number } | null>(null);
   const focusBenchSeq = useRef(0);
 
+  const readDisplays = useCallback(() => {
+    workspace({ kind: "displays" }).then((displays) => setHost((current) => ({
+      ...current,
+      wayland: displays.wayland,
+      waylandSession: displays.waylandSession ?? displays.wayland,
+      compositor: displays.compositor ?? null,
+    }))).catch(() => {});
+  }, []);
+
   useEffect(() => {
     runtime({ kind: "platform" }).then((platform) => setHost((current) => ({ ...current, platform }))).catch(() => {});
     runtime({ kind: "barSupport" }).then((bar) => setHost((current) => ({ ...current, bar }))).catch(() => {});
-    workspace({ kind: "displays" }).then((displays) => setHost((current) => ({ ...current, wayland: displays.wayland, waylandSession: displays.waylandSession ?? displays.wayland }))).catch(() => {});
-  }, []);
+    readDisplays();
+  }, [readDisplays]);
+
+  const waiting = host.compositor?.ready === false;
+  useEffect(() => {
+    if (!waiting) return;
+    window.addEventListener("focus", readDisplays);
+    return () => window.removeEventListener("focus", readDisplays);
+  }, [waiting, readDisplays]);
 
   const stepText = textSize.step;
   useEffect(() => {

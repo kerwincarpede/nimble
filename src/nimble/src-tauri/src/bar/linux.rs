@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 
 use tauri::{
     AppHandle, Emitter, Listener, LogicalSize, Manager, WebviewUrl, WebviewWindow,
@@ -23,7 +24,7 @@ use super::window::DisplayArea;
 use super::{Snapshot, ai_usage};
 use crate::layer_shell::{Edge, Keyboard, Role, plan};
 
-const STATE_CHANGED: &str = "bar://state-changed";
+pub(super) const STATE_CHANGED: &str = "bar://state-changed";
 /// How often display and scale changes are checked.
 const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -31,6 +32,7 @@ const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Monitor {
     pub id: String,
+    pub name: String,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -38,6 +40,7 @@ pub(super) struct Monitor {
     /// Read only by comparison, so a rescale rebuilds the bars.
     #[allow(dead_code)]
     pub scale: f64,
+    pub primary: bool,
 }
 
 struct Bar {
@@ -56,8 +59,7 @@ thread_local! {
     static BARS: RefCell<BTreeMap<String, Bar>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// The displays in the shared bar code's bottom-left origin. The first
-/// display is primary, since Wayland has no main display.
+/// The displays in the shared bar code's bottom-left origin.
 pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
     let top = monitors
         .iter()
@@ -65,8 +67,7 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
         .fold(0.0, f64::max);
     let areas = monitors
         .iter()
-        .enumerate()
-        .map(|(index, monitor)| {
+        .map(|monitor| {
             let full = Frame {
                 x: monitor.x,
                 y: top - monitor.y - monitor.height,
@@ -81,7 +82,7 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
                 notch_height: 0.0,
                 notch_left: 0.0,
                 notch_right: 0.0,
-                primary: index == 0,
+                primary: monitor.primary,
                 full_screen: false,
             }
         })
@@ -171,8 +172,50 @@ pub(super) fn input_rects(
         .collect()
 }
 
+fn named_by_compositor(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
+    static NAMED: Mutex<Option<(Vec<Monitor>, Vec<Monitor>)>> = Mutex::new(None);
+    if !crate::wayland::ready() {
+        return monitors;
+    }
+    let mut cache = NAMED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((seen, named)) = cache.as_ref()
+        && *seen == monitors
+    {
+        return named.clone();
+    }
+    let seen = monitors.clone();
+    let Some(displays) = crate::wayland::compositor().and_then(|found| found.displays().ok())
+    else {
+        return monitors;
+    };
+    let matched = name_monitors(&mut monitors, &displays);
+    if matched {
+        *cache = Some((seen, monitors.clone()));
+    }
+    monitors
+}
+
+fn name_monitors(monitors: &mut [Monitor], displays: &[crate::wayland::model::Display]) -> bool {
+    let corner = |x: f64, y: f64| (x.round() as i32, y.round() as i32);
+    let mut all = true;
+    for monitor in monitors {
+        let found = displays
+            .iter()
+            .find(|display| (display.frame.x, display.frame.y) == corner(monitor.x, monitor.y));
+        match found {
+            Some(display) => {
+                monitor.id.clone_from(&display.id);
+                monitor.primary = display.primary;
+            }
+            None => all = false,
+        }
+    }
+    all
+}
+
 fn monitors(app: &AppHandle) -> Vec<Monitor> {
-    app.available_monitors()
+    let found = app
+        .available_monitors()
         .unwrap_or_default()
         .iter()
         .enumerate()
@@ -180,19 +223,23 @@ fn monitors(app: &AppHandle) -> Vec<Monitor> {
             let scale = monitor.scale_factor();
             let at = monitor.position().to_logical::<f64>(scale);
             let size = monitor.size().to_logical::<f64>(scale);
+            let name = monitor
+                .name()
+                .cloned()
+                .unwrap_or_else(|| format!("Display {}", index + 1));
             Monitor {
-                id: monitor
-                    .name()
-                    .cloned()
-                    .unwrap_or_else(|| format!("Display {}", index + 1)),
+                id: name.clone(),
+                name,
                 x: at.x,
                 y: at.y,
                 width: size.width,
                 height: size.height,
                 scale,
+                primary: index == 0,
             }
         })
-        .collect()
+        .collect();
+    named_by_compositor(found)
 }
 
 fn screens(
@@ -217,9 +264,22 @@ fn screens(
 
 /// The connected displays for Settings: id, name and whether it has a notch.
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
-    monitors(app)
-        .into_iter()
-        .map(|monitor| (monitor.id.clone(), monitor.id, false))
+    labelled(&monitors(app))
+}
+
+fn labelled(monitors: &[Monitor]) -> Vec<(String, String, bool)> {
+    let named = |name: &str| monitors.iter().filter(|other| other.name == name).count();
+    monitors
+        .iter()
+        .map(|monitor| {
+            let Monitor { id, name, .. } = monitor;
+            let label = if id != name && named(name) > 1 {
+                format!("{name} ({id})")
+            } else {
+                name.clone()
+            };
+            (id.clone(), label, false)
+        })
         .collect()
 }
 
@@ -560,7 +620,11 @@ pub(super) fn probe_state(app: &AppHandle) -> serde_json::Value {
         .keys()
         .filter(|label| registry.details.get(label).is_some())
         .collect();
-    serde_json::json!({ "bars": bars, "open": open })
+    serde_json::json!({
+        "bars": bars,
+        "open": open,
+        "frontApp": registry.front_app.as_ref().map(|app| &app.name),
+    })
 }
 
 /// Closes the open panel on the first bar, as Escape in it would.
@@ -612,12 +676,55 @@ mod tests {
     fn monitor(id: &str, x: f64, y: f64) -> Monitor {
         Monitor {
             id: id.into(),
+            name: id.into(),
             x,
             y,
             width: 1920.0,
             height: 1080.0,
             scale: 1.0,
+            primary: (x, y) == (0.0, 0.0),
         }
+    }
+
+    #[test]
+    fn bars_use_the_compositors_display_ids_so_equal_models_stay_apart() {
+        use crate::wayland::model::{Display, Frame};
+        let display = |id: &str, x: i32, primary: bool| Display {
+            id: id.into(),
+            frame: Frame {
+                x,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            primary,
+            ..Display::default()
+        };
+        let mut found = [monitor("U2723", 1920.0, 0.0), monitor("U2723", 0.0, 0.0)];
+        let displays = [display("DP-1", 0, true), display("DP-2", 1920, false)];
+        assert!(name_monitors(&mut found, &displays));
+        assert_eq!((found[0].id.as_str(), found[0].primary), ("DP-2", false));
+        assert_eq!((found[1].id.as_str(), found[1].primary), ("DP-1", true));
+        assert!(!name_monitors(&mut found, &displays[..1]));
+        let labels = |found: &[Monitor]| {
+            labelled(found)
+                .into_iter()
+                .map(|(id, label, _)| format!("{id}: {label}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&found), ["DP-2: U2723 (DP-2)", "DP-1: U2723 (DP-1)"]);
+        assert_eq!(labels(&found[1..]), ["DP-1: U2723"]);
+    }
+
+    #[test]
+    fn a_bar_saved_under_its_model_is_found_under_its_connector() {
+        let saved: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": { "U2723": { "name": "U2723" } }
+        }))
+        .unwrap();
+        let mut found = monitor("U2723", 0.0, 0.0);
+        found.id = "DP-1".into();
+        assert_eq!(saved.saved_key("DP-1", &labelled(&[found])), Some("U2723"));
     }
 
     #[test]

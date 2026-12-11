@@ -8,18 +8,17 @@
 
 #[cfg(target_os = "linux")]
 pub(crate) mod client;
-#[cfg(target_os = "linux")]
-pub(crate) mod desktop;
-#[cfg(all(target_os = "linux", test))]
-pub(crate) mod fake;
 #[cfg(any(target_os = "linux", test))]
 pub mod install;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::runtime::action::AppId;
-use crate::tiling::{Observed, Rect, Screen, WindowId};
+#[cfg(target_os = "linux")]
+use crate::tiling::Rect;
+use crate::wayland::model::{Display, Window};
 
+pub(crate) const EXTENSION_OFF: &str =
+    "Nimble's GNOME extension is off. Turn it on in Nimble's Settings or GNOME's Extensions app.";
 /// The extension's UUID and the folder name it installs into.
 pub const UUID: &str = "nimble@kerwincarpede.github.io";
 /// The session bus name Nimble owns. The extension answers only its owner.
@@ -364,155 +363,20 @@ fn remove_now() -> Result<ExtensionState, String> {
     Err("Nimble's GNOME extension is only for Linux.".into())
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct Frame {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-}
-
-impl From<Frame> for Rect {
-    fn from(frame: Frame) -> Self {
-        Rect {
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Display {
-    pub id: String,
-    pub name: String,
-    pub index: usize,
-    pub frame: Frame,
-    pub work_area: Frame,
-    pub scale: f64,
-    pub primary: bool,
-}
-
-impl Display {
-    pub fn screen(&self) -> Screen {
-        Screen {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            work_area: self.work_area.into(),
-            primary: self.primary,
-            built_in: false,
-            app_kit_screen_index: None,
-            dpi: None,
-            bounds: Some(self.frame.into()),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Window {
-    pub id: WindowId,
-    pub pid: i32,
-    pub title: String,
-    pub wm_class: String,
-    pub app_id: String,
-    pub frame: Frame,
-    pub monitor: i32,
-    pub minimised: bool,
-    pub normal: bool,
-    pub transient: bool,
-    pub resizable: bool,
-    pub fullscreen: bool,
-    pub nimble: bool,
-    /// On the GNOME workspace the user is on. Older replies leave it out.
-    pub current_workspace: Option<bool>,
-    /// Mutter has shown the window and placed it. Older replies leave it out.
-    pub shown: Option<bool>,
-    /// Nimble minimised it for another Workspace and has not shown it since,
-    /// even if the app unminimised it itself.
-    pub hidden_by_nimble: bool,
-}
-
-impl Window {
-    /// Windows Nimble may tile: ordinary top-level windows of other apps.
-    /// Nimble Workspaces sit within the current GNOME workspace; windows on
-    /// other GNOME workspaces are left alone but stay known.
-    pub fn on_current_workspace(&self) -> bool {
-        self.current_workspace.unwrap_or(true)
-    }
-
-    /// A new window is moved only once Mutter has shown it: Mutter places it
-    /// as it first shows, undoing any earlier move.
-    pub fn shown(&self) -> bool {
-        self.shown.unwrap_or(true)
-    }
-
-    pub fn manageable(&self) -> bool {
-        self.normal && !self.transient && !self.nimble && !self.fullscreen
-    }
-
-    /// The desktop file id GNOME knows the app by, matched against Bench
-    /// apps and rules.
-    pub fn desktop_id(&self) -> Option<String> {
-        let id = if self.app_id.is_empty() {
-            &self.wm_class
-        } else {
-            &self.app_id
-        };
-        // Desktop entry ids are kept without `.desktop`, as on X11.
-        let id = id.strip_suffix(".desktop").unwrap_or(id);
-        (!id.is_empty()).then(|| id.to_string())
-    }
-
-    pub fn app_name(&self) -> String {
-        if self.wm_class.is_empty() {
-            self.app_id
-                .rsplit('.')
-                .next()
-                .unwrap_or_default()
-                .to_string()
-        } else {
-            self.wm_class.clone()
-        }
-    }
-
-    pub fn observed(&self) -> Observed {
-        Observed {
-            id: self.id,
-            bundle_id: None,
-            app_ids: self
-                .desktop_id()
-                .map(|id| AppId::DesktopId { id })
-                .into_iter()
-                .collect(),
-            app_name: self.app_name(),
-            frame: self.frame.into(),
-        }
-    }
-}
-
-pub fn parse_windows(json: &str) -> Result<Vec<Window>, String> {
+pub(crate) fn parse_windows(json: &str) -> Result<Vec<Window>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable window list. {error}"))
 }
 
-pub fn parse_displays(json: &str) -> Result<Vec<Display>, String> {
+pub(crate) fn parse_displays(json: &str) -> Result<Vec<Display>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable display list. {error}"))
-}
-
-/// The process start time, field 22 of `/proc/<pid>/stat`, which tells a
-/// recovered window from a new one that reused its process id.
-pub fn stat_start(stat: &str) -> Option<u64> {
-    let after_name = &stat[stat.rfind(')')? + 1..];
-    after_name.split_whitespace().nth(19)?.parse().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{runtime::action::AppId, tiling::Rect};
 
     fn seen() -> Observation {
         Observation {
@@ -742,29 +606,5 @@ mod tests {
         assert_eq!(screen.bounds.map(|whole| whole.height), Some(1080));
         assert!(parse_windows("nope").is_err());
         assert!(parse_displays("{}").is_err());
-    }
-
-    #[test]
-    fn app_names_and_ids_fall_back_sensibly() {
-        let window = Window {
-            app_id: "org.gnome.Nautilus".into(),
-            ..Window::default()
-        };
-        assert_eq!(window.app_name(), "Nautilus");
-        assert_eq!(window.desktop_id().as_deref(), Some("org.gnome.Nautilus"));
-        let bare = Window::default();
-        assert_eq!(bare.desktop_id(), None);
-        let desktop = Window {
-            wm_class: "firefox.desktop".into(),
-            ..Window::default()
-        };
-        assert_eq!(desktop.desktop_id().as_deref(), Some("firefox"));
-    }
-
-    #[test]
-    fn reads_the_process_start_time() {
-        let stat = "42 (my (odd) app) S 1 1 1 0 -1 4194304 0 0 0 0 5 6 0 0 20 0 1 0 9001 100 200 0";
-        assert_eq!(stat_start(stat), Some(9001));
-        assert_eq!(stat_start("garbage"), None);
     }
 }

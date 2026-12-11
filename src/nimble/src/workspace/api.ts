@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { CompositorSupport } from "../app/platform";
 import type { WorkspaceLayout } from "../live-workspaces/api";
 import type { Action, AppId, CommandSpec, Platform } from "../runtime/types";
 
@@ -54,6 +55,7 @@ export interface Displays {
   wayland: boolean;
   /** A Wayland session, even where Nimble's GNOME extension places windows. */
   waylandSession?: boolean;
+  compositor?: CompositorSupport | null;
   unavailable: string | null;
   supportsWorkspaces?: boolean;
   managesWorkspaces?: boolean;

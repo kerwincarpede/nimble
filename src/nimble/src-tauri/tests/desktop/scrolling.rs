@@ -14,8 +14,55 @@ const STRIP_END: &str = "No tiled window in that direction.";
 /// The most the gap beside the centred window adds, on a scaled display.
 const MOST_GAP: i32 = 30;
 
+pub trait Stage {
+    fn frame(&self, title: &str) -> Result<Option<Frame>, String>;
+    fn stacking(&self) -> Result<Vec<String>, String>;
+    fn focused(&self) -> Result<String, String>;
+    fn focus(&self, title: &str) -> Result<(), String>;
+    fn hold(&self, point: (i32, i32)) -> Result<Option<Lift<'_>>, String>;
+    #[cfg(not(target_os = "macos"))]
+    fn highlighted(&self, around: Frame) -> Result<bool, String>;
+    #[cfg(target_os = "macos")]
+    fn picture(&self, path: &std::path::Path) -> Result<(), String>;
+}
+
+pub type Lift<'a> = Box<dyn FnOnce() -> Result<(), String> + 'a>;
+
+impl Stage for System {
+    fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
+        System::frame(self, title)
+    }
+
+    fn stacking(&self) -> Result<Vec<String>, String> {
+        System::stacking(self)
+    }
+
+    fn focused(&self) -> Result<String, String> {
+        System::focused(self)
+    }
+
+    fn focus(&self, title: &str) -> Result<(), String> {
+        System::focus(self, title)
+    }
+
+    fn hold(&self, point: (i32, i32)) -> Result<Option<Lift<'_>>, String> {
+        self.press(point)?;
+        Ok(Some(Box::new(move || self.lift(point))))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn highlighted(&self, around: Frame) -> Result<bool, String> {
+        crate::cases::highlighted(self, around)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn picture(&self, path: &std::path::Path) -> Result<(), String> {
+        self.capture_to(path)
+    }
+}
+
 pub struct Strip<'a> {
-    pub system: &'a System,
+    pub system: &'a dyn Stage,
     /// The part of the display windows can use.
     pub area: Frame,
     /// The test windows, from the start of the strip to its end.
@@ -137,7 +184,9 @@ impl Strip<'_> {
     fn click_side(&self, index: usize, point: (i32, i32)) -> Result<(), String> {
         let name = title(self.order[index]);
         let before = self.frames()?;
-        self.system.press(point)?;
+        let Some(lift) = self.system.hold(point)? else {
+            return Ok(());
+        };
         let held = wait_until(&format!("pressing {name} gives it focus"), || {
             Ok(self.system.focused()? == name)
         })
@@ -154,19 +203,19 @@ impl Strip<'_> {
             }
             Ok(())
         });
-        self.system.lift(point)?;
+        lift()?;
         held
     }
 }
 
-fn focused_window(system: &System) -> Result<usize, String> {
+fn focused_window(system: &dyn Stage) -> Result<usize, String> {
     let name = system.focused()?;
     (1..=4)
         .find(|&number| title(number) == name)
         .ok_or_else(|| format!("{name:?} has focus, not a test window."))
 }
 
-fn current(system: &System) -> Result<usize, String> {
+fn current(system: &dyn Stage) -> Result<usize, String> {
     let mut found = 0;
     wait_until("a test window has focus", || {
         found = focused_window(system)?;
@@ -177,7 +226,7 @@ fn current(system: &System) -> Result<usize, String> {
 
 /// Moves focus one window along the strip and gives the window it reaches,
 /// or nothing when Nimble says the strip ends there.
-fn step(system: &System, nimble: &Nimble, direction: &str) -> Result<Option<usize>, String> {
+fn step(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<Option<usize>, String> {
     let before = current(system)?;
     let answer = nimble.cli(&["focus", direction]);
     if matches!(&answer, Err(error) if error.contains(STRIP_END)) {
@@ -195,13 +244,13 @@ fn step(system: &System, nimble: &Nimble, direction: &str) -> Result<Option<usiz
     Ok(Some(reached))
 }
 
-pub fn scroll(system: &System, nimble: &Nimble, direction: &str) -> Result<usize, String> {
+pub fn scroll(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<usize, String> {
     step(system, nimble, direction)?.ok_or_else(|| format!("The strip ends to the {direction}."))
 }
 
 /// Waits until the window in front is the one Nimble centred, and no other
 /// test window has focus, then gives that window focus.
-pub fn focus_centred(system: &System, area: Frame, tolerance: u32) -> Result<(), String> {
+pub fn focus_centred(system: &dyn Stage, area: Frame, tolerance: u32) -> Result<(), String> {
     let names: Vec<String> = (1..=4).map(title).collect();
     let front = settled("the window in front is centred", || {
         let stacking = system.stacking()?;
@@ -234,7 +283,7 @@ pub fn focus_centred(system: &System, area: Frame, tolerance: u32) -> Result<(),
 
 /// Windows join the strip in the order the system lists them, so the order
 /// is read by moving focus from one end to the other.
-pub fn strip_order(system: &System, nimble: &Nimble) -> Result<Vec<usize>, String> {
+pub fn strip_order(system: &dyn Stage, nimble: &Nimble) -> Result<Vec<usize>, String> {
     for _ in 0..4 {
         if step(system, nimble, "left")?.is_none() {
             break;
@@ -267,7 +316,7 @@ pub fn manages_four(nimble: &Nimble) -> Result<(), String> {
 /// changes how much the side windows show, switches Workspace and back, and
 /// restarts Nimble. `hidden` says whether a switch hid a window.
 pub fn four_windows(
-    system: &System,
+    system: &dyn Stage,
     mut nimble: Nimble,
     tolerance: u32,
     hidden: impl Fn(&str) -> Result<bool, String>,
@@ -288,7 +337,7 @@ pub fn four_windows(
     scroll(system, &nimble, "left")?;
     let frames = strip.expect(1, "focusing left scrolls back again")?;
     #[cfg(target_os = "macos")]
-    system.capture_to(&crate::session::report_folder().join("scrolling-four-windows.png"))?;
+    system.picture(&crate::session::report_folder().join("scrolling-four-windows.png"))?;
 
     let middle = area.y + area.height / 2;
     strip.click_side(2, ((frames[2].x + right(area)) / 2, middle))?;
@@ -313,7 +362,7 @@ pub fn four_windows(
     strip.expect_same(1, &frames, "switching back shows the strip")?;
     #[cfg(not(target_os = "macos"))]
     wait_until("switching back highlights the centred window", || {
-        crate::cases::highlighted(system, frames[1])
+        system.highlighted(frames[1])
     })?;
 
     let home = nimble.home().to_owned();

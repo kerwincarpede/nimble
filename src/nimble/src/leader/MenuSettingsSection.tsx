@@ -15,7 +15,7 @@ const MOTIONS: { value: MenuMotion; label: string; text: string }[] = [
 ];
 
 export default function MenuSettingsSection() {
-  const { platform, wayland } = useHost();
+  const { platform, wayland, compositor } = useHost();
   const [autosave, setAutosave] = useAutosave();
   const [settings, setSettings] = useState<MenuSettings | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export default function MenuSettingsSection() {
               ))}
             </div>
           </div>
-          {wayland ? (
+          {wayland || compositor ? (
             <div className="set-row">
               <div>
                 <b>Where it opens</b>

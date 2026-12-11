@@ -1834,6 +1834,11 @@ pub trait Desktop: Send {
     }
 
     fn set_overlay(&mut self, _: &str) {}
+    fn keeps(&self) -> bool {
+        false
+    }
+    fn keep(&mut self, _: &[WindowId]) {}
+    fn release(&mut self, _: Option<&[WindowId]>) {}
     fn stale(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
@@ -1926,8 +1931,8 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
         return Box::new(x11_desktop::X11Desktop::new());
     }
     #[cfg(target_os = "linux")]
-    if let Some(gnome) = crate::gnome::desktop::GnomeDesktop::connect() {
-        return Box::new(gnome);
+    if crate::wayland::manages() {
+        return Box::new(crate::wayland::desktop::WaylandDesktop::default());
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -1943,9 +1948,10 @@ pub fn system_support() -> Support {
     #[cfg(target_os = "linux")]
     let support = if x11_desktop::x11_session() {
         x11_desktop::X11Desktop::new().support()
+    } else if crate::wayland::manages() {
+        crate::wayland::desktop::SUPPORT
     } else {
-        crate::gnome::desktop::GnomeDesktop::connect()
-            .map_or_else(|| Unsupported.support(), |gnome| gnome.support())
+        Unsupported.support()
     };
     #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     let support = Unsupported.support();
@@ -2292,6 +2298,16 @@ impl Tiler {
 
     pub(crate) fn release_window(&mut self, screens: &[Screen], id: WindowId) {
         self.engine.release_window(screens, id);
+        self.desktop.release(Some(&[id]));
+    }
+
+    fn keep_managed(&mut self, windows: &[Observed], config: &TilingConfig) {
+        let (left, managed): (Vec<_>, Vec<_>) = windows
+            .iter()
+            .partition(|window| self.engine.is_excluded(window, config));
+        let ids = |windows: Vec<&Observed>| windows.iter().map(|w| w.id).collect::<Vec<_>>();
+        self.desktop.keep(&ids(managed));
+        self.desktop.release(Some(&ids(left)));
     }
 
     pub(crate) fn capture_order(&self) -> Vec<(WindowId, String, usize)> {
@@ -3384,6 +3400,9 @@ impl Tiler {
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
                 self.engine.finished = self.desktop.finished_glides();
+                if self.desktop.keeps() {
+                    self.keep_managed(&windows, config);
+                }
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, config);
                 self.tiled_now = moves.iter().map(|m| m.id).collect();

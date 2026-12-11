@@ -5,7 +5,7 @@ import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useOpenSettings } from "../app/openSettings";
-import { useHost, waylandKeys } from "../app/platform";
+import { runsCompositorCommand, useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
 import { runtime } from "../runtime/api";
 import { TargetFields } from "../runtime/TargetFields";
@@ -306,7 +306,8 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
 }
 
 export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -315,6 +316,8 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
   const known = item.type === "workspace" && profiles.some(({ id }) => id === item.profileId);
+  const bench = item.type === "workspace" ? profiles.find(({ id }) => id === item.profileId) : undefined;
+  const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
 
   const recordKey = (event: KeyboardEvent) => {
     if (!listening) return;
@@ -388,7 +391,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
           }))} />
           {item.mode === "switch" && <p className="msg">Opens missing apps and keeps open windows in place.</p>}
           {item.mode === "restore" && <p className="msg">Moves windows that are already open. Nothing new opens.</p>}
-          {item.mode === "restore" && platform === "linux" && wayland && <p className="msg">On Wayland this runs the Bench's compositor command.</p>}
+          {item.mode === "restore" && platform === "linux" && benchRunsCommand && <p className="msg">On Wayland this runs the Bench's compositor command.</p>}
           {!profiles.length && <p className="msg">Make a Bench first, then choose it here.</p>}
         </div>
       )}
