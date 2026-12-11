@@ -678,6 +678,9 @@ impl Engine {
         if let Some(assigned) = self.zone_assignments.get_mut(key) {
             assigned.remove(&id);
         }
+        if self.fullscreen.get(key) == Some(&id) {
+            self.fullscreen.remove(key);
+        }
         let orientation = self.orientation(screens, key);
         self.pass_centre_on(id, key);
         if let Some(tree) = self.trees.get_mut(key) {
@@ -5418,6 +5421,34 @@ mod tests {
         assert_eq!(scenario.engine.trees["A"].windows(), [2, 1, 3]);
         let (moves, _) = scenario.step();
         assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn closing_a_fullscreen_window_lets_zone_drops_onto_its_workspace_again() {
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        scenario.engine.fullscreen.insert("A".into(), 1);
+        scenario.engine.areas.remove("A");
+        scenario.step();
+        assert!(
+            scenario
+                .engine
+                .targets(2, &scenario.screens, &scenario.config, (100, 100))
+                .is_none()
+        );
+        scenario.windows.retain(|window| window.id != 1);
+        scenario.step();
+        assert!(
+            scenario
+                .engine
+                .targets(2, &scenario.screens, &scenario.config, (100, 100))
+                .is_some()
+        );
     }
 
     #[test]
