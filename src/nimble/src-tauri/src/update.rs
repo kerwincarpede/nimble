@@ -11,10 +11,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 const STABLE_ENDPOINT: &str =
     "https://github.com/kerwincarpede/nimble/releases/latest/download/latest.json";
 
-const RELEASES_API: &str = "https://api.github.com/repos/kerwincarpede/nimble/releases";
-const RELEASE_PAGE_SIZE: usize = 100;
-const MAX_RELEASE_PAGES: usize = 20;
-const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
+const EDGE_ENDPOINT: &str =
+    "https://raw.githubusercontent.com/kerwincarpede/nimble/updates/edge.json";
 
 const MAX_CHANGE_CHARS: usize = 100;
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
@@ -50,79 +48,10 @@ pub enum UpdateChannel {
     Edge,
 }
 
-#[derive(Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    assets: Vec<GithubAsset>,
-}
-
-#[derive(Deserialize)]
-struct GithubAsset {
-    name: String,
-}
-
-fn edge_candidate(releases: &[GithubRelease]) -> Option<Version> {
-    releases
-        .iter()
-        .filter(|release| {
-            !release.draft
-                && release
-                    .assets
-                    .iter()
-                    .any(|asset| asset.name == "latest.json")
-        })
-        .filter_map(|release| release.tag_name.strip_prefix('v'))
-        .filter_map(|tag| Version::parse(tag).ok())
-        .filter(|version| version.pre.is_empty() && version.build.is_empty())
-        .max()
-}
-
-fn release_manifest(version: &Version) -> String {
-    format!("https://github.com/kerwincarpede/nimble/releases/download/v{version}/latest.json")
-}
-
-async fn edge_endpoint() -> Result<String, String> {
-    let failed = |err: reqwest::Error| format!("Could not find the newest Edge release: {err}");
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
-    let client = reqwest::Client::builder()
-        .user_agent("Nimble updater")
-        .timeout(DISCOVERY_TIMEOUT)
-        .build()
-        .map_err(failed)?;
-    let mut newest = None;
-    for page in 1..=MAX_RELEASE_PAGES {
-        let text = client
-            .get(format!(
-                "{RELEASES_API}?per_page={RELEASE_PAGE_SIZE}&page={page}"
-            ))
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(failed)?
-            .text()
-            .await
-            .map_err(failed)?;
-        let releases: Vec<GithubRelease> = serde_json::from_str(&text)
-            .map_err(|err| format!("Could not read the Edge releases: {err}"))?;
-        newest = newest.max(edge_candidate(&releases));
-        if releases.len() < RELEASE_PAGE_SIZE {
-            break;
-        }
-    }
-    let version = newest.ok_or("There is no Edge release yet.")?;
-    Ok(release_manifest(&version))
-}
-
-async fn endpoint(channel: UpdateChannel) -> Result<String, String> {
+fn endpoint(channel: UpdateChannel) -> &'static str {
     match channel {
-        UpdateChannel::Stable => Ok(STABLE_ENDPOINT.into()),
-        UpdateChannel::Edge => edge_endpoint().await,
+        UpdateChannel::Stable => STABLE_ENDPOINT,
+        UpdateChannel::Edge => EDGE_ENDPOINT,
     }
 }
 
@@ -208,7 +137,7 @@ pub async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
     let started = pending.started();
     let channel = update_channel(app.clone());
     let failed = |err: tauri_plugin_updater::Error| format!("Could not check for updates: {err}");
-    let url = Url::parse(&endpoint(channel).await?).map_err(|err| err.to_string())?;
+    let url = Url::parse(endpoint(channel)).map_err(|err| err.to_string())?;
     let update = app
         .updater_builder()
         .endpoints(vec![url])
@@ -721,25 +650,16 @@ mod tests {
     }
 
     #[test]
-    fn edge_takes_the_highest_published_version_with_a_manifest() {
-        let releases: Vec<GithubRelease> = serde_json::from_str(
-            r#"[
-                {"tag_name":"v0.9.2", "draft":true, "assets":[{"name":"latest.json"}]},
-                {"tag_name":"v0.9.0", "draft":false, "assets":[{"name":"latest.json"}]},
-                {"tag_name":"v0.10.0", "draft":false, "assets":[{"name":"latest.json"}]},
-                {"tag_name":"v0.11.0", "draft":false, "assets":[{"name":"Nimble.dmg"}]},
-                {"tag_name":"v1.0.0-rc.1", "draft":false, "assets":[{"name":"latest.json"}]},
-                {"tag_name":"edge", "draft":false, "assets":[{"name":"latest.json"}]},
-                {"tag_name":"v0.7.1"}
-            ]"#,
-        )
-        .unwrap();
-        let newest = edge_candidate(&releases).unwrap();
-        assert_eq!(newest, Version::new(0, 10, 0));
-        assert_eq!(
-            release_manifest(&newest),
-            "https://github.com/kerwincarpede/nimble/releases/download/v0.10.0/latest.json"
+    fn each_channel_reads_one_manifest_without_the_rate_limited_api() {
+        for channel in [UpdateChannel::Stable, UpdateChannel::Edge] {
+            let url = Url::parse(endpoint(channel)).unwrap();
+            assert_eq!(url.scheme(), "https");
+            assert_ne!(url.host_str(), Some("api.github.com"));
+            assert!(url.path().ends_with(".json"));
+        }
+        assert_ne!(
+            endpoint(UpdateChannel::Stable),
+            endpoint(UpdateChannel::Edge)
         );
-        assert_eq!(edge_candidate(&[]), None);
     }
 }
