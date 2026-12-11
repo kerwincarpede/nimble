@@ -360,6 +360,18 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   );
 }
 
+function WholeNumberInput({ id, min, max, value, onChange }: { id: string; min: number; max: number; value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input id={id} type="number" min={min} max={max} value={draft ?? value} onBlur={() => setDraft(null)} onChange={(event) => {
+      const text = event.target.value;
+      setDraft(text);
+      const number = Number(text);
+      if (text.trim() && Number.isFinite(number)) onChange(Math.max(min, Math.round(number)));
+    }} />
+  );
+}
+
 export function CommandFields({ command, onChange, chooseFolder = false }: { command: CommandSpec; onChange: (command: CommandSpec) => void; chooseFolder?: boolean }) {
   const ids = useId();
   const envText = command.env.map((v) => `${v.name}=${v.value}`).join("\n");
@@ -391,11 +403,11 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
-            <input id={`${ids}-timeout`} type="number" min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(e) => onChange({ ...command, timeoutMs: Math.max(1, Number(e.target.value)) * 1000 })} />
+            <WholeNumberInput id={`${ids}-timeout`} min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds * 1000 })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-output`}>Output kept (KB)</label>
-            <input id={`${ids}-output`} type="number" min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(e) => onChange({ ...command, maxOutputBytes: Math.max(0, Number(e.target.value)) * 1024 })} />
+            <WholeNumberInput id={`${ids}-output`} min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: kilobytes * 1024 })} />
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>

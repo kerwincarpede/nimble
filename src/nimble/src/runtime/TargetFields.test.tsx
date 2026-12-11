@@ -352,6 +352,28 @@ describe("CommandFields", () => {
     );
   });
 
+  it("lets a limit be cleared and typed again without jumping back", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={newShellCommand("echo hi")} onChange={onChange} />);
+    const timeout = screen.getByLabelText("Stop it after (seconds)");
+    await user.clear(timeout);
+    expect(timeout).toHaveValue(null);
+    await user.type(timeout, "30");
+    expect(timeout).toHaveValue(30);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 30000 }));
+    await user.clear(timeout);
+    await user.tab();
+    expect(timeout).toHaveValue(30);
+
+    const output = screen.getByLabelText("Output kept (KB)");
+    await user.clear(output);
+    await user.type(output, "8");
+    expect(output).toHaveValue(8);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 8192 }));
+  });
+
   it("edits a program and its arguments", async () => {
     const user = userEvent.setup();
     backend();
