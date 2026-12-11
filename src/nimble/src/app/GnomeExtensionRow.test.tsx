@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { mockCommands } from "../test/mockCommands";
@@ -17,6 +17,17 @@ function backend(start: GnomeExtensionState, after: GnomeExtensionState = { stat
 }
 
 describe("GNOME extension row", () => {
+  it("shows the extension turned on elsewhere when you come back to Nimble", async () => {
+    let current: GnomeExtensionState = { state: "off" };
+    mockCommands({ gnome_extension: () => current });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByRole("button", { name: "Turn on" })).toBeTruthy();
+    current = { state: "ready" };
+    fireEvent.focus(window);
+    expect(await screen.findByText("On")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
   it("installs the extension and asks for a new sign-in", async () => {
     const calls = backend({ state: "notInstalled" });
     render(<GnomeExtensionRow />);

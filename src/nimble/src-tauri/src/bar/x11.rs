@@ -34,7 +34,7 @@ use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";
-const LAYOUT_CHANGED: &str = "bar://layout-changed";
+pub(super) const LAYOUT_CHANGED: &str = "bar://layout-changed";
 const PARKED: &str = "bar://parked";
 static WING_PRESENTATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

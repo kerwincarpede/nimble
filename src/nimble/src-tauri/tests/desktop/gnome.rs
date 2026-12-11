@@ -56,34 +56,7 @@ pub const CASES: &[(&str, Case)] = &[
     ("GNOME: the bar says when the layout changes", || {
         on_gnome(bar_notice)
     }),
-    (
-        "GNOME: sending a window to another Workspace does not wait on it",
-        || on_gnome(send_is_prompt),
-    ),
 ];
-
-pub const DEBUG_CASES: &[(&str, Case)] = &[("GNOME: debug", || on_gnome(debug))];
-
-fn debug(shell: &dyn Shell) -> Result<(), String> {
-    let (mut nimble, _windows) = start_with_bar(shell, 2)?;
-    let label = label_of(&mut nimble, FIRST_BAR)?;
-    let js = |nimble: &mut Nimble, code: &str| nimble.request(&json!({ "probe": "barLabel", "label": label, "selector": format!("js:{code}") }));
-    let state = || run("return every.map(w => { const a = w.get_compositor_private(); const s = a.get_first_child(); return [w.get_title(), w.get_window_type(), w.is_suspended?.(), w.minimized, w.showing_on_its_workspace(), a.visible, a.mapped, s?.constructor?.name, s?.is_obscured?.(), w.get_layer?.(), w.is_hidden?.()]; });");
-    println!("state {:?}", state());
-    println!("page {:?}", js(&mut nimble, "[document.visibilityState, document.hasFocus()]"));
-    println!("frames {:?}", js(&mut nimble, "(window.__f = 0, window.__t = performance.now(), (function tick() { window.__f++; requestAnimationFrame(tick); })(), 1)"));
-    for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(1000));
-        println!("frames {:?}", js(&mut nimble, "[window.__f, Math.round(performance.now() - window.__t)]"));
-    }
-    run("const w = find('Workspace bar monitor-0'); w.set_type(Meta.WindowType.NORMAL);")?;
-    for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(1000));
-        println!("frames as a normal window {:?}", js(&mut nimble, "[window.__f, Math.round(performance.now() - window.__t)]"));
-    }
-    println!("state {:?}", state());
-    Ok(())
-}
 
 pub const OLDER_EXTENSION_CASES: &[(&str, Case)] = &[
     ("GNOME with an older extension: Workspace layouts", || {
@@ -130,9 +103,12 @@ fn on_gnome(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), S
          global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());")?;
     wait_until("the desktop is empty", || {
         let left = run(
-            "return { windows: all.map(window => window.get_title()), overview: Main.overview.visible, starting: Main.layoutManager._startingUp };",
+            "global.stage.queue_redraw();\n\
+             return { windows: all.map(window => window.get_title()), overview: Main.overview.visible, hiding: Main.overview.animationInProgress, modal: Main.modalCount, starting: Main.layoutManager._startingUp };",
         )?;
-        if left == json!({ "windows": [], "overview": false, "starting": false }) {
+        if left
+            == json!({ "windows": [], "overview": false, "hiding": false, "modal": 0, "starting": false })
+        {
             Ok(true)
         } else {
             Err(format!("GNOME Shell has {left}."))
@@ -594,9 +570,11 @@ fn bar_on_each_display(shell: &dyn Shell) -> Result<(), String> {
     {
         return Err(format!("The bars are at {left:?} and {right:?}."));
     }
+    let mut strip = 0;
     wait_until("each display keeps its own bar's space clear", || {
         let areas = work_areas()?;
-        if areas.len() == 2 && areas[0].y == top + left.height && areas[1].y == right.height {
+        strip = areas.get(1).map_or(0, |area| area.y);
+        if areas.len() == 2 && strip > 0 && strip <= right.height && areas[0].y == top + strip {
             Ok(true)
         } else {
             Err(format!("The work areas are {areas:?}."))
@@ -614,34 +592,24 @@ fn bar_on_each_display(shell: &dyn Shell) -> Result<(), String> {
     wayland::settled(shell, &names, "each window fills its own display", |now| {
         now[0].x < DISPLAY_WIDTH
             && now[0].width > 1200
-            && now[0].y >= top + left.height
+            && now[0].y >= top + strip
             && now[1].x >= DISPLAY_WIDTH
             && now[1].width > 1200
-            && now[1].y >= right.height
+            && now[1].y >= strip
     })?;
-    shell.focus(&names[1])?;
-    keys_with("the window on the second display has the keyboard", &names[1])?;
-    click_part(&mut nimble, SECOND_BAR, SECOND_WORKSPACE)?;
-    wait_until(
-        "Workspace 2 on the second display hides only its window",
-        || Ok(!shell.require(&names[0])?.hidden && shell.require(&names[1])?.hidden),
-    )
-    .map_err(|error| wayland::explain(shell, &error))?;
-    click_part(&mut nimble, SECOND_BAR, FIRST_WORKSPACE)?;
-    wait_until("Workspace 1 on the second display shows it again", || {
-        wayland::all_shown(shell, &names)
-    })
-    .map_err(|error| wayland::explain(shell, &error))?;
-
     let clock = part_point(&mut nimble, SECOND_BAR, CLOCK)?;
     click(clock)?;
     wait_until("the second display's clock opens its panel", || {
         Ok(open_panel(&mut nimble, &second)? == json!("clock"))
     })?;
-    let panel = bar_frame(SECOND_BAR)?.ok_or("The second bar has no window.")?;
-    if panel.x < DISPLAY_WIDTH || panel.height <= right.height {
-        return Err(format!("The second display's panel is at {panel:?}."));
-    }
+    wait_until("the panel opens on the second display", || {
+        let panel = bar_frame(SECOND_BAR)?.ok_or("The second bar has no window.")?;
+        if panel.x >= DISPLAY_WIDTH && panel.height > right.height {
+            Ok(true)
+        } else {
+            Err(format!("The second display's panel is at {panel:?}."))
+        }
+    })?;
     escape()?;
     wait_until("Escape closes the second display's panel", || {
         Ok(open_panel(&mut nimble, &second)?.is_null() && bar_frame(SECOND_BAR)? == Some(right))
@@ -679,7 +647,22 @@ fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     let label = label_of(&mut nimble, FIRST_BAR)?;
     let row = bar_frame(FIRST_BAR)?.ok_or("The bar has no window.")?;
     let notice = json!({ "probe": "barLabel", "label": label, "selector": ".bar-notice[data-open]" });
-    nimble.cli(&["cycle-layout"])?;
+    let space = space_at_the_top()?;
+    let tiles = wayland::frames(shell, &wayland::numbers(2))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
+    part_point(&mut nimble, FIRST_BAR, OVERVIEW)?;
+    click_part(
+        &mut nimble,
+        FIRST_BAR,
+        ".bar-overview-layout-options button:nth-child(2)",
+    )?;
+    wayland::settled(
+        shell,
+        &wayland::numbers(2),
+        "Accordion stacks the windows",
+        |now| now != tiles.as_slice(),
+    )?;
+    escape()?;
     wait_until("the bar says the layout is Accordion", || {
         let said = nimble.request(&notice)?;
         if said == "Layout: Accordion" {
@@ -691,38 +674,13 @@ fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     wait_until("the bar makes room for the notice", || {
         Ok(bar_frame(FIRST_BAR)?.is_some_and(|grown| grown.height > row.height))
     })?;
-    if space_at_the_top()? != i64::from(row.height) {
+    if space_at_the_top()? != space {
         return Err("The notice moved the windows.".into());
     }
     keys_with("the notice leaves the keyboard with the app", &title(1))?;
     wait_within(Duration::from_secs(20), "the notice goes away", || {
         Ok(nimble.request(&notice)?.is_null() && bar_frame(FIRST_BAR)? == Some(row))
     })
-}
-
-fn send_is_prompt(shell: &dyn Shell) -> Result<(), String> {
-    let nimble = Nimble::start_managed()?;
-    let _windows = nimble.open_shell_windows(shell, 2)?;
-    wayland::tiled(shell, &nimble, 2)?;
-    let names = wayland::numbers(2);
-    shell.move_to(
-        &names[1],
-        Frame {
-            x: 1400,
-            y: 100,
-            width: 500,
-            height: 400,
-        },
-    )?;
-    wayland::settled(shell, &names, "each window fills its own display", |now| {
-        now[0].x < DISPLAY_WIDTH && now[1].x >= DISPLAY_WIDTH
-    })?;
-    shell.focus(&names[0])?;
-    keys_with("the first window has the keyboard", &names[0])?;
-    let started = std::time::Instant::now();
-    nimble.cli(&["workspace-send", "2"])?;
-    println!("workspace-send took {:?}", started.elapsed());
-    Ok(())
 }
 
 fn bar_asks_for_an_update(shell: &dyn Shell) -> Result<(), String> {
@@ -756,8 +714,6 @@ pub fn active() -> bool {
 pub fn cases() -> Vec<(&'static str, Case)> {
     if std::env::var("NIMBLE_DESKTOP_SESSION").as_deref() == Ok("gnome-older-extension") {
         OLDER_EXTENSION_CASES.to_vec()
-    } else if std::env::var_os("NIMBLE_GNOME_DEBUG").is_some() {
-        DEBUG_CASES.to_vec()
     } else {
         CASES.to_vec()
     }

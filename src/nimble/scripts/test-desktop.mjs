@@ -230,6 +230,7 @@ async function gnomeDesktop(older) {
     "welcome-dialog-last-shown-version='999'",
     '[org/gnome/desktop/interface]',
     'enable-animations=false',
+    'enable-hot-corners=false',
     '',
   ].join('\n'));
   const bus = () => serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);

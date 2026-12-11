@@ -39,13 +39,13 @@ GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KD
 - Dragging a tiled window doesn't rearrange the others, and windows move without animation.
 - Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
 - Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys).
-- The bar runs along the top edge, without rails. It doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
+- The bar runs along the top edge, without rails. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
 
 ### GNOME
 
 - Install the extension in **Settings → Permissions**, then sign out and in again. When Nimble has a newer copy, choose **Update** there and sign in again. If you had the extension before it could show the Workspace bar, the bar appears only after that.
 - The highlight is a plain border, without glow, dimming, the other marks or motion.
-- A left or right rail shows as capsules along the top. The bar's overview and the panels that open on hover haven't been tested on GNOME.
+- The bar shows a layout change only when you choose the layout in the bar's Workspace overview.
 
 ### Other Wayland desktops
 

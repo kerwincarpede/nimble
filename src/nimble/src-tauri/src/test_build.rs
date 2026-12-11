@@ -303,7 +303,7 @@ mod probe {
         let (send, receive) = std::sync::mpsc::sync_channel(1);
         bar.eval_with_callback(
             format!(
-                "(() => {{ const s = {}; return s.startsWith('js:') ? eval(s.slice(3)) : (document.querySelector(s)?.getAttribute('aria-label') ?? null); }})()",
+                "document.querySelector({})?.getAttribute('aria-label') ?? null",
                 json!(selector)
             ),
             move |result| {
