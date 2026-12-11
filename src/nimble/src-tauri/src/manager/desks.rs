@@ -414,6 +414,9 @@ impl Desks {
                 *name = target.unwrap_or_default().into();
             }
         }
+        if self.previous == self.current {
+            self.previous.clear();
+        }
         for history in self.active.values_mut() {
             for name in history.iter_mut().filter(|name| *name == old) {
                 *name = target.unwrap_or_default().into();
@@ -1410,6 +1413,31 @@ mod tests {
             Some("There is no previous Workspace.")
         );
         assert_eq!(desks.current(), "3");
+    }
+
+    #[test]
+    fn removing_the_previous_workspace_into_the_current_one_leaves_nothing_to_go_back_to() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks
+            .switch("desk-switch", Some("2"), false, &[], None, &screens)
+            .unwrap();
+        desks
+            .switch("desk-switch", Some("3"), false, &[], None, &screens)
+            .unwrap();
+
+        desks.retarget("2", Some("3"), true);
+
+        assert_eq!(
+            desks
+                .switch("desk-back", None, false, &[], None, &screens)
+                .err()
+                .as_deref(),
+            Some("There is no previous Workspace.")
+        );
     }
 
     #[test]
