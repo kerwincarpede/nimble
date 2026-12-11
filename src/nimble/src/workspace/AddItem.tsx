@@ -115,7 +115,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       <form className={className} onSubmit={submit}>
         {head("Add a folder")}
         <div className="row">
-          <button type="button" className="btn" onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
+          <button type="button" className="btn" autoFocus data-autofocus onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
             if (!picked) return;
             setPath(picked);
             setProblem(null);

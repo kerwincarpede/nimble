@@ -286,6 +286,11 @@ describe("Adder", () => {
     expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
   });
 
+  it("starts each add form in the form, like the website and command forms", () => {
+    render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Choose folder…" })).toHaveFocus();
+  });
+
   it("clears the missing folder message once a folder is typed", async () => {
     const user = userEvent.setup();
     render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
