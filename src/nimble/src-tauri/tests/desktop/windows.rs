@@ -1,4 +1,8 @@
-use std::{ffi::c_void, mem::size_of, time::Duration};
+use std::{
+    ffi::c_void,
+    mem::size_of,
+    time::{Duration, Instant},
+};
 
 use windows::{
     Win32::{
@@ -26,9 +30,10 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
-                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowTextW, IsIconic,
-                IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
-                SetForegroundWindow, WM_CLOSE,
+                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowRect,
+                GetWindowTextW, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
+                SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetCursorPos,
+                SetForegroundWindow, SetWindowPos, WM_CLOSE,
             },
         },
     },
@@ -240,6 +245,35 @@ impl System {
             .map_err(text)?;
         }
         self.focus(title)
+    }
+
+    pub fn keep_resizing(&self, title: &str, lasting: Duration) -> Result<(), String> {
+        let window = self.require(title)?.0 as isize;
+        let mut bounds = RECT::default();
+        unsafe { GetWindowRect(HWND(window as *mut _), &raw mut bounds) }.map_err(text)?;
+        let height = bounds.bottom - bounds.top;
+        std::thread::spawn(move || {
+            let until = Instant::now() + lasting;
+            let widths = (0..40).map(|step| 400 + step).cycle();
+            for width in widths.take_while(|_| Instant::now() < until) {
+                let resized = unsafe {
+                    SetWindowPos(
+                        HWND(window as *mut _),
+                        None,
+                        0,
+                        0,
+                        width,
+                        height,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+                if resized.is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        Ok(())
     }
 
     pub fn minimised(&self, title: &str) -> Result<bool, String> {

@@ -754,6 +754,16 @@ describe("captureItems", () => {
     rememberWorkspaceIds([]);
   });
 
+  it("keeps a renamed Workspace's layout from a new Workspace that takes its old name", () => {
+    rememberWorkspaceIds([{ id: "mail", name: "Post" }, { id: "mail-2", name: "mail" }, { id: "deep-work", name: "Deep work" }]);
+    const bench: Profile = { id: "work", name: "Work", items: [], workspaceLayouts: { mail: "accordion", "Deep work": "zones" } };
+    expect(benchWorkspaceLayout(bench, "mail")).toBe("accordion");
+    expect(benchWorkspaceLayout(bench, "mail-2")).toBe("unchanged");
+    expect(benchWorkspaceLayout(bench, "deep-work")).toBe("zones");
+    expect(withWorkspaceLayout(bench, "mail-2", "tiles").workspaceLayouts).toEqual({ mail: "accordion", "Deep work": "zones", "mail-2": "tiles" });
+    rememberWorkspaceIds([]);
+  });
+
   it("reports unmanaged, unavailable, blank and duplicate same-app rows without assigning them", () => {
     const duplicate = { ...open.windows[0], id: "duplicate" };
     expect(captureAssignmentProblem(open.windows[0], [...open.windows, duplicate])).toContain("distinct");

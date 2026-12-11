@@ -121,7 +121,7 @@ pub const CASES: &[(&str, Case)] = &[
         "Bench fills two Workspaces and lands in one",
         bench_two_workspaces,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Bench waits for a window that is still resizing",
         bench_resizing_window,
@@ -475,7 +475,7 @@ fn bench_two_workspaces() -> Result<(), String> {
         .map_err(|error| format!("{error} Nimble reported {run}"))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn bench_resizing_window() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_workspaces("Second")?;

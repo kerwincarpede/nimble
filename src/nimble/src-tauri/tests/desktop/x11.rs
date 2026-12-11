@@ -586,7 +586,6 @@ impl System {
         })
     }
 
-    /// The virtual desktop a window is on.
     pub fn keep_resizing(&self, title: &str, lasting: Duration) -> Result<(), String> {
         let window = self.require(title)?;
         let (conn, _) = RustConnection::connect(None).map_err(text)?;
@@ -604,6 +603,7 @@ impl System {
         Ok(())
     }
 
+    /// The virtual desktop a window is on.
     pub fn desktop_of(&self, title: &str) -> Result<Option<u32>, String> {
         Ok(self
             .values(

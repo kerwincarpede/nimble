@@ -31,23 +31,72 @@ pub(crate) fn holds(ready: impl FnMut() -> bool, settle: Duration, cap: Duration
     hold_with(ready, settle, cap, Instant::now, std::thread::sleep)
 }
 
+pub(crate) trait Clock: Send {
+    fn now(&self) -> Instant;
+    fn sleep(&self, step: Duration);
+}
+
+pub(crate) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, step: Duration) {
+        std::thread::sleep(step);
+    }
+}
+
+pub(crate) struct Rest {
+    pub hold: Duration,
+    pub limit: Duration,
+    pub poll: Duration,
+}
+
+pub(crate) fn wait_still<T: PartialEq, E>(
+    clock: &dyn Clock,
+    rest: &Rest,
+    read: impl FnMut() -> Result<T, E>,
+) -> Result<(), E> {
+    wait_rest(clock, rest, None, |_| false, read)
+}
+
 #[cfg(target_os = "linux")]
-pub(crate) fn wait_still<T: PartialEq>(
-    read: impl Fn() -> T,
-    settle: Duration,
-    limit: Duration,
-    cap: Duration,
-) {
-    let mut last = read();
-    wait_until(
-        || {
-            let still = holds(|| read() == last, settle, cap);
-            last = read();
-            still
-        },
-        limit,
-        cap,
-    );
+pub(crate) fn wait_placed<T: PartialEq, E>(
+    clock: &dyn Clock,
+    rest: &Rest,
+    before: &T,
+    reached: impl Fn(&T) -> bool,
+    read: impl FnMut() -> Result<T, E>,
+) -> Result<(), E> {
+    wait_rest(clock, rest, Some(before), reached, read)
+}
+
+fn wait_rest<T: PartialEq, E>(
+    clock: &dyn Clock,
+    rest: &Rest,
+    before: Option<&T>,
+    reached: impl Fn(&T) -> bool,
+    mut read: impl FnMut() -> Result<T, E>,
+) -> Result<(), E> {
+    let mut since = clock.now();
+    let deadline = since + rest.limit;
+    let mut backoff = Backoff::new(rest.poll);
+    let mut last = read()?;
+    loop {
+        let at = clock.now();
+        let started = before.is_none_or(|before| last != *before);
+        if reached(&last) || (started && at - since >= rest.hold) || at >= deadline {
+            return Ok(());
+        }
+        clock.sleep(backoff.step().min(deadline - at));
+        let now = read()?;
+        if now != last {
+            last = now;
+            since = clock.now();
+        }
+    }
 }
 
 fn wait_with(
@@ -92,18 +141,18 @@ fn hold_with(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod fake {
     use super::*;
     use std::cell::{Cell, RefCell};
 
-    struct FakeClock {
+    pub(crate) struct FakeClock {
         start: Instant,
         now: Cell<Instant>,
         sleeps: RefCell<Vec<Duration>>,
     }
 
     impl FakeClock {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let start = Instant::now();
             Self {
                 start,
@@ -112,20 +161,20 @@ mod tests {
             }
         }
 
-        fn now(&self) -> Instant {
+        pub(crate) fn now(&self) -> Instant {
             self.now.get()
         }
 
-        fn sleep(&self, step: Duration) {
+        pub(crate) fn sleep(&self, step: Duration) {
             self.sleeps.borrow_mut().push(step);
             self.now.set(self.now.get() + step);
         }
 
-        fn elapsed(&self) -> Duration {
+        pub(crate) fn elapsed(&self) -> Duration {
             self.now.get() - self.start
         }
 
-        fn sleeps(&self) -> Vec<u64> {
+        pub(crate) fn sleeps(&self) -> Vec<u64> {
             self.sleeps
                 .borrow()
                 .iter()
@@ -133,6 +182,22 @@ mod tests {
                 .collect()
         }
     }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Instant {
+            self.now()
+        }
+
+        fn sleep(&self, step: Duration) {
+            self.sleep(step);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fake::FakeClock, *};
+    use std::cell::Cell;
 
     fn ms(millis: u64) -> Duration {
         Duration::from_millis(millis)
@@ -232,5 +297,60 @@ mod tests {
         assert!(!wait_until(|| false, ms(20), ms(8)));
         assert!(started.elapsed() >= ms(20));
         assert!(holds(|| true, ms(5), ms(4)));
+    }
+
+    const REST: Rest = Rest {
+        hold: Duration::from_millis(60),
+        limit: Duration::from_millis(600),
+        poll: Duration::from_millis(15),
+    };
+
+    fn reads(
+        values: &[u32],
+        then: Result<u32, &'static str>,
+    ) -> impl FnMut() -> Result<u32, &'static str> {
+        let mut values = values.iter().copied();
+        move || values.next().map_or(then, Ok)
+    }
+
+    #[test]
+    fn stillness_counts_from_the_last_change() {
+        let clock = FakeClock::new();
+        assert_eq!(wait_still(&clock, &REST, reads(&[1, 2, 3], Ok(4))), Ok(()));
+        assert!(clock.elapsed() >= ms(14 + 60) && clock.elapsed() < ms(14 + 75));
+
+        let clock = FakeClock::new();
+        let mut value = 0;
+        let restless = || {
+            value += 1;
+            Ok::<_, ()>(value)
+        };
+        assert_eq!(wait_still(&clock, &REST, restless), Ok(()));
+        assert_eq!(clock.elapsed(), REST.limit);
+    }
+
+    #[test]
+    fn waiting_for_stillness_stops_at_the_first_failed_read() {
+        let clock = FakeClock::new();
+        assert_eq!(
+            wait_still(&clock, &REST, reads(&[1, 2], Err("gone"))),
+            Err("gone")
+        );
+        assert_eq!(clock.sleeps(), [2, 4]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_placement_waits_to_start_and_ends_once_it_lands_or_rests_elsewhere() {
+        let placed = |values: &[u32], then| {
+            let clock = FakeClock::new();
+            let result = wait_placed(&clock, &REST, &1, |now| *now == 9, reads(values, then));
+            assert_eq!(result, Ok(()));
+            clock.elapsed()
+        };
+        assert_eq!(placed(&[9], Ok(0)), ms(0));
+        assert_eq!(placed(&[1, 1, 5, 9], Ok(0)), ms(14));
+        assert!(placed(&[1, 1], Ok(5)) < ms(100));
+        assert_eq!(placed(&[], Ok(1)), REST.limit);
     }
 }
