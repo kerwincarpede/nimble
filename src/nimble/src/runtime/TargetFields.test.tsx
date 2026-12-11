@@ -142,6 +142,22 @@ describe("AppPicker", () => {
   });
 });
 
+describe("AppPicker entry by hand", () => {
+  it("adds with Enter and clears its message as you type", async () => {
+    const user = userEvent.setup();
+    backend({}, []);
+    const onPick = vi.fn();
+    render(<AppPicker platform="windows" title="Pick" onPick={onPick} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Enter an app ID by hand" }));
+    await user.type(screen.getByLabelText("App ID or the path to its .exe"), "C:\\Tools\\tool.exe{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the app a name.");
+    await user.type(screen.getByLabelText("Name"), "Tool");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith("Tool", { kind: "exe", path: "C:\\Tools\\tool.exe" });
+  });
+});
+
 function Editable({ start, platform = "macos", typeChoice, onChange = () => {} }: {
   start: Target;
   platform?: Platform;

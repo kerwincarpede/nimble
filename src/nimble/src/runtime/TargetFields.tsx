@@ -108,6 +108,11 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       setName("");
     }
   };
+  const onManualKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addManual();
+  };
   return (
     <div className={`adder${bare ? " bare" : ""}`} ref={root}>
       {!bare && <div className="adder-head">
@@ -150,11 +155,17 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-id`}>{APP_ID_HELP[platform]}</label>
-            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onChange={(e) => setId(e.target.value)} />
+            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+              setId(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+              setName(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="row">
             <button type="button" className="btn ink" onClick={addManual}>{onPickMany ? "Select app" : "Add app"}</button>
