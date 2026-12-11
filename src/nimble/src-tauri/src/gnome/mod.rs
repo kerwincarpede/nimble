@@ -126,8 +126,8 @@ pub fn reaction(event: client::Event) -> (bool, bool) {
     match event {
         Event::FocusChanged(_) => (true, false),
         Event::WindowsChanged => (true, true),
-        // After an unlock the manager's next pass puts the current Workspace
-        // back, in case anything moved while the screen was locked.
+        // The manager leaves windows alone while the screen is locked. Its next
+        // pass after an unlock puts back anything that moved meanwhile.
         Event::DisplaysChanged | Event::Unlocked => (true, true),
     }
 }

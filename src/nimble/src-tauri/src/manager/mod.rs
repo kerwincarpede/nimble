@@ -155,6 +155,7 @@ use std::sync::{Condvar, Mutex};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Access {
     Accessibility,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     GnomeExtension,
 }
 

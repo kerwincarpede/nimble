@@ -15,7 +15,7 @@ pub enum Event {
     WindowsChanged,
     DisplaysChanged,
     FocusChanged(WindowId),
-    /// The screen was unlocked; Nimble puts the current Workspace back.
+    /// The screen was unlocked; Nimble puts the current layout back.
     Unlocked,
 }
 
@@ -164,6 +164,11 @@ impl Shell {
         self.call("Pointer", &())
     }
 
+    /// The lock screen is up.
+    pub fn locked(&self) -> Result<bool, String> {
+        self.call("Locked", &())
+    }
+
     pub fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String> {
         self.call("Move", &(id, frame.x, frame.y, frame.width, frame.height))
     }
@@ -248,6 +253,7 @@ pub trait Extension: Send + Sync {
     fn windows(&self) -> Result<Vec<Window>, String>;
     fn focused(&self) -> Result<WindowId, String>;
     fn pointer(&self) -> Result<(i32, i32), String>;
+    fn locked(&self) -> Result<bool, String>;
     fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String>;
     fn focus(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
@@ -273,6 +279,9 @@ impl Extension for Shell {
     }
     fn pointer(&self) -> Result<(i32, i32), String> {
         Shell::pointer(self)
+    }
+    fn locked(&self) -> Result<bool, String> {
+        Shell::locked(self)
     }
     fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String> {
         Shell::move_window(self, id, frame)

@@ -37,6 +37,7 @@ const XML = `<node>
       <arg type="i" name="x" direction="out"/>
       <arg type="i" name="y" direction="out"/>
     </method>
+    <method name="Locked"><arg type="b" name="locked" direction="out"/></method>
     <method name="Move">
       <arg type="t" name="id" direction="in"/>
       <arg type="i" name="x" direction="in"/>
@@ -454,6 +455,10 @@ export default class NimbleExtension extends Extension {
             const [x, y] = global.get_pointer();
             return new GLib.Variant('(ii)', [x, y]);
         });
+    }
+
+    LockedAsync(_params, invocation) {
+        this._run(invocation, () => new GLib.Variant('(b)', [Main.sessionMode.isLocked]));
     }
 
     MoveAsync([id, x, y, width, height], invocation) {

@@ -144,6 +144,12 @@ impl Desktop for GnomeDesktop {
         self.shell.pointer().ok()
     }
 
+    /// Nimble leaves windows alone while the screen is locked, and puts the
+    /// layout back once it is unlocked.
+    fn away(&mut self) -> bool {
+        self.shell.locked().unwrap_or(false)
+    }
+
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         Ok(self.fresh(id)?.frame.into())
     }
@@ -250,6 +256,7 @@ mod tests {
     struct Fake {
         windows: Mutex<Vec<Window>>,
         focused: Mutex<WindowId>,
+        locked: Mutex<bool>,
         moves: Mutex<Vec<(WindowId, Rect)>>,
         starts: BTreeMap<i32, u64>,
     }
@@ -272,6 +279,9 @@ mod tests {
         }
         fn pointer(&self) -> Result<(i32, i32), String> {
             Ok((1, 2))
+        }
+        fn locked(&self) -> Result<bool, String> {
+            Ok(*self.locked.lock().unwrap())
         }
         fn move_window(&self, id: WindowId, rect: Rect) -> Result<(), String> {
             self.moves.lock().unwrap().push((id, rect));
@@ -377,6 +387,60 @@ mod tests {
         );
         assert_eq!(desktop.hiding(), Hiding::Minimise);
         assert!(!desktop.support().drag && desktop.support().layout);
+    }
+
+    #[test]
+    fn a_locked_screen_moves_nothing_and_unlocking_puts_the_layout_back() {
+        use crate::tiling::{Command, Screen, Tiler, TilingConfig};
+        let (fake, desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+        *fake.focused.lock().unwrap() = 1;
+        let screens = [Screen {
+            id: "monitor-0".into(),
+            name: "Display 1".into(),
+            work_area: Rect {
+                x: 0,
+                y: 0,
+                width: 1000,
+                height: 800,
+            },
+            primary: true,
+            built_in: false,
+            app_kit_screen_index: None,
+            dpi: None,
+        }];
+        let config: TilingConfig =
+            serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap();
+        let mut tiler = Tiler::new(Box::new(desktop));
+        let mut tick = || {
+            for _ in 0..3 {
+                tiler
+                    .run(Command::Tick { active: true }, &screens, &config)
+                    .unwrap();
+            }
+        };
+        let frames = || -> Vec<_> {
+            let windows = fake.windows.lock().unwrap();
+            windows.iter().map(|w| (w.id, w.frame)).collect()
+        };
+        tick();
+        let tiled = frames();
+        assert_eq!(
+            tiled,
+            [(1, frame(0, 0, 500, 800)), (2, frame(500, 0, 500, 800))]
+        );
+
+        // A display that came back while locked resized and moved a window.
+        *fake.locked.lock().unwrap() = true;
+        tick();
+        fake.windows.lock().unwrap()[0].frame = frame(40, 60, 300, 200);
+        *fake.focused.lock().unwrap() = 0;
+        fake.moves.lock().unwrap().clear();
+        tick();
+        assert!(fake.moves.lock().unwrap().is_empty());
+
+        *fake.locked.lock().unwrap() = false;
+        tick();
+        assert_eq!(frames(), tiled);
     }
 
     #[test]

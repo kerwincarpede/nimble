@@ -365,6 +365,9 @@ mod tests {
         fn pointer(&self) -> Result<(i32, i32), String> {
             Ok((0, 0))
         }
+        fn locked(&self) -> Result<bool, String> {
+            Ok(false)
+        }
         fn move_window(&self, id: WindowId, rect: crate::tiling::Rect) -> Result<(), String> {
             let mut windows = self.windows.lock().unwrap();
             let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
