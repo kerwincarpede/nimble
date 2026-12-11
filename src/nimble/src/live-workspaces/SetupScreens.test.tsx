@@ -164,7 +164,7 @@ describe("Keys", () => {
     await open(user, /^Keys/);
     await user.click(key("Focus left"));
     fireEvent.keyDown(key("Focus left"), { key: "H", code: "KeyH", shiftKey: true });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Keys need a modifier, such as ⌥ or Ctrl.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Keys need a modifier, such as ⌥ or ⌃.");
     expect(saves).toHaveLength(0);
   });
 
