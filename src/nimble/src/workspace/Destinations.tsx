@@ -1,4 +1,4 @@
-import { useContext, useId, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import type { Platform } from "../runtime/types";
@@ -98,13 +98,24 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
     cancel();
   };
   const occurrences = new Map<string, number>();
+  const root = useRef<HTMLDivElement>(null);
+  const focusRow = (row: number, ...actions: number[]) => requestAnimationFrame(() => {
+    const buttons = [...root.current?.querySelectorAll(".display-preferences > li")[row]?.querySelectorAll<HTMLButtonElement>(".display-preference-actions button") ?? []];
+    const target = actions.map((action) => buttons[action]).find((button) => button && !button.disabled);
+    (target ?? root.current?.querySelector<HTMLElement>('[aria-label="Add preferred display"]'))?.focus({ preventScroll: true });
+  });
   const move = (from: number, to: number) => {
     const next = [...preferences];
     [next[from], next[to]] = [next[to], next[from]];
     onChange(next);
+    focusRow(to, to < from ? 0 : 1, to < from ? 1 : 0);
+  };
+  const removeAt = (row: number) => {
+    onChange(preferences.filter((_, index) => index !== row));
+    focusRow(Math.min(row, preferences.length - 2), 2);
   };
   return (
-    <div className="field" role="group" aria-labelledby={`${id}-label`}>
+    <div ref={root} className="field" role="group" aria-labelledby={`${id}-label`}>
       <span id={`${id}-label`} className="label">Preferred displays</span>
       {preferences.length ? (
         <ol className="display-preferences">
@@ -118,7 +129,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
               <div className="display-preference-actions">
                 <button type="button" className="icon-btn" disabled={index === 0} title="Move up" aria-label={`Move ${name} up`} onClick={() => move(index, index - 1)}><Icon name="up" /></button>
                 <button type="button" className="icon-btn" disabled={index === preferences.length - 1} title="Move down" aria-label={`Move ${name} down`} onClick={() => move(index, index + 1)}><Icon name="down" /></button>
-                <button type="button" className="icon-btn" title="Remove preferred display" aria-label={`Remove ${name}`} onClick={() => onChange(preferences.filter((_, row) => row !== index))}><Icon name="x" /></button>
+                <button type="button" className="icon-btn" title="Remove preferred display" aria-label={`Remove ${name}`} onClick={() => removeAt(index)}><Icon name="x" /></button>
               </div>
             </li>;
           })}

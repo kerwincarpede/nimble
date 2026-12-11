@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
@@ -82,6 +82,22 @@ describe("workspace destinations", () => {
     await user.keyboard("HISENSE{Enter}");
     expect(within(preferences).getByText("HISENSE")).toBeInTheDocument();
     expect(within(preferences).getByLabelText("Add preferred display")).toHaveFocus();
+  });
+
+  it("keeps focus in the preferred displays list after moving or removing one", async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [saved, setSaved] = useState<Placement | undefined>({ ...placement, preferredDisplays: [{ name: "Left" }, { name: "Middle" }, { name: "Right" }] });
+      return <DisplayPreferences layout={layout} displays={null} placement={saved} onChange={(preferredDisplays) => setSaved({ ...placement, preferredDisplays })} />;
+    }
+    render(<Harness />);
+    const preferences = screen.getByRole("group", { name: "Preferred displays" });
+    await user.click(within(preferences).getByRole("button", { name: "Move Middle up" }));
+    await waitFor(() => expect(within(preferences).getByRole("button", { name: "Move Middle down" })).toHaveFocus());
+    await user.click(within(preferences).getByRole("button", { name: "Remove Left" }));
+    await waitFor(() => expect(within(preferences).getByRole("button", { name: "Remove Right" })).toHaveFocus());
+    await user.click(within(preferences).getByRole("button", { name: "Remove Right" }));
+    await waitFor(() => expect(within(preferences).getByRole("button", { name: "Remove Middle" })).toHaveFocus());
   });
 
   it("keeps targets when names or displays are unavailable and does not diagnose another platform", () => {
