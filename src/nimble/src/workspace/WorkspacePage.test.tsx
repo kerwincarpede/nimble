@@ -1333,7 +1333,7 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     await user.click(orderItem("Figma"));
-    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from Client work" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from Bench" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Slack"]));
     expect(screen.getByText("Removed Figma")).toBeInTheDocument();
   });

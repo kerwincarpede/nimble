@@ -309,7 +309,7 @@ export default function BenchDetails({ heading, ...props }: Props) {
         </div>}
       </section>}
       <section>
-        <div><button type="button" className="btn sm danger" onClick={props.onRemove}><Icon name="trash" />Remove from {profile.name}</button></div>
+        <div><button type="button" className="btn sm danger" onClick={props.onRemove}><Icon name="trash" />Remove from Bench</button></div>
       </section>
       {picking && createPortal(
         <Dialog title="Choose an app" eyebrow={item.label} className="bench-app-dialog" onClose={() => setPicking(false)}>
