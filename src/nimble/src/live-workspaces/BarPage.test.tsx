@@ -222,6 +222,9 @@ it("keeps Default read-only and edits a user preset live", async () => {
   await editLook(user);
   const height = await screen.findByRole("slider", { name: "Height" });
   expect(height).toBeDisabled();
+  expect(within(screen.getByRole("radiogroup", { name: "Workspaces" })).getAllByRole("radio").map((radio) => radio.textContent))
+    .toEqual(["At the notch", "Left if no notch", "Left"]);
+  expect(within(screen.getByRole("radiogroup", { name: "Rail sits" })).getByRole("radio", { name: "Under the notch" })).toBeInTheDocument();
   const deleteButton = screen.getByRole("button", { name: "Delete" });
   expect(deleteButton).toHaveAttribute("aria-disabled", "true");
   expect(deleteButton).toHaveAccessibleDescription("Duplicate Default to change it.");
