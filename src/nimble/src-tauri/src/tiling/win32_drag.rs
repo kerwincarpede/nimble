@@ -17,13 +17,17 @@ use std::{
 };
 
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, LPARAM, POINT, WPARAM},
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON,
-            VK_RWIN, VK_SHIFT,
+            GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LWIN, VK_MENU,
+            VK_RBUTTON, VK_RWIN, VK_SHIFT,
         },
-        WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON},
+        WindowsAndMessaging::{
+            CURSORINFO, GetCursorInfo, GetCursorPos, GetSystemMetrics, HTBOTTOMRIGHT, HTLEFT,
+            IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW, SM_SWAPBUTTON,
+            SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NCHITTEST,
+        },
     },
 };
 
@@ -49,6 +53,90 @@ static PICKED_UP: Mutex<Option<(WindowId, Rect)>> = Mutex::new(None);
 
 pub(super) fn picked_up() -> Option<(WindowId, Rect)> {
     PICKED_UP.lock().ok()?.take()
+}
+
+static CARRIED: Mutex<Option<Carry>> = Mutex::new(None);
+
+#[derive(Clone, Copy)]
+struct Carry {
+    id: WindowId,
+    start: Rect,
+    grabbed: (i32, i32),
+}
+
+impl Carry {
+    fn frame(&self, id: WindowId, live: Rect, pointer: (i32, i32)) -> Rect {
+        if id != self.id || live != self.start {
+            return live;
+        }
+        Rect {
+            x: live.x + pointer.0 - self.grabbed.0,
+            y: live.y + pointer.1 - self.grabbed.1,
+            ..live
+        }
+    }
+}
+
+fn carry(carried: Option<Carry>) {
+    if let Ok(mut current) = CARRIED.lock() {
+        *current = carried;
+    }
+}
+
+pub(super) fn carried_frame(id: WindowId, live: Rect) -> Rect {
+    let carried = CARRIED.lock().ok().and_then(|carried| *carried);
+    match (carried, pointer()) {
+        (Some(carried), Some(pointer)) => carried.frame(id, live, pointer),
+        _ => live,
+    }
+}
+
+fn pointer() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&raw mut point) }.ok()?;
+    Some((point.x, point.y))
+}
+
+const ASK: u32 = 100;
+
+fn resizing(part: Option<u32>, cursor: Option<isize>, edges: &[Option<isize>]) -> bool {
+    part.is_some_and(|part| (HTLEFT..=HTBOTTOMRIGHT).contains(&part))
+        || cursor.is_some_and(|cursor| edges.contains(&Some(cursor)))
+}
+
+fn part_under(window: HWND, (x, y): (i32, i32)) -> Option<u32> {
+    let point = (((y as u16) as u32) << 16 | ((x as u16) as u32)) as i32;
+    let mut part = 0usize;
+    let answered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NCHITTEST,
+            WPARAM(0),
+            LPARAM(point as isize),
+            SMTO_ABORTIFHUNG,
+            ASK,
+            Some(&raw mut part),
+        )
+    };
+    (answered.0 != 0).then_some(part as u32)
+}
+
+fn cursor_shown() -> Option<isize> {
+    let mut shown = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetCursorInfo(&raw mut shown) }.ok()?;
+    Some(shown.hCursor.0 as isize).filter(|cursor| *cursor != 0)
+}
+
+fn resize_started(window: HWND, pointer: (i32, i32)) -> bool {
+    let edges = [IDC_SIZENS, IDC_SIZEWE, IDC_SIZENWSE, IDC_SIZENESW].map(|shape| {
+        unsafe { LoadCursorW(None, shape) }
+            .ok()
+            .map(|cursor| cursor.0 as isize)
+    });
+    resizing(part_under(window, pointer), cursor_shown(), &edges)
 }
 
 #[derive(PartialEq)]
@@ -101,6 +189,12 @@ impl Drags {
             return;
         }
         let start = visible_frame(window);
+        let grabbed = pointer().filter(|pointer| !resize_started(window, *pointer));
+        carry(start.zip(grabbed).map(|(start, grabbed)| Carry {
+            id: id_of(window),
+            start,
+            grabbed,
+        }));
         self.start.set(Some(start));
         if let Ok(mut picked_up) = PICKED_UP.lock() {
             *picked_up = start.map(|frame| (id_of(window), frame));
@@ -114,7 +208,11 @@ impl Drags {
         let Some(start) = self.start.take() else {
             return false;
         };
-        let cancelled = win32::drag_cancelled(button_down(), start, visible_frame(window));
+        let end = visible_frame(window).map(|live| carried_frame(id_of(window), live));
+        let cancelled = win32::drag_cancelled(button_down() || down(VK_ESCAPE), start, end);
+        if cancelled {
+            carry(None);
+        }
         self.events.send(Event::Ended { cancelled }).is_ok()
     }
 }
@@ -191,6 +289,7 @@ impl Follower {
     fn finish(&mut self) {
         self.step(false);
         self.held = None;
+        carry(None);
         crate::manager::window_settled();
         std::thread::sleep(STILL);
         crate::manager::window_settled();
@@ -198,6 +297,7 @@ impl Follower {
 
     fn forget(&mut self) {
         if self.held.take().is_some() {
+            carry(None);
             self.session.cancel(&Windows);
         }
     }
@@ -207,7 +307,8 @@ impl Held {
     fn reading(&self, down: bool) -> Reading {
         Reading {
             down,
-            moved: visible_frame(hwnd(self.id)) != self.start,
+            moved: visible_frame(hwnd(self.id)).map(|live| carried_frame(self.id, live))
+                != self.start,
             window: Some(WindowHandle::new(self.id)),
             cancelled: self.cancelled,
         }
@@ -232,5 +333,65 @@ fn modifiers() -> Modifiers {
         control: down(VK_CONTROL),
         alt: down(VK_MENU),
         command: down(VK_LWIN) || down(VK_RWIN),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TILE: Rect = Rect {
+        x: 8,
+        y: 8,
+        width: 500,
+        height: 704,
+    };
+    const HELD: Carry = Carry {
+        id: 7,
+        start: TILE,
+        grabbed: (250, 20),
+    };
+
+    #[test]
+    fn an_outline_drag_carries_the_window_with_the_pointer() {
+        assert_eq!(HELD.frame(7, TILE, (250, 20)), TILE);
+        assert_eq!(
+            HELD.frame(7, TILE, (890, 360)),
+            Rect {
+                x: 648,
+                y: 348,
+                ..TILE
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_windows_moves_itself_keeps_its_own_frame() {
+        let dragged = Rect {
+            x: 300,
+            y: 90,
+            ..TILE
+        };
+        assert_eq!(HELD.frame(7, dragged, (890, 360)), dragged);
+    }
+
+    #[test]
+    fn another_window_is_not_carried() {
+        assert_eq!(HELD.frame(8, TILE, (890, 360)), TILE);
+    }
+
+    #[test]
+    fn a_press_on_an_edge_or_a_resize_cursor_is_a_resize() {
+        const CAPTION: u32 = 2;
+        const CLIENT: u32 = 1;
+        let edges = [Some(11), Some(12), None, Some(14)];
+        for edge in HTLEFT..=HTBOTTOMRIGHT {
+            assert!(resizing(Some(edge), None, &edges));
+        }
+        assert!(resizing(Some(CLIENT), Some(12), &edges));
+        assert!(resizing(None, Some(14), &edges));
+        assert!(!resizing(Some(CAPTION), Some(3), &edges));
+        assert!(!resizing(Some(CAPTION), None, &edges));
+        assert!(!resizing(None, None, &[None, None]));
     }
 }
