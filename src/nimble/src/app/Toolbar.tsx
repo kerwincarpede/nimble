@@ -31,7 +31,7 @@ function UpdateChip({ updates }: { updates: Props["updates"] }) {
       type="button"
       className="tb-update"
       title="Updates"
-      aria-label={installing ? `Installing Nimble ${available.info.version}` : `Update available: Nimble ${available.info.version}`}
+      aria-label={installing ? `Installing Nimble ${available.info.version}${percent === null ? "" : `, ${Math.round(percent)}%`}` : `Update available: Nimble ${available.info.version}`}
       onClick={updates.openDialog}
     >
       <Icon name="update" />

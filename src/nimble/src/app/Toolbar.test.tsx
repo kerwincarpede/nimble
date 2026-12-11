@@ -189,7 +189,7 @@ describe("Toolbar", () => {
 
     it("shows how far an install has got", () => {
       toolbar({ updates: { ...NO_VERSION, version: "0.9.2", channel: "stable", available: OFFER, installing: { downloaded: 42, total: 100 } } });
-      expect(screen.getByRole("button", { name: "Installing Nimble 0.9.3" })).toHaveTextContent("Installing 42%");
+      expect(screen.getByRole("button", { name: "Installing Nimble 0.9.3, 42%" })).toHaveTextContent("Installing 42%");
     });
 
     it("says Installing while the size is unknown", () => {
