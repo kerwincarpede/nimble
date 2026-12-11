@@ -109,6 +109,8 @@ import { PRESETS } from '../../../nimble/src/live-workspaces/zones/presets';
       const split = (axis: 'x' | 'y') => {
         zones = splitZone(zones, zones.find(zone => zone.id === selected)!, axis, .5, `sample-${nextId++}`);
         render(`Zone ${zones.findIndex(zone => zone.id === selected) + 1} split in two`);
+        const button = axis === 'x' ? splitAcross : splitDown;
+        if (button.disabled) canvas.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
       };
       const openIn = (id: string) => {
         const app = sampleApps[nextApp++ % sampleApps.length];
