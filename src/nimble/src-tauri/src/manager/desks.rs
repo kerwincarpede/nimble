@@ -182,7 +182,12 @@ impl Desks {
                 self.select_on(screen, desk);
             }
         }
+        let fresh = self.previous.is_empty();
         self.select(current, screens);
+        // A fresh start has no previous Workspace, not the first one it falls back to.
+        if fresh {
+            self.previous.clear();
+        }
     }
 
     fn select_on(&mut self, screen: &str, name: &str) {
@@ -1385,6 +1390,26 @@ mod tests {
 
         assert_eq!(super::super::desk_config::live_id("Code"), "dev-tools");
         assert_eq!(super::super::desk_config::live_name("dev-tools"), "Code");
+    }
+
+    #[test]
+    fn going_back_right_after_a_restart_does_not_jump_to_the_first_workspace() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.restore_selection(&screens, &BTreeMap::new(), "3");
+        assert_eq!(desks.current(), "3");
+
+        assert_eq!(
+            desks
+                .switch("desk-back", None, false, &[], None, &screens)
+                .err()
+                .as_deref(),
+            Some("There is no previous Workspace.")
+        );
+        assert_eq!(desks.current(), "3");
     }
 
     #[test]
