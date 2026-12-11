@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../app/icons";
 import { keyLabel, keyName } from "../app/keys";
@@ -66,6 +66,16 @@ interface Props {
 }
 
 const DRAG_START = 6;
+
+function moveInMenu(event: ReactKeyboardEvent<HTMLElement>) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
+  const at = items.indexOf(event.target as HTMLButtonElement);
+  const last = items.length - 1;
+  const next = { ArrowDown: at < 0 || at === last ? 0 : at + 1, ArrowUp: at <= 0 ? last : at - 1, Home: 0, End: last }[event.key];
+  if (next === undefined || !items.length) return;
+  event.preventDefault();
+  items[next].focus();
+}
 
 interface Dragging {
   from: string;
@@ -418,7 +428,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           document.body,
         )}
         {context && createPortal(
-          <div className="kpop kctx" ref={contextMenu} role="menu" aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
+          <div className="kpop kctx" ref={contextMenu} role="menu" onKeyDown={moveInMenu} aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
             {level.find((item) => item.key === context.key)?.type === "submenu" && (
               <>
                 <button type="button" role="menuitem" className="kt" onClick={() => { setContext(null); onOpen(context.key); }}>
@@ -444,7 +454,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           document.body,
         )}
         {adding && createPortal(
-          <div className="kpop" ref={popover} role="menu" aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
+          <div className="kpop" ref={popover} role="menu" onKeyDown={moveInMenu} aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
             <div className="kp-h"><kbd className="kc sm">{keyText(adding, platform)}</kbd><span>What should <b>{keyText(adding, platform)}</b> do?</span></div>
             {held && onPaste && (
               <button type="button" role="menuitem" className="kt" onClick={() => onPaste(adding)}>

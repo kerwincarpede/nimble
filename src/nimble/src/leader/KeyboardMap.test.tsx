@@ -117,6 +117,38 @@ describe("KeyboardMap", () => {
     expect(slackKey).toHaveFocus();
   });
 
+  it("moves through a key's menus with the arrow keys", async () => {
+    const user = userEvent.setup();
+    show({ onCopy: vi.fn(), onCut: vi.fn(), onDelete: vi.fn() });
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "A, App, Slack" }) });
+    const menu = within(screen.getByRole("menu", { name: "Key a" }));
+    expect(menu.getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: /Cut/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+  });
+
+  it("moves through a free key's menu with the arrow keys", async () => {
+    const user = userEvent.setup();
+    show({ adding: "b" });
+    const menu = within(screen.getByRole("menu", { name: "Add on b" }));
+    const items = menu.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(items[items.length - 1]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(items[items.length - 1]).toHaveFocus();
+  });
+
   it("marks a key two items share", () => {
     show({ leader: { ...main, items: [slack, twin] } });
     expect(screen.getByRole("button", { name: "A, App, Slack" })).toHaveClass("dup");
