@@ -1612,7 +1612,7 @@ describe("Parked bar windows", () => {
 
     expect(screen.getByText("2 problems")).toBeInTheDocument();
     await act(() => emit(BAR_FOCUS_EVENT, "first"));
-    const details = screen.getByRole("button", { name: "Details ↗" });
+    const details = screen.getByRole("button", { name: "Details" });
     expect(details).toHaveFocus();
     await user.click(details);
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_open_benches", payload: { profileId: "dev" } }));

@@ -198,7 +198,7 @@ export function NotchBenchProgress({
             <div className="bar-bench-right">
               {problem ? (
                 <button type="button" className="bar-bench-details" onClick={onOpenDetails}>
-                  Details ↗
+                  Details <span aria-hidden="true">↗</span>
                 </button>
               ) : (
                 <div className="bar-bench-ring" aria-hidden="true">
