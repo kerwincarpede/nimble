@@ -179,9 +179,9 @@
   transition: background 120ms, transform 180ms var(--motion-spring, var(--ease));
 }
 
-.bar-btn:hover:not(:disabled) { background: var(--p-fill-2); }
-.bar-btn:active:not(:disabled) { transform: scale(0.95); }
-.bar-btn:disabled { opacity: 0.45; cursor: default; }
+.bar-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--p-fill-2); }
+.bar-btn:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.95); }
+.bar-btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 .bar-btn.bar-btn-square { justify-content: center; width: 26px; padding: 0; }
 
 .bar-chip {

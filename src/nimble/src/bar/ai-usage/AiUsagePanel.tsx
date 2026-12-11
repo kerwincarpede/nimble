@@ -91,7 +91,7 @@ export function AiUsagePanel() {
     <>
       <PanelHeader title="AI usage" subtitle={ages.length > 0 ? checkedText(Math.min(...ages)) : undefined}>
         {configured && (
-          <button type="button" className="bar-btn" disabled={running} onClick={refresh}>
+          <button type="button" className="bar-btn" aria-disabled={running || undefined} onClick={running ? undefined : refresh}>
             <RefreshGlyph />{running ? "Checking…" : "Refresh"}
           </button>
         )}

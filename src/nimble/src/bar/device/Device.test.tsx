@@ -529,7 +529,7 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   const today = within(calendar).getByRole("button", { name: "Today" });
   const rows = () => within(calendar).getAllByRole("rowheader");
   const grid = () => within(calendar).getByRole("table");
-  expect(today).toBeDisabled();
+  expect(today).toHaveAttribute("aria-disabled", "true");
   expect(rows()).toHaveLength(6);
   const december = grid();
   expect(december).toHaveClass("bar-device-month-fade");
@@ -542,7 +542,7 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   expect(grid()).toHaveClass("bar-device-month-fade");
   expect(within(calendar).getByRole("heading")).toHaveClass("bar-device-month-fade");
   expect(within(calendar).queryByRole("cell", { current: "date" })).not.toBeInTheDocument();
-  expect(today).toBeEnabled();
+  expect(today).not.toHaveAttribute("aria-disabled");
   await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
   await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock, -1).title);
@@ -552,7 +552,10 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   await user.click(today);
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock).title);
   expect(within(calendar).getByRole("cell", { current: "date" })).toHaveTextContent("3");
-  expect(today).toBeDisabled();
+  expect(today).toHaveAttribute("aria-disabled", "true");
+  expect(today).toHaveFocus();
+  await user.click(today);
+  expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock).title);
 });
 
 it("numbers ISO weeks and starts every month grid on Monday, whatever the system's first weekday", () => {

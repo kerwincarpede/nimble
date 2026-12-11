@@ -30,7 +30,7 @@ export function ClockPanel() {
       <section className="bar-device-month" aria-label="Calendar">
         <div className="bar-device-month-header">
           <h3 key={month.title} className="bar-device-month-fade" aria-live="polite">{month.title}</h3>
-          <button type="button" className="bar-btn bar-device-today-button" disabled={months === 0} onClick={() => setMonths(0)}>Today</button>
+          <button type="button" className="bar-btn bar-device-today-button" aria-disabled={months === 0 || undefined} onClick={() => setMonths(0)}>Today</button>
           <button type="button" className="bar-btn bar-btn-square" aria-label="Previous month" onClick={() => setMonths(months - 1)}>
             <svg className="bar-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
           </button>

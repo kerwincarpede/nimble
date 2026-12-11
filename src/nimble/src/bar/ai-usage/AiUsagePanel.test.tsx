@@ -1,11 +1,13 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
 import { HostContext } from "../../app/platform";
 import type { Platform } from "../../runtime/types";
 import { mockCommands } from "../../test/mockCommands";
 import { PanelHost } from "../panels/PanelHost";
+import { aiUsageEvent } from "./api";
 import { AiUsageReadings } from "./AiUsageWidget";
 import { limit, provider, usage } from "./fixtures";
 
@@ -139,12 +141,22 @@ it.each([
   expect((await screen.findByText(/Add accounts to check/)).textContent).toBe(text);
 });
 
-it("shows that a check is already running", async () => {
-  mockCommands({
-    ai_usage: () => usage({ providers: [provider()], refresh: { configured: true, running: true } }),
+it("shows that a check is already running and keeps focus on Refresh while it runs", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({
+    ai_usage: () => usage({ providers: [provider()] }),
+    ai_usage_refresh: () => null,
   });
   panel();
-  expect(await screen.findByRole("button", { name: "Checking…" })).toBeDisabled();
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  refresh.focus();
+  await act(() => emit(aiUsageEvent("bar-local"), usage({ providers: [provider()], refresh: { configured: true, running: true } })));
+  const checking = screen.getByRole("button", { name: "Checking…" });
+  expect(checking).toBe(refresh);
+  expect(checking).toHaveAttribute("aria-disabled", "true");
+  expect(checking).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(calls.map(({ cmd }) => cmd)).not.toContain("ai_usage_refresh");
 });
 
 it("shows a resets chip only when a provider reports resets", async () => {
