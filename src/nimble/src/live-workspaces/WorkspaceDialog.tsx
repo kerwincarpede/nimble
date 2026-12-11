@@ -79,7 +79,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         {kind === "create" && step === 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(null)}>All on one page</button>}
         {kind === "create" && step !== null && step > 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(step - 1)}>Back</button>}
         {kind === "rename" && confirm && <button type="button" className="btn" disabled={saving} onClick={() => { stepped.current = true; setConfirm(false); }}>Back</button>}
-        <button ref={primaryButton} type="submit" form={formId} className="btn ink" disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
+        <button ref={primaryButton} type="submit" form={formId} className={`btn ${kind === "remove" ? "danger" : "ink"}`} disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
       </>}>
       <form ref={form} id={formId} className="dlg-body ws-form" onSubmit={(event) => {
         event.preventDefault();

@@ -126,6 +126,14 @@ describe("New Workspace keys", () => {
   });
 });
 
+describe("Remove Workspace", () => {
+  it("marks Remove as destructive like the app's other confirmations", () => {
+    render(<WorkspaceDialog dialogue={{ kind: "remove", row: snapshot.workspaces[0] }} snapshot={snapshot} saving={false} error={null}
+      onSave={vi.fn()} onClose={vi.fn()} onReload={vi.fn()} onRecover={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Remove Code" })).toHaveClass("btn", "danger");
+  });
+});
+
 describe("Rename Workspace", () => {
   it("goes back from the summary to change the name", async () => {
     const user = userEvent.setup();
