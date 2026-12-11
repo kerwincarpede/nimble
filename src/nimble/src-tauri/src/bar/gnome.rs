@@ -9,6 +9,7 @@ use tauri::{
 };
 
 use super::layout::{self, Frame, Layout, Reservation};
+use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::registry::{PanelState, State, commit_detail, display_label_is_bar, label_for};
 use super::settings::{self, BarSettings};
@@ -32,6 +33,7 @@ pub(super) const SUPPORT: Support = Support {
 const TURN_ON: &str = "Install or turn on Nimble’s GNOME extension in Settings → Permissions, then sign out and in again to show the bar.";
 const UPDATE: &str = "Update Nimble’s GNOME extension in Settings → Permissions, then sign out and in again to show the bar.";
 const FIRST_LOOK: Duration = Duration::from_secs(3);
+const POINTER_LEFT: &str = "bar://pointer-left";
 
 #[derive(Clone, Debug, PartialEq)]
 enum Extension {
@@ -485,7 +487,23 @@ fn create(app: &AppHandle, label: &str, plan: &Plan) -> Option<Bar> {
             .visible(false)
             .build()
             .ok()?;
+    follow_pointer(&window);
     Some(Bar::new(window, plan))
+}
+
+fn follow_pointer(window: &WebviewWindow) {
+    use gtk::prelude::{WidgetExt, WidgetExtManual};
+    let Ok(native) = window.gtk_window() else {
+        return;
+    };
+    native.add_events(gtk::gdk::EventMask::LEAVE_NOTIFY_MASK);
+    let page = window.clone();
+    native.connect_leave_notify_event(move |_, crossing| {
+        if crossing.detail() != gtk::gdk::NotifyType::Inferior {
+            let _ = page.emit_to(page.label(), POINTER_LEFT, ());
+        }
+        gtk::glib::Propagation::Proceed
+    });
 }
 
 fn reconcile(app: &AppHandle) {
@@ -761,17 +779,77 @@ pub(super) fn expand(
 }
 
 fn close_detail(app: &AppHandle, label: &str) {
-    if !x11::forget_detail(app, label) {
-        return;
-    }
+    let closed = x11::forget_detail(app, label);
     BARS.with_borrow_mut(|bars| {
-        if let Some(bar) = bars.get_mut(label) {
+        if let Some(bar) = bars.get_mut(label)
+            && (closed || bar.keyboard)
+        {
             rest(app, label, bar);
             bar.show(bar.resting(), None);
         }
     });
-    x11::emit_snapshot(app, label);
-    crate::manager::bar_changed();
+    if closed {
+        x11::emit_snapshot(app, label);
+        crate::manager::bar_changed();
+    }
+}
+
+fn display_in_use() -> Option<String> {
+    let window = Shell::shared().ok()?.focused_window().ok()??;
+    let Some(Extension::Ready(displays)) = x11::lock(&EXTENSION).clone() else {
+        return None;
+    };
+    displays
+        .into_iter()
+        .find(|display| i32::try_from(display.index) == Ok(window.monitor))
+        .map(|display| display.id)
+}
+
+pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+    let display = display_in_use();
+    let handle = app.clone();
+    x11::on_main(app, move || {
+        let state = handle.state::<State>();
+        let (label, open) = {
+            let registry = state.registry.lock().unwrap();
+            let label = registry
+                .keyboard_target(display.as_deref())
+                .ok_or("No Workspace bar is showing.")?;
+            let open = registry.details.get(&label).cloned();
+            (label, open)
+        };
+        BARS.with_borrow_mut(|bars| {
+            let bar = bars.get_mut(&label).ok_or("No Workspace bar is showing.")?;
+            if !std::mem::replace(&mut bar.keyboard, true) {
+                let frame = if open.is_some() {
+                    bar.frame
+                } else {
+                    bar.resting()
+                };
+                bar.show(frame, open.as_ref());
+            }
+            Ok::<_, String>(())
+        })?;
+        handle
+            .emit_to(label, super::FOCUS_EVENT, choose_layout.then_some("layout"))
+            .map_err(|error| error.to_string())
+    })?
+}
+
+pub(super) fn announce_layout(app: &AppHandle, change: crate::tiling::LayoutChange) {
+    let labels = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .layout_notice_targets(&change.display);
+    let notice = wanted(|wanted| LayoutNotice::new(change, &wanted.settings.layout_notice));
+    let Some(notice) = notice else {
+        return;
+    };
+    for label in labels {
+        let _ = app.emit_to(label, x11::LAYOUT_CHANGED, notice.clone());
+    }
 }
 
 fn close_titled(app: &AppHandle, title: String) {
@@ -849,14 +927,21 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
 pub(super) fn probe_state(app: &AppHandle) -> serde_json::Value {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
-    let open: Vec<&String> = registry
+    let panels: Vec<serde_json::Value> = registry
         .panels
-        .keys()
-        .filter(|label| registry.details.get(label).is_some())
+        .iter()
+        .map(|(label, panel)| {
+            serde_json::json!({
+                "label": label,
+                "title": format!("Workspace bar {}", panel.display.id),
+                "layout": panel.display.layout,
+                "shown": panel.shown,
+                "panel": registry.details.get(label).map(|open| open.id),
+            })
+        })
         .collect();
     serde_json::json!({
-        "bars": registry.panels.keys().collect::<Vec<_>>(),
-        "open": open,
+        "panels": panels,
         "workspaces": registry.workspaces.rows,
         "frontApp": registry.front_app.as_ref().map(|app| &app.name),
     })

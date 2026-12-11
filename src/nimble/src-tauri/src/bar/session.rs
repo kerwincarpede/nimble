@@ -210,6 +210,8 @@ pub(super) fn expand(
 pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
     if x11::available() {
         x11::focus(app, choose_layout)
+    } else if gnome::available() {
+        gnome::focus(app, choose_layout)
     } else {
         Err(UNSUPPORTED.into())
     }
@@ -337,8 +339,13 @@ pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, ov
 }
 
 pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
-    if let Some(app) = APP.get().filter(|_| x11::available()) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    if x11::available() {
         x11::announce_layout(app, change);
+    } else if gnome::available() {
+        gnome::announce_layout(app, change);
     }
 }
 

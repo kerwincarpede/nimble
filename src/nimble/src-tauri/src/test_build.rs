@@ -147,6 +147,16 @@ mod probe {
                 };
                 bar_point(app, text("label")?, text("selector")?)
             }
+            #[cfg(target_os = "linux")]
+            "barLabel" => {
+                let text = |key: &str| {
+                    value
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("Missing {key}."))
+                };
+                bar_label(app, text("label")?, text("selector")?)
+            }
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barOpenPanel" => {
                 let panel: crate::bar::panels::PanelId =
@@ -279,6 +289,28 @@ mod probe {
                 },
             )
             .map_err(|error| error.to_string())?;
+        let result = receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&result).map_err(|error| error.to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn bar_label(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
+        let bar = app
+            .get_webview_window(label)
+            .ok_or("No Workspace bar window.")?;
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        bar.eval_with_callback(
+            format!(
+                "document.querySelector({})?.getAttribute('aria-label') ?? null",
+                json!(selector)
+            ),
+            move |result| {
+                let _ = send.try_send(result);
+            },
+        )
+        .map_err(|error| error.to_string())?;
         let result = receive
             .recv_timeout(std::time::Duration::from_secs(1))
             .map_err(|error| error.to_string())?;

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -209,6 +209,57 @@ async function hyprlandDesktop() {
   return { ...real, ...session, NIMBLE_DESKTOP_SESSION: 'hyprland' };
 }
 
+// A headless GNOME Shell with two displays and Nimble's extension, on its own
+// session bus. GNOME Shell needs logind on the system bus, which a container
+// lacks, so a stand-in answers on a private bus. `older` installs the
+// extension from before the Workspace bar instead of the bundled one.
+async function gnomeDesktop(older) {
+  throwaway = createThrowawayFolder();
+  const real = { ...process.env };
+  for (const name of ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'DBUS_SYSTEM_BUS_ADDRESS']) delete real[name];
+  const session = { XDG_RUNTIME_DIR: throwaway.runtime, XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'GNOME' };
+  const isolated = { LANG: 'C.UTF-8', ...real, ...throwaway.env, ...session, GSETTINGS_BACKEND: 'keyfile' };
+  const uuid = 'nimble@kerwincarpede.github.io';
+  const source = older ? join(project, 'src-tauri', 'tests', 'desktop', 'gnome', 'older-extension') : join(project, 'src-tauri', 'gnome', uuid);
+  cpSync(source, join(throwaway.env.XDG_DATA_HOME, 'gnome-shell', 'extensions', uuid), { recursive: true });
+  const settings = join(throwaway.env.XDG_CONFIG_HOME, 'glib-2.0', 'settings');
+  mkdirSync(settings, { recursive: true });
+  writeFileSync(join(settings, 'keyfile'), [
+    '[org/gnome/shell]',
+    `enabled-extensions=['${uuid}']`,
+    "welcome-dialog-last-shown-version='999'",
+    '[org/gnome/desktop/interface]',
+    'enable-animations=false',
+    'enable-hot-corners=false',
+    '',
+  ].join('\n'));
+  const bus = () => serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
+  const system = { DBUS_SYSTEM_BUS_ADDRESS: await bus() };
+  const logind = start('python3', ['-m', 'dbusmock', '--system', '--template', 'logind'], { env: { ...isolated, ...system }, stdio: 'ignore' });
+  await appears(() => {
+    try {
+      execFileSync('gdbus', ['call', '--system', '--dest', 'org.freedesktop.login1', '--object-path', '/org/freedesktop/login1', '--method', 'org.freedesktop.DBus.Peer.Ping'], { env: { ...isolated, ...system }, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  }, logind.failed, 'The stand-in for logind did not start within 20 seconds.');
+  session.DBUS_SESSION_BUS_ADDRESS = await bus();
+  const displays = ['--virtual-monitor', '1280x800', '--virtual-monitor', '1280x800'];
+  const shell = start('gnome-shell', ['--headless', '--wayland', '--no-x11', '--unsafe-mode', ...displays], {
+    env: { ...isolated, ...session, ...system },
+    stdio: ['ignore', 'ignore', process.env.NIMBLE_DESKTOP_SHELL_LOG === '1' ? 'inherit' : 'ignore'],
+  });
+  const [socket] = await appears(() => {
+    const sockets = readdirSync(throwaway.runtime).filter((name) => /^wayland-\d+$/.test(name));
+    return sockets.length > 0 && sockets;
+  }, shell.failed, 'GNOME Shell did not start within 20 seconds.');
+  // Without a graphics device WebKit's DMA-BUF renderer draws a frame every few
+  // seconds, so the bar's animations would never finish.
+  const drawing = { WEBKIT_DISABLE_DMABUF_RENDERER: '1' };
+  return { ...real, ...session, ...drawing, WAYLAND_DISPLAY: socket, NIMBLE_DESKTOP_SESSION: older ? 'gnome-older-extension' : 'gnome' };
+}
+
 function stop() {
   stopping ??= (async () => {
     const children = [...running].reverse();
@@ -248,7 +299,10 @@ try {
   if (process.argv[2] === '--build') {
     keepBinary();
   } else {
-    const sessions = { sway: swayDesktop, hyprland: hyprlandDesktop, kwin: () => kwinDesktop(false), 'kwin-virtual': () => kwinDesktop(true) };
+    const sessions = {
+      sway: swayDesktop, hyprland: hyprlandDesktop, kwin: () => kwinDesktop(false), 'kwin-virtual': () => kwinDesktop(true),
+      gnome: () => gnomeDesktop(false), 'gnome-older-extension': () => gnomeDesktop(true),
+    };
     const env = process.platform === 'linux' ? await (sessions[process.env.NIMBLE_DESKTOP_SESSION] ?? virtualDesktop)() : process.env;
     const chosen = process.argv.slice(2);
     if (prebuilt) await run(prebuilt, chosen, { env });

@@ -1,0 +1,11 @@
+FROM ubuntu:26.04
+# Ubuntu 26.04 ships GNOME Shell 50.1, the release whose top window group
+# fault the extension works around. The snapshot keeps it at 50.1.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get update --snapshot 20261210T000000Z \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --snapshot 20261210T000000Z \
+    gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin nodejs \
+    libwebkit2gtk-4.1-0 libgtk-layer-shell0 libgtk-3-bin libayatana-appindicator3-1 librsvg2-common \
+    libgl1-mesa-dri libegl1 libgles2 fonts-dejavu-core procps \
+  && rm -rf /var/lib/apt/lists/* \
+  && gnome-shell --version | grep -q '^GNOME Shell 50\.1$'
