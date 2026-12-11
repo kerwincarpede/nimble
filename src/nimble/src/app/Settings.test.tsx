@@ -362,7 +362,7 @@ describe("Settings", () => {
       const calls = backend({ permissions: () => permissions });
       settings({ platform: "macos", section: "permissions" });
       expect(screen.getByText("What macOS needs to allow before Nimble can do its job.")).toBeInTheDocument();
-      await waitFor(() => expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).toBeInTheDocument());
+      await waitFor(() => expect(within(nav()).getByRole("button", { name: "Permissions, needs attention" }).querySelector(".pip")).toBeInTheDocument());
       const accessibility = screen.getByText("Accessibility").closest(".set-row") as HTMLElement;
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
       expect(within(accessibility).getByText("Needed")).toBeInTheDocument();

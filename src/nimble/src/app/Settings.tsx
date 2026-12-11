@@ -73,7 +73,7 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
             <button key={id} type="button" className="sn" aria-current={id === section} onClick={() => onSection(id)}>
               <Icon name={icon} />
               {label}
-              {id === "permissions" && needs && <span className="pip" title="Needs attention" />}
+              {id === "permissions" && needs && <span className="pip" title="Needs attention"><span className="visually-hidden">, needs attention</span></span>}
             </button>
           ))}
         </nav>
