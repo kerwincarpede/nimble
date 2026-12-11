@@ -74,7 +74,7 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
       <div className="wp-columns">
         <div className="wp-col">
           <Card id="ws-bar-on" title="Show the Workspace bar"
-            tools={<Switch label="Show Workspace bar" checked={on} disabled={!status} onChange={(enabled) => void save({ enabled })} />}>
+            tools={<Switch label="Show the Workspace bar" checked={on} disabled={!status} onChange={(enabled) => void save({ enabled })} />}>
             <p className="ws-muted">{!status ? "Loading…" : on ? "On every display. Tiled windows leave room for it." : "Off. Windows use the full height of each display."}</p>
             {menuBar && status && !status.menuBarAutoHide && <RowSplit title="Hide the macOS menu bar"
               hint={<>In System Settings, set <b>Automatically hide and show the menu bar</b> to <b>Always</b>.</>}>

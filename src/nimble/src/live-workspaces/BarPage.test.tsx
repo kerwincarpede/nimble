@@ -37,7 +37,7 @@ it("reads the macOS preference and persists the Workspace bar switch", async () 
     },
   });
   render(page());
-  const setting = screen.getByRole("switch", { name: "Show Workspace bar" });
+  const setting = screen.getByRole("switch", { name: "Show the Workspace bar" });
   expect(setting).toBeDisabled();
   const link = await screen.findByRole("button", { name: "Open System Settings" });
   expect(setting).not.toBeDisabled();
