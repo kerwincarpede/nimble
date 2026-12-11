@@ -20,6 +20,11 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
   const { settings, layer, leaderKeys, snapshot } = editor;
   const [choice, setChoice] = useState<WorkspaceModifier | "disabled">(layer.enabled ? layer.modifier : "disabled");
   const [restoring, setRestoring] = useState(false);
+  const [backToRestore, setBackToRestore] = useState(false);
+  const cancelRestore = () => {
+    setRestoring(false);
+    setBackToRestore(true);
+  };
   const enabled = choice !== "disabled";
   const modifier = enabled ? choice : layer.modifier;
   const moved = modifier === layer.modifier ? { settings } : changeWorkspaceModifier(settings, modifier, leaderKeys, platform);
@@ -40,9 +45,9 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
   if (restoring) {
     const result = restoreWorkspaceDefaults(settings, snapshot?.workspaces.map(({ name }) => name) ?? [], leaderKeys, platform);
     return (
-      <Dialog key="restore" title="Restore Workspace defaults?" onClose={() => setRestoring(false)} footer={
+      <Dialog key="restore" title="Restore Workspace defaults?" onClose={cancelRestore} footer={
         <>
-          <button type="button" className="btn ghost" onClick={() => setRestoring(false)}>Cancel</button>
+          <button type="button" className="btn ghost" onClick={cancelRestore}>Cancel</button>
           {"settings" in result && <button type="button" className="btn ink" onClick={() => {
             editor.goTo([]);
             editor.change(result.settings);
@@ -74,7 +79,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
           <div className="hyper-row">
             <div className="hyper-row-head">
               <label htmlFor={`${ids}-key`} className="hyper-title">Workspace key</label>
-              <Dropdown id={`${ids}-key`} className="hyper-select" autoFocus value={choice} options={[
+              <Dropdown id={`${ids}-key`} className="hyper-select" autoFocus={!backToRestore} value={choice} options={[
                 { value: "disabled", label: "Disabled" },
                 ...WORKSPACE_MODIFIERS.map(({ value }) => ({ value, label: modifierName(value, platform) })),
               ]} onChange={(value) => setChoice(WORKSPACE_MODIFIERS.find((entry) => entry.value === value)?.value ?? "disabled")} />
@@ -88,7 +93,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
           <div className="hyper-row">
             <div className="hyper-row-head">
               <span className="hyper-title">Suggested keys</span>
-              <button type="button" className="btn sm" disabled={!!editor.problem} onClick={() => setRestoring(true)}>Restore Workspace defaults…</button>
+              <button type="button" className="btn sm" data-autofocus={backToRestore || undefined} disabled={!!editor.problem} onClick={() => setRestoring(true)}>Restore Workspace defaults…</button>
             </div>
             <p className="hyper-help">Goes back to {defaultName}, with a number for each Workspace.</p>
           </div>

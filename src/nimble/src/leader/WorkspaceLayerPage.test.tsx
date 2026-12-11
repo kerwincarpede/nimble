@@ -145,6 +145,19 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(screen.queryByText(/The Workspace key is off/)).not.toBeInTheDocument();
   });
 
+  it("returns focus to Restore Workspace defaults… after cancelling it", async () => {
+    const user = userEvent.setup();
+    backend();
+    await open();
+    await user.click(button("Workspace key"));
+    await user.click(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Restore Workspace defaults?" })).getByRole("button", { name: "Cancel" }));
+    expect(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" })).toHaveFocus();
+  });
+
   it("highlights the held keys on the map while the Workspace key is on", async () => {
     const user = userEvent.setup();
     backend();
