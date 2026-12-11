@@ -275,7 +275,7 @@ impl CommandSpec {
             return Err(invalid(platform, "Set a timeout between 1 ms and 1 hour."));
         }
         if self.max_output_bytes > MAX_OUTPUT_BYTES {
-            return Err(invalid(platform, "Keep at most 1 MiB of output."));
+            return Err(invalid(platform, "Keep at most 1024 KB of output."));
         }
         if self
             .env
@@ -336,6 +336,20 @@ mod tests {
             timeout_ms: 1000,
             max_output_bytes: 1024,
         }
+    }
+
+    #[test]
+    fn the_output_limit_uses_the_unit_of_its_field() {
+        let mut spec = command("make");
+        spec.max_output_bytes = MAX_OUTPUT_BYTES;
+        assert!(spec.validate(Platform::Linux).is_ok());
+        spec.max_output_bytes = MAX_OUTPUT_BYTES + 1;
+        assert!(
+            spec.validate(Platform::Linux)
+                .unwrap_err()
+                .to_string()
+                .ends_with("Keep at most 1024 KB of output.")
+        );
     }
 
     #[test]

@@ -18,3 +18,11 @@ describe("website lists", () => {
     expect(targetProblem({ type: "urls", urls: Array(MAX_URLS + 1).fill(good) }, "macos")).toBe("Open at most 50 websites with one action.");
   });
 });
+
+describe("commands", () => {
+  it("states the output limit in the same unit as its field", () => {
+    const command = { mode: "shell" as const, script: "make", cwd: null, env: [], timeoutMs: 1000, maxOutputBytes: 1024 * 1024 };
+    expect(targetProblem({ type: "command", command }, "linux")).toBeNull();
+    expect(targetProblem({ type: "command", command: { ...command, maxOutputBytes: 1024 * 1024 + 1 } }, "linux")).toBe("Keep at most 1024 KB of output.");
+  });
+});
