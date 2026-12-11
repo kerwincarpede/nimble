@@ -299,6 +299,7 @@ impl Engine {
             .and_then(|id| scrolling::group_of(tree, id))
             .unwrap_or(0);
         let centred = scrolling::group_windows(tree, group);
+        let mut joined = false;
         for place in places {
             if self.parked.contains(&place.id) {
                 continue;
@@ -307,6 +308,7 @@ impl Engine {
                 continue;
             };
             tracked.waiting = place.waiting;
+            joined |= tracked.target.is_none() && !centred.contains(&place.id);
             if place.trial {
                 self.strips.trials.insert(place.id);
             } else {
@@ -330,14 +332,15 @@ impl Engine {
             }
         }
         let before = self.strips.centred.get(key);
-        if before != Some(&centred) {
-            let covers = before.is_none() || self.focus.is_none_or(|focus| centred != [focus]);
-            if covers {
-                self.strips.raised.insert(key.to_owned());
-            }
-            if covers || self.strips.raised.remove(key) {
-                self.strips.raise.extend(&centred);
-            }
+        let moved = before != Some(&centred);
+        let focused = self.focus.is_some_and(|focus| centred == [focus]);
+        if before.is_none() || joined || (moved && !focused) {
+            self.strips.raised.insert(key.to_owned());
+            self.strips.raise.extend(&centred);
+        } else if moved && self.strips.raised.remove(key) {
+            self.strips.raise.extend(&centred);
+        }
+        if moved {
             self.strips.centred.insert(key.to_owned(), centred);
         }
     }
@@ -1139,6 +1142,21 @@ mod tests {
         stage.settle();
         assert_eq!(stage.across(2), CENTRE);
         assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&2));
+    }
+
+    #[test]
+    fn a_window_that_opens_without_focus_goes_behind_the_main_one() {
+        let mut stage = Stage::one(3);
+        {
+            let mut display = stage.display.lock().unwrap();
+            display.raised.clear();
+            display
+                .windows
+                .push(window(4, "Editor", rect(200, 100, 300, 200)));
+        }
+        stage.settle();
+        assert_eq!(stage.across(1), CENTRE);
+        assert_eq!(stage.display.lock().unwrap().raised, [1]);
     }
 
     #[test]
