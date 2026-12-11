@@ -356,6 +356,46 @@ pub fn elsewhere(shell: &dyn Shell) -> Result<(), String> {
     wait_until("the windows show again", || all_shown(shell, &names))
 }
 
+pub fn quit_elsewhere(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = numbers(3);
+    tiled(shell, &nimble, 3)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("the windows are hidden", || all_hidden(shell, &names))
+        .map_err(|error| explain(shell, &error))?;
+    nimble.stop()?;
+    wait_until("quitting shows every window, tiled by the desktop", || {
+        Ok(all_shown(shell, &names)?
+            && (1..=3).all(|number| {
+                !shell.floats(&title(number)).unwrap_or(true)
+                    && shell.marks(&title(number)) == Ok(0)
+            }))
+    })
+    .map_err(|error| explain(shell, &error))?;
+    settled(shell, &names, "the windows share the display", apart).map(drop)
+}
+
+pub fn send_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = numbers(3);
+    let tiles = tiled(shell, &nimble, 3)?;
+    for _ in 0..3 {
+        shell.focus(&title(3))?;
+        nimble.cli(&["workspace-send", "2"])?;
+        nimble.cli(&["workspace-switch", "2"])?;
+        nimble.cli(&["workspace-send", "1"])?;
+        nimble.cli(&["workspace-switch", "1"])?;
+    }
+    settled(shell, &names, "the window comes back to its tile", |now| {
+        now.iter()
+            .zip(&tiles)
+            .all(|(now, before)| now.near(*before, TOLERANCE))
+    })
+    .map(drop)
+}
+
 pub fn recovery(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;

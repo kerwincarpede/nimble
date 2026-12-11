@@ -85,6 +85,18 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(your_scratchpad),
     ),
     (
+        "Sway: quitting on another Workspace tiles every window again",
+        || on_sway(wayland::quit_elsewhere),
+    ),
+    (
+        "Sway: a fullscreen window leaves the layout and comes back",
+        || on_sway(fullscreen_and_back),
+    ),
+    (
+        "Sway: sending a window away and straight back keeps it tiled",
+        || on_sway(wayland::send_and_back),
+    ),
+    (
         "Sway: three tiled windows with the bar and the highlight",
         || on_sway(|shell| wayland::showcase(shell, capture)),
     ),
@@ -94,6 +106,9 @@ struct Sway;
 
 fn on_sway(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), String> {
     close_windows()?;
+    // New windows open on the focused display, and an earlier case may have
+    // left focus on the second one.
+    swaymsg(&["-r", "focus output HEADLESS-1"])?;
     case(&Sway)
 }
 
@@ -275,6 +290,27 @@ fn your_scratchpad(shell: &dyn Shell) -> Result<(), String> {
         return Err("Nimble marked a window it doesn't manage.".into());
     }
     Ok(())
+}
+
+fn fullscreen_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = wayland::numbers(3);
+    let tiles = wayland::tiled(shell, &nimble, 3)?;
+    tell(&title(3), "fullscreen enable")?;
+    wayland::settled(
+        shell,
+        &wayland::numbers(2),
+        "the other two windows share the display",
+        |now| now[0].height.abs_diff(now[1].height) <= 3 && now[0].width > 600,
+    )?;
+    tell(&title(3), "fullscreen disable")?;
+    wayland::settled(shell, &names, "the window rejoins the layout", |now| {
+        now.iter()
+            .zip(&tiles)
+            .all(|(now, before)| now.near(*before, 3))
+    })
+    .map(drop)
 }
 
 fn two_displays() -> Result<(), String> {
