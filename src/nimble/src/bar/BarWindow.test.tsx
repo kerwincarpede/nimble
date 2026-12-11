@@ -1095,8 +1095,8 @@ describe("Centre wing", () => {
 describe("Workspaces overview", () => {
   beforeEach(() => mockWindows("bar-local"));
 
-  function mockOverview(layout: BarLayout = "capsules") {
-    const state = displayState(12, layout === "capsules", layout);
+  function mockOverview(layout: BarLayout = "capsules", platform: BarState["platform"] = "macos") {
+    const state = { ...displayState(12, layout === "capsules", layout), platform };
     let revision = state.revision;
     const push = (panel: BarPanel | null) => emit(BAR_STATE_EVENT, { ...state, revision: ++revision, panel });
     const calls = mockCommands({
@@ -1202,6 +1202,14 @@ describe("Workspaces overview", () => {
 
     await user.click(current);
     await waitFor(() => expect(overview).not.toBeInTheDocument());
+  });
+
+  it("labels Workspace keys the way the bar's own system writes them", async () => {
+    const user = userEvent.setup();
+    mockOverview("capsules", "windows");
+    await user.click(await screen.findByRole("button", { name: "Workspace Code" }));
+    const overview = await screen.findByRole("dialog", { name: "Workspaces overview" });
+    expect(within(overview).getByRole("button", { name: longName })).toHaveAccessibleDescription("1 window, Current, Alt+1");
   });
 
   it("moves along and between rows, reveals the card, and switches with Enter", async () => {

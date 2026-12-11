@@ -3,6 +3,7 @@ import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useS
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
+import { HostContext, type Host } from "../app/platform";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
@@ -443,6 +444,9 @@ function Bar() {
     || panel?.id === "aiUsage"
   ));
 
+  const platform = state?.platform ?? "macos";
+  const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
+
   let content: ReactNode = null;
   if (activeState && groups) {
     const { display, workspaces } = activeState;
@@ -705,12 +709,14 @@ function Bar() {
   }
 
   return (
-    <DeviceProvider enabled={needsDevice}>
-      <SystemReadings enabled={needsSystem}>
-        <AiUsageReadings enabled={needsAi}>
-          {content}
-        </AiUsageReadings>
-      </SystemReadings>
-    </DeviceProvider>
+    <HostContext value={host}>
+      <DeviceProvider enabled={needsDevice}>
+        <SystemReadings enabled={needsSystem}>
+          <AiUsageReadings enabled={needsAi}>
+            {content}
+          </AiUsageReadings>
+        </SystemReadings>
+      </DeviceProvider>
+    </HostContext>
   );
 }

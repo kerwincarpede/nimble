@@ -3,6 +3,7 @@ import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
+import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import type { BarOverview, BarOverviewTile, BarOverviewWorkspace } from "../api";
 import { labelSpace } from "./overviewLabels";
@@ -27,11 +28,12 @@ function OverviewCard({ workspace, current, onSwitch }: {
   onSwitch: (name: string) => void;
 }) {
   const description = useId();
+  const { platform } = useHost();
   const { name, tiles, showing, windows, chord } = workspace;
   const empty = windows === 0;
   const count = `${windows} ${windows === 1 ? "window" : "windows"}`;
   const position = current ? "Current" : showing ? "Showing" : null;
-  const key = chord ? keyLabel(chord, "macos") : null;
+  const key = chord ? keyLabel(chord, platform) : null;
 
   return (
     <button
