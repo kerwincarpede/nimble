@@ -184,3 +184,25 @@ fn cli_explains_why_nimble_refused_to_turn_management_on() {
     }
     host.join().unwrap();
 }
+
+#[test]
+fn an_unknown_command_is_refused_instead_of_opening_the_app() {
+    let home = tempfile::tempdir().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_nimble"));
+    for command in ["statuss", "toggle-floating", "workspace-swich"] {
+        let output = Command::new(binary)
+            .arg(command)
+            .env("HOME", home.path())
+            .env_remove("APPIMAGE")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("Unknown command: {command}")),
+            "{stderr}"
+        );
+    }
+}

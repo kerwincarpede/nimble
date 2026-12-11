@@ -4097,7 +4097,21 @@ pub fn dispatch() -> Option<i32> {
             | "install-cli"
             | "uninstall-cli"
     ) {
-        return None;
+        // Launch flags, paths and links still open the app; a word that only
+        // looks like a command is a mistyped one.
+        let command_word = command.starts_with(|c: char| c.is_ascii_lowercase())
+            && command
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !command_word {
+            return None;
+        }
+        #[cfg(windows)]
+        console::attach();
+        eprintln!(
+            "Unknown command: {command}. Run a command listed in Nimble's Command line docs."
+        );
+        return Some(2);
     }
     #[cfg(windows)]
     console::attach();
