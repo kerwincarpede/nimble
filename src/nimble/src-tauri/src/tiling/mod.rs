@@ -1499,10 +1499,49 @@ impl Engine {
                 .and_then(|window| window.tree.as_deref())
                 .and_then(|key| self.trees.get(key))
                 .filter(|tree| tree.mode != tree::Mode::Zones)
-                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
+                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost))
+                .map(|hit| self.landing(id, hit)),
             gesture: placement::Gesture::Ordinary,
             at: std::time::Instant::now(),
         })
+    }
+
+    /// Points an edge drop at the tile the window gets once inserted there,
+    /// not at the half of the tile it is dropped on.
+    fn landing(&self, id: WindowId, mut hit: dropzone::Hit) -> dropzone::Hit {
+        let dropzone::Zone::Insert(edge) = hit.zone else {
+            return hit;
+        };
+        let Some(to) = self
+            .windows
+            .get(&hit.target)
+            .and_then(|tracked| tracked.tree.as_deref())
+            .filter(|key| !self.scrolls(key))
+        else {
+            return hit;
+        };
+        let (Some(tree), Some((_, area, inner))) = (self.trees.get(to), self.areas.get(to)) else {
+            return hit;
+        };
+        let root = Orientation::automatic(*area);
+        let mut tree = tree.clone();
+        tree.remove(id, root);
+        if !dropzone::insert(&mut tree, root, hit.target, id, edge) {
+            return hit;
+        }
+        tree.normalise(root);
+        let padding = self
+            .config
+            .as_ref()
+            .map_or(0, |config| config.accordion_padding);
+        if let Some((_, frame)) = tree
+            .frames(*area, *inner, padding, Some(id))
+            .into_iter()
+            .find(|(window, _)| *window == id)
+        {
+            hit.rect = frame;
+        }
+        hit
     }
 
     #[cfg(test)]
@@ -7986,7 +8025,7 @@ mod tests {
         assert_eq!((hit.target, hit.zone), (2, dropzone::Zone::Swap));
         let left = engine.drop_zone(1, moved, 510, 250).unwrap();
         assert_eq!(left.zone, dropzone::Zone::Insert(dropzone::Edge::Left));
-        assert_eq!(left.rect, rect(500, 0, 250, 500));
+        assert_eq!(left.rect, rect(0, 0, 500, 500));
         assert_eq!(engine.drop_zone(1, rect(0, 0, 700, 500), 600, 250), None);
         assert_eq!(engine.drop_zone(9, moved, 600, 250), None);
     }
@@ -8088,6 +8127,35 @@ mod tests {
             engine.tiles(),
             vec![(1, rect(0, 0, 700, 500)), (2, rect(700, 0, 300, 500))]
         );
+    }
+
+    #[test]
+    fn the_insert_preview_shows_where_the_window_lands() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 500), true)];
+        let mut windows: Vec<Observed> = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(windows[0].frame, rect(0, 0, 400, 500));
+        assert_eq!(windows[2].frame, rect(800, 0, 400, 500));
+
+        // Drag the right window onto the right edge of the left one.
+        windows[2].frame = rect(250, 50, 400, 500);
+        let hit = engine.drop_zone(3, windows[2].frame, 350, 250).unwrap();
+        assert_eq!(
+            (hit.target, hit.zone),
+            (1, dropzone::Zone::Insert(dropzone::Edge::Right))
+        );
+        engine.record_drop(3, windows[2].frame, 350, 250);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        let moves = engine.step(&screens, &windows, &config);
+        let landed = moves.iter().find(|m| m.id == 3).unwrap().frame;
+        assert_eq!(landed, rect(400, 0, 400, 500));
+        assert_eq!(hit.rect, landed);
     }
 
     #[test]
