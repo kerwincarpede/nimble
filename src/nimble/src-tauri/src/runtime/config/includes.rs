@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Component;
+use std::sync::Arc;
 
 use super::*;
 
@@ -47,7 +48,7 @@ impl Include {
 struct Source {
     path: PathBuf,
     bytes: Vec<u8>,
-    table: toml::Table,
+    table: Arc<toml::Table>,
     mount: Vec<String>,
     children: Vec<usize>,
 }
@@ -58,23 +59,30 @@ pub(super) struct Graph {
     pub(super) dependencies: BTreeSet<PathBuf>,
     observed: BTreeMap<PathBuf, String>,
     total: usize,
-    merged: toml::Table,
+    merged: Arc<toml::Table>,
     revision: Option<String>,
-    merged_text: Option<String>,
+    merged_text: Option<Arc<str>>,
 }
 
 const CACHE_LIMIT: usize = 16;
 
-static TABLES: Mutex<Vec<(Vec<u8>, toml::Table)>> = Mutex::new(Vec::new());
+struct Parsed {
+    raw: toml::Table,
+    table: Arc<toml::Table>,
+    version: Option<toml::Value>,
+    include: Option<toml::Value>,
+}
+
+static TABLES: Mutex<Vec<(Vec<u8>, Arc<Parsed>)>> = Mutex::new(Vec::new());
 
 type SourceKey = Vec<(PathBuf, Vec<String>, Vec<u8>)>;
 
 struct CachedGraph {
     sources: SourceKey,
-    merged: toml::Table,
-    parts: Result<Parts, ConfigError>,
+    merged: Arc<toml::Table>,
+    parts: Arc<Result<Parts, ConfigError>>,
     revision: String,
-    merged_text: Option<String>,
+    merged_text: Option<Arc<str>>,
 }
 
 static GRAPHS: Mutex<Vec<CachedGraph>> = Mutex::new(Vec::new());
@@ -98,20 +106,33 @@ fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
     ConfigError::Invalid(format!("{}: {error}", path.display()))
 }
 
-fn table(path: &Path, bytes: &[u8]) -> Result<toml::Table, ConfigError> {
+fn parsed(path: &Path, bytes: &[u8]) -> Result<Arc<Parsed>, ConfigError> {
     if let Some(hit) = TABLES
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .iter()
         .find(|(cached, _)| cached.as_slice() == bytes)
-        .map(|(_, table)| table.clone())
+        .map(|(_, parsed)| parsed.clone())
     {
         return Ok(hit);
     }
     let text = std::str::from_utf8(bytes).map_err(|e| invalid(path, e))?;
-    let parsed: toml::Table = toml::from_str(text).map_err(|e| invalid(path, e))?;
+    let raw: toml::Table = toml::from_str(text).map_err(|e| invalid(path, e))?;
+    let mut table = raw.clone();
+    let version = table.remove("version");
+    let include = table.remove("include");
+    let parsed = Arc::new(Parsed {
+        raw,
+        table: Arc::new(table),
+        version,
+        include,
+    });
     remember(&TABLES, (bytes.to_vec(), parsed.clone()));
     Ok(parsed)
+}
+
+fn table(path: &Path, bytes: &[u8]) -> Result<toml::Table, ConfigError> {
+    Ok(parsed(path, bytes)?.raw.clone())
 }
 
 fn local_path(path: &Path) -> bool {
@@ -130,11 +151,19 @@ fn read_disk(path: &Path) -> Result<(PathBuf, Vec<u8>), ConfigError> {
         return Err(invalid(path, "Use a local file path."));
     }
     let resolved = fs::canonicalize(path).map_err(|e| invalid(path, e))?;
-    if !local_path(&resolved) || !resolved.is_file() {
+    let size = if local_path(&resolved) {
+        fs::metadata(&resolved)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|found| found.len())
+    } else {
+        None
+    };
+    let Some(size) = size else {
         return Err(invalid(path, "Expected a regular local file."));
-    }
+    };
     let file = fs::File::open(&resolved).map_err(|e| invalid(path, e))?;
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(size.min(LIMIT as u64) as usize + 1);
     file.take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| invalid(path, e))?;
@@ -204,7 +233,17 @@ impl Source {
 
 impl Graph {
     fn read(&mut self, root: &Path, source: &mut ReadSource<'_>) -> Result<Parts, ConfigError> {
-        self.visit(root, Vec::new(), &mut Vec::new(), source)?;
+        (*self.read_shared(root, source)).clone()
+    }
+
+    fn read_shared(
+        &mut self,
+        root: &Path,
+        source: &mut ReadSource<'_>,
+    ) -> Arc<Result<Parts, ConfigError>> {
+        if let Err(error) = self.visit(root, Vec::new(), &mut Vec::new(), source) {
+            return Arc::new(Err(error));
+        }
         let same = |cached: &SourceKey| {
             cached.len() == self.sources.len()
                 && cached
@@ -227,12 +266,12 @@ impl Graph {
         }
         #[cfg(test)]
         GRAPH_BUILDS.set(GRAPH_BUILDS.get() + 1);
-        let parts = self.merge_sources();
+        let parts = Arc::new(self.merge_sources());
         let revision = self.revision(&parts);
-        let merged_text = parts.as_ref().ok().and_then(|_| {
-            let mut merged = self.merged.clone();
+        let merged_text: Option<Arc<str>> = (*parts).as_ref().ok().and_then(|_| {
+            let mut merged = (*self.merged).clone();
             merged.insert("version".into(), toml::Value::Integer(VERSION));
-            toml::to_string(&merged).ok()
+            toml::to_string(&merged).ok().map(Arc::from)
         });
         remember(
             &GRAPHS,
@@ -261,11 +300,15 @@ impl Graph {
 
     fn merge_sources(&mut self) -> Result<Parts, ConfigError> {
         for (index, entry) in self.sources.iter().enumerate() {
-            let mut item = toml::Value::Table(entry.table.clone());
+            let mut item = toml::Value::Table((*entry.table).clone());
             for key in entry.mount.iter().rev() {
                 item = toml::Value::Table([(key.clone(), item)].into_iter().collect());
             }
-            if let Err(path) = merge(&mut self.merged, item.as_table().unwrap(), &mut Vec::new()) {
+            if let Err(path) = merge(
+                Arc::make_mut(&mut self.merged),
+                item.as_table().unwrap(),
+                &mut Vec::new(),
+            ) {
                 let previous = self.sources[..index]
                     .iter()
                     .find(|source| source.owns(&path));
@@ -319,9 +362,9 @@ impl Graph {
             return Err(invalid(path, "The configuration is too large."));
         }
 
-        let mut parsed = table(&resolved, &bytes)?;
-        let version = parsed.remove("version");
-        if let Some(version) = version.as_ref() {
+        let parsed = parsed(&resolved, &bytes)?;
+        let version = parsed.version.as_ref();
+        if let Some(version) = version {
             let number = version
                 .as_integer()
                 .ok_or_else(|| invalid(path, "Expected a version number."))?;
@@ -335,7 +378,8 @@ impl Graph {
             return Err(invalid(path, "Expected version = 2 in settings.toml."));
         }
         let includes = parsed
-            .remove("include")
+            .include
+            .clone()
             .map(|value| value.try_into::<Vec<Include>>())
             .transpose()
             .map_err(|e| invalid(path, e))?
@@ -344,7 +388,7 @@ impl Graph {
         self.sources.push(Source {
             path: resolved.clone(),
             bytes,
-            table: parsed,
+            table: parsed.table.clone(),
             mount: mount.clone(),
             children: Vec::new(),
         });
@@ -464,7 +508,7 @@ impl Graph {
         before: &Parts,
         after: &Parts,
     ) -> Result<Vec<WorkspaceWrite>, ConfigError> {
-        let mut desired = self.merged.clone();
+        let mut desired = (*self.merged).clone();
         for (section, name) in [
             ("settings", "settings"),
             ("tiling", "tiling"),
@@ -478,7 +522,7 @@ impl Graph {
                 continue;
             }
             let existing = if name == "leaders" {
-                Some(&self.merged)
+                Some(&*self.merged)
             } else {
                 self.merged.get(section).and_then(toml::Value::as_table)
             };
@@ -499,14 +543,14 @@ impl Graph {
         let mut tables = self
             .sources
             .iter()
-            .map(|entry| entry.table.clone())
+            .map(|entry| (*entry.table).clone())
             .collect::<Vec<_>>();
         self.distribute(&self.merged, &desired, &mut Vec::new(), &mut tables);
         let writes = self
             .sources
             .iter()
             .zip(tables)
-            .filter(|(entry, fields)| entry.table != *fields)
+            .filter(|(entry, fields)| *entry.table != *fields)
             .map(|(entry, mut fields)| {
                 let text =
                     std::str::from_utf8(&entry.bytes).map_err(|e| invalid(&entry.path, e))?;
@@ -583,20 +627,33 @@ impl ConfigStore {
         let root = self.folder.join(ROOT);
         read_disk(&root)
             .ok()
-            .and_then(|(_, bytes)| table(&root, &bytes).ok())
-            .is_some_and(|table| {
-                table.contains_key("include")
-                    || table
-                        .get("version")
+            .and_then(|(_, bytes)| parsed(&root, &bytes).ok())
+            .is_some_and(|parsed| {
+                parsed.include.is_some()
+                    || parsed
+                        .version
+                        .as_ref()
                         .and_then(toml::Value::as_integer)
                         .is_some_and(|version| version >= VERSION)
             })
     }
 
     pub(super) fn included(&self) -> (Graph, Result<Parts, ConfigError>) {
+        let (graph, result) = self.included_shared();
+        (graph, (*result).clone())
+    }
+
+    fn included_shared(&self) -> (Graph, Arc<Result<Parts, ConfigError>>) {
         let mut graph = Graph::default();
-        let result = graph.read(&self.folder.join(ROOT), &mut read_disk);
+        let result = graph.read_shared(&self.folder.join(ROOT), &mut read_disk);
         (graph, result)
+    }
+
+    pub(super) fn included_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
+        match &*self.included_shared().1 {
+            Ok(parts) => Ok(parts.get(namespace).cloned()),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     pub(super) fn include_snapshot(&self, refresh: bool) -> Result<ConfigSnapshot, ConfigError> {
@@ -608,9 +665,11 @@ impl ConfigStore {
                     let text = match graph.merged_text {
                         Some(text) => text,
                         None => {
-                            let mut merged = graph.merged;
+                            let mut merged = Arc::unwrap_or_clone(graph.merged);
                             merged.insert("version".into(), toml::Value::Integer(VERSION));
-                            toml::to_string(&merged).map_err(|e| invalid(Path::new(ROOT), e))?
+                            toml::to_string(&merged)
+                                .map_err(|e| invalid(Path::new(ROOT), e))?
+                                .into()
                         }
                     };
                     let backup = self.last_good(LAST_GOOD);
@@ -644,12 +703,12 @@ impl ConfigStore {
     }
 
     pub(super) fn include_revision(&self) -> String {
-        let (graph, result) = self.included();
+        let (graph, result) = self.included_shared();
         graph.revision(&result)
     }
 
     pub(crate) fn include_watch_state(&self) -> (BTreeSet<PathBuf>, String, bool) {
-        let (graph, result) = self.included();
+        let (graph, result) = self.included_shared();
         let revision = graph.revision(&result);
         let mut paths = graph.dependencies;
         let resolved = paths
@@ -758,9 +817,9 @@ impl Graph {
                 }
             });
         }
-        remove_empty_tables(&mut candidate.merged);
+        remove_empty_tables(Arc::make_mut(&mut candidate.merged));
         remove_empty_tables(&mut expected);
-        if candidate.merged != expected {
+        if *candidate.merged != expected {
             return Err(invalid(
                 root,
                 "Could not save the changes to their source files.",

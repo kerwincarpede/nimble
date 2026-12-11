@@ -129,7 +129,7 @@ impl Tiler {
                     pre_zone_size: engine
                         .windows
                         .get(&id)
-                        .and_then(|tracked| tracked.tree.as_ref())
+                        .and_then(|tracked| tracked.tree.as_deref())
                         .and_then(|tree| engine.zone_assignments.get(tree))
                         .is_some_and(|assignments| assignments.contains_key(&id))
                         .then(|| {
@@ -296,8 +296,8 @@ impl Snapshot {
                 }
                 tiles.remove(&old);
                 let mut tracked = Tracked::new(window.frame);
-                tracked.tree = Some(key.clone());
-                tracked.member = member.cloned();
+                tracked.tree = Some(key.as_str().into());
+                tracked.member = member.map(|desk| desk.as_str().into());
                 engine.windows.insert(window.id, tracked);
                 if self.focus.get(&key) == Some(&old) {
                     engine.tree_focus.insert(key.clone(), window.id);

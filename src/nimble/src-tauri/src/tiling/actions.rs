@@ -293,19 +293,18 @@ impl Container {
         }
         let orientation = Orientation::automatic(area);
         let frames = self.frames(area, gap, padding, Some(id));
-        let ids = self.windows();
-        let index = ids
+        let index = frames
             .iter()
-            .position(|w| *w == id)
+            .position(|(w, _)| *w == id)
             .ok_or("Focus a tiled window first.")?;
         match action {
             Next | Previous => {
                 let next = if action == Next {
-                    (index + 1) % ids.len()
+                    (index + 1) % frames.len()
                 } else {
-                    (index + ids.len() - 1) % ids.len()
+                    (index + frames.len() - 1) % frames.len()
                 };
-                return Ok(Some(ids[next]));
+                return Ok(Some(frames[next].0));
             }
             Focus(dir) | Move(dir) | Join(dir) => {
                 let other = self
@@ -335,7 +334,7 @@ impl Container {
             Balance => self.balance(),
             Flatten => {
                 self.children.clear();
-                for w in ids {
+                for (w, _) in frames {
                     self.insert(w);
                 }
                 self.mode = Mode::Tiles;
@@ -354,7 +353,7 @@ impl Container {
                 } else {
                     pos - 1
                 };
-                let (_, frame) = frames.iter().find(|(w, _)| *w == id).unwrap();
+                let (_, frame) = frames[index];
                 let length = match axis {
                     Orientation::Horizontal => frame.width,
                     Orientation::Vertical => frame.height,

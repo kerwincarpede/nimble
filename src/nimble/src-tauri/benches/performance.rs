@@ -134,6 +134,29 @@ fn tiling_step(criterion: &mut Criterion) {
     group.finish();
 }
 
+fn tiling_settled(criterion: &mut Criterion) {
+    let screens = [screen()];
+    let config = TilingConfig::default();
+    let mut group = criterion.benchmark_group("tiling-settled");
+    for count in [10, 50, 200] {
+        let mut windows = windows(1..=count);
+        let mut engine = Engine::default();
+        for _ in 0..4 {
+            for movement in engine.step(&screens, &windows, &config) {
+                if let Some(window) = windows.iter_mut().find(|w| w.id == movement.id) {
+                    window.frame = movement.frame;
+                }
+            }
+        }
+        assert_eq!(engine.tiled() as u64, count);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| engine.step(black_box(&screens), black_box(&windows), black_box(&config)));
+        });
+    }
+    group.finish();
+}
+
 /// Moves focus right and back, or moves the focused window right and back, so
 /// each pair of steps ends where it started.
 fn window_actions(criterion: &mut Criterion) {
@@ -272,7 +295,7 @@ fn workspace_switch(criterion: &mut Criterion) {
     group.finish();
 }
 
-fn config_load(criterion: &mut Criterion) {
+fn configuration() -> (tempfile::TempDir, ConfigStore) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
     fs::write(
@@ -334,7 +357,11 @@ targets = { macos = { type = "app", app = { kind = "bundleId", id = "com.example
 "#,
     )
     .expect("write Bench configuration");
+    (folder, store)
+}
 
+fn config_load(criterion: &mut Criterion) {
+    let (_folder, store) = configuration();
     let loaded = store.load().expect("load benchmark configuration");
     for namespace in ["tiling", "desks", "workspace"] {
         assert!(loaded.document.namespaces.contains_key(namespace));
@@ -349,12 +376,29 @@ targets = { macos = { type = "app", app = { kind = "bundleId", id = "com.example
     });
 }
 
+fn tiling_config_read(criterion: &mut Criterion) {
+    let (_folder, store) = configuration();
+    store.load().expect("load benchmark configuration");
+    let read = || {
+        let tiling = store
+            .peek_namespace("tiling")
+            .expect("read the tiling settings");
+        TilingConfig::from_namespace(tiling.as_ref()).expect("parse the tiling settings")
+    };
+    let config = read();
+    assert_eq!(config.float.len(), 1);
+    assert_eq!(config.exclude.len(), 1);
+    criterion.bench_function("tiling-config-read", |b| b.iter(|| black_box(read())));
+}
+
 criterion_group!(
     benches,
     tiling_step,
+    tiling_settled,
     window_actions,
     scrolling_focus,
     workspace_switch,
-    config_load
+    config_load,
+    tiling_config_read
 );
 criterion_main!(benches);

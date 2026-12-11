@@ -117,7 +117,7 @@ pub struct Container {
 
 impl Container {
     pub fn windows(&self) -> Vec<WindowId> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.children.len());
         collect(self, &mut out);
         out
     }
@@ -244,7 +244,7 @@ impl Container {
         padding: i32,
         focus: Option<WindowId>,
     ) -> Vec<(WindowId, Rect)> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.children.len());
         let orientation = self
             .orientation
             .unwrap_or_else(|| Orientation::automatic(area));
@@ -589,42 +589,47 @@ fn split_each(
     }
 }
 
-fn child_areas(
+fn each_child_area(
     container: &Container,
     orientation: Orientation,
     area: Rect,
     inner: InnerGaps,
     padding: i32,
     focus: Option<WindowId>,
-) -> Vec<Rect> {
-    let count = container.children.len();
+    mut visit: impl FnMut(&Child, Rect),
+) {
     match container.mode {
         Mode::Tiles | Mode::Zones => {
             let (length, gap) = match orientation {
                 Orientation::Horizontal => (area.width, inner.horizontal),
                 Orientation::Vertical => (area.height, inner.vertical),
             };
-            let mut out = Vec::with_capacity(count);
+            let mut children = container.children.iter();
             split_each(
                 length,
                 gap,
                 container.children.iter().map(|c| c.weight),
                 |offset, size| {
-                    out.push(match orientation {
-                        Orientation::Horizontal => Rect {
-                            x: area.x + offset,
-                            width: size,
-                            ..area
+                    let Some(child) = children.next() else {
+                        return;
+                    };
+                    visit(
+                        child,
+                        match orientation {
+                            Orientation::Horizontal => Rect {
+                                x: area.x + offset,
+                                width: size,
+                                ..area
+                            },
+                            Orientation::Vertical => Rect {
+                                y: area.y + offset,
+                                height: size,
+                                ..area
+                            },
                         },
-                        Orientation::Vertical => Rect {
-                            y: area.y + offset,
-                            height: size,
-                            ..area
-                        },
-                    });
+                    );
                 },
             );
-            out
         }
         Mode::Accordion => {
             let focused = focus.and_then(|focus| {
@@ -636,10 +641,44 @@ fn child_areas(
                         Node::Container(inner) => inner.holds(focus),
                     })
             });
-            accordion_areas(count, focused, orientation, area, padding)
+            let parts = accordion_areas(
+                container.children.len(),
+                focused,
+                orientation,
+                area,
+                padding,
+            );
+            for (child, part) in container.children.iter().zip(parts) {
+                visit(child, part);
+            }
         }
-        Mode::Scrolling => vec![area; count],
+        Mode::Scrolling => {
+            for child in &container.children {
+                visit(child, area);
+            }
+        }
     }
+}
+
+fn child_areas(
+    container: &Container,
+    orientation: Orientation,
+    area: Rect,
+    inner: InnerGaps,
+    padding: i32,
+    focus: Option<WindowId>,
+) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(container.children.len());
+    each_child_area(
+        container,
+        orientation,
+        area,
+        inner,
+        padding,
+        focus,
+        |_, part| out.push(part),
+    );
+    out
 }
 
 fn accordion_areas(
@@ -648,36 +687,34 @@ fn accordion_areas(
     orientation: Orientation,
     area: Rect,
     padding: i32,
-) -> Vec<Rect> {
-    (0..count)
-        .map(|index| {
-            let length = match orientation {
-                Orientation::Horizontal => area.width,
-                Orientation::Vertical => area.height,
-            };
-            let padding = padding.clamp(0, length / 4);
-            let (before, after) = match index {
-                _ if count == 1 => (0, 0),
-                0 => (0, padding),
-                _ if index + 1 == count => (padding, 0),
-                _ if Some(index + 1) == focused => (0, 2 * padding),
-                _ if Some(index - 1) == focused => (2 * padding, 0),
-                _ => (padding, padding),
-            };
-            match orientation {
-                Orientation::Horizontal => Rect {
-                    x: area.x + before,
-                    width: area.width - before - after,
-                    ..area
-                },
-                Orientation::Vertical => Rect {
-                    y: area.y + before,
-                    height: area.height - before - after,
-                    ..area
-                },
-            }
-        })
-        .collect()
+) -> impl Iterator<Item = Rect> {
+    (0..count).map(move |index| {
+        let length = match orientation {
+            Orientation::Horizontal => area.width,
+            Orientation::Vertical => area.height,
+        };
+        let padding = padding.clamp(0, length / 4);
+        let (before, after) = match index {
+            _ if count == 1 => (0, 0),
+            0 => (0, padding),
+            _ if index + 1 == count => (padding, 0),
+            _ if Some(index + 1) == focused => (0, 2 * padding),
+            _ if Some(index - 1) == focused => (2 * padding, 0),
+            _ => (padding, padding),
+        };
+        match orientation {
+            Orientation::Horizontal => Rect {
+                x: area.x + before,
+                width: area.width - before - after,
+                ..area
+            },
+            Orientation::Vertical => Rect {
+                y: area.y + before,
+                height: area.height - before - after,
+                ..area
+            },
+        }
+    })
 }
 
 fn lay_out(
@@ -689,9 +726,14 @@ fn lay_out(
     focus: Option<WindowId>,
     out: &mut Vec<(WindowId, Rect)>,
 ) {
-    let parts = child_areas(container, orientation, area, inner, padding, focus);
-    for (child, part) in container.children.iter().zip(parts) {
-        match &child.node {
+    each_child_area(
+        container,
+        orientation,
+        area,
+        inner,
+        padding,
+        focus,
+        |child, part| match &child.node {
             Node::Window(id) => out.push((*id, part)),
             Node::Container(inner_container) => {
                 let next = inner_container
@@ -699,8 +741,8 @@ fn lay_out(
                     .unwrap_or(orientation.opposite());
                 lay_out(inner_container, next, part, inner, padding, focus, out);
             }
-        }
-    }
+        },
+    );
 }
 
 #[cfg(test)]
