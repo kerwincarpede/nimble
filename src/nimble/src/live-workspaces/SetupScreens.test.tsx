@@ -938,7 +938,7 @@ describe("Management strip", () => {
     backend({ status: { ownership: "permissionRequired", permission: false, enabled: false } });
     const permission = page();
     expect(await screen.findByText("Needs Accessibility access")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open permissions" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Turn on" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Turn on" })).toHaveAccessibleDescription(/macOS must allow Nimble to move windows/);
     permission.unmount();
@@ -947,7 +947,7 @@ describe("Management strip", () => {
     const gnome = page();
     expect(await screen.findByText("Nimble’s GNOME extension is off")).toBeVisible();
     expect(screen.getByText(/Turn it on in Settings or in GNOME’s Extensions app/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.queryByText("Waiting for windows to come back")).not.toBeInTheDocument();
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
     gnome.unmount();
@@ -955,7 +955,7 @@ describe("Management strip", () => {
     backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "gnomeExtension", displays: [] } });
     const setUp = page();
     expect(await screen.findByText("Window management needs Nimble’s GNOME extension")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
     expect(screen.queryByText("Window management isn’t available here")).not.toBeInTheDocument();
     setUp.unmount();
@@ -965,7 +965,7 @@ describe("Management strip", () => {
     expect(await screen.findByText("Sway isn’t answering Nimble")).toBeVisible();
     expect(screen.getByText(/Nimble tries again every few seconds/)).toBeVisible();
     expect(screen.getByText("Your displays appear here once your desktop answers Nimble.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Open permissions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Permissions" })).not.toBeInTheDocument();
     silent.unmount();
 
     backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "compositor", displays: [] } });

@@ -32,7 +32,7 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
           <span className="ws-muted">Install it in Settings, then sign out and in again. Workspaces, keys and spacing set here are kept until then.</span>
         </div>
         <div className="ws-actions">
-          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Settings</button>
+          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Permissions</button>
           <Menu label="More window management actions" align="end" items={settingsItems}>More</Menu>
         </div>
       </section>
@@ -73,7 +73,7 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
         return <button className="btn ink" type="button" disabled={busy} onClick={() => manage("recover")}>Bring all windows back</button>;
       case "permissions":
         return <>
-          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>{status.access === "gnomeExtension" ? "Open Settings" : "Open permissions"}</button>
+          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Permissions</button>
           {!status.enabled && <button className="btn" type="button" disabled aria-describedby={reasonId}>Turn on</button>}
         </>;
       case "code":
