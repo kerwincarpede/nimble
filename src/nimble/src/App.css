@@ -532,7 +532,8 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .dlg:focus { outline: none; }
 @keyframes dlgIn { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
 .dlg-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
-.dlg-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; }
+.dlg-head > div { min-width: 0; }
+.dlg-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; overflow-wrap: anywhere; }
 .dlg-head .icon-btn { margin-left: auto; margin-top: -2px; }
 .dlg-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 22px; display: flex; flex-direction: column; gap: 16px; }
 .dlg-body > * { flex: none; }
