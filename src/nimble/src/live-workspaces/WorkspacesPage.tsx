@@ -243,14 +243,16 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     setFailure((current) => current?.kind === "save" ? current : null);
     try {
       accept(await liveWorkspaces({ kind: "manage", action }));
+      return true;
     } catch (error) {
       if (action === "enable" && String(error) === "conflict") {
         const status = await liveWorkspaces({ kind: "status" }).catch(() => null);
         toast(conflictNotice(status?.conflict ?? ""), "warn");
         void reload();
-        return;
+        return false;
       }
       setFailure({ message: String(error), kind: "management" });
+      return false;
     }
   }, false);
   const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
@@ -347,17 +349,17 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     workspaces: numbersOn(firstDisplay?.id),
   };
 
-  const forgetDisplay = (display: NotConnected) => {
-    if (known.some((entry) => entry.id === display.id)) void manage({ forgetDisplay: display.id });
-    if (display.layout || display.gaps || display.zones || display.scrolling) void saveSettings((settings) => forgetRule(settings, display, known));
-    if (display.bar) void bar.save({ forget: display.id });
-    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
-    void saveSteps([
-      ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })) } }] : []),
-      ...display.workspaces.map((name) => ({ kind: "display" as const, name, display: "" })),
-    ]);
+  const forgetDisplay = async (display: NotConnected) => {
     if (page.kind === "displays") goTo(DISPLAYS);
-    toast(`Forgot ${display.name}`);
+    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
+    const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
+      && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
+      && (!display.bar || await bar.save({ forget: display.id }) !== null)
+      && await saveSteps([
+        ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })) } }] : []),
+        ...display.workspaces.map((name) => ({ kind: "display" as const, name, display: "" })),
+      ]);
+    if (forgot) toast(`Forgot ${display.name}`);
   };
   const removeKept = (display: NotConnected, part: KeptPart) => {
     const info = awayInfo(display);
@@ -465,7 +467,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} mainName={mainDisplay?.name ?? "the main display"}
             editable={editable} editZones={everyDisplay.some((entry) => entry.id === gone.id) ? () => setZoneEditor({ level: { workspace: null, display: gone.id } }) : undefined}
             onKeep={(workspace) => mainDisplay && moveWorkspace(workspace, displayPreference(mainDisplay, status.displays), mainDisplay.name)}
-            onRemove={(part) => removeKept(gone, part)} onForget={() => forgetDisplay(gone)} />}
+            onRemove={(part) => removeKept(gone, part)} onForget={() => void forgetDisplay(gone)} />}
         </section>}
       </div>
     );

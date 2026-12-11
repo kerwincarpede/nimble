@@ -15,7 +15,7 @@ const dell = { id: "D", name: "DELL", primary: false, workArea: { x: 1512, y: 0,
 const row = (name: string, display: string): NamedWorkspace =>
   ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
 
-function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accordion" }] }) {
+function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accordion" }] }, saveError: string | null = null) {
   let value: WorkspaceSnapshot = {
     folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
     workspaces: [row("Code", ""), row("Mail", "H")], tiling, leaderKeys: [],
@@ -43,6 +43,7 @@ function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accor
     },
     runtime_request: ({ request }) => {
       if (request.kind !== "saveNamespace") throw new Error(`Unexpected ${request.kind}`);
+      if (saveError) throw new Error(saveError);
       saves.push(request.value as TilingSettings);
       value = { ...value, tiling: request.value as TilingSettings, revision: `r${++revision}` };
       return { revision: value.revision };
@@ -174,6 +175,18 @@ describe("the Workspaces map", () => {
     expect(await screen.findByText("Forgot HISENSE")).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull());
     expect(screen.getByRole("heading", { name: "Built-in", level: 2 })).toBeVisible();
+  });
+
+  it("doesn't say a display was forgotten when saving that fails", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend(undefined, "settings.toml is read-only");
+    page();
+    await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
+    await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Forget HISENSE?" })).getByRole("button", { name: "Forget" }));
+    expect(await screen.findByText(/settings\.toml is read-only/)).toBeVisible();
+    expect(edits).toEqual([]);
+    expect(screen.queryByText("Forgot HISENSE")).toBeNull();
   });
 
   it("gives a display its own layout, links to what overrides it, and lists it with the defaults", async () => {
