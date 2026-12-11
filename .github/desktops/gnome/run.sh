@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the desktop tests on a real GNOME Shell 50.1 in a container, first with
-# the extension this Nimble installs, then with the one before the Workspace
-# bar, as someone who has not chosen Update yet has it.
+# the extension from before the Workspace bar, as someone who has not chosen
+# Update yet has it, then with the extension this Nimble installs.
 # Usage: run.sh [part of a case's name]
 # Build the suite first: npm run test:desktop -- --build, from src/nimble.
 set -euo pipefail
@@ -24,7 +24,10 @@ fi
 failed=0
 session gnome-older-extension "$@" || failed=1
 rm -rf "$reports-older-extension"
-mv "$reports" "$reports-older-extension"
+if [ -d "$reports" ]; then mv "$reports" "$reports-older-extension"; fi
 session gnome "$@" || failed=1
-mv "$reports-older-extension" "$reports/older-extension"
+if [ -d "$reports-older-extension" ]; then
+  mkdir -p "$reports"
+  mv "$reports-older-extension" "$reports/older-extension"
+fi
 exit "$failed"
