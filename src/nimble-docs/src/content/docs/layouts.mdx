@@ -1,13 +1,13 @@
 ---
 title: Layouts
-description: Arrange a Workspace's windows as Tiles, an Accordion or Zones.
+description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling strip or Zones.
 ---
 
 import LayoutDemo from '../../components/LayoutDemo.astro';
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">A layout decides how the windows on a Workspace share the screen. Press <kbd>⌥ T</kbd> for the next one.</p>
-<p class="only">macOS, Windows and Linux with X11</p>
+<p class="only">macOS, Windows, Linux with X11, and GNOME 50 and 51</p>
 
 <LayoutDemo />
 
@@ -17,6 +17,7 @@ import Shot from '../../components/Shot.astro';
 | --- | --- | --- |
 | **Tiles** | Shows every window side by side. | Two to four windows |
 | **Accordion** | Puts one window in front, with the edges of the others showing. | Small screens |
+| **[Scrolling](#scroll-through-windows)** | Keeps one window in the centre, with its neighbours showing at each side. | Focusing on one window among many |
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
 
 You can also click the current Workspace in the bar and pick one. The Workspace remembers it until you choose another or select **Use default layout**. To open that picker from the keyboard, set **Choose Workspace layout** in **Keys**.
@@ -31,28 +32,83 @@ You can also click the current Workspace in the bar and pick one. The Workspace 
 
 A highlight shows where the window will land before you let go. On Linux without a compositor, the highlight is an outline. With X11 on GNOME and KDE, it can cover the window you're dragging.
 
+In Scrolling, dropping a window on the top or bottom edge of another stacks the two, and they then scroll together.
+
 In an Accordion, click an edge that's showing to bring that window forward. **Previous window** and **Next window** in [Keys](/nimble/workspace-shortcuts/) also work when its windows fully overlap.
 
-**Tiles or Accordion** in **Keys** switches only the focused window's group, without changing a saved layout.
+**Tiles or Accordion** in **Keys** switches only the focused window's group, without changing a saved layout. It leaves Scrolling and Zones alone.
+
+## Scroll through windows
+
+In **Scrolling**, your windows sit in a strip with the focused one in the centre. Press `⌥ L` or `⌥ H`, the [suggested keys](/nimble/workspace-shortcuts/#suggested-keys) for **Focus right** and **Focus left**, to scroll the next or previous window into the centre. You can also click a side window; it moves once you let go of the mouse button. A new window opens in the centre, after the one you were using.
+
+The left window tucks behind the main one and the right one runs off the edge of the display. Both show their left side, where most apps keep their title and sidebar. They usually stay the same size as the main window, so scrolling moves windows without resizing them. Only a window beside another display, or beside windows that share the main area, gets narrower. Windows further along wait behind the main one.
+
+### Change how it looks
+
+Open **Workspaces → Layout and spacing** and choose **Edit scrolling…** under **Scrolling**. The preview at the top changes as you do, and **Next window** scrolls it.
+
+| Setting | What it does |
+| --- | --- |
+| **Show on each side** | Sets how much of the display each side window gets, from 0 to 40%. It starts at 12%. Turn off **Same on both sides** to set each side by itself. |
+| **How they sit** | **Show their left side** is the default. **Run off the edge** lets the left window run off too, so you see its right side. **Fit the space** resizes the side windows so you see all of them. |
+| **With a display on the right** | Chooses what the right window does when it can't run off the edge. See [With a second display](#with-a-second-display). **Fit the space** doesn't need it. |
+| **Zones** | Splits the main area. See [Keep several windows in the centre](#keep-several-windows-in-the-centre). |
+| **Only one window** | **Keep centred** leaves space at both sides of a window on its own. **Fill the display** gives it all the room. |
+| **First and last window** | **Leave space** leaves a side empty at each end of the strip. **Wrap around** joins the ends, so you can keep scrolling the same way. |
+
+These settings apply wherever you use Scrolling. Its gaps are the ones under **Spacing**, the same as for every layout.
+
+To show a different amount on one display, open **Displays**, select it and set **Side windows** under **Layout**. The field is there when that display uses Scrolling or already has its own amount. Grey numbers are the default; clear a number to go back to it.
+
+### Make the main window larger or smaller
+
+**Grow** makes the main window a little larger, taking the space evenly from both sides, and **Shrink** does the opposite. You can also drag the main window's left or right edge. Either way, only that Workspace changes, and it stays that way after a restart. **Even out sizes** goes back to the amount in your settings.
+
+### Keep several windows in the centre
+
+**Zones** in **Edit scrolling** splits the main area into **Top and bottom**, **Halves** or **Main and two**. The windows in it scroll as one group. A new window fills a free zone beside the window you're using, or starts a new group when there isn't one. The focus keys move between the windows in a group, and past its edge to the next group.
+
+These are separate from the [zones you draw](/nimble/zones/) for the Zones layout.
+
+### With a second display
+
+Nimble keeps side windows off your other displays. With a display on the right, the right window has no edge to run off, so **Narrow it** fits it to the space beside the main window. If an app can't get that narrow, the rest of its window sits behind the main one. **Tuck it behind** keeps the window's size and shows its right side instead.
+
+With a display on the left, the left window tucks behind the main one, even if you chose **Run off the edge**.
+
+### On a portrait display
+
+On a display that is taller than it is wide, the strip scrolls up and down, so use **Focus up** and **Focus down**. The window above always tucks behind the main one unless you chose **Fit the space**, and the window below runs off the bottom. A display below counts the way a display on the right does elsewhere. The settings follow: **Side windows** says **Above** and **Below**, and when your main display is portrait, **Edit scrolling** says **With a display below**.
 
 ## Set the default
 
-Open **Workspaces → Layout and spacing**. These are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
+Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
+
+Under **Include when you cycle layouts**, untick a layout to leave it out of `⌥ T`. One layout always stays in. `⌥ T` goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, grey numbers are the default; type one to give the display its own.
 
-Use **Preview display** and **Preview layout** to try Tiles, Accordion or Zones with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges.
+Use **Preview display** and **Preview layout** to try each layout with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges.
 
-For a window that needs to stay where you put it, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace. In **Animation**, **Animate retiling** lets you set a duration and easing for layout changes. A window that can't keep up jumps straight to its place. Workspace switches never animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings.
+For a window that needs to stay where you put it, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace.
 
-<Shot name="layouts" alt="Layout and spacing, with Tiles selected" />
+### Animation
+
+<p class="only">macOS, Windows and Linux with X11</p>
+
+Under **Animation**, turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. **Animate scrolling** is for Scrolling. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. A window that can't keep up jumps straight to its place.
+
+Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings.
+
+<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling or Zones and Tiles selected" />
 
 Give one Workspace its own layout on its page, or under `[tiling.workspaces]`:
 
 ```toml
 [[tiling.workspaces.named]]
 name = "Mail"
-layout = "accordion"
+layout = "scrolling"
 ```
 
-Use `"tiles"`, `"accordion"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display.
+Use `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display.

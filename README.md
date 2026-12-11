@@ -75,12 +75,12 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows, Linux with X11, and GNOME 50 and 51, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion** or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
+On macOS, Windows, Linux with X11, and GNOME 50 and 51, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/layouts-light.webp">
-  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Layout and spacing page, with the choice of Tiles, Accordion or Zones, a spacing preview and four Workspaces in the menu">
+  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Layout and spacing page, with the choice of Tiles, Accordion, Scrolling or Zones, a spacing preview and four Workspaces in the menu">
 </picture>
 </p>
 

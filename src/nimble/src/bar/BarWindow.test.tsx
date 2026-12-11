@@ -1119,6 +1119,42 @@ describe("Workspaces overview", () => {
     await waitFor(() => expect(tiles).toHaveAttribute("aria-pressed", "true"));
   });
 
+  it("offers every layout and moves between them and the cards with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const tile = (id: number, app: string, x: number, width: number) => ({ id, app, x, y: 0, width, height: 1 });
+    const workspace = { showing: false, windows: 3, chord: null, tiles: [], layout: "tiles" as const };
+    const state = displayState(12);
+    const panel: BarPanel = { ...openPanel, overview: { displays: [{ id: "local", name: "MacBook Display", workspaces: [
+      { ...workspace, name: "Mail" },
+      { ...workspace, name: "Code", showing: true, layout: "scrolling",
+        tiles: [tile(3, "Terminal", 0.875, 0.125), tile(1, "Browser", 0, 0.75), tile(2, "Figma", 0.125, 0.75)] },
+    ] }] } };
+    const calls = mockCommands({
+      bar_state: () => state,
+      bar_panel_open: async () => { await emit(BAR_STATE_EVENT, { ...state, revision: 2, panel }); return null; },
+      bar_set_workspace_layout: () => null,
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Workspace Code" }));
+    const picker = await screen.findByRole("group", { name: "Layout for Code" });
+    expect(within(picker).getAllByRole("button").map((button) => button.textContent)).toEqual(["Tiles", "Accordion", "Scrolling", "Zones"]);
+    const scrolling = within(picker).getByRole("button", { name: "Scrolling", pressed: true });
+    const card = screen.getByRole("button", { name: "Code", current: true });
+    expect(card).toHaveFocus();
+    const drawn = ["Terminal", "Browser", "Figma"].map((app) => within(card).getByTitle(app));
+    expect(drawn[0].parentElement?.lastElementChild).toBe(drawn[2]);
+    expect(within(drawn[1]).getByText("Br")).toHaveStyle({ left: "0%", width: "16.67%" });
+
+    await user.keyboard("{ArrowUp}");
+    expect(scrolling).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(picker).getByRole("button", { name: "Zones" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(card).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowLeft}{Enter}");
+    expect(calls).toContainEqual({ cmd: "bar_set_workspace_layout", payload: { workspace: "Code", layout: "accordion" } });
+  });
+
   it("opens from the current Workspace and lays out cards in display rows", async () => {
     const user = userEvent.setup();
     const { calls } = mockOverview();

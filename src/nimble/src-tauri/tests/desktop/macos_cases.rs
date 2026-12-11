@@ -9,6 +9,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
+    scrolling,
     session::{
         Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B, WAIT,
         allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
@@ -21,6 +22,10 @@ type Case = fn() -> Result<(), String>;
 pub const CASES: &[(&str, Case)] = &[
     ("accessibility and simulated input", smoke_access_and_keys),
     ("layouts and workspaces", layouts_and_workspaces),
+    (
+        "Scrolling keeps four windows in their places",
+        scrolling_four_windows,
+    ),
     ("drag swap insert and zones", drag_swap_insert_and_zones),
     (
         "recovery after force quit and bring all back",
@@ -976,6 +981,19 @@ fn layouts_and_workspaces() -> Result<(), String> {
         Ok(is_parked(first, bounds) && second.near(full, TOLERANCE))
     })?;
     Ok(())
+}
+
+fn scrolling_four_windows() -> Result<(), String> {
+    let (system, mut nimble) = start_managed(false, "")?;
+    let bounds = system.display_bounds();
+    let _windows = nimble.open_windows(&system, 4)?;
+    wait_until("Nimble tiles the four windows", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 4)
+    })?;
+    nimble.request(&json!({ "probe": "barSetLayout", "workspace": "1", "layout": "scrolling" }))?;
+    scrolling::four_windows(&system, nimble, TOLERANCE, |name| {
+        Ok(is_parked(require_frame(&system, name)?, bounds))
+    })
 }
 
 fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(), String> {

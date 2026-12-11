@@ -96,8 +96,8 @@ h1#_top { font-size: clamp(40px, 5vw, 58px); font-weight: 650; letter-spacing: -
 .demo ul { list-style: none; }
 .room { position: relative; height: clamp(300px, 34vw, 400px); overflow: hidden; border-radius: 0 0 16px 16px; }
 .room .w { border-radius: 9px; cursor: pointer; }
-.seg { display: flex; width: max-content; gap: 3px; margin: 0 12px; padding: 3px; border-radius: 10px; background: light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 30%)); }
-.seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: inherit; font: 600 14.5px/1 var(--ui); cursor: pointer; }
+.seg { display: flex; width: max-content; max-width: calc(100% - 24px); gap: 3px; margin: 0 12px; padding: 3px; border-radius: 10px; background: light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 30%)); }
+.seg button { flex: 1 1 auto; min-height: 36px; padding: 0 clamp(4px, 2vw, 14px); border: 0; border-radius: 7px; background: none; color: inherit; font: 600 clamp(12.5px, 4vw, 14.5px)/1 var(--ui); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 
 @media (min-width: 50rem) {

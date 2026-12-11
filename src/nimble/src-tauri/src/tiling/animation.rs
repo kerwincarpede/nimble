@@ -73,6 +73,8 @@ struct Tween {
     from: Rect,
     to: Rect,
     start: Instant,
+    length: Duration,
+    easing: Easing,
     generation: u64,
     jump: bool,
     finishing: bool,
@@ -143,10 +145,10 @@ impl Animator {
         }
     }
 
-    pub fn frame_at(&self, id: WindowId, config: &AnimationConfig, now: Instant) -> Option<Rect> {
+    pub fn frame_at(&self, id: WindowId, now: Instant) -> Option<Rect> {
         self.tweens
             .get(&id)
-            .map(|tween| Self::interpolate(tween, config, now).0)
+            .map(|tween| Self::interpolate(tween, now).0)
     }
 
     pub fn retarget(
@@ -157,7 +159,7 @@ impl Animator {
         config: &AnimationConfig,
         now: Instant,
     ) -> Option<u64> {
-        let from = self.frame_at(id, config, now).unwrap_or(current);
+        let from = self.frame_at(id, now).unwrap_or(current);
         if from == to {
             self.tweens.remove(&id);
             return None;
@@ -170,6 +172,8 @@ impl Animator {
                 from,
                 to,
                 start: now,
+                length: config.length(),
+                easing: config.easing,
                 generation,
                 jump: false,
                 finishing: false,
@@ -178,13 +182,13 @@ impl Animator {
         Some(generation)
     }
 
-    fn interpolate(tween: &Tween, config: &AnimationConfig, now: Instant) -> (Rect, bool) {
-        let length = config.length();
+    fn interpolate(tween: &Tween, now: Instant) -> (Rect, bool) {
+        let length = tween.length;
         let elapsed = now.saturating_duration_since(tween.start);
         if tween.jump || length.is_zero() || elapsed >= length {
             return (tween.to, true);
         }
-        let progress = config
+        let progress = tween
             .easing
             .apply(elapsed.as_secs_f64() / length.as_secs_f64());
         let frame = Rect {
@@ -196,13 +200,13 @@ impl Animator {
         (frame, false)
     }
 
-    pub fn tick(&mut self, config: &AnimationConfig, now: Instant, pressed: bool) -> Vec<Step> {
+    pub fn tick(&mut self, now: Instant, pressed: bool) -> Vec<Step> {
         let mut steps = Vec::new();
         for (id, tween) in &mut self.tweens {
             if tween.finishing {
                 continue;
             }
-            let (frame, done) = Self::interpolate(tween, config, now);
+            let (frame, done) = Self::interpolate(tween, now);
             let done = done || pressed;
             tween.finishing = done;
             steps.push(Step {
@@ -293,7 +297,7 @@ mod tests {
             .unwrap();
         assert!(animator.is_gliding(1));
         assert_eq!(animator.target(1), Some(rect(100, 50, 200, 100)));
-        let mid = animator.tick(&config, ms(start, 50), false);
+        let mid = animator.tick(ms(start, 50), false);
         assert_eq!(
             mid,
             vec![Step {
@@ -302,7 +306,7 @@ mod tests {
                 action: Action::Write(rect(50, 25, 150, 100)),
             }]
         );
-        let end = animator.tick(&config, ms(start, 100), false);
+        let end = animator.tick(ms(start, 100), false);
         assert_eq!(
             end,
             vec![Step {
@@ -312,7 +316,7 @@ mod tests {
             }]
         );
         assert!(animator.is_gliding(1));
-        assert!(animator.tick(&config, ms(start, 200), false).is_empty());
+        assert!(animator.tick(ms(start, 200), false).is_empty());
         assert!(animator.complete(1, generation));
         assert!(!animator.is_gliding(1));
         assert!(animator.is_empty());
@@ -338,11 +342,8 @@ mod tests {
             &config,
             later,
         );
-        assert_eq!(
-            animator.frame_at(1, &config, later),
-            Some(rect(50, 0, 100, 100))
-        );
-        let end = animator.tick(&config, ms(later, 100), false);
+        assert_eq!(animator.frame_at(1, later), Some(rect(50, 0, 100, 100)));
+        let end = animator.tick(ms(later, 100), false);
         assert_eq!(end[0].action, Action::Finish(rect(0, 100, 100, 100)));
     }
 
@@ -354,7 +355,7 @@ mod tests {
         let old = animator
             .retarget(1, rect(0, 0, 10, 10), rect(100, 0, 10, 10), &config, start)
             .unwrap();
-        let steps = animator.tick(&config, ms(start, 100), false);
+        let steps = animator.tick(ms(start, 100), false);
         assert_eq!(steps[0].generation, old);
         let new = animator
             .retarget(
@@ -371,9 +372,29 @@ mod tests {
         animator.jump(1, old);
         assert!(animator.is_gliding(1));
         assert_eq!(animator.target(1), Some(rect(0, 50, 10, 10)));
-        let next = animator.tick(&config, ms(start, 120), false);
+        let next = animator.tick(ms(start, 120), false);
         assert!(matches!(next[0].action, Action::Write(_)));
         assert!(animator.current(1, new));
+    }
+
+    #[test]
+    fn windows_that_glide_together_keep_their_own_timing() {
+        let tiles = config(Easing::Linear);
+        let scrolling = AnimationConfig {
+            duration: 200,
+            ..tiles.clone()
+        };
+        let start = Instant::now();
+        let mut animator = Animator::default();
+        let to = rect(100, 0, 10, 10);
+        animator.retarget(1, rect(0, 0, 10, 10), to, &tiles, start);
+        animator.retarget(2, rect(0, 0, 10, 10), to, &scrolling, start);
+        let half = animator.tick(ms(start, 50), false);
+        assert_eq!(half[0].action, Action::Write(rect(50, 0, 10, 10)));
+        assert_eq!(half[1].action, Action::Write(rect(25, 0, 10, 10)));
+        let end = animator.tick(ms(start, 100), false);
+        assert_eq!(end[0].action, Action::Finish(to));
+        assert_eq!(end[1].action, Action::Write(rect(50, 0, 10, 10)));
     }
 
     #[test]
@@ -400,7 +421,7 @@ mod tests {
         let now = Instant::now();
         let mut animator = Animator::default();
         animator.retarget(1, rect(0, 0, 1, 1), rect(5, 5, 9, 9), &config, now);
-        let steps = animator.tick(&config, now, false);
+        let steps = animator.tick(now, false);
         assert_eq!(steps[0].action, Action::Finish(rect(5, 5, 9, 9)));
     }
 
@@ -413,7 +434,7 @@ mod tests {
             .retarget(1, rect(0, 0, 10, 10), rect(90, 0, 10, 10), &config, start)
             .unwrap();
         animator.jump(1, generation);
-        let steps = animator.tick(&config, ms(start, 10), false);
+        let steps = animator.tick(ms(start, 10), false);
         assert_eq!(steps[0].action, Action::Finish(rect(90, 0, 10, 10)));
     }
 
@@ -428,7 +449,7 @@ mod tests {
         let two = animator
             .retarget(2, rect(0, 0, 10, 10), rect(0, 90, 20, 10), &config, start)
             .unwrap();
-        let steps = animator.tick(&config, ms(start, 20), true);
+        let steps = animator.tick(ms(start, 20), true);
         assert_eq!(
             steps,
             vec![
@@ -444,7 +465,7 @@ mod tests {
                 },
             ]
         );
-        assert!(animator.tick(&config, ms(start, 30), true).is_empty());
+        assert!(animator.tick(ms(start, 30), true).is_empty());
         assert!(animator.is_gliding(1));
         assert!(animator.complete(1, one));
         assert!(animator.complete(2, two));
@@ -460,7 +481,7 @@ mod tests {
             .retarget(1, rect(0, 0, 10, 10), rect(100, 0, 10, 10), &config, start)
             .unwrap();
         for step in 1..=9 {
-            let steps = animator.tick(&config, ms(start, step * 10), false);
+            let steps = animator.tick(ms(start, step * 10), false);
             assert_eq!(steps.len(), 1);
             assert!(matches!(steps[0].action, Action::Write(_)));
             assert!(animator.current(1, generation));

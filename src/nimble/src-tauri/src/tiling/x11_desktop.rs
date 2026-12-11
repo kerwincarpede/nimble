@@ -116,8 +116,11 @@ pub(crate) struct X11Desktop {
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
     /// The frame Nimble last asked each window to take.
-    asked: BTreeMap<WindowId, Rect>,
+    requested_frames: BTreeMap<WindowId, Rect>,
     glides: Glides<X11Glider>,
+    /// The window Nimble last asked to focus, until the window manager has
+    /// made it active. Before that, the active window is out of date.
+    asked: std::cell::Cell<Option<(WindowId, Instant)>>,
 }
 
 /// How long Nimble waits for the window manager to minimise, restore or
@@ -546,8 +549,9 @@ impl X11Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
-            asked: BTreeMap::new(),
+            requested_frames: BTreeMap::new(),
             glides: Glides::new(X11Glider::default()),
+            asked: std::cell::Cell::new(None),
         }
     }
 
@@ -634,7 +638,7 @@ impl X11Desktop {
     }
 
     fn reported(&self, id: WindowId, frame: Rect) -> Rect {
-        match (&self.x, window(id), self.asked.get(&id)) {
+        match (&self.x, window(id), self.requested_frames.get(&id)) {
             (Some(x), Some(window), Some(asked)) => x.reported(window, frame, *asked),
             _ => frame,
         }
@@ -753,7 +757,7 @@ impl Desktop for X11Desktop {
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
-        self.asked.retain(|id, _| live.contains(id));
+        self.requested_frames.retain(|id, _| live.contains(id));
         let x = self.x()?;
         Ok(windows
             .into_iter()
@@ -766,12 +770,14 @@ impl Desktop for X11Desktop {
     }
 
     fn focused(&self) -> Result<WindowId, String> {
-        let active = self
-            .x()?
-            .active()
-            .map(WindowId::from)
+        let active = self.x()?.active().map(WindowId::from);
+        let asked = x11::waits_for_focus(self.asked.get(), active, Instant::now());
+        self.asked.set(asked);
+        let focused = asked
+            .map(|(id, _)| id)
+            .or(active)
             .filter(|id| self.known.contains_key(id));
-        active.ok_or_else(|| "No eligible focused window.".into())
+        focused.ok_or_else(|| "No eligible focused window.".into())
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -841,7 +847,9 @@ impl Desktop for X11Desktop {
             window,
             x.atoms._NET_ACTIVE_WINDOW,
             [2, CURRENT_TIME, 0, 0, 0],
-        )
+        )?;
+        self.asked.set(Some((id, Instant::now())));
+        Ok(())
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
@@ -981,6 +989,10 @@ impl Desktop for X11Desktop {
         self.glides.gliding()
     }
 
+    fn land_glides(&mut self, _: &[Move]) {
+        self.glides.land(SETTLE);
+    }
+
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         self.glides.finished_glides()
     }
@@ -1012,7 +1024,7 @@ impl Desktop for X11Desktop {
                 .glides
                 .begin(change.id, flying, (live, change.frame), animation, now)
             {
-                self.asked.insert(change.id, change.frame);
+                self.requested_frames.insert(change.id, change.frame);
             } else {
                 instant.push(*change);
             }
@@ -1036,7 +1048,8 @@ impl Desktop for X11Desktop {
             let extents = x.extents(window);
             // Openbox ignores a request it thinks it has already met, as it
             // does after Escape puts a dragged window back a little off.
-            let repeated = self.asked.insert(change.id, change.frame) == Some(change.frame);
+            let repeated =
+                self.requested_frames.insert(change.id, change.frame) == Some(change.frame);
             if repeated
                 && x.frame_within(window, extents).is_some_and(|live| {
                     !x.reported(window, live, change.frame)

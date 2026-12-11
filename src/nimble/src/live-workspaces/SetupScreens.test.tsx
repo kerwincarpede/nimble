@@ -405,6 +405,8 @@ describe("Spacing", () => {
     await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Tiles");
     expect(screen.queryByRole("radiogroup", { name: "Front sample window" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Built-in with gaps: .*side by side/ })).toBeVisible();
+    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Scrolling");
+    expect(screen.getByRole("img", { name: /Built-in with gaps: Scrolling, 12% on each side, 8 side by side/ }).querySelectorAll(".ws-preview-tile")).toHaveLength(3);
     await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Accordion");
     await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "HISENSE, Main");
     expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
@@ -568,11 +570,14 @@ describe("Layout", () => {
     await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("accordion");
+    await user.click(screen.getByRole("radio", { name: "Scrolling" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].layout).toBe("scrolling");
     const offset = screen.getByRole("spinbutton", { name: "Accordion offset" });
     await replaceText(user, offset, "40");
     await user.tab();
-    await waitFor(() => expect(saves).toHaveLength(2));
-    expect(saves[1]).toMatchObject({ layout: "accordion", accordionPadding: 40 });
+    await waitFor(() => expect(saves).toHaveLength(3));
+    expect(saves[2]).toMatchObject({ layout: "scrolling", accordionPadding: 40 });
   });
 
   it("adds only the suggested window shortcuts", async () => {
@@ -644,6 +649,50 @@ describe("Layout", () => {
     expect(screen.getByText(/while macOS is set to Reduce motion/)).toBeVisible();
   });
 
+  it("animates scrolling with its own duration and shows Easing while either animation is on", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({});
+    page();
+    await open(user, /^Layout and spacing/);
+    const scrolling = screen.getByRole("switch", { name: "Animate scrolling" });
+    expect(scrolling).toBeChecked();
+    expect(screen.getByRole("radiogroup", { name: "Easing" })).toBeVisible();
+    const duration = screen.getByRole("spinbutton", { name: "Scrolling duration" });
+    expect(duration).toHaveValue(220);
+    await replaceText(user, duration, "350");
+    await user.tab();
+    await waitFor(() => expect(saves).toEqual([{ scrolling: { duration: 350 } }]));
+    await user.click(scrolling);
+    await waitFor(() => expect(saves[1].scrolling).toEqual({ duration: 350, animate: false }));
+    expect(screen.queryByRole("spinbutton", { name: "Scrolling duration" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Easing" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
+    expect(await screen.findByRole("radiogroup", { name: "Easing" })).toBeVisible();
+  });
+
+  it("leaves layouts out of the cycle and always keeps the last one", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({});
+    page();
+    await open(user, /^Layout and spacing/);
+    const cycle = within(screen.getByRole("group", { name: "Include when you cycle layouts ⌥T" }));
+    expect(cycle.getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["Tiles", "Accordion", "Scrolling", "Zones"]);
+    await user.click(cycle.getByRole("checkbox", { name: "Tiles" }));
+    await waitFor(() => expect(saves[0]).toEqual({ cycleLayouts: ["accordion", "scrolling", "zones"] }));
+    await user.click(cycle.getByRole("checkbox", { name: "Accordion" }));
+    await waitFor(() => expect(saves[1]).toEqual({ cycleLayouts: ["scrolling", "zones"] }));
+    expect(cycle.queryByText("One layout always stays in.")).toBeNull();
+    await user.click(cycle.getByRole("checkbox", { name: "Zones" }));
+    await waitFor(() => expect(saves[2]).toEqual({ cycleLayouts: ["scrolling"] }));
+    const last = cycle.getByRole("checkbox", { name: "Scrolling" });
+    expect(last).toBeChecked();
+    expect(last).toBeDisabled();
+    expect(last).toHaveAccessibleDescription("One layout always stays in.");
+    for (const name of ["Zones", "Accordion", "Tiles"]) await user.click(cycle.getByRole("checkbox", { name }));
+    await waitFor(() => expect(saves[5]).toEqual({}));
+    expect(last).toBeEnabled();
+  });
+
   it.each<{ name: string; platform: Platform; wayland: boolean }>([
     { name: "Windows", platform: "windows", wayland: false },
     { name: "X11", platform: "linux", wayland: false },
@@ -686,7 +735,7 @@ describe("Layout", () => {
     expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
-    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation don’t work on this desktop\. Layout settings are kept for computers where they do\./)).toBeVisible();
+    expect(screen.getByText(/Dragging tiled windows, dropping into zones and animation don’t work on this desktop\. Layout settings are kept for computers where they do\./)).toBeVisible();
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
@@ -727,6 +776,11 @@ describe("Layout", () => {
     await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].animation).toEqual({ retile: false });
+    await user.click(screen.getByRole("switch", { name: "Animate scrolling" }));
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].scrolling).toEqual({ animate: false });
+    await user.click(screen.getByRole("button", { name: "Edit scrolling…" }));
+    expect(within(await screen.findByRole("dialog")).getByText("Gaps and animation are on Layout and spacing.")).toBeVisible();
   });
 
   it("keeps Alt as the zone key where a saved file already uses it", async () => {

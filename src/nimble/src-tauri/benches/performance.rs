@@ -14,6 +14,7 @@ use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_ma
 use nimble_lib::runtime::config::ConfigStore;
 use nimble_lib::tiling::actions::{Action, Direction};
 use nimble_lib::tiling::animation::{AnimationConfig, Animator};
+use nimble_lib::tiling::tree::Mode;
 use nimble_lib::tiling::zones::Modifiers;
 use nimble_lib::tiling::{
     Command, DeskView, Desktop, Engine, Move, Observed, Rect, Screen, Tiler, TilingConfig, WindowId,
@@ -35,6 +36,7 @@ fn screen() -> Screen {
         built_in: true,
         app_kit_screen_index: None,
         dpi: None,
+        bounds: None,
     }
 }
 
@@ -186,6 +188,41 @@ fn window_actions(criterion: &mut Criterion) {
     }
 }
 
+fn scrolling_focus(criterion: &mut Criterion) {
+    let config = TilingConfig {
+        layout: Mode::Scrolling,
+        ..TilingConfig::default()
+    };
+    let screens = [screen()];
+    let mut group = criterion.benchmark_group("scrolling-focus-move");
+    for count in [10, 50] {
+        let (mut tiler, state) = settled_tiler(count, &config, None);
+        let steps = [
+            (Action::Focus(Direction::Right), 2),
+            (Action::Focus(Direction::Left), 1),
+        ];
+        for (action, focused) in steps {
+            tiler
+                .action(action, &screens, &config)
+                .expect("scroll to the next window");
+            let state = state.lock().unwrap();
+            assert_eq!(state.focused, focused);
+            let main = state.windows.iter().find(|w| w.id == focused).unwrap();
+            assert_eq!(main.frame.x + main.frame.width / 2, AREA.width / 2);
+        }
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                for (action, _) in steps {
+                    tiler
+                        .action(black_box(action), &screens, &config)
+                        .expect("scroll to the next window");
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
 /// Switches the display between two Workspaces of `count` windows each, the
 /// way the manager does: a new desk view, then one retile.
 fn workspace_switch(criterion: &mut Criterion) {
@@ -307,7 +344,7 @@ fn glide_frame(criterion: &mut Criterion) {
         }
         let halfway = now + Duration::from_millis(250);
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
-            b.iter(|| animator.tick(&config, black_box(halfway), false));
+            b.iter(|| animator.tick(black_box(halfway), false));
         });
     }
     group.finish();
@@ -394,6 +431,7 @@ criterion_group!(
     benches,
     tiling_step,
     window_actions,
+    scrolling_focus,
     workspace_switch,
     drag_preview,
     glide_frame,

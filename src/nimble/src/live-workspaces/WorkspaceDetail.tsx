@@ -10,6 +10,7 @@ import LayoutTrail, { type TrailStep } from "./LayoutTrail";
 import { layoutTitle, type resolveZones } from "./zones/settings";
 import { ForgetDialog } from "./AwayDisplay";
 import LayoutPicker from "./LayoutPicker";
+import { LAYOUT_CHOICES } from "./tiling";
 import type { NotConnected } from "./map/remembered";
 import { plural, TITLE_ID, type Page } from "./page";
 import { Card, ScopeTag } from "./PageParts";
@@ -228,13 +229,14 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
             <Dropdown label={`Layout for ${row.name} on ${display.name}`} value={own?.layout ?? ""} disabled={disabled}
               onChange={(value) => {
                 const settings = { ...own };
-                if (value === "tiles" || value === "accordion" || value === "zones") settings.layout = value;
+                const layout = LAYOUT_CHOICES.find((choice) => choice.value === value)?.value;
+                if (layout) settings.layout = layout;
                 else delete settings.layout;
                 edit({ kind: "zones", update: { layouts: [], levels: [{ workspace: row.name, display: display.id, settings }] } });
               }}
               options={[
                 { value: "", label: `Same as ${row.name}`, detail: layoutTitle(row.layout ?? displayLayout) },
-                ...(["tiles", "accordion", "zones"] as const).map((layout) => ({ value: layout, label: layoutTitle(layout) })),
+                ...LAYOUT_CHOICES.map(({ value, title }) => ({ value, label: title })),
               ]} />
           </div>}
         </Card>

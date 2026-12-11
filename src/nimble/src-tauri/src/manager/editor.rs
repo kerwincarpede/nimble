@@ -1132,7 +1132,8 @@ fn status(app: &AppHandle) -> Value {
                     .as_str()
                     .map_or(0, |name| state.isolation.count_for(name));
                 row["parked"] = json!(parked);
-                state.desks.describe(row, &screens, &apps);
+                let centred = row["name"].as_str().and_then(|key| tiler.centred(key));
+                state.desks.describe(row, &screens, &apps, centred);
                 if let Some(key) = row["name"].as_str() {
                     row["activeLayout"] =
                         json!(tiler.workspace_mode(&screens, &state.tiling_config, key));

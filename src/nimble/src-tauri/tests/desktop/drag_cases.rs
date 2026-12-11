@@ -9,7 +9,8 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    session::{Frame, Nimble, title, wait_until},
+    scrolling::{self, Strip},
+    session::{Frame, Nimble, settled, title, wait_until},
     system::System,
 };
 
@@ -36,7 +37,7 @@ impl Desk {
         })?;
         let nimble = Nimble::start_tiling(tiling, reduced_motion)?;
         let windows = nimble.open_windows(&system, 2)?;
-        let tiles = crate::cases::settled("two windows share the display in Tiles", || {
+        let tiles = settled("two windows share the display in Tiles", || {
             crate::cases::tiled(&system)
         })?;
         let [first, second] = tiles;
@@ -89,14 +90,18 @@ impl Desk {
     /// go.
     fn pick_up(&self, name: &str, to: (i32, i32)) -> Result<(), String> {
         let frame = self.frame(name)?;
-        let from = (frame.x + frame.width / 2, frame.y + TITLE_BAR);
+        self.pick_up_at(name, (frame.x + frame.width / 2, frame.y + TITLE_BAR), to)
+    }
+
+    fn pick_up_at(&self, name: &str, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
+        let frame = self.frame(name)?;
         self.system.point(from)?;
         self.system.button(true)?;
         self.glide(from, to)?;
         wait_until(&format!("{name} follows the pointer"), || {
             let now = self.frame(name)?;
-            Ok((now.x + now.width / 2).abs_diff(to.0) <= 20
-                && (now.y + TITLE_BAR).abs_diff(to.1) <= 20)
+            Ok((now.x - frame.x).abs_diff(to.0 - from.0) <= 20
+                && (now.y - frame.y).abs_diff(to.1 - from.1) <= 20)
         })
     }
 
@@ -378,6 +383,8 @@ pub fn resized_animated() -> Result<(), String> {
     resize_left(Desk::open(ANIMATED, false)?)
 }
 
+/// A window manager may skip the pointer's last steps while the app repaints,
+/// so the neighbour is checked against the size the window ended up with.
 fn resize_left(mut desk: Desk) -> Result<(), String> {
     const BY: i32 = 120;
     let (left, right) = (desk.left, desk.right);
@@ -387,35 +394,42 @@ fn resize_left(mut desk: Desk) -> Result<(), String> {
     desk.glide(edge, (edge.0 - BY, edge.1))?;
     let on_left = desk.on_left.clone();
     wait_until("the window follows the edge", || {
-        Ok(desk.frame(&on_left)?.width.abs_diff(left.width - BY) <= TOLERANCE)
+        let now = desk.frame(&on_left)?;
+        let taken = left.width - now.width;
+        if (BY / 2..=BY + TOLERANCE as i32).contains(&taken) {
+            Ok(true)
+        } else {
+            Err(format!("It is at {now:?}."))
+        }
     })?;
     if let Some(preview) = desk.preview()? {
         return Err(format!("A resize showed a drop preview: {preview}"));
     }
     desk.system.button(false)?;
-    desk.expect(
-        "the neighbour takes the space",
-        [
-            (
-                &desk.on_left,
-                Frame {
-                    width: left.width - BY,
-                    ..left
-                },
-            ),
-            (
-                &desk.on_right,
-                Frame {
-                    x: right.x - BY,
-                    width: right.width + BY,
-                    ..right
-                },
-            ),
-        ],
-    )
+    settled("the neighbour takes the space", || {
+        let now = [desk.frame(&on_left)?, desk.frame(&desk.on_right)?];
+        let taken = left.width - now[0].width;
+        let wanted = [
+            Frame {
+                width: left.width - taken,
+                ..left
+            },
+            Frame {
+                x: right.x - taken,
+                width: right.width + taken,
+                ..right
+            },
+        ];
+        if taken >= BY / 2 && (0..2).all(|index| now[index].near(wanted[index], TOLERANCE)) {
+            Ok(Some(now))
+        } else {
+            Err(format!("Frames are {now:?}, not {wanted:?}."))
+        }
+    })
+    .map(drop)
 }
 
-const ANIMATED: &str = "animation = { retile = true, duration = 400, easing = \"linear\" }\n";
+const ANIMATED: &str = "cycleLayouts = [\"tiles\", \"accordion\", \"zones\"]\nanimation = { retile = true, duration = 400, easing = \"linear\" }\n";
 
 /// The frames a window passes through between two layouts.
 fn steps(desk: &Desk) -> Result<usize, String> {
@@ -460,7 +474,7 @@ pub fn reduced_motion() -> Result<(), String> {
     Ok(())
 }
 
-const SLOWEST: &str = "animation = { retile = true, duration = 500, easing = \"linear\" }\n";
+const SLOWEST: &str = "cycleLayouts = [\"tiles\", \"accordion\", \"zones\"]\nanimation = { retile = true, duration = 500, easing = \"linear\" }\n";
 
 /// Starts the glide from Zones back to Tiles and returns while the windows
 /// are still on their way. A machine too slow to be caught in the middle
@@ -514,5 +528,98 @@ pub fn workspace_change_mid_glide() -> Result<(), String> {
     expect_hidden(&desk, &[(left, true), (right, false)])?;
     wait_until("the sent window takes the whole of its Workspace", || {
         Ok(desk.frame(right)?.near(desk.area(), TOLERANCE))
+    })
+}
+
+fn strip<'a>(system: &'a System, area: Frame, order: &[usize]) -> Strip<'a> {
+    Strip {
+        system,
+        area,
+        order: order.to_vec(),
+        amount: 12,
+        tolerance: TOLERANCE,
+    }
+}
+
+/// Drags a side window of a Scrolling strip onto the centred one, to swap
+/// them and then to stack them. What lands in the centre must be in front.
+pub fn scrolling_strip() -> Result<(), String> {
+    let system = System::open()?;
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let mut nimble = Nimble::start_managed_scrolling()?;
+    let windows = nimble.open_windows(&system, 4)?;
+    scrolling::manages_four(&nimble)?;
+    let area = nimble.work_area()?;
+    scrolling::focus_centred(&system, area, TOLERANCE)?;
+    let order = scrolling::strip_order(&system, &nimble)?;
+    strip(&system, area, &order).expect(3, "the last window is centred")?;
+    scrolling::scroll(&system, &nimble, "left")?;
+    strip(&system, area, &order).expect(2, "the third window is centred")?;
+    scrolling::scroll(&system, &nimble, "left")?;
+    let frames = strip(&system, area, &order).expect(1, "the second window is centred")?;
+    let (centred, side) = (title(order[1]), title(order[2]));
+    let mut desk = Desk {
+        system,
+        nimble,
+        _windows: windows,
+        left: frames[1],
+        right: frames[2],
+        on_left: centred.clone(),
+        on_right: side.clone(),
+    };
+    let main = desk.left;
+
+    let grip = (desk.right.x + 70, desk.right.y + TITLE_BAR);
+    desk.pick_up_at(&side, grip, centre(main))?;
+    desk.expect_preview("the centred window is marked for a swap", |preview| {
+        preview.is_some_and(|preview| {
+            preview["swap"] == true
+                && rect(&preview["rect"]).is_some_and(|rect| rect.near(main, TOLERANCE))
+        })
+    })?;
+    if !desk.frame(&centred)?.near(main, TOLERANCE) {
+        return Err("The strip moved before the button was up.".into());
+    }
+    desk.system.button(false)?;
+    let swapped = [order[0], order[2], order[1], order[3]];
+    strip(&desk.system, area, &swapped)
+        .expect(1, "the dropped window takes the centre, in front")?;
+
+    let side = centred;
+    desk.pick_up_at(&side, grip, (main.x + main.width / 2, main.y + 40))?;
+    desk.expect_preview("the top half is marked for an insert", |preview| {
+        preview.is_some_and(|preview| {
+            preview["swap"] == false
+                && rect(&preview["rect"])
+                    .is_some_and(|rect| rect.y == main.y && rect.height <= main.height / 2)
+        })
+    })?;
+    desk.system.button(false)?;
+    let below = title(order[2]);
+    let height = (main.height - GAP) / 2;
+    desk.expect(
+        "the two windows share the centre",
+        [
+            (&side, Frame { height, ..main }),
+            (
+                &below,
+                Frame {
+                    y: main.y + height + GAP,
+                    height,
+                    ..main
+                },
+            ),
+        ],
+    )?;
+    wait_until("both are in front of the other windows", || {
+        let stacking = desk.system.stacking()?;
+        let front = stacking.get(..2).unwrap_or_default();
+        if stacking.len() == 4 && front.contains(&side) && front.contains(&below) {
+            Ok(true)
+        } else {
+            Err(format!("From the front, they are {stacking:?}."))
+        }
     })
 }

@@ -10,14 +10,16 @@
 //!   whose frame could not be read, then call [`Glides::run`].
 //! - `apply` and `place`: call [`Glides::stop`] for each window first, so an
 //!   instant move always wins over a glide.
-//! - `settle` and `complete_windows`: call [`Glides::land`] first. A Bench or
-//!   a Workspace switch reads each window twice before it hides it, and gives
-//!   up on one that moved in between.
+//! - `land_glides`, `settle` and `complete_windows`: call [`Glides::land`]
+//!   first where windows move in their own time. A Bench or a Workspace
+//!   switch reads each window twice before it hides it, and gives up on one
+//!   that moved in between.
 //! - `gliding` and `finished_glides`: return the methods of the same name,
 //!   so the engine waits for a glide and learns from where it ended.
 //!
 //! `support().animation` turns the glides and the **Animate retiling**
-//! setting on. A window that falls [`Glider::SLOW`] behind jumps to its tile,
+//! setting on. Each window keeps the timing it began with, so a Scrolling
+//! strip and its **Animate scrolling** can glide beside tiles. A window that falls [`Glider::SLOW`] behind jumps to its tile,
 //! and pressing the mouse button finishes every glide.
 
 use std::{
@@ -65,7 +67,6 @@ pub(super) trait Glider: Send + Sync + 'static {
 
 struct State<G: Glider> {
     machine: Animator,
-    config: AnimationConfig,
     windows: HashMap<WindowId, G::Window>,
     finished: Vec<(WindowId, Rect)>,
     /// Windows at the end of their glide that have yet to land.
@@ -91,7 +92,6 @@ impl<G: Glider> Glides<G> {
             glider,
             state: Mutex::new(State {
                 machine: Animator::default(),
-                config: AnimationConfig::default(),
                 windows: HashMap::new(),
                 finished: Vec::new(),
                 landing: Vec::new(),
@@ -114,7 +114,6 @@ impl<G: Glider> Glides<G> {
         let Ok(mut state) = self.0.state.lock() else {
             return false;
         };
-        state.config = config.clone();
         if state.machine.retarget(id, live, to, config, now).is_some() {
             state.windows.insert(id, window);
         } else {
@@ -215,9 +214,8 @@ impl<G: Glider> Shared<G> {
             let Ok(mut state) = self.state.lock() else {
                 return false;
             };
-            let config = state.config.clone();
             let mut steps = std::mem::take(&mut state.landing);
-            steps.extend(state.machine.tick(&config, now, pressed));
+            steps.extend(state.machine.tick(now, pressed));
             if steps.is_empty() && state.machine.is_empty() {
                 state.running = false;
                 state.hold = None;

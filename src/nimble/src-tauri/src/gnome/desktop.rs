@@ -185,6 +185,10 @@ impl Desktop for GnomeDesktop {
         self.shell.pointer().ok()
     }
 
+    fn button_down(&self) -> bool {
+        self.shell.button_held().unwrap_or(false)
+    }
+
     /// Nimble leaves windows alone while the screen is locked, and puts the
     /// layout back once it is unlocked.
     fn away(&mut self) -> bool {
@@ -197,6 +201,10 @@ impl Desktop for GnomeDesktop {
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
         self.shell.focus(id)
+    }
+
+    fn raise(&self, id: WindowId) -> Result<(), String> {
+        self.shell.raise(id)
     }
 
     fn close(&self, id: WindowId) -> Result<(), String> {
@@ -298,6 +306,8 @@ mod tests {
         windows: Mutex<Vec<Window>>,
         focused: Mutex<WindowId>,
         locked: Mutex<bool>,
+        held: Mutex<bool>,
+        raised: Mutex<Vec<WindowId>>,
         moves: Mutex<Vec<(WindowId, Rect)>>,
         starts: BTreeMap<i32, u64>,
     }
@@ -320,6 +330,13 @@ mod tests {
         }
         fn pointer(&self) -> Result<(i32, i32), String> {
             Ok((1, 2))
+        }
+        fn button_held(&self) -> Result<bool, String> {
+            Ok(*self.held.lock().unwrap())
+        }
+        fn raise(&self, id: WindowId) -> Result<(), String> {
+            self.raised.lock().unwrap().push(id);
+            Ok(())
         }
         fn locked(&self) -> Result<bool, String> {
             Ok(*self.locked.lock().unwrap())
@@ -448,6 +465,7 @@ mod tests {
             built_in: false,
             app_kit_screen_index: None,
             dpi: None,
+            bounds: None,
         }];
         let config: TilingConfig =
             serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap();
@@ -506,6 +524,60 @@ mod tests {
         assert!(desktop.settle());
         assert_eq!(fake.windows.lock().unwrap()[0].frame.x, 20);
         moving.join().unwrap();
+    }
+
+    #[test]
+    fn scrolling_centres_a_clicked_side_window_once_the_button_is_up() {
+        use crate::tiling::{Command, Screen, Tiler, TilingConfig};
+        let (fake, desktop) = desktop(vec![
+            window(1, 40, "editor"),
+            window(2, 41, "terminal"),
+            window(3, 41, "terminal"),
+        ]);
+        *fake.focused.lock().unwrap() = 1;
+        let screens = [Screen {
+            id: "monitor-0".into(),
+            name: "Display 1".into(),
+            work_area: Rect {
+                x: 0,
+                y: 0,
+                width: 1000,
+                height: 800,
+            },
+            primary: true,
+            built_in: false,
+            app_kit_screen_index: None,
+            dpi: None,
+            bounds: None,
+        }];
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "layout": "scrolling", "inner": 0, "outer": 0, "scrolling": {"peek": 10}
+        }))
+        .unwrap();
+        let mut tiler = Tiler::new(Box::new(desktop));
+        let mut tick = || {
+            for _ in 0..3 {
+                tiler
+                    .run(Command::Tick { active: true }, &screens, &config)
+                    .unwrap();
+            }
+        };
+        let frames = || -> Vec<_> {
+            let windows = fake.windows.lock().unwrap();
+            windows.iter().map(|w| (w.frame.x, w.frame.width)).collect()
+        };
+        tick();
+        let first = frames();
+        assert_eq!(first, [(100, 800), (900, 800), (100, 800)]);
+        assert_eq!(*fake.raised.lock().unwrap(), [1]);
+
+        *fake.focused.lock().unwrap() = 2;
+        *fake.held.lock().unwrap() = true;
+        tick();
+        assert_eq!(frames(), first);
+        *fake.held.lock().unwrap() = false;
+        tick();
+        assert_eq!(frames(), [(0, 800), (100, 800), (900, 800)]);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 // out requests. It answers only the program that owns Nimble's session bus
 // name, and it undoes every change it made when it is turned off.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -45,7 +46,9 @@ const XML = `<node>
       <arg type="i" name="width" direction="in"/>
       <arg type="i" name="height" direction="in"/>
     </method>
+    <method name="ButtonHeld"><arg type="b" name="held" direction="out"/></method>
     <method name="Focus"><arg type="t" name="id" direction="in"/></method>
+    <method name="Raise"><arg type="t" name="id" direction="in"/></method>
     <method name="SetMinimised">
       <arg type="t" name="id" direction="in"/>
       <arg type="b" name="minimised" direction="in"/>
@@ -80,6 +83,8 @@ const XML = `<node>
   </interface>
 </node>`;
 
+const BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
+    Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
 const COLOUR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})?$/;
 
 // St reads #rrggbb and rgba() but not #rrggbbaa, which it draws as transparent.
@@ -457,6 +462,13 @@ export default class NimbleExtension extends Extension {
         });
     }
 
+    ButtonHeldAsync(_params, invocation) {
+        this._run(invocation, () => {
+            const [, , held] = global.get_pointer();
+            return new GLib.Variant('(b)', [(held & BUTTONS) !== 0]);
+        });
+    }
+
     LockedAsync(_params, invocation) {
         this._run(invocation, () => new GLib.Variant('(b)', [Main.sessionMode.isLocked]));
     }
@@ -479,6 +491,10 @@ export default class NimbleExtension extends Extension {
             // clicked since, such as Nimble's own. Ask the display for now.
             Main.activateWindow(win, global.display.get_current_time_roundtrip());
         });
+    }
+
+    RaiseAsync([id], invocation) {
+        this._run(invocation, () => this._require(id).raise());
     }
 
     SetMinimisedAsync([id, minimised], invocation) {

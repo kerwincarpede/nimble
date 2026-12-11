@@ -17,6 +17,7 @@ export function layoutTitle(layout: WorkspaceLayout): string {
   switch (layout) {
     case "tiles": return "Tiles";
     case "accordion": return "Accordion";
+    case "scrolling": return "Scrolling";
     case "zones": return "Zones";
   }
 }

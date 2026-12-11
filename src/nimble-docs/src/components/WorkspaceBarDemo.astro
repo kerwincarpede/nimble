@@ -11,7 +11,7 @@ const spaces = [
   { name: 'Writing', apps: ['Notes', 'Dictionary', 'Preview'], layout: 'Accordion' },
   { name: 'Review', apps: ['Diff', 'Browser', 'Chat'], layout: 'Zones' },
 ];
-const layouts = ['Tiles', 'Accordion', 'Zones'];
+const layouts = ['Tiles', 'Accordion', 'Scrolling', 'Zones'];
 const readings = [
   { id: 'cpu', name: 'CPU', value: '28%', image: cpu, alt: 'CPU history graph, per-core load and top apps by CPU' },
   { id: 'memory', name: 'Memory', value: '12.4 GB', image: memory, alt: 'Memory pressure, memory breakdown and top apps by memory' },
@@ -214,6 +214,10 @@ const readings = [
   .windows[data-mode="Accordion"] span:nth-child(1) { grid-area: 1 / 1 / 4 / 11; z-index: 2; }
   .windows[data-mode="Accordion"] span:nth-child(2) { grid-area: 2 / 2 / 4 / 12; z-index: 1; }
   .windows[data-mode="Accordion"] span:nth-child(3) { grid-area: 3 / 3 / 4 / 13; }
+  .windows[data-mode="Scrolling"] { grid-template: 1fr / 12fr 2fr 60fr 2fr 12fr; gap: 0; }
+  .windows[data-mode="Scrolling"] span:nth-child(1) { grid-area: 1 / 3; z-index: 2; }
+  .windows[data-mode="Scrolling"] span:nth-child(2) { grid-area: 1 / 5; margin-inline-end: -1rem; }
+  .windows[data-mode="Scrolling"] span:nth-child(3) { grid-area: 1 / 1 / 2 / 4; }
   .windows[data-mode="Zones"] { grid-template: repeat(2, 1fr) / 3fr 2fr; }
   .windows[data-mode="Zones"] span:first-child { grid-row: span 2; }
 </style>

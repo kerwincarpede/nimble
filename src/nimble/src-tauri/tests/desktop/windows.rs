@@ -256,6 +256,11 @@ impl System {
             .is_some_and(|window| unsafe { IsWindowVisible(window) }.as_bool()))
     }
 
+    /// The titles of the visible windows, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        visible_titles()
+    }
+
     pub fn focused(&self) -> Result<String, String> {
         let mut title = [0u16; 512];
         let length = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
@@ -381,12 +386,21 @@ impl System {
         unsafe { SetCursorPos(x, y) }.map_err(text)
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
-        unsafe { SetCursorPos(x, y) }.map_err(text)?;
-        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
-            mouse(flags)?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        std::thread::sleep(Duration::from_millis(30));
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)?;
+        mouse(MOUSEEVENTF_LEFTDOWN)
+    }
+
+    pub fn lift(&self, _point: (i32, i32)) -> Result<(), String> {
+        mouse(MOUSEEVENTF_LEFTUP)?;
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
     }
 

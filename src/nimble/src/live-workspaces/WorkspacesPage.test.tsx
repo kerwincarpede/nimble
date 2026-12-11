@@ -247,6 +247,10 @@ describe("Workspaces", () => {
     await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "layout", name: "Code", layout: "accordion" }));
     const trail = within(await screen.findByRole("list", { name: "Where this layout comes from" }));
     expect(trail.getAllByRole("listitem").map((step) => step.textContent)).toEqual(["Default Tiles", "Code Accordion"]);
+    await user.click(within(layout).getByRole("radio", { name: "Scrolling" }));
+    await waitFor(() => expect(edits).toHaveBeenLastCalledWith({ kind: "layout", name: "Code", layout: "scrolling" }));
+    await waitFor(() => expect(trail.getAllByRole("listitem").map((step) => step.textContent)).toEqual(["Default Tiles", "Code Scrolling"]));
+    expect(screen.queryByText(/Side windows/)).toBeNull();
     await user.click(within(screen.getByRole("radiogroup", { name: "Layout for Code" })).getByRole("radio", { name: /^Follow Built-in/ }));
     await waitFor(() => expect(edits).toHaveBeenLastCalledWith({ kind: "layout", name: "Code", layout: null }));
     const keys = screen.getByRole("combobox", { name: "Keys" });

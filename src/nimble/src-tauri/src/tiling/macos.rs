@@ -467,6 +467,7 @@ struct AxGlider;
 struct Flying {
     pid: i32,
     element: CFType,
+    last: Rect,
 }
 
 unsafe impl Send for Flying {}
@@ -481,7 +482,8 @@ impl Glider for AxGlider {
 
     fn write(&self, window: &mut Flying, frame: Rect) -> Duration {
         let wrote = Instant::now();
-        write_frame(&window.element, frame);
+        let last = std::mem::replace(&mut window.last, frame);
+        write_frame(&window.element, last, frame);
         wrote.elapsed()
     }
 
@@ -491,12 +493,20 @@ impl Glider for AxGlider {
     }
 }
 
-fn write_frame(element: &CFType, frame: Rect) {
+fn write_frame(element: &CFType, last: Rect, frame: Rect) {
     let position = CGPoint::new(f64::from(frame.x), f64::from(frame.y));
     let size = CGSize::new(f64::from(frame.width), f64::from(frame.height));
-    set_geometry(element, "AXPosition", POSITION, &position);
-    if settable(element, "AXSize") {
-        set_geometry(element, "AXSize", SIZE, &size);
+    let resize = || {
+        if settable(element, "AXSize") {
+            set_geometry(element, "AXSize", SIZE, &size);
+        }
+    };
+    if frame.width < last.width || frame.height < last.height {
+        resize();
+        set_geometry(element, "AXPosition", POSITION, &position);
+    } else {
+        set_geometry(element, "AXPosition", POSITION, &position);
+        resize();
     }
 }
 
@@ -1689,6 +1699,9 @@ impl Desktop for AxDesktop {
     fn button_down(&self) -> bool {
         super::watch::button_down()
     }
+    fn reports_release(&self) -> bool {
+        true
+    }
     fn window_number(&self, id: WindowId) -> Option<u32> {
         self.known.get(&id)?.number
     }
@@ -1826,6 +1839,7 @@ impl Desktop for AxDesktop {
             let window = Flying {
                 pid: known.pid,
                 element: known.element.clone(),
+                last: live,
             };
             if !self
                 .glide
@@ -1894,8 +1908,10 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
     let current = || geometry::<CGSize>(element, "AXSize", SIZE).ok().flatten();
     let mut resized = 0;
     let mut reposition = 0;
-    let sized = resizable && current().is_some_and(|now| same_size(now, &size));
-    if sized {
+    let now = resizable.then(current).flatten();
+    let sized = now.is_some_and(|now| same_size(now, &size));
+    let grows = now.is_some_and(|now| now.width < size.width || now.height < size.height);
+    if sized || grows {
         reposition = set_geometry(element, "AXPosition", POSITION, &position);
     }
     if !sized || !current().is_some_and(|now| same_size(now, &size)) {

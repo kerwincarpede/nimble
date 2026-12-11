@@ -111,7 +111,7 @@ it("keeps quick changes made before the first one is saved, and writes them one 
   render(page());
   await user.click(await screen.findByRole("switch", { name: "Show CPU on Built-in Display" }));
   await user.click(screen.getByRole("switch", { name: "Show Memory on Built-in Display" }));
-  await user.click(screen.getByRole("radio", { name: "All three" }));
+  await user.click(screen.getByRole("radio", { name: "All layouts" }));
   await user.click(screen.getByRole("radio", { name: "1.8 s" }));
   expect(screen.getByRole("switch", { name: "Show CPU on Built-in Display" })).not.toBeChecked();
   for (let write = 0; write < 4; write += 1) {
@@ -132,8 +132,9 @@ it("turns layout changes off and on, and picks their style and how long they sta
     return { enabled: true, menuBarAutoHide: true, displays: [], layoutNotice };
   } });
   render(page());
-  await user.click(await screen.findByRole("radio", { name: "All three" }));
+  await user.click(await screen.findByRole("radio", { name: "All layouts" }));
   await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { layoutNotice: { enabled: true, style: "all", stayMs: 1200 } } }));
+  expect(screen.getByText(/^Tiles, Accordion, Scrolling and Zones drop/)).toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "1.8 s" }));
   await waitFor(() => expect(layoutNotice.stayMs).toBe(1800));
   await user.click(screen.getByRole("switch", { name: "Show layout changes" }));

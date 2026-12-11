@@ -17,7 +17,7 @@ import type { BarLook, BarSettings } from "./useBarSettings";
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
   { value: "bar", label: "In the bar", text: "The new layout briefly takes the place of the Workspace numbers." },
-  { value: "all", label: "All three", text: "Tiles, Accordion and Zones drop from the notch with the new one marked." },
+  { value: "all", label: "All layouts", text: "Tiles, Accordion, Scrolling and Zones drop from the notch with the new one marked." },
 ];
 
 const CAPSULES = { grouped: "Grouped", separate: "Single", tray: "Tray", tabs: "Tabs" } as const;
@@ -32,7 +32,7 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   return (
     <Card id="ws-bar-notice" title="Layout changes"
       tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
-      <p className="ws-muted">Show the new layout at the notch when a Workspace switches between Tiles, Accordion and Zones.</p>
+      <p className="ws-muted">Show the new layout at the notch when a Workspace changes layout.</p>
       {value.enabled && <div className="wp-two">
         <div className="wp-field"><span>Style</span>
           <Segmented<LayoutNoticeStyle> label="Style" size="sm" value={value.style} options={NOTICE_STYLES} onChange={(style) => onChange({ ...value, style })} />

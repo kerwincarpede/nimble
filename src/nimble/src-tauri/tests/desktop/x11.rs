@@ -25,6 +25,7 @@ x11rb::atom_manager! {
     Atoms: AtomCookies {
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_CLIENT_LIST_STACKING,
         _NET_CLOSE_WINDOW,
         _NET_CURRENT_DESKTOP,
         _NET_NUMBER_OF_DESKTOPS,
@@ -127,6 +128,21 @@ impl System {
         self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
             .into_iter()
             .find(|window| self.title(*window) == title)
+    }
+
+    /// The titles of the windows on screen, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .values(
+                self.root,
+                self.atoms._NET_CLIENT_LIST_STACKING,
+                AtomEnum::WINDOW,
+            )
+            .into_iter()
+            .rev()
+            .map(|window| self.title(window))
+            .filter(|title| self.shown(title) == Ok(true))
+            .collect())
     }
 
     /// How many windows the window manager lists.
@@ -277,6 +293,21 @@ impl System {
         )
     }
 
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point(point)?;
+        self.button(true)
+    }
+
+    pub fn lift(&self, _point: (i32, i32)) -> Result<(), String> {
+        self.button(false)
+    }
+
     pub fn point(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(
@@ -307,12 +338,6 @@ impl System {
             .map_err(text)?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
-    }
-
-    pub fn click(&self, at: (i32, i32)) -> Result<(), String> {
-        self.point(at)?;
-        self.button(true)?;
-        self.button(false)
     }
 
     pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {

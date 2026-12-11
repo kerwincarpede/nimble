@@ -1213,10 +1213,10 @@ describe("WorkspacePage", () => {
     expect(reviewLayout).toHaveTextContent("Zones");
     expect(within(layouts).getAllByRole("combobox")).toHaveLength(3);
     await choose(user, codeLayout, "Tiles");
-    await choose(user, mailLayout, "Accordion");
+    await choose(user, mailLayout, "Scrolling");
     await choose(user, reviewLayout, "Leave as it is");
     await waitFor(() => expect(lastSaved(calls)[0]).toMatchObject({
-      workspaceLayout: "zones", workspaceLayouts: { Code: "tiles", Mail: "accordion", Review: "unchanged" },
+      workspaceLayout: "zones", workspaceLayouts: { Code: "tiles", Mail: "scrolling", Review: "unchanged" },
     }));
     expect(reviewLayout).toHaveTextContent("Leave as it is");
   });

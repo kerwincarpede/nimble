@@ -300,6 +300,7 @@ fn arrangement(displays: &Value) -> Value {
     for display in displays.as_array_mut().into_iter().flatten() {
         if let Some(details) = display.as_object_mut() {
             details.remove("workArea");
+            details.remove("bounds");
             details.remove("systemBottomInset");
         }
     }
@@ -1718,6 +1719,7 @@ impl Manager {
         }
         desks.prune(known_windows);
         desks.update_exclusions(&tiler.observed, &effective_config);
+        desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
         if bench && sent.is_some_and(|id| desks.is_excluded(id)) {
             return Err("Excluded · not positioned".into());
@@ -1771,9 +1773,8 @@ impl Manager {
                     .iter()
                     .filter(|window| !stale.contains(&window.id) && wanted(window))
                     .map(|window| {
-                        let (x, y) = window.frame.centre();
                         let visible = state.isolation.parked_frame(window.id).is_none()
-                            && screens.iter().any(|screen| screen.work_area.contains(x, y));
+                            && crate::tiling::display_of(&screens, window.frame).is_some();
                         (window.id, visible)
                     })
                     .chain(
@@ -2499,6 +2500,7 @@ impl Manager {
                     &tiler.held_newcomers(),
                 );
                 if !state.paused {
+                    state.desks.set_laid_out(tiler.windows_in_strips());
                     let mut moves = state
                         .desks
                         .follow(&screens, &tiler.managed_observed(&config));
@@ -2545,6 +2547,18 @@ impl Manager {
             action_debounce,
         );
         (Self::hook_sample(state, tiler), changed)
+    }
+
+    fn next_check(&self) -> std::time::Duration {
+        if self.tiler.lock().unwrap().watches_button() {
+            RELEASE_CHECK
+        } else {
+            TICK
+        }
+    }
+
+    fn held_for_release(&self) -> bool {
+        self.tiler.lock().unwrap().held_for_release()
     }
 
     fn window_action(
@@ -3090,6 +3104,8 @@ impl Manager {
 
 const MAX_INPUTS_BEFORE_DUE_TICK: usize = 8;
 
+const TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const RELEASE_CHECK: std::time::Duration = std::time::Duration::from_millis(40);
 const MAX_TICK_DEFER: std::time::Duration = std::time::Duration::from_millis(150);
 
 enum LoopStep {
@@ -3233,7 +3249,7 @@ fn run_loop(
     rx: std::sync::mpsc::Receiver<Event>,
 ) {
     use crate::tiling::TilingConfig;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     let mut config = TilingConfig::default();
     let mut key_loop = KeyLoop {
         registrar: app,
@@ -3243,6 +3259,7 @@ fn run_loop(
     };
     let mut hooks = hooks::Hooks::default();
     let mut queue = LoopQueue::new(Instant::now());
+    let mut full_tick_at = Instant::now();
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let mut bar_workspaces = None;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -3331,13 +3348,21 @@ fn run_loop(
             }
         }
         use shortcuts::Binding;
+        let woken = queue.wake_pending;
         let step = queue.next_step(
             Instant::now(),
             key_loop.keys.repeat_at(),
             manager.action_settle_at(),
         );
         let (binding, response) = match step {
+            LoopStep::Tick
+                if !woken && Instant::now() < full_tick_at && manager.held_for_release() =>
+            {
+                queue.tick_at = Instant::now() + RELEASE_CHECK;
+                continue;
+            }
             LoopStep::Tick => {
+                full_tick_at = Instant::now() + TICK;
                 let refresh = manager
                     .subscribers
                     .load(std::sync::atomic::Ordering::Relaxed)
@@ -3385,7 +3410,7 @@ fn run_loop(
                         crate::main_window::place(app);
                     }
                 }
-                queue.finish_tick(Instant::now() + Duration::from_secs(1));
+                queue.finish_tick(Instant::now() + manager.next_check());
                 continue;
             }
             LoopStep::Input(Event::Command(action, response)) => {
