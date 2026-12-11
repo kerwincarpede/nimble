@@ -149,6 +149,9 @@ describe("FocusSettings", () => {
     await waitFor(() => expect(lastSaved(saved).presets).toEqual([]));
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold corners", width: 8 })]));
+    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "bold corners" })).toBeInTheDocument();
   });
 
   it("closes the name field on Cancel or Escape", async () => {

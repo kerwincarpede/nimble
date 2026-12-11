@@ -299,6 +299,7 @@ export default function FocusSettings() {
   const [support, setSupport] = useState<HighlightSupport | null>(null);
   const [ignoreText, setIgnoreText] = useState<string | null>(null);
   const ignoreDraft = useRef<string | null>(null);
+  const latest = useRef(settings);
   const saveIgnore = useRef(() => {});
   const [naming, setNaming] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -326,6 +327,7 @@ export default function FocusSettings() {
   };
   const change = (next: Partial<HighlightSettings>) => replace({ ...settings, ...next });
   useEffect(() => {
+    latest.current = settings;
     saveIgnore.current = () => {
       const text = ignoreDraft.current;
       if (text === null) return;
@@ -410,7 +412,7 @@ export default function FocusSettings() {
                 onChoose={() => replace(applyLook(settings, preset.look))}
               />
             ))}
-            {settings.presets.map((preset) => (
+            {settings.presets.map((preset, index) => (
               <PresetCard
                 key={`saved:${preset.name}`}
                 {...card}
@@ -422,7 +424,11 @@ export default function FocusSettings() {
                 onDelete={() => {
                   focusNext.current = { card: null };
                   replace(deletePreset(settings, preset.name));
-                  toast(`Deleted ${preset.name}`, "ok");
+                  toast(`Deleted ${preset.name}`, "ok", { label: "Undo", run: () => {
+                    const current = latest.current;
+                    if (current.presets.some(({ name }) => name.toLowerCase() === preset.name.toLowerCase())) return;
+                    replace({ ...current, presets: [...current.presets.slice(0, index), preset, ...current.presets.slice(index)] });
+                  } });
                 }}
               />
             ))}
