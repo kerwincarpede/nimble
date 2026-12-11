@@ -633,6 +633,18 @@ impl Isolation {
         self.parked.keys().copied().collect()
     }
 
+    pub(crate) fn forget_closed(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        known: &BTreeSet<WindowId>,
+    ) -> bool {
+        let before = self.parked.len();
+        self.parked.retain(|id, entry| {
+            known.contains(id) || !matches!(desktop.resolve_isolation(&entry.identity), Ok(None))
+        });
+        self.parked.len() != before
+    }
+
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn parked_bundle(&self, bundle_id: &str) -> Option<&str> {
         self.parked

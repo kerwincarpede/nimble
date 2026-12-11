@@ -1139,7 +1139,15 @@ impl Manager {
         state.isolation_reason = join_reasons(&state.isolation_note, &state.isolation_visibility);
     }
 
+    fn away(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.ownership() == "manager" && self.tiler.lock().unwrap().away()
+    }
+
     fn refresh(&self) {
+        if self.away() {
+            return;
+        }
         self.refresh_with(None, true, |state, tiler| {
             if state.ownership() != "manager" {
                 return Self::sample_window_app(state, tiler);
@@ -1149,6 +1157,9 @@ impl Manager {
     }
 
     fn refresh_after_command(&self) {
+        if self.away() {
+            return;
+        }
         let next = (self.observe.lock().unwrap())();
         if next.displays != self.state.lock().unwrap().observation.displays {
             self.refresh();
@@ -1522,6 +1533,9 @@ impl Manager {
         });
         let target = resolved_target.as_deref();
         let mut tiler = self.tiler.lock().unwrap();
+        if let Err(error) = tiler.check_returned() {
+            return request.unavailable(error);
+        }
         #[cfg(target_os = "macos")]
         let _early_change =
             matches!(request, DeskRequest::Window { .. }).then(|| tiler.desktop().layout_change());
@@ -1606,7 +1620,13 @@ impl Manager {
             }
             return request.unavailable(error);
         }
-        desks.prune(tiler.known_ids());
+        let known_windows = tiler.known_ids();
+        if let Some(known) = &known_windows
+            && state.isolation.forget_closed(tiler.desktop(), known)
+        {
+            tiler.set_parked(&state.isolation);
+        }
+        desks.prune(known_windows);
         desks.update_exclusions(&tiler.observed, &effective_config);
         let focused = tiler.focused();
         if bench && sent.is_some_and(|id| desks.is_excluded(id)) {
@@ -2177,6 +2197,9 @@ impl Manager {
         config: &mut crate::tiling::TilingConfig,
         settings: impl FnOnce() -> Result<crate::tiling::TilingConfig, String>,
     ) -> hooks::Sample {
+        if self.away() {
+            return hooks::Sample::Yielded;
+        }
         let mut sample = hooks::Sample::Off;
         let debounce = self.action_debounce;
         let known = self.known_displays();
@@ -2322,7 +2345,13 @@ impl Manager {
                 if state.paused {
                     let _ = tiler.sample()?;
                 }
-                state.desks.prune(tiler.known_ids());
+                let known = tiler.known_ids();
+                if let Some(known) = &known
+                    && state.isolation.forget_closed(tiler.desktop(), known)
+                {
+                    tiler.set_parked(&state.isolation);
+                }
+                state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
                 for (id, desk) in tiler.take_reassigned() {
                     state.desks.assign(id, &desk);
@@ -5291,6 +5320,7 @@ mod tests {
         refuse_parking: Option<(crate::tiling::WindowId, &'static [u32])>,
         written: Vec<crate::tiling::Move>,
         scans: usize,
+        away: bool,
     }
 
     struct IsolatedFake(Arc<Mutex<IsolatedDesktopState>>);
@@ -5347,6 +5377,10 @@ mod tests {
                 ids.remove(&id);
             }
             Ok(())
+        }
+
+        fn away(&mut self) -> bool {
+            self.0.lock().unwrap().away
         }
 
         fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
@@ -5645,6 +5679,7 @@ mod tests {
                 refuse_parking: None,
                 written: Vec::new(),
                 scans: 0,
+                away: false,
             }));
             let observation = Arc::new(Mutex::new(Observation {
                 displays: isolated_displays(),
@@ -5725,6 +5760,84 @@ mod tests {
         assert_eq!(scans(), 2);
         assert_eq!(journey.workspace(), "2");
         assert!(journey.parked(1));
+    }
+
+    #[test]
+    fn nothing_moves_while_the_screen_is_locked_or_the_display_sleeps() {
+        let journey = FocusJourney::start();
+        journey.wait_and_tick();
+        let displays = journey
+            .manager
+            .state
+            .lock()
+            .unwrap()
+            .observation
+            .displays
+            .clone();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.away = true;
+            desktop.hidden_or_protected = [1, 2, 3].into();
+            desktop.written.clear();
+            desktop.scans = 0;
+        }
+        *journey.manager.observe.lock().unwrap() = Box::new(|| Observation {
+            displays: json!([]),
+            ..observation()
+        });
+        journey.manager.refresh();
+        journey.wait_and_tick();
+        assert_eq!(journey.desktop.lock().unwrap().scans, 0);
+        assert!(journey.desktop.lock().unwrap().written.is_empty());
+        assert_eq!(
+            journey.manager.state.lock().unwrap().observation.displays,
+            displays
+        );
+        let back = displays.clone();
+        *journey.manager.observe.lock().unwrap() = Box::new(move || Observation {
+            displays: back.clone(),
+            ..observation()
+        });
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.away = false;
+            desktop.hidden_or_protected.clear();
+        }
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+        assert!(!journey.parked(1));
+        assert!(!journey.parked(3));
+    }
+
+    #[test]
+    fn a_window_closed_in_a_hidden_workspace_leaves_no_gap_there() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command("desk-send", Some("2"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && journey.parked(3));
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .windows
+            .retain(|w| w.id != 2);
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        journey
+            .manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        let alone = journey.desktop.lock().unwrap().windows[1].clone();
+        assert_eq!(alone.id, 3);
+        assert_eq!(alone.frame.width, 1000);
     }
 
     #[test]
@@ -5860,6 +5973,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -5919,6 +6033,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -5965,6 +6080,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6171,6 +6287,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: json!([isolated_displays()[0]]),
@@ -6222,6 +6339,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6336,6 +6454,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6420,6 +6539,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: json!([isolated_displays()[0]]),
@@ -6500,6 +6620,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6664,6 +6785,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6733,6 +6855,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6774,6 +6897,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6888,6 +7012,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6994,6 +7119,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7059,6 +7185,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7146,6 +7273,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7262,6 +7390,7 @@ mod tests {
             refuse_parking: None,
             written: vec![],
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7340,6 +7469,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7399,6 +7529,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7472,6 +7603,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7823,6 +7955,7 @@ mod tests {
                 refuse_parking: None,
                 written: Vec::new(),
                 scans: 0,
+                away: false,
             }));
             let reader = runtime.clone();
             let manager = Manager::with_config(
@@ -8610,6 +8743,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let last_good: Arc<Mutex<Result<crate::tiling::TilingConfig, String>>> =
             Arc::new(Mutex::new(Err("tiling.toml has a mistake.".into())));
@@ -8698,6 +8832,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let rules = |value: Value| crate::tiling::TilingConfig::from_namespace(Some(&value));
         let older = rules(json!({"inner": 0, "outer": 0}));
@@ -9024,6 +9159,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -9089,6 +9225,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -9174,6 +9311,7 @@ mod tests {
             refuse_parking: None,
             written: Vec::new(),
             scans: 0,
+            away: false,
         }));
         let obs = Arc::new(Mutex::new(Observation {
             supported: true,

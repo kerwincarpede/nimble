@@ -70,6 +70,7 @@ fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> core_foundation::dictionary::CFDictionaryRef;
     fn CGGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGRectMakeWithDictionaryRepresentation(
         dictionary: core_foundation::dictionary::CFDictionaryRef,
@@ -201,7 +202,53 @@ fn window_number_result(
     }
 }
 
+fn session_away() -> bool {
+    use core_foundation::dictionary::CFDictionary;
+    let flag = |name: &str| {
+        let session = unsafe { CGSessionCopyCurrentDictionary() };
+        if session.is_null() {
+            return None;
+        }
+        let session: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_create_rule(session) };
+        let value = session.find(CFString::new(name))?;
+        value.downcast::<CFBoolean>().map(bool::from).or_else(|| {
+            let number = value.downcast::<core_foundation::number::CFNumber>()?;
+            number.to_i64().map(|number| number != 0)
+        })
+    };
+    away(
+        flag("CGSSessionScreenIsLocked"),
+        flag("kCGSSessionOnConsoleKey"),
+        core_graphics::display::CGDisplay::main().is_asleep(),
+    )
+}
+
+fn away(locked: Option<bool>, on_console: Option<bool>, display_asleep: bool) -> bool {
+    locked == Some(true) || on_console == Some(false) || display_asleep
+}
+
 fn front_window_number(pid: i32) -> Option<u32> {
+    match front_windows()?.first()? {
+        (Some(owner), Some(number)) if *owner == i64::from(pid) => u32::try_from(*number).ok(),
+        _ => None,
+    }
+}
+
+type FrontWindow = (Option<i64>, Option<i64>);
+
+fn frontmost_known(
+    pid: i32,
+    windows: &[FrontWindow],
+    known: impl Fn(u32) -> Option<WindowId>,
+) -> Option<WindowId> {
+    windows
+        .iter()
+        .filter(|(owner, _)| *owner == Some(i64::from(pid)))
+        .find_map(|(_, number)| known(u32::try_from((*number)?).ok()?))
+}
+
+fn front_windows() -> Option<Vec<FrontWindow>> {
     use core_foundation::{dictionary::CFDictionary, number::CFNumber};
     use core_graphics::window::{
         copy_window_info, kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
@@ -218,7 +265,7 @@ fn front_window_number(pid: i32) -> Option<u32> {
             CFString::wrap_under_get_rule(kCGWindowNumber),
         )
     };
-    let topmost = list.get_all_values().into_iter().find_map(|item| {
+    let windows = list.get_all_values().into_iter().filter_map(|item| {
         if item.is_null() {
             return None;
         }
@@ -230,11 +277,8 @@ fn front_window_number(pid: i32) -> Option<u32> {
                 .and_then(|value| value.to_i64())
         };
         (int(&layer) == Some(0)).then(|| (int(&owner), int(&number)))
-    })?;
-    match topmost {
-        (Some(owner), Some(number)) if owner == i64::from(pid) => u32::try_from(number).ok(),
-        _ => None,
-    }
+    });
+    Some(windows.collect())
 }
 
 pub(crate) fn front_window_visible(pid: i32) -> bool {
@@ -327,12 +371,45 @@ const PATIENT_TIMEOUT: f32 = 1.0;
 const PATIENT_TIME: Duration = Duration::from_secs(1);
 const ACCESSIBILITY: &str = "Allow Nimble in System Settings → Privacy & Security → Accessibility.";
 
-struct Known {
+struct Known<E = CFType> {
     pid: i32,
-    element: CFType,
+    element: E,
     id: WindowId,
     number: Option<u32>,
     settable: bool,
+}
+
+fn adopt<E>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    pid: i32,
+    element: E,
+    number: Option<u32>,
+) -> Result<WindowId, E> {
+    let same = known
+        .values_mut()
+        .find(|known| number.is_some() && known.pid == pid && known.number == number);
+    match same {
+        Some(known) => {
+            known.element = element;
+            known.settable = false;
+            Ok(known.id)
+        }
+        None => Err(element),
+    }
+}
+
+fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
+    windows.any(|window| window == *app)
+}
+
+fn still_listed(number: Option<u32>, listed: Option<&[ServerWindow]>, returning: bool) -> bool {
+    let Some(number) = number else {
+        return false;
+    };
+    listed.is_none_or(|listed| {
+        on_screen(number, listed)
+            || (returning && listed.iter().any(|(candidate, ..)| *candidate == number))
+    })
 }
 
 pub(super) struct AxDesktop {
@@ -345,6 +422,9 @@ pub(super) struct AxDesktop {
     stale: std::collections::BTreeSet<WindowId>,
     complete_snapshot: bool,
     patient_until: Option<Instant>,
+    missing: HashMap<WindowId, Instant>,
+    left: bool,
+    returning_until: Option<Instant>,
     glide: std::sync::Arc<std::sync::Mutex<Glide>>,
 }
 
@@ -363,6 +443,22 @@ fn unchanged(scan: Option<&Scan>, windows: &[ServerWindow], now: Instant) -> boo
     scan.is_some_and(|scan| {
         scan.windows == windows && now.saturating_duration_since(scan.at) < RESCAN
     })
+}
+
+const MISSING_WAIT: Duration = Duration::from_secs(2);
+
+fn on_screen(number: u32, listed: &[ServerWindow]) -> bool {
+    listed
+        .iter()
+        .any(|(candidate, layer, shown, _)| *candidate == number && *layer == 0 && *shown)
+}
+
+fn set_aside(element: &CFType) -> bool {
+    let subrole = string(element, "AXSubrole").ok().flatten();
+    matches!(attribute(element, "AXRole"), Err(INVALID_ELEMENT))
+        || flag(element, "AXMinimized") == Ok(true)
+        || flag(element, "AXFullScreen") == Ok(true)
+        || subrole.is_some_and(|subrole| subrole != "AXStandardWindow")
 }
 
 const SLOW_WRITE: Duration = Duration::from_millis(40);
@@ -870,6 +966,9 @@ impl AxDesktop {
             stale: Default::default(),
             complete_snapshot: false,
             patient_until: None,
+            missing: HashMap::new(),
+            left: false,
+            returning_until: None,
             glide: Default::default(),
         }
     }
@@ -882,8 +981,12 @@ impl AxDesktop {
         {
             return known.id;
         }
-        self.next += 1;
         let number = window_number(&element);
+        let element = match adopt(&mut self.known, pid, element, number) {
+            Ok(id) => return id,
+            Err(element) => element,
+        };
+        self.next += 1;
         self.known.insert(
             self.next,
             Known {
@@ -904,9 +1007,16 @@ impl AxDesktop {
         }
         let deadline = Instant::now() + READ_TIME;
         let apps = running_apps(&self.overlay);
-        self.known
-            .retain(|_, known| apps.iter().any(|app| app.pid == known.pid));
         let mut server = server_windows();
+        let returning = self.returning();
+        self.known.retain(|_, known| {
+            apps.iter().any(|app| app.pid == known.pid) || {
+                let listed = server
+                    .as_ref()
+                    .map(|server| server.get(&known.pid).map_or(&[][..], Vec::as_slice));
+                still_listed(known.number, listed, returning)
+            }
+        });
         let mut last = HashMap::new();
         let mut scanned = HashMap::new();
         let mut out = Vec::new();
@@ -934,13 +1044,21 @@ impl AxDesktop {
                 continue;
             }
             let read = if now < deadline {
-                self.read_app(app, deadline)
+                self.read_app(app, listed.as_deref(), deadline)
             } else {
                 Err(CANNOT_COMPLETE)
             };
             let windows = match read {
-                Ok(windows) => {
-                    if let Some(listed) = listed {
+                Ok(mut windows) => {
+                    let missed = match &listed {
+                        Some(listed) if !app.overlay => self.missed(app.pid, &windows, listed, now),
+                        _ => Vec::new(),
+                    };
+                    if !missed.is_empty() {
+                        complete = false;
+                        self.stale.extend(missed.iter().map(|window| window.id));
+                        windows.extend(missed);
+                    } else if let Some(listed) = listed {
                         scanned.insert(
                             app.pid,
                             Scan {
@@ -962,10 +1080,37 @@ impl AxDesktop {
             out.extend(windows.iter().cloned());
             last.insert(app.pid, windows);
         }
+        self.missing.retain(|id, _| self.stale.contains(id));
         self.last = last;
         self.scanned = scanned;
         self.complete_snapshot = complete;
         Ok(out)
+    }
+
+    fn missed(
+        &mut self,
+        pid: i32,
+        read: &[Observed],
+        listed: &[ServerWindow],
+        now: Instant,
+    ) -> Vec<Observed> {
+        let Some(last) = self.last.get(&pid) else {
+            return Vec::new();
+        };
+        last.iter()
+            .filter(|window| !read.iter().any(|found| found.id == window.id))
+            .filter(|window| {
+                self.known.get(&window.id).is_some_and(|known| {
+                    known.number.is_some_and(|number| on_screen(number, listed))
+                        && !set_aside(&known.element)
+                })
+            })
+            .filter(|window| {
+                let since = *self.missing.entry(window.id).or_insert(now);
+                now.saturating_duration_since(since) < MISSING_WAIT
+            })
+            .cloned()
+            .collect()
     }
 
     fn known_isolation_window(&self, identity: &Identity) -> Option<(WindowId, Rect)> {
@@ -976,7 +1121,17 @@ impl AxDesktop {
         known_identity_frame(identity, &known.element).map(|frame| (known.id, frame))
     }
 
-    fn read_app(&mut self, app: &App, deadline: Instant) -> Result<Vec<Observed>, i32> {
+    fn returning(&self) -> bool {
+        self.returning_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    fn read_app(
+        &mut self,
+        app: &App,
+        server: Option<&[ServerWindow]>,
+        deadline: Instant,
+    ) -> Result<Vec<Observed>, i32> {
         let element = unsafe {
             let element = AXUIElementCreateApplication(app.pid);
             if element.is_null() {
@@ -991,11 +1146,21 @@ impl AxDesktop {
         else {
             return Ok(Vec::new());
         };
+        let windows = windows.get_all_values();
+        if withheld(
+            &element,
+            windows
+                .iter()
+                .filter(|window| !window.is_null())
+                .map(|&window| unsafe { CFType::wrap_under_get_rule(window) }),
+        ) {
+            return Err(CANNOT_COMPLETE);
+        }
         let mut found = Vec::new();
         let mut identified = Vec::new();
         let mut listed = Vec::new();
         let attributes = eligible_attributes(app.overlay);
-        for window in windows.get_all_values() {
+        for window in windows {
             if Instant::now() >= deadline {
                 return Err(CANNOT_COMPLETE);
             }
@@ -1031,13 +1196,11 @@ impl AxDesktop {
                 Err(code) => return Err(code),
             }
         }
-        self.known.retain(|_, known| {
-            known.pid != app.pid
-                || listed.contains(&known.element)
-                || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
-        });
         for (window, frame) in identified {
             let id = self.identify(app.pid, window);
+            if found.iter().any(|seen: &Observed| seen.id == id) {
+                continue;
+            }
             if !app.overlay
                 && let Some(known) = self.known.get_mut(&id)
             {
@@ -1051,6 +1214,13 @@ impl AxDesktop {
                 frame,
             });
         }
+        let returning = self.returning();
+        self.known.retain(|_, known| {
+            known.pid != app.pid
+                || listed.contains(&known.element)
+                || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
+                || still_listed(known.number, server, returning)
+        });
         Ok(found)
     }
 }
@@ -1393,6 +1563,28 @@ impl Desktop for AxDesktop {
         self.scan(false)
     }
 
+    fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.scan(true)
+    }
+
+    fn away(&mut self) -> bool {
+        let away = session_away();
+        if away {
+            self.left = true;
+        } else if std::mem::take(&mut self.left) {
+            self.returning_until = Some(Instant::now() + super::RETURN_WAIT);
+        }
+        away
+    }
+
+    fn still_open(&self, id: WindowId) -> bool {
+        self.known
+            .get(&id)
+            .and_then(|known| known.number)
+            .and_then(server_has_window)
+            .unwrap_or(false)
+    }
+
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         self.glide
             .lock()
@@ -1503,19 +1695,27 @@ impl Desktop for AxDesktop {
     }
 
     fn focused(&self) -> Result<WindowId, String> {
-        let system = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
-        set_timeout(&system)?;
-        if let Some(app) = attribute(&system, "AXFocusedApplication").ok().flatten() {
-            set_timeout(&app)?;
+        let mut answered = false;
+        let mut focused_in = |app: &CFType| {
+            set_timeout(app)?;
             for name in ["AXFocusedWindow", "AXMainWindow"] {
-                if let Some(id) = attribute(&app, name)
-                    .ok()
-                    .flatten()
-                    .and_then(|window| matching_window(self.known.values(), &window))
-                {
-                    return Ok(id);
+                let Some(window) = attribute(app, name).ok().flatten() else {
+                    continue;
+                };
+                answered = true;
+                if let Some(id) = matching_window(self.known.values(), &window) {
+                    return Ok(Some(id));
                 }
             }
+            Ok::<_, String>(None)
+        };
+        let system = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
+        set_timeout(&system)?;
+        let focused_app = attribute(&system, "AXFocusedApplication").ok().flatten();
+        if let Some(app) = &focused_app
+            && let Some(id) = focused_in(app)?
+        {
+            return Ok(id);
         }
         let pid = autoreleasepool(|_| {
             NSWorkspace::sharedWorkspace()
@@ -1523,12 +1723,29 @@ impl Desktop for AxDesktop {
                 .map(|app| app.processIdentifier())
         })
         .ok_or("No focused application.")?;
+        if focused_app.is_none() {
+            let app = unsafe { AXUIElementCreateApplication(pid) };
+            if !app.is_null() {
+                let app = unsafe { CFType::wrap_under_create_rule(app) };
+                if let Some(id) = focused_in(&app)? {
+                    return Ok(id);
+                }
+            }
+        }
+        let known = |number: u32| {
+            self.known
+                .values()
+                .find(|known| known.pid == pid && known.number == Some(number))
+                .map(|known| known.id)
+        };
+        if !answered
+            && let Some(id) =
+                front_windows().and_then(|windows| frontmost_known(pid, &windows, known))
+        {
+            return Ok(id);
+        }
         let number = front_window_number(pid).ok_or("No focused window.")?;
-        self.known
-            .values()
-            .find(|k| k.pid == pid && k.number == Some(number))
-            .map(|k| k.id)
-            .ok_or_else(|| "Focus an eligible visible window first.".into())
+        known(number).ok_or_else(|| "Focus an eligible visible window first.".into())
     }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
@@ -2203,6 +2420,83 @@ mod tests {
         let minimised = vec![(7, 0, false, Some(frame)), (9, 0, false, None)];
         assert!(!unchanged(Some(&scan), &minimised, now));
         assert!(!unchanged(Some(&scan), &windows[..1], now));
+    }
+
+    #[test]
+    fn a_locked_switched_out_or_sleeping_session_counts_as_away() {
+        assert!(!away(None, None, false));
+        assert!(!away(Some(false), Some(true), false));
+        assert!(away(Some(true), Some(true), false));
+        assert!(away(None, Some(false), false));
+        assert!(away(None, Some(true), true));
+    }
+
+    #[test]
+    fn a_window_keeps_its_id_when_its_accessibility_element_is_replaced() {
+        let window = |id, pid, element, number| Known {
+            pid,
+            element,
+            id,
+            number,
+            settable: true,
+        };
+        let mut known = BTreeMap::from([
+            (1, window(1, 10, "before", Some(62))),
+            (2, window(2, 20, "other", Some(197))),
+            (3, window(3, 10, "unnumbered", None)),
+        ]);
+        assert_eq!(adopt(&mut known, 10, "after", Some(62)), Ok(1));
+        assert_eq!(known[&1].element, "after");
+        assert!(!known[&1].settable);
+        assert_eq!(adopt(&mut known, 10, "new", Some(63)), Err("new"));
+        assert_eq!(adopt(&mut known, 10, "new", Some(197)), Err("new"));
+        assert_eq!(adopt(&mut known, 10, "new", None), Err("new"));
+        assert_eq!(known.len(), 3);
+    }
+
+    #[test]
+    fn an_app_that_names_itself_as_its_window_has_not_listed_its_windows() {
+        assert!(withheld(&"app", ["app"].into_iter()));
+        assert!(!withheld(&"app", ["window", "other"].into_iter()));
+        assert!(!withheld(&"app", std::iter::empty()));
+    }
+
+    #[test]
+    fn a_window_the_server_still_shows_is_not_forgotten_when_its_element_goes_bad() {
+        let listed = [(7, 0, true, None), (8, 0, false, None)];
+        assert!(still_listed(Some(7), Some(&listed), false));
+        assert!(!still_listed(Some(8), Some(&listed), false));
+        assert!(still_listed(Some(8), Some(&listed), true));
+        assert!(!still_listed(Some(9), Some(&listed), true));
+        assert!(still_listed(Some(9), None, false));
+        assert!(!still_listed(None, None, true));
+    }
+
+    #[test]
+    fn only_a_window_the_server_still_shows_can_be_a_missed_read() {
+        let listed = [(7, 0, true, None), (8, 0, false, None), (9, 3, true, None)];
+        assert!(on_screen(7, &listed));
+        assert!(!on_screen(8, &listed));
+        assert!(!on_screen(9, &listed));
+        assert!(!on_screen(10, &listed));
+    }
+
+    #[test]
+    fn a_busy_app_s_helper_window_does_not_hide_its_focused_window() {
+        let windows = [
+            (Some(20), Some(5)),
+            (Some(10), Some(99)),
+            (Some(10), Some(7)),
+            (Some(10), Some(8)),
+        ];
+        let known = |number| match number {
+            5 => Some(1),
+            7 => Some(2),
+            8 => Some(3),
+            _ => None,
+        };
+        assert_eq!(frontmost_known(10, &windows, known), Some(2));
+        assert_eq!(frontmost_known(30, &windows, known), None);
     }
 
     #[test]

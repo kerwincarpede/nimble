@@ -1533,6 +1533,15 @@ pub trait Desktop: Send {
         Vec::new()
     }
     fn windows(&mut self) -> Result<Vec<Observed>, String>;
+    fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.windows()
+    }
+    fn away(&mut self) -> bool {
+        false
+    }
+    fn still_open(&self, _: WindowId) -> bool {
+        false
+    }
     fn focused(&self) -> Result<WindowId, String> {
         Err("No eligible focused window.".into())
     }
@@ -1712,8 +1721,24 @@ pub struct Tiler {
     tiled_now: BTreeSet<WindowId>,
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
     settled_until: Option<std::time::Instant>,
+    returning: Option<Returning>,
 }
 
+#[derive(Clone, Copy)]
+enum Returning {
+    Away,
+    Until(std::time::Instant),
+}
+
+enum NoFocus {
+    Refused(String),
+    Unsettled(String),
+}
+
+const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
+const RETURN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+const FOCUS_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
 const SETTLED_SAMPLE: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Tiler {
@@ -1727,7 +1752,63 @@ impl Tiler {
             tiled_now: BTreeSet::new(),
             parked_frames: BTreeMap::new(),
             settled_until: None,
+            returning: None,
         }
+    }
+
+    pub(crate) fn away(&mut self) -> bool {
+        let away = self.desktop.away();
+        if away {
+            self.returning = Some(Returning::Away);
+            self.settled_until = None;
+        }
+        away
+    }
+
+    fn still_returning(&mut self, windows: &[Observed]) -> bool {
+        let now = std::time::Instant::now();
+        let until = match self.returning {
+            None => return false,
+            Some(Returning::Until(until)) => until,
+            Some(Returning::Away) => {
+                let until = now + RETURN_WAIT;
+                self.returning = Some(Returning::Until(until));
+                until
+            }
+        };
+        let stale = self.desktop.stale();
+        let missing = |id: &WindowId| {
+            !self.engine.parked.contains(id)
+                && (stale.contains(id)
+                    || (!windows.iter().any(|window| window.id == *id)
+                        && self.desktop.still_open(*id)))
+        };
+        if now < until && self.engine.windows.keys().any(missing) {
+            return true;
+        }
+        self.returning = None;
+        self.engine.invalidate();
+        for window in windows {
+            if let Some(tracked) = self.engine.windows.get_mut(&window.id) {
+                tracked.last = window.frame;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn check_returned(&mut self) -> Result<(), String> {
+        if self.returning.is_none() {
+            return Ok(());
+        }
+        if self.away() {
+            return Err(RETURNING.into());
+        }
+        let windows = self.desktop.reread_windows()?;
+        let windows = self.logical_windows(windows)?;
+        if self.still_returning(&windows) {
+            return Err(RETURNING.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn workspace_mode(
@@ -2451,11 +2532,11 @@ impl Tiler {
         self.desktop.place(&old)
     }
 
-    fn action_focus<'a>(
+    fn action_focus(
         &self,
-        observed: &'a [Observed],
+        observed: &[Observed],
         config: &TilingConfig,
-    ) -> Result<&'a Observed, String> {
+    ) -> Result<Observed, NoFocus> {
         let id = match self.desktop.focused() {
             Ok(id) => id,
             Err(error) => {
@@ -2467,21 +2548,46 @@ impl Tiler {
                         .as_deref()
                         .or(app.bundle_id.as_deref())
                         .unwrap_or("This app");
-                    return Err(format!("{name} is excluded."));
+                    return Err(NoFocus::Refused(format!("{name} is excluded.")));
                 }
-                return Err(error);
+                return Err(NoFocus::Unsettled(error));
             }
         };
-        let Some(focused_window) = (!self.engine.parked.contains(&id))
-            .then(|| observed.iter().find(|window| window.id == id))
-            .flatten()
-        else {
-            return Err("Focus an eligible visible window first.".into());
+        let ineligible = || "Focus an eligible visible window first.".to_owned();
+        if self.engine.parked.contains(&id) {
+            return Err(NoFocus::Refused(ineligible()));
+        }
+        let Some(focused_window) = observed.iter().find(|window| window.id == id) else {
+            return Err(NoFocus::Unsettled(ineligible()));
         };
         if self.engine.is_excluded(focused_window, config) {
-            return Err(format!("{} is excluded.", focused_window.app_name));
+            return Err(NoFocus::Refused(format!(
+                "{} is excluded.",
+                focused_window.app_name
+            )));
         }
-        Ok(focused_window)
+        Ok(focused_window.clone())
+    }
+
+    fn settled_focus(
+        &mut self,
+        observed: &mut Vec<Observed>,
+        config: &TilingConfig,
+    ) -> Result<Observed, String> {
+        let deadline = std::time::Instant::now() + FOCUS_WAIT;
+        loop {
+            let error = match self.action_focus(observed, config) {
+                Ok(window) => return Ok(window),
+                Err(NoFocus::Refused(error)) => return Err(error),
+                Err(NoFocus::Unsettled(error)) => error,
+            };
+            if std::time::Instant::now() >= deadline {
+                return Err(error);
+            }
+            std::thread::sleep(FOCUS_RETRY);
+            let windows = self.desktop.reread_windows()?;
+            *observed = self.logical_windows(windows)?;
+        }
     }
 
     fn apply_moves(&mut self, moves: &[Move], animation: &animation::AnimationConfig) {
@@ -2520,14 +2626,15 @@ impl Tiler {
     fn layout_action(
         &mut self,
         screens: &[Screen],
-        observed: Vec<Observed>,
+        mut observed: Vec<Observed>,
         config: &TilingConfig,
     ) -> Result<(), String> {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
         }
+        let focused = self.settled_focus(&mut observed, config);
         let stale = self.desktop.stale();
-        self.engine.focus = match self.action_focus(&observed, config) {
+        self.engine.focus = match focused {
             Ok(window) if !stale.contains(&window.id) => Some(window.id),
             Ok(_) if screens.len() == 1 => None,
             Ok(_) => return Err("Focus a tiled window first.".into()),
@@ -2602,6 +2709,7 @@ impl Tiler {
         if screens.is_empty() {
             return Err("No displays available.".into());
         }
+        self.check_returned()?;
         if matches!(
             action,
             actions::Action::Focus(_) | actions::Action::Next | actions::Action::Previous
@@ -2615,7 +2723,7 @@ impl Tiler {
         if action == Layout {
             return self.layout_action(screens, observed, config);
         }
-        let focused_window = self.action_focus(&observed, config)?.clone();
+        let focused_window = self.settled_focus(&mut observed, config)?;
         let id = focused_window.id;
         #[cfg(target_os = "macos")]
         let _accordion_focus_change;
@@ -2983,6 +3091,9 @@ impl Tiler {
                 Ok(self.engine.tiled())
             }
             Command::Tick { active: true } => {
+                if self.away() {
+                    return Ok(self.engine.tiled());
+                }
                 if !self.active {
                     self.engine.invalidate();
                     self.active = true;
@@ -2990,13 +3101,18 @@ impl Tiler {
                 let windows = match self.settled_sample() {
                     Some(windows) => windows,
                     None => {
-                        let windows = self
-                            .desktop
-                            .windows()
-                            .inspect_err(|_| self.active = false)?;
+                        let windows = if self.returning.is_some() {
+                            self.desktop.reread_windows()
+                        } else {
+                            self.desktop.windows()
+                        }
+                        .inspect_err(|_| self.active = false)?;
                         self.logical_windows(windows)?
                     }
                 };
+                if self.still_returning(&windows) {
+                    return Ok(self.engine.tiled());
+                }
                 if !self.restore_restart(screens, &windows, config) {
                     return Ok(self.engine.tiled());
                 }
@@ -6196,6 +6312,225 @@ mod tests {
             id: 2,
             frame: rect(550, 0, 450, 500)
         }));
+    }
+
+    #[derive(Default)]
+    struct Session {
+        windows: Vec<Observed>,
+        missing: BTreeSet<WindowId>,
+        stale: BTreeSet<WindowId>,
+        away: bool,
+        focused: Option<WindowId>,
+        cached: Option<Vec<Observed>>,
+        rereads: usize,
+        focus_after: usize,
+    }
+
+    struct SessionDesktop(Arc<Mutex<Session>>);
+
+    impl Desktop for SessionDesktop {
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            let state = self.0.lock().unwrap();
+            if let Some(cached) = &state.cached {
+                return Ok(cached.clone());
+            }
+            Ok(state
+                .windows
+                .iter()
+                .filter(|window| !state.missing.contains(&window.id))
+                .cloned()
+                .collect())
+        }
+        fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {
+            {
+                let mut state = self.0.lock().unwrap();
+                state.rereads += 1;
+                state.cached = None;
+            }
+            self.windows()
+        }
+        fn away(&mut self) -> bool {
+            self.0.lock().unwrap().away
+        }
+        fn stale(&self) -> BTreeSet<WindowId> {
+            self.0.lock().unwrap().stale.clone()
+        }
+        fn still_open(&self, id: WindowId) -> bool {
+            let state = self.0.lock().unwrap();
+            state.windows.iter().any(|window| window.id == id)
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            let state = self.0.lock().unwrap();
+            state
+                .focused
+                .filter(|_| state.rereads >= state.focus_after)
+                .ok_or_else(|| "No focused window.".into())
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            settle(&mut self.0.lock().unwrap().windows, moves);
+        }
+    }
+
+    fn session() -> (Arc<Mutex<Session>>, Tiler, [Screen; 1]) {
+        use actions::{Action, Direction};
+        let screens = [screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+        let state = Arc::new(Mutex::new(Session {
+            windows: (1..=3)
+                .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                .collect(),
+            focused: Some(3),
+            ..Session::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(SessionDesktop(state.clone())));
+        let tick = |tiler: &mut Tiler| {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &no_gaps())
+                .unwrap()
+        };
+        tick(&mut tiler);
+        tick(&mut tiler);
+        tiler
+            .action(Action::Move(Direction::Left), &screens, &no_gaps())
+            .unwrap();
+        tick(&mut tiler);
+        tick(&mut tiler);
+        (state, tiler, screens)
+    }
+
+    fn columns(state: &Mutex<Session>) -> Vec<(WindowId, i32, i32)> {
+        let mut columns: Vec<_> = state
+            .lock()
+            .unwrap()
+            .windows
+            .iter()
+            .map(|window| (window.id, window.frame.x, window.frame.width))
+            .collect();
+        columns.sort_by_key(|(_, x, _)| *x);
+        columns
+    }
+
+    #[test]
+    fn windows_keep_their_places_when_the_screen_locks_or_the_display_sleeps() {
+        let (state, mut tiler, screens) = session();
+        let before = columns(&state);
+        assert_eq!(before, [(1, 0, 300), (3, 300, 300), (2, 600, 300)]);
+        let mut tick = || {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &no_gaps())
+                .unwrap()
+        };
+        {
+            let mut state = state.lock().unwrap();
+            state.away = true;
+            state.missing = [1, 2, 3].into();
+        }
+        tick();
+        tick();
+        {
+            let mut state = state.lock().unwrap();
+            state.away = false;
+            state.missing = [1, 3].into();
+            state.windows[1].frame = rect(40, 20, 500, 400);
+        }
+        tick();
+        tick();
+        state.lock().unwrap().missing.clear();
+        for _ in 0..3 {
+            tick();
+        }
+        assert_eq!(columns(&state), before);
+    }
+
+    #[test]
+    fn a_shortcut_pressed_before_every_window_is_back_changes_nothing() {
+        use actions::{Action, Direction};
+        let (state, mut tiler, screens) = session();
+        let before = columns(&state);
+        {
+            let mut state = state.lock().unwrap();
+            state.away = true;
+            state.missing = [1].into();
+        }
+        tiler
+            .run(Command::Tick { active: true }, &screens, &no_gaps())
+            .unwrap();
+        state.lock().unwrap().away = false;
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Right), &screens, &no_gaps()),
+            Err(RETURNING.into())
+        );
+        {
+            let mut state = state.lock().unwrap();
+            state.missing.clear();
+            state.stale = [1].into();
+        }
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Right), &screens, &no_gaps()),
+            Err(RETURNING.into())
+        );
+        state.lock().unwrap().stale.clear();
+        for _ in 0..3 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &no_gaps())
+                .unwrap();
+        }
+        assert_eq!(columns(&state), before);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &no_gaps())
+            .unwrap();
+        assert_eq!(columns(&state), [(1, 0, 300), (2, 300, 300), (3, 600, 300)]);
+    }
+
+    #[test]
+    fn a_window_closed_while_the_screen_was_locked_leaves_the_layout() {
+        let (state, mut tiler, screens) = session();
+        let mut tick = || {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &no_gaps())
+                .unwrap()
+        };
+        state.lock().unwrap().away = true;
+        tick();
+        {
+            let mut state = state.lock().unwrap();
+            state.away = false;
+            state.windows.retain(|window| window.id != 3);
+        }
+        tick();
+        tick();
+        assert_eq!(columns(&state), [(1, 0, 450), (2, 450, 450)]);
+    }
+
+    #[test]
+    fn a_move_still_works_when_the_last_read_missed_the_focused_window() {
+        use actions::{Action, Direction};
+        let (state, mut tiler, screens) = session();
+        {
+            let mut state = state.lock().unwrap();
+            let mut partial = state.windows.clone();
+            partial.retain(|window| window.id != 3);
+            state.cached = Some(partial);
+        }
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &no_gaps())
+            .unwrap();
+        assert_eq!(columns(&state), [(1, 0, 300), (2, 300, 300), (3, 600, 300)]);
+    }
+
+    #[test]
+    fn a_move_waits_briefly_for_focus_to_settle_then_gives_up() {
+        use actions::{Action, Direction};
+        let (state, mut tiler, screens) = session();
+        state.lock().unwrap().focus_after = 2;
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &no_gaps())
+            .unwrap();
+        assert_eq!(columns(&state), [(1, 0, 300), (2, 300, 300), (3, 600, 300)]);
+        state.lock().unwrap().focused = None;
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Left), &screens, &no_gaps()),
+            Err("No focused window.".into())
+        );
     }
 
     type Glided = Arc<Mutex<Vec<(Vec<Move>, bool)>>>;
