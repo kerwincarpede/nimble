@@ -3,6 +3,7 @@ import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
+import type { Platform } from "../../runtime/types";
 import { initials, tileTone } from "../../workspace/apps";
 import type { BarOverview, BarOverviewTile, BarOverviewWorkspace } from "../api";
 import { labelSpace } from "./overviewLabels";
@@ -21,9 +22,10 @@ function place(box: Box, within: Box): CSSProperties {
   };
 }
 
-function OverviewCard({ workspace, current, onSwitch }: {
+function OverviewCard({ workspace, current, platform, onSwitch }: {
   workspace: BarOverviewWorkspace;
   current: boolean;
+  platform: Platform;
   onSwitch: (name: string) => void;
 }) {
   const description = useId();
@@ -31,7 +33,7 @@ function OverviewCard({ workspace, current, onSwitch }: {
   const empty = windows === 0;
   const count = `${windows} ${windows === 1 ? "window" : "windows"}`;
   const position = current ? "Current" : showing ? "Showing" : null;
-  const key = chord ? keyLabel(chord, "macos") : null;
+  const key = chord ? keyLabel(chord, platform) : null;
 
   return (
     <button
@@ -114,9 +116,10 @@ function CurrentLayout({ workspace, onLayout }: {
   );
 }
 
-export function Overview({ data, displayId, onSwitch, onLayout, focusLayout }: {
+export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, focusLayout }: {
   data: BarOverview | null;
   displayId: string;
+  platform?: Platform;
   onSwitch: (name: string) => void;
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
@@ -149,6 +152,7 @@ export function Overview({ data, displayId, onSwitch, onLayout, focusLayout }: {
               key={workspace.name}
               workspace={workspace}
               current={display.id === displayId && workspace.showing}
+              platform={platform}
               onSwitch={onSwitch}
             />)}
           </div>

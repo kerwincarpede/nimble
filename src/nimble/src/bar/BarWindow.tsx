@@ -570,6 +570,7 @@ function Bar() {
           key={panel.session}
           panel={panel}
           displayId={display.id}
+          platform={activeState.platform ?? "macos"}
           layout={display.layout}
           trigger={panelTrigger}
           onSwitch={switchFromOverview}
