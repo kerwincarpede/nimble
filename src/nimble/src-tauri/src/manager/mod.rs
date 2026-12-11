@@ -282,6 +282,14 @@ pub(crate) struct Observation {
     pub displays: Value,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rehide {
+    Idle,
+    /// Waiting for isolation to have a fresh display arrangement.
+    Waiting,
+    Ready,
+}
+
 struct State {
     observation: Observation,
     conflict: Option<String>,
@@ -295,6 +303,9 @@ struct State {
     requested: bool,
     quitting: bool,
     paused: bool,
+    /// Pausing or turning management off brings every Workspace's windows
+    /// back; this hides them again once management resumes.
+    rehide: Rehide,
     tiling_config: crate::tiling::TilingConfig,
     tiling_unread: bool,
     desks: desks::Desks,
@@ -526,6 +537,7 @@ impl Manager {
                 requested: false,
                 quitting: false,
                 paused: false,
+                rehide: Rehide::Idle,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
                 desks,
@@ -954,6 +966,9 @@ impl Manager {
             self.notify_changed();
         }
         if state.requested != enable || (!enable && state.paused) {
+            if enable {
+                state.rehide = Rehide::Waiting;
+            }
             state.requested = enable;
             state.paused &= enable;
             if !enable {
@@ -1000,6 +1015,8 @@ impl Manager {
             if pause {
                 state.actions.deactivate();
                 self.check_after_pause(&mut state);
+            } else {
+                state.rehide = Rehide::Waiting;
             }
             state.revision += 1;
             self.notify_changed();
@@ -2416,7 +2433,40 @@ impl Manager {
         }
         #[cfg(any(target_os = "macos", test))]
         self.follow_focus();
+        self.rehide_after_resume();
         sample
+    }
+
+    /// Selects each display's Workspace again, as a switch does, so windows
+    /// that pausing brought back are hidden without the user switching. The
+    /// current Workspace goes last so it keeps the focus.
+    fn rehide_after_resume(&self) {
+        let desks = {
+            let mut state = self.state.lock().unwrap();
+            if state.rehide != Rehide::Ready || !state.tiling() {
+                return;
+            }
+            state.rehide = Rehide::Idle;
+            let screens = state.screens().to_vec();
+            let current = state.desks.focus().0.to_owned();
+            let mut desks = state
+                .desks
+                .view(&screens)
+                .selected
+                .into_values()
+                .filter(|desk| *desk != current)
+                .collect::<Vec<_>>();
+            desks.push(current);
+            desks
+        };
+        for desk in desks {
+            if self
+                .desk_command("desk-switch", Some(&desk), false)
+                .is_err()
+            {
+                return;
+            }
+        }
     }
 
     #[cfg(test)]
@@ -2483,6 +2533,9 @@ impl Manager {
             state.pending_exclusion_releases.clone(),
         );
         let topology = Self::check_isolation(state, tiler, &screens);
+        if state.rehide == Rehide::Waiting && topology.is_some() && state.tiling() {
+            state.rehide = Rehide::Ready;
+        }
         if !state.requested && !state.recovery_pending() {
             tiler.desktop().release(None);
         }
@@ -6026,6 +6079,36 @@ mod tests {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
         }
+    }
+
+    #[test]
+    fn resuming_hides_the_other_workspaces_windows_again() {
+        let journey = FocusJourney::start();
+        journey.manager.pause(true);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        journey.manager.pause(false);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+        assert!(!journey.parked(1));
+    }
+
+    #[test]
+    fn turning_management_back_on_hides_the_other_workspaces_windows_again() {
+        let journey = FocusJourney::start();
+        journey.manager.management(false).unwrap();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        journey.manager.management(true).unwrap();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+        assert!(!journey.parked(1));
     }
 
     #[test]
