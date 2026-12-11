@@ -157,6 +157,7 @@ describe("Arrange", () => {
     expect(screen.queryByRole("button", { name: /Notes/ })).not.toBeInTheDocument();
     const slackButton = screen.getByRole("button", { name: /Slack/ });
     expect(slackButton).toHaveTextContent("not placed");
+    expect(slackButton).toHaveAttribute("title", "Slack");
 
     await user.click(slackButton);
     const placed = lastProfile(onChange).layouts?.[0].placements ?? [];
@@ -392,6 +393,7 @@ describe("Arrange", () => {
     const figmaRect = screen.getByRole("button", { name: "Figma window, Excluded · not positioned" });
     expect(figmaRect).toHaveClass("wrect", "ex");
     expect(screen.getByRole("button", { name: /Slack/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Slack/ })).toHaveAttribute("title", "Slack, Excluded · not positioned");
     await user.click(figmaRect);
     expect(screen.getByRole("button", { name: "Right half" })).toBeDisabled();
     expect(screen.getByText("Excluded · not positioned. Its saved spot is kept.")).toBeInTheDocument();

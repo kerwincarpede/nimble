@@ -277,11 +277,11 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
                       className={`place-app${excluded ? " excluded" : ""}`}
                       aria-pressed={on}
                       disabled={excluded && !placed}
-                      title={excluded ? EXCLUDED_LABEL : undefined}
+                      title={excluded ? `${app.label}, ${EXCLUDED_LABEL}` : app.label}
                       onClick={() => pickApp(app.id)}
                     >
                       <AppTile name={app.label} app={target.type === "app" ? target.app : undefined} size={22} />
-                      {app.label}{" "}
+                      <span className="place-app-name">{app.label}</span>{" "}
                       <small>{excluded ? EXCLUDED_LABEL : where?.id ? `${where.fallback ? "Preview · " : ""}${layoutTopologyLabel({ ...current.layout, displays: [where.id] }, live)}` : "not placed"}</small>
                     </button>
                   );
