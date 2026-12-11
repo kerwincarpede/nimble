@@ -65,9 +65,13 @@ export function scrollingSettings(tiling: TilingSettings | null): Scrolling {
   };
 }
 
-export function ownPeek(tiling: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): Partial<SideAmounts> | null {
+export function ownPeekSetting(tiling: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): Peek | undefined {
   const rules = tiling?.displays ?? [];
-  const peek = rules[ruleFor(rules, display, displays)]?.scrolling?.peek;
+  return rules[ruleFor(rules, display, displays)]?.scrolling?.peek;
+}
+
+export function ownPeek(tiling: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): Partial<SideAmounts> | null {
+  const peek = ownPeekSetting(tiling, display, displays);
   if (peek === undefined) return null;
   return typeof peek === "number" ? { left: peek, right: peek } : peek;
 }
@@ -82,16 +86,21 @@ export function saveScrolling(tiling: TilingSettings, change: Partial<ScrollingS
 }
 
 export function setDisplayPeek(tiling: TilingSettings, display: DisplayInfo, displays: DisplayInfo[], side: PeekSide, value: number | null): TilingSettings {
-  const rules = [...(tiling.displays ?? [])];
-  const index = ruleFor(rules, display, displays);
-  if (index < 0 && value === null) return tiling;
-  const rule: DisplayRule = index < 0 ? newRule(display, displays) : { ...rules[index] };
   const own: Partial<SideAmounts> = { ...ownPeek(tiling, display, displays) };
   if (value === null) delete own[side];
   else own[side] = bounded(value);
+  const peek = own.left === undefined && own.right === undefined ? null : own.left !== undefined && own.left === own.right ? own.left : own;
+  return setOwnPeek(tiling, display, displays, peek);
+}
+
+export function setOwnPeek(tiling: TilingSettings, display: DisplayInfo, displays: DisplayInfo[], peek: Peek | null): TilingSettings {
+  const rules = [...(tiling.displays ?? [])];
+  const index = ruleFor(rules, display, displays);
+  if (index < 0 && peek === null) return tiling;
+  const rule: DisplayRule = index < 0 ? newRule(display, displays) : { ...rules[index] };
   const scrolling: NonNullable<DisplayRule["scrolling"]> = { ...rule.scrolling };
-  if (own.left === undefined && own.right === undefined) delete scrolling.peek;
-  else scrolling.peek = own.left !== undefined && own.left === own.right ? own.left : own;
+  if (peek === null) delete scrolling.peek;
+  else scrolling.peek = peek;
   if (Object.keys(scrolling).length) rule.scrolling = scrolling;
   else delete rule.scrolling;
   if (Object.keys(rule).every((field) => field === "id" || field === "name")) rules.splice(index, index < 0 ? 0 : 1);
@@ -104,7 +113,7 @@ export function setDisplayPeek(tiling: TilingSettings, display: DisplayInfo, dis
 }
 
 export function clearDisplayPeek(tiling: TilingSettings, display: DisplayInfo, displays: DisplayInfo[]): TilingSettings {
-  return setDisplayPeek(setDisplayPeek(tiling, display, displays, "left", null), display, displays, "right", null);
+  return setOwnPeek(tiling, display, displays, null);
 }
 
 export function layoutsInCycle(tiling: TilingSettings | null): WorkspaceLayout[] {

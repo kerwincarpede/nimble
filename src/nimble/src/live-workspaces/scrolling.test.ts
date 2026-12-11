@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutsInCycle, saveScrolling, scrollingFor, scrollingSettings, setDisplayPeek, setInCycle, stripWindows, type Scrolling, type StripScene } from "./scrolling";
+import { clearDisplayPeek, layoutsInCycle, saveScrolling, scrollingFor, scrollingSettings, setDisplayPeek, setInCycle, setOwnPeek, stripWindows, type Scrolling, type StripScene } from "./scrolling";
 import type { DisplayInfo, TilingSettings } from "./tiling";
 
 const gaps = { horizontal: 8, vertical: 8, top: 10, bottom: 10, left: 10, right: 10 };
@@ -97,6 +97,14 @@ describe("Scrolling settings", () => {
     const tiling: TilingSettings = { displays: [{ id: "P", layout: "tiles", scrolling: { peek: 9 } }] };
     const left = setDisplayPeek(tiling, side, displays, "left", null);
     expect(setDisplayPeek(left, side, displays, "right", null).displays).toEqual([{ id: "P", layout: "tiles" }]);
+  });
+
+  it("saves a display's amounts as given, even when both sides match", () => {
+    const tiling: TilingSettings = { displays: [{ id: "P", layout: "tiles" }] };
+    const split = setOwnPeek(tiling, side, displays, { left: 20, right: 20 });
+    expect(split.displays).toEqual([{ id: "P", layout: "tiles", scrolling: { peek: { left: 20, right: 20 } } }]);
+    expect(setOwnPeek(split, side, displays, 20).displays).toEqual([{ id: "P", layout: "tiles", scrolling: { peek: 20 } }]);
+    expect(clearDisplayPeek(split, side, displays)).toEqual(tiling);
   });
 
   it("keeps the cycle in order, never empty, and unsaved when it holds every layout", () => {

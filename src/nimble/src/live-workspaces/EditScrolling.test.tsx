@@ -156,6 +156,40 @@ describe("Edit scrolling", () => {
     expect(dialog.getByRole("slider", { name: "Show below" })).toHaveValue("20");
   });
 
+  it("gives one display its own amounts and returns it to the default", async () => {
+    const user = userEvent.setup();
+    const { last } = backend({ inner: 0, outer: 0, scrolling: { peek: 10, sides: "fit" } });
+    const dialog = await open(user);
+    await user.click(dialog.getByRole("combobox", { name: "Display" }));
+    await user.click(screen.getByRole("option", { name: "Studio" }));
+    expect(screen.getByRole("img", { name: "Scrolling on Studio" })).toBeInTheDocument();
+    expect(dialog.getByText("Uses the default, 10% on each side.")).toBeVisible();
+    expect(dialog.queryByRole("slider", { name: "Show on each side" })).toBeNull();
+    await user.click(dialog.getByRole("switch", { name: "Own side windows on Studio" }));
+    await waitFor(() => expect(last().displays).toEqual([{ name: "Studio", scrolling: { peek: 10 } }]));
+    fireEvent.change(dialog.getByRole("slider", { name: "Show on each side" }), { target: { value: "25" } });
+    await waitFor(() => expect(last().displays).toEqual([{ name: "Studio", scrolling: { peek: 25 } }]));
+    expect(preview("Browser")).toHaveStyle({ left: "25%", width: "50%" });
+    await user.click(dialog.getByRole("switch", { name: "Same on both sides" }));
+    fireEvent.change(dialog.getByRole("slider", { name: "Show on the right" }), { target: { value: "5" } });
+    await waitFor(() => expect(last().displays).toEqual([{ name: "Studio", scrolling: { peek: { left: 25, right: 5 } } }]));
+    expect(last().scrolling).toEqual({ peek: 10, sides: "fit" });
+
+    await user.click(dialog.getByRole("combobox", { name: "Display" }));
+    await user.click(screen.getByRole("option", { name: "Every display" }));
+    expect(screen.getByRole("img", { name: "Scrolling on Built-in" })).toBeInTheDocument();
+    expect(dialog.getByRole("slider", { name: "Show on each side" })).toHaveValue("10");
+    expect(dialog.getByText(/shows 25% on the left, 5% on the right/)).toBeVisible();
+
+    await user.click(dialog.getByRole("combobox", { name: "Display" }));
+    await user.click(screen.getByRole("option", { name: "Studio" }));
+    await user.click(dialog.getByRole("switch", { name: "Own side windows on Studio" }));
+    await waitFor(() => expect(last().displays).toBeUndefined());
+    expect(last().scrolling).toEqual({ peek: 10, sides: "fit" });
+    await user.click(dialog.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
+  });
+
   it("links to each display with its own amount", async () => {
     const user = userEvent.setup();
     backend({ displays: [{ name: "Studio", scrolling: { peek: { right: 25 } } }] });
