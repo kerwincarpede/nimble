@@ -57,7 +57,7 @@ function OverviewCard({ workspace, current, onSwitch }: {
         })}
       </span>
       <span className="bar-overview-name" title={name}>{name}</span>
-      <span id={description} hidden>{[count, position, empty ? "Empty" : null, key].filter(Boolean).join(", ")}</span>
+      <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
         <span>{count}</span>
         {position && <span className="bar-overview-badge">{position}</span>}

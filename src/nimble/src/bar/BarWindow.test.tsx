@@ -1243,7 +1243,7 @@ describe("Workspaces overview", () => {
     expect(within(card).getByTitle(longName)).toHaveClass("bar-overview-name");
     expect(within(card).getByTitle("Terminal")).toHaveStyle({ left: "25%", width: "75%" });
     const empty = within(overview).getByRole("button", { name: "Empty desk" });
-    expect(empty).toHaveAccessibleDescription("0 windows, Empty");
+    expect(empty).toHaveAccessibleDescription("0 windows");
     expect(empty).toHaveAttribute("data-empty", "true");
     expect(within(overview).getByRole("button", { name: "Showing elsewhere" }))
       .toHaveAccessibleDescription("2 windows, Showing");
