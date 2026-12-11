@@ -279,6 +279,15 @@ describe("zone editor", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("names the editing keys the way Windows and Linux label them", () => {
+    render(<HostContext.Provider value={{ platform: "windows", wayland: false }}>
+      <ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={vi.fn()} />
+    </HostContext.Provider>);
+    const how = screen.getByText(/to slice the other way/);
+    expect(how).toHaveTextContent("Hold Shift to slice the other way.");
+    expect(screen.getByText(/split ·/)).toHaveTextContent("V H split · Backspace remove · Ctrl Z undo");
+  });
+
   it("resolves competing edits to the same saved layout across Default and Built-in", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn().mockResolvedValue(undefined);
