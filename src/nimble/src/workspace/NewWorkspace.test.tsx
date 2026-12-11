@@ -56,6 +56,22 @@ const create = () => screen.getByRole("button", { name: "Create Bench" });
 const tab = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 
 describe("NewWorkspace", () => {
+  it("keeps a started Bench open when you click outside the dialog", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onClose } = show("blank");
+    await user.click(screen.getByTestId("scrim"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+    await user.click(screen.getByTestId("scrim"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Writing" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("offers both starts and counts what is open now", async () => {
     const user = userEvent.setup();
     backend();
@@ -73,6 +89,51 @@ describe("NewWorkspace", () => {
     await act(async () => {});
   });
 
+  it("returns focus to the kind button after adding something or closing the form", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    expect(screen.getByRole("list", { name: "Things to open" })).toHaveTextContent("linear.app");
+    await waitFor(() => expect(website).toHaveFocus());
+    const command = screen.getByRole("button", { name: /Command/ });
+    await user.click(command);
+    await user.click(within(screen.getByText("Add a command").parentElement!).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(command).toHaveFocus());
+  });
+
+  it("returns focus to the kind button after removing the only item", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    await waitFor(() => expect(website).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove linear.app" }));
+    expect(screen.getByRole("list", { name: "Things to open" })).not.toHaveTextContent("linear.app");
+    await waitFor(() => expect(website).toHaveFocus());
+  });
+
+  it("closes only the add form when Escape is pressed in it", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onClose } = show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear");
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Writing" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
+    await waitFor(() => expect(website).toHaveFocus());
+  });
+
   it("walks a blank bench through Name, What opens and Arrange windows", async () => {
     const user = userEvent.setup();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
@@ -87,8 +148,9 @@ describe("NewWorkspace", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.type(name, " client WORK ");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “client WORK”.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “client WORK”. Choose another name.");
     expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Another Bench is already called “client WORK”. Choose another name.");
     expect(tab(/Name/)).toHaveTextContent("Name already used");
 
     await user.clear(name);
@@ -108,6 +170,20 @@ describe("NewWorkspace", () => {
     expect(within(marks).getByRole("radio", { name: "Ring" })).toHaveAttribute("aria-checked", "true");
     await user.click(within(marks).getByRole("radio", { name: "Diamond" }));
     expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveAttribute("aria-checked", "true");
+
+    expect(within(colours).getByRole("radio", { name: "Ochre" })).toHaveAttribute("tabindex", "0");
+    expect(within(colours).getByRole("radio", { name: "Teal" })).toHaveAttribute("tabindex", "-1");
+    within(colours).getByRole("radio", { name: "Ochre" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(colours).getByRole("radio", { name: "Brick" })).toHaveAttribute("aria-checked", "true");
+    expect(within(colours).getByRole("radio", { name: "Brick" })).toHaveFocus();
+    await user.tab();
+    expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveAttribute("aria-checked", "false");
+    expect(within(marks).getByRole("radio", { checked: true })).toHaveFocus();
+    await user.click(within(colours).getByRole("radio", { name: "Ochre" }));
+    await user.click(within(marks).getByRole("radio", { name: "Diamond" }));
 
     name.focus();
     await user.keyboard("{Enter}");

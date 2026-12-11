@@ -52,6 +52,7 @@ export default function LeaderDialog({ mode, leader, leaders, status, savedLeade
           status={status}
           saved={same(draft, savedLeader)}
           autoFocus={focus}
+          confirmLabel={mode === "add" ? "Add leader" : "Done"}
           onChange={setDraft}
           onRemove={mode === "edit" ? onRemove : undefined}
         />

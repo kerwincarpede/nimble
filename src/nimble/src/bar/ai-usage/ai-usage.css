@@ -5,14 +5,14 @@
 }
 
 .bar-slot.bar-ai-reading {
-  --ai-colour: var(--on-float);
+  --ai-colour: var(--bar-ink);
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 5px;
   box-sizing: border-box;
   padding: 0 5px;
-  color: var(--on-float);
+  color: var(--bar-ink);
   white-space: nowrap;
 }
 
@@ -21,7 +21,7 @@
 
 .workspace-bar[data-hover] .bar-slot.bar-ai-reading:hover,
 .bar-slot.bar-ai-reading[aria-expanded="true"] {
-  background: color-mix(in oklab, var(--on-float) 10%, transparent);
+  background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
 }
 
 .bar-ai-ring {
@@ -34,7 +34,7 @@
 }
 
 .bar-ai-track {
-  stroke: color-mix(in oklab, var(--on-float) 20%, transparent);
+  stroke: color-mix(in oklab, var(--bar-ink) 20%, transparent);
 }
 
 .bar-ai-arc {
@@ -48,7 +48,7 @@
 }
 
 .bar-ai-age {
-  color: color-mix(in oklab, var(--on-float) 65%, transparent);
+  color: color-mix(in oklab, var(--bar-ink) 65%, transparent);
   font-size: 11px;
 }
 
@@ -61,7 +61,7 @@
 }
 
 .bar-ai-reading[data-state="none"] .bar-ai-value {
-  color: color-mix(in oklab, var(--on-float) 65%, transparent);
+  color: color-mix(in oklab, var(--bar-ink) 65%, transparent);
 }
 
 .bar-rail .bar-slot.bar-ai-reading {

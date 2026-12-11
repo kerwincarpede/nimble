@@ -3,10 +3,11 @@ import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useS
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
+import { HostContext, type Host } from "../app/platform";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
-import { LayoutNoticeCard } from "./notice/LayoutNoticeCard";
+import { LayoutAnnouncement, LayoutNoticeCard } from "./notice/LayoutNoticeCard";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
 import { DeviceWidget } from "./device/DeviceWidget";
@@ -102,7 +103,7 @@ function Bar() {
   const [state, setState] = useState<BarState | null>(null);
   const [fold, setFold] = useState<number | null>(null);
   const [parked, setParked] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ message: string; workspace: string | null } | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const passing = useRef(false);
   const bar = useRef<HTMLElement>(null);
@@ -110,6 +111,8 @@ function Bar() {
   const [panelTrigger, setPanelTrigger] = useState<HTMLButtonElement | null>(null);
   const panel = state?.panel;
   const active = presetValues(state?.display.preset);
+  const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
+  const failure = failed?.workspace === currentName ? failed.message : null;
   const capsuleMotion = state?.display.layout === "capsules" || state?.display.layout === "notch-tab";
   const paired = state?.display.layout === "notch-tab" || state?.display.layout === "rail-left" || state?.display.layout === "rail-right";
   const panelSession = panel?.session ?? null;
@@ -191,8 +194,8 @@ function Bar() {
     leaveForHover();
   };
   const run = (action: Promise<unknown>) => {
-    setFailure(null);
-    void action.catch((error: unknown) => setFailure(String(error)));
+    setFailed(null);
+    void action.catch((error: unknown) => setFailed({ message: String(error), workspace: currentName }));
   };
   const changePanel = (action: () => Promise<unknown>) => {
     if (changingPanel.current) return;
@@ -403,7 +406,6 @@ function Bar() {
   }, []);
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
-  const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
@@ -442,6 +444,9 @@ function Bar() {
     activeWidgets.includes("ai")
     || panel?.id === "aiUsage"
   ));
+
+  const platform = state?.platform ?? "macos";
+  const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
 
   let content: ReactNode = null;
   if (activeState && groups) {
@@ -560,7 +565,7 @@ function Bar() {
       </div>
     ));
     const problem = failure && (
-      <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? "" : failure}</span>
+      <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? <span className="visually-hidden">{failure}</span> : failure}</span>
     );
     const className = `workspace-bar bar-${display.layout}${notchTab ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
@@ -593,8 +598,9 @@ function Bar() {
         />
       </div>
     ) : null;
-    const layoutChange = layoutNotice.shown && (
-      <LayoutNoticeCard
+    const layoutChange = <>
+      <LayoutAnnouncement notice={layoutNotice.shown} />
+      {layoutNotice.shown && <LayoutNoticeCard
         key={layoutNotice.shown.style}
         notice={layoutNotice.shown}
         open={layoutNotice.open}
@@ -604,8 +610,8 @@ function Bar() {
         corner={centreWing ? WING_RADIUS : preset.sleeveR}
         flare={centreWing ? WING_RADIUS : preset.flare}
         fullBar={display.layout === "full"}
-      />
-    );
+      />}
+    </>;
     const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && benchNotch.fastFlash > 0 ? (
       <span key={benchNotch.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
     ) : null;
@@ -621,7 +627,7 @@ function Bar() {
               trailing={<div className="bar-trailing">{rightWidgets}</div>}
               workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
                 workspaces.managing ? left : <ManagementOff />,
-                workspaces.managing && right,
+                workspaces.managing && right.length > 0 ? right : null,
               ] : null}
               notched={notched}
               limit={display.wingLimit ?? 1}
@@ -705,12 +711,14 @@ function Bar() {
   }
 
   return (
-    <DeviceProvider enabled={needsDevice}>
-      <SystemReadings enabled={needsSystem}>
-        <AiUsageReadings enabled={needsAi}>
-          {content}
-        </AiUsageReadings>
-      </SystemReadings>
-    </DeviceProvider>
+    <HostContext value={host}>
+      <DeviceProvider enabled={needsDevice}>
+        <SystemReadings enabled={needsSystem}>
+          <AiUsageReadings enabled={needsAi}>
+            {content}
+          </AiUsageReadings>
+        </SystemReadings>
+      </DeviceProvider>
+    </HostContext>
   );
 }

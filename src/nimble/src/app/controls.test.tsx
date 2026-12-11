@@ -25,6 +25,40 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenCalledWith("two");
   });
 
+  it("gives screen readers the reason a choice is unavailable, not only a hover title", () => {
+    render(<Segmented label="Count" options={[...options]} value="one" onChange={() => {}} />);
+    const three = screen.getByRole("radio", { name: "Three" });
+    expect(three).toBeDisabled();
+    expect(three).toHaveAccessibleDescription("Not on this computer.");
+    expect(screen.getByText("Not on this computer.")).toHaveClass("visually-hidden");
+    expect(screen.getByRole("radio", { name: "One" })).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("is one tab stop whose arrow keys choose the next or previous option, as radio buttons are", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = render(<><button type="button">Before</button><Segmented label="Count" options={[...options]} value="one" onChange={onChange} /><button type="button">After</button></>);
+    await user.click(screen.getByRole("button", { name: "Before" }));
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "One" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith("two");
+    expect(screen.getByRole("radio", { name: "Two" })).toHaveFocus();
+    rerender(<><button type="button">Before</button><Segmented label="Count" options={[...options]} value="two" onChange={onChange} /><button type="button">After</button></>);
+    await user.keyboard("{ArrowDown}");
+    expect(onChange).toHaveBeenLastCalledWith("one");
+    rerender(<><button type="button">Before</button><Segmented label="Count" options={[...options]} value="one" onChange={onChange} /><button type="button">After</button></>);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  });
+
+  it("keeps a group with nothing chosen reachable from the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<Segmented label="Count" options={[...options]} value={"none" as "one"} onChange={() => {}} />);
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "One" })).toHaveFocus();
+  });
+
   it("disables an option with its reason as the tooltip", () => {
     render(<Segmented label="Count" options={[...options]} value="one" onChange={() => {}} />);
     const three = screen.getByRole("radio", { name: "Three" });

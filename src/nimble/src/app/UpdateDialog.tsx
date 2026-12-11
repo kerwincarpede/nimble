@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Dialog from "./Dialog";
 import { Icon } from "./icons";
 import NimbleMark, { type MarkPose } from "./NimbleMark";
@@ -48,6 +48,13 @@ const warn = <span className="upd-icon" aria-hidden="true"><Icon name="warn" /><
 export default function UpdateDialog({ updates }: { updates: Updates }) {
   const { version, available, state, error, installing, installError, closeDialog } = updates;
   const current = available?.info.current ?? version ?? "";
+  const phase = installing && available ? "installing" : installError && available ? "installError" : available ? "available" : state;
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = content.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!panel || panel.contains(document.activeElement)) return;
+    (panel.querySelector<HTMLElement>("[data-autofocus]") ?? panel).focus();
+  }, [phase]);
   let body: ReactNode;
   let footer: ReactNode = null;
   if (installing && available) {
@@ -84,6 +91,25 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
         <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Try again</button>
       </>
     );
+  } else if (available) {
+    const day = releaseDay(available.info.date);
+    body = (
+      <>
+        <Head
+          icon={mark("float")}
+          title={`Nimble ${available.info.version} is available`}
+          lead={`You have ${available.info.current}.${day ? ` Released ${day}.` : ""}`}
+        />
+        <Changes info={available.info} />
+      </>
+    );
+    footer = (
+      <>
+        <span className="upd-note">Nimble restarts to finish. Your Workspaces, Benches and Leader Cuts stay as they are.</span>
+        <button type="button" className="btn" onClick={closeDialog}>Later</button>
+        <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Install and restart</button>
+      </>
+    );
   } else if (state === "checking") {
     body = <Head icon={mark("peek")} title="Checking for updates…" lead={current ? `You have ${current}.` : undefined} />;
     footer = <button type="button" className="btn" onClick={closeDialog}>Close</button>;
@@ -100,32 +126,13 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
         <button type="button" className="btn ink" data-autofocus onClick={() => void updates.check()}>Try again</button>
       </>
     );
-  } else if (available) {
-    const day = releaseDay(available.info.date);
-    body = (
-      <>
-        <Head
-          icon={mark("float")}
-          title={`Nimble ${available.info.version} is available`}
-          lead={`You have ${available.info.current}.${day ? ` Released ${day}.` : ""}`}
-        />
-        <Changes info={available.info} />
-      </>
-    );
-    footer = (
-      <>
-        <span className="upd-note">Nimble restarts to finish. Your leaders and benches stay as they are.</span>
-        <button type="button" className="btn" onClick={closeDialog}>Later</button>
-        <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Install and restart</button>
-      </>
-    );
   } else {
     body = <Head icon={mark("home")} title="Nimble is up to date" lead={`${current} is the newest version.`} />;
     footer = <button type="button" className="btn ink" data-autofocus onClick={closeDialog}>OK</button>;
   }
   return (
     <Dialog title="Updates" className="upd" top onClose={closeDialog} footer={footer}>
-      <div className="dlg-body upd-body">{body}</div>
+      <div ref={content} className="dlg-body upd-body">{body}</div>
     </Dialog>
   );
 }

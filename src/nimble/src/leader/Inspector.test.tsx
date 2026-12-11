@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { choose } from "../test/choose";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
+import { resetSettings } from "../runtime/settingStore";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
 
@@ -87,6 +88,7 @@ describe("LeaderSettings", () => {
     );
     expect(screen.getByText("Name this leader.")).toBeInTheDocument();
     expect(screen.getByLabelText("Leader name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Leader name")).toHaveAccessibleDescription("Name this leader.");
   });
 
   it("edits and clears the optional description", async () => {
@@ -256,6 +258,7 @@ describe("LeaderSettings", () => {
 
   it("tries the saved leader, and says why it cannot try one with edits", async () => {
     const user = userEvent.setup();
+    resetSettings({ autosave: false });
     const calls = backend();
     const { rerender } = showLeader();
     expect(screen.queryByText("Save Leader Cuts to try your changes.")).not.toBeInTheDocument();
@@ -270,6 +273,17 @@ describe("LeaderSettings", () => {
     expect(screen.getByRole("button", { name: "Try it" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Try it" })).toHaveAttribute("title", "Save Leader Cuts to try this leader.");
     expect(screen.getByText("Save Leader Cuts to try your changes.")).toBeInTheDocument();
+    resetSettings();
+  });
+
+  it("says to finish the dialog, not to save, when changes save automatically", () => {
+    resetSettings({ autosave: true });
+    backend();
+    showLeader({ saved: false, confirmLabel: "Add leader" });
+    expect(screen.getByRole("button", { name: "Try it" })).toHaveAttribute("title", "Choose Add leader to save this leader, then try it.");
+    expect(screen.getByText("Choose Add leader to save your changes, then try them.")).toBeInTheDocument();
+    expect(screen.queryByText("Save Leader Cuts to try your changes.")).not.toBeInTheDocument();
+    resetSettings();
   });
 
   it("shows a toast when Try it fails", async () => {
@@ -285,15 +299,25 @@ describe("LeaderSettings", () => {
     expect(await screen.findByText(/The overlay is not ready/)).toBeInTheDocument();
   });
 
+  it("keeps focus on the remove controls while you confirm", async () => {
+    const user = userEvent.setup();
+    backend();
+    showLeader();
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Remove leader…" })).toHaveFocus();
+  });
+
   it("removes a leader only after you confirm, and never the only one", async () => {
     const user = userEvent.setup();
     backend();
     const { onRemove, rerender } = showLeader();
-    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
     expect(screen.getByText("Remove Main and its menu?")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onRemove).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    await user.click(screen.getByRole("button", { name: "Remove leader…" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledOnce();
 
@@ -303,7 +327,7 @@ describe("LeaderSettings", () => {
       </HostContext.Provider>,
     );
     expect(screen.getByText("Your only leader can't be removed.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
   });
 
   it("warns when two leaders share a key or a key cannot be used", () => {
@@ -402,7 +426,7 @@ describe("LeaderSettings", () => {
       </HostContext.Provider>,
     );
     expect(screen.queryByRole("group", { name: "Or choose a key" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
     expect(screen.queryByText("Your only leader can't be removed.")).not.toBeInTheDocument();
 
     rerender(
@@ -858,12 +882,21 @@ describe("ItemSettings", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("Ctrl+Alt+Km");
 
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(onDelete).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete with 1 item" }));
     expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("keeps focus on the delete controls while you confirm", async () => {
+    const user = userEvent.setup();
+    showItem();
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Delete…" })).toHaveFocus();
   });
 
   it("counts a menu's items and deletes a plain item", async () => {
@@ -871,16 +904,34 @@ describe("ItemSettings", () => {
     const { onDelete } = showItem({ item: { ...tools, items: [slack, desk] }, path: ["m"], leader: { ...owner, trigger: { ...owner.trigger, key: "" } } });
     expect(screen.getByText("Holds 2 items.")).toBeInTheDocument();
     expect(screen.getByLabelText("Key path")).toHaveTextContent("—m");
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete with 2 items" }));
     expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("counts the items in nested menus too, as the tree does", async () => {
+    const user = userEvent.setup();
+    const { onDelete } = showItem({ item: { ...tools, items: [desk, tools] }, path: ["m"] });
+    expect(screen.getByText("Holds 3 items.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete with 3 items" }));
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("says why an empty label is a problem, beside the field", () => {
+    showItem({ item: { ...slack, action: { ...slack.action, label: " " } } });
+    expect(screen.getByLabelText("Label")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Label")).toHaveAccessibleDescription("Give the action a label.");
+    cleanup();
+    showItem({ item: { ...tools, label: "" }, path: ["m"] });
+    expect(screen.getByLabelText("Label")).toHaveAccessibleDescription("Give the menu a label.");
   });
 
   it("deletes an empty menu without counting", async () => {
     const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [] }, path: ["m"] });
     expect(screen.getByText("Holds 0 items.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledOnce();
   });

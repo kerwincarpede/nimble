@@ -80,6 +80,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
 }) {
   const name = useId();
   const [choice, setChoice] = useState<RuleChoice>(row.kind);
+  const [covered, setCovered] = useState<string | null>(null);
   const currentRule = useRef<HTMLInputElement>(null);
   useEffect(() => currentRule.current?.focus(), []);
   const others = row.ids.length > 1;
@@ -123,8 +124,11 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
         </ul>
         <ManualId platform={platform} label={`Add another ID to ${label}, such as a helper app`} action="Add ID"
           onAdd={(rule) => {
-            if (!row.ids.some((id) => sameRule(id, rule))) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
+            const existing = row.ids.find((id) => sameRule(id, rule));
+            setCovered(existing ? `${ruleIdText(existing)} is already in this rule.` : null);
+            if (!existing) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
           }} />
+        {covered && <p className="ws-muted" role="status">{covered}</p>}
       </div>
     </div>
   );
@@ -138,10 +142,15 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
   onChange: (app: string) => void;
 }) {
   const [choosing, setChoosing] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const known = apps?.find((app) => (app.app.kind === "bundleId" && app.app.id === overlay) || app.name.toLowerCase() === overlay.toLowerCase());
   const name = known?.name ?? overlay;
-  const choose = (app: string) => {
+  const close = () => {
     setChoosing(false);
+    toggle.current?.focus();
+  };
+  const choose = (app: string) => {
+    close();
     onChange(app);
   };
   return (
@@ -152,12 +161,12 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
         <small>{overlay ? "Shows over whichever Workspace you’re in, on any display, and never takes focus." : "An overlay app shows over whichever Workspace you’re in and never takes focus, such as a dictation app."}</small>
       </div>
       <span className="ws-actions">
-        <button type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
-        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => onChange("")}>Turn off</button>}
+        <button ref={toggle} type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
+        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => choose("")}>Turn off</button>}
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick" data-unfinished>
-          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={() => setChoosing(false)}
+          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={close}
             onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
           <OverlayText platform={platform} onSet={choose} />
         </div>
@@ -178,7 +187,12 @@ function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: str
     <div className="ar-manual">
       <label className="ws-field">
         <span>{OVERLAY_ENTRY[platform]}</span>
-        <input className="mono" value={text} autoComplete="off" spellCheck={false} onChange={(event) => setText(event.currentTarget.value)} />
+        <input className="mono" value={text} autoComplete="off" spellCheck={false} onChange={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !text.trim()) return;
+            event.preventDefault();
+            onSet(text.trim());
+          }} />
       </label>
       <button type="button" className="btn" disabled={!text.trim()} onClick={() => onSet(text.trim())}>Use this app</button>
     </div>

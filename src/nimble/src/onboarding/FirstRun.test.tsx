@@ -34,6 +34,7 @@ interface Options {
   permissions?: Permissions;
   saveConfig?: (request: Extract<LeaderRequest, { kind: "saveConfig" }>) => void;
   recordTrigger?: () => void;
+  openLeader?: () => void;
   openPermission?: () => void;
   checkPermissions?: () => void;
   loadFails?: boolean;
@@ -59,6 +60,7 @@ function backend(options: Options = {}) {
           options.recordTrigger?.();
           return null;
         case "open":
+          options.openLeader?.();
           return null;
         default:
           throw new Error(`Unexpected ${request.kind}`);
@@ -147,7 +149,7 @@ describe("FirstRun", () => {
     expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toBeInTheDocument();
     expect(screen.getByText("Allowed")).toBeInTheDocument();
-    expect(screen.getByText("Not allowed yet")).toBeInTheDocument();
+    expect(screen.getByText("Needed")).toBeInTheDocument();
     expect(requests(calls, "openPermission")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
     await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
@@ -278,6 +280,20 @@ describe("FirstRun", () => {
     expect(requests(calls, "open")).toHaveLength(0);
   });
 
+  it("says why Try it now couldn't open the menu", async () => {
+    const user = userEvent.setup();
+    const existing: Leader = { id: "main", name: "Home", trigger: { key: "Control+KeyK", mode: "shortcut", holdMs: 300 }, helpMode: "delayed", helpDelayMs: 2000, items: [] };
+    backend({ leaders: [existing], openLeader: () => { throw new Error("The leader menu isn't ready"); } });
+    await show();
+    await next(user, "Get started");
+    await next(user);
+    await next(user);
+    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
+    await next(user, "Not now");
+    await user.click(screen.getByRole("button", { name: "Try it now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The leader menu isn't ready");
+  });
+
   it("records a key for the main leader", async () => {
     const user = userEvent.setup();
     let recordFails = false;
@@ -391,6 +407,8 @@ describe("FirstRun", () => {
     await next(user, "Get started");
     expect(rail("Step 2 of 5: Shortcuts")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
+    expect(screen.getByText(/Tap, Hold and Hyper need the keyboard helper/)).toBeInTheDocument();
+    expect(screen.queryByText(/need an X11 session/)).not.toBeInTheDocument();
   });
 
   it("explains shortcut approval on GNOME with Nimble's extension", async () => {
@@ -550,11 +568,11 @@ describe("FirstRun", () => {
     });
     await show();
     await next(user, "Get started");
-    expect(screen.getAllByText("Not allowed yet")).toHaveLength(2);
+    expect(screen.getAllByText("Needed")).toHaveLength(2);
     expect(screen.getByText(/allow them later in Settings → Permissions/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open System Settings for Accessibility" }));
-    await waitFor(() => expect(screen.getAllByText("Not allowed yet")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText("Needed")).toHaveLength(1));
 
     const before = requests(calls, "permissions").length;
     fireEvent.focus(window);

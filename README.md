@@ -75,7 +75,7 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows and [most Linux desktops](#where-each-part-works), group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
+On macOS, Windows and [most Linux desktops](#where-each-part-works), group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on (`Alt+1`, `Alt+2` on Windows and Linux). Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>

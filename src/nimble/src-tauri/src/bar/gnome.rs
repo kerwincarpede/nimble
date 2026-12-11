@@ -29,10 +29,8 @@ pub(super) const SUPPORT: Support = Support {
     menu_bar: false,
 };
 
-const TURN_ON: &str =
-    "Install or turn on Nimble’s GNOME extension in Settings, then sign in again to show the bar.";
-const UPDATE: &str =
-    "Update Nimble’s GNOME extension in Settings, then sign out and in again to show the bar.";
+const TURN_ON: &str = "Install or turn on Nimble’s GNOME extension in Settings → Permissions, then sign out and in again to show the bar.";
+const UPDATE: &str = "Update Nimble’s GNOME extension in Settings → Permissions, then sign out and in again to show the bar.";
 const FIRST_LOOK: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq)]

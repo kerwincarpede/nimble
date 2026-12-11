@@ -31,7 +31,7 @@ pub enum RunError {
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable(p) => write!(f, "This action has no target on {p:?}."),
+            Self::Unavailable(p) => write!(f, "This action isn’t set up on {p}."),
             Self::Invalid(e) => write!(f, "{e}"),
             Self::Failed(e) => write!(f, "The action could not start: {e}"),
         }

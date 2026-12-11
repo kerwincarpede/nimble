@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FileText from "./FileText";
 import { Icon } from "./icons";
 import { gnomeExtension, installGnomeExtension, removeGnomeExtension, type GnomeExtensionState } from "./gnomeExtension";
 
-/** The first version of the extension that can show the Workspace bar, as `BAR_VERSION` in `gnome/mod.rs`. */
 const BAR_VERSION = 3;
 
 function explain(extension: GnomeExtensionState): string {
@@ -19,7 +18,7 @@ function explain(extension: GnomeExtensionState): string {
     case "off":
       return "The extension is installed but turned off. Turn it on here or in GNOME's Extensions app.";
     case "ready":
-      return "The extension is on. Turning it off puts every window back where it was.";
+      return "The extension is on. Turning it off in GNOME's Extensions app, or choosing Remove, puts every window back where it was.";
     default:
       return "";
   }
@@ -29,23 +28,48 @@ export default function GnomeExtensionRow() {
   const [extension, setExtension] = useState<GnomeExtensionState | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const running = useRef(false);
   useEffect(() => {
-    gnomeExtension().then(setExtension).catch(() => setExtension(null));
+    const check = () => {
+      if (running.current || document.visibilityState === "hidden") return;
+      gnomeExtension()
+        .then((next) => { if (!running.current) setExtension(next); })
+        .catch(() => { if (!running.current) setExtension(null); });
+    };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, []);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (!row.current?.contains(document.activeElement)) row.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+  }, [busy, extension]);
   if (!extension || extension.state === "notNeeded") return null;
   const run = (action: () => Promise<GnomeExtensionState>) => {
+    refocus.current = true;
+    running.current = true;
     setBusy(true);
     setMessage(null);
     action()
       .then(setExtension)
       .catch((e: unknown) => setMessage(String(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   };
   const installed = extension.state !== "notInstalled" && extension.state !== "unsupported";
   const install =
     extension.state === "notInstalled" ? "Install" : extension.state === "updateAvailable" ? "Update" : extension.state === "off" ? "Turn on" : null;
   return (
-    <div className="set-row">
+    <div ref={row} className="set-row">
       <div>
         <b>GNOME extension</b>
         <p>{explain(extension)}</p>
@@ -54,8 +78,8 @@ export default function GnomeExtensionRow() {
       {extension.state === "ready" && <span className="pill ok"><Icon name="check" />On</span>}
       {extension.state === "unsupported" && <span className="pill warn"><Icon name="warn" />Not supported</span>}
       {extension.state === "signInNeeded" && <span className="pill warn"><Icon name="warn" />Sign in again</span>}
-      {install && <button type="button" className="btn sm" disabled={busy} onClick={() => run(installGnomeExtension)}>{install}</button>}
-      {installed && <button type="button" className="btn sm" disabled={busy} onClick={() => run(removeGnomeExtension)}>Remove</button>}
+      {install && <button type="button" className="btn sm" aria-label={`${install} the GNOME extension`} disabled={busy} onClick={() => run(installGnomeExtension)}>{install}</button>}
+      {installed && <button type="button" className="btn sm" aria-label="Remove the GNOME extension" disabled={busy} onClick={() => run(removeGnomeExtension)}>Remove</button>}
     </div>
   );
 }

@@ -20,6 +20,15 @@ interface Props {
 
 const HANG_OVERLAP = 1;
 
+function noticeLabel({ layout, zoneLayoutName }: LayoutNotice) {
+  const name = layout === "zones" && zoneLayoutName ? `, ${zoneLayoutName}` : "";
+  return `Layout: ${layoutTitle(layout)}${name}`;
+}
+
+export function LayoutAnnouncement({ notice }: { notice: LayoutNotice | null }) {
+  return <span className="visually-hidden" role="status">{notice && noticeLabel(notice)}</span>;
+}
+
 function Mini({ layout }: { layout?: WorkspaceLayout }) {
   return (
     <span className="bar-notice-mini" data-layout={layout}>
@@ -108,7 +117,7 @@ export function LayoutNoticeCard(props: Props) {
     </span>
   );
   return (
-    <div ref={card} className="bar-notice" role="status" aria-label={`Layout: ${layoutTitle(layout)}`} data-style={style}
+    <div ref={card} className="bar-notice" role="img" aria-label={noticeLabel(notice)} data-style={style}
       data-camera={camera.width > 0 || undefined}
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />

@@ -1,12 +1,23 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder,
-  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, type KeyCell,
+  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 
 const keys = (direct: Record<string, string | { run: string }>): TilingSettings => ({
   inner: 8, shortcuts: { direct, service: { R: "reload" } }, hooks: { deskChanged: "bar" },
+});
+
+describe("window command hints", () => {
+  it("names the keys and units each system uses", () => {
+    expect(windowHint("bar-focus", "macos")).toBe("Arrows move, Return switches, Esc leaves");
+    expect(windowHint("bar-focus", "windows")).toBe("Arrows move, Enter switches, Esc leaves");
+    expect(windowHint("bar-focus", "linux")).toBe("Arrows move, Enter switches, Esc leaves");
+    expect(windowHint("resize grow", "macos")).toBe("By 50 points");
+    expect(windowHint("resize shrink", "windows")).toBe("By 50 pixels");
+    expect(windowHint("resize grow", "linux")).toBe("By 50 pixels");
+  });
 });
 
 describe("reading Workspace commands", () => {
@@ -52,7 +63,8 @@ describe("cells", () => {
 
   it("refuses chords without a modifier, reserved by the system or a Leader Cut's", () => {
     const cell = { kind: "switch" as const, workspace: "Mail" };
-    expect(assess(settings, cell, "J", [], "macos")).toMatchObject({ kind: "refused", message: expect.stringContaining("modifier") });
+    expect(assess(settings, cell, "J", [], "macos")).toEqual({ kind: "refused", message: "Keys need a modifier, such as ⌥ or ⌃." });
+    expect(assess(settings, cell, "J", [], "windows")).toEqual({ kind: "refused", message: "Keys need a modifier, such as Alt or Ctrl." });
     expect(assess(settings, cell, "Super+Tab", [], "macos")).toEqual({ kind: "refused", message: "macOS keeps ⌘ Tab. Pick another." });
     expect(reservedBy("Alt+Tab", "windows")).toContain("Windows keeps");
     expect(reservedBy("Alt+Tab", "macos")).toBeNull();

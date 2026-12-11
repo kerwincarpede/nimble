@@ -110,6 +110,14 @@ describe("MenuTree", () => {
     expect(screen.queryByRole("button", { name: "Empty" })).not.toBeInTheDocument();
   });
 
+  it("names a menu whose label is empty", () => {
+    const blank: MenuItem = { type: "submenu", key: "n", label: "  ", items: [] };
+    show({ leader: { ...leader, items: [blank] } });
+    expect(screen.getByRole("button", { name: "Untitled menu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse Untitled menu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Untitled menu. Use the arrow keys." })).toBeInTheDocument();
+  });
+
   it("moves an item up or down with the arrow keys on its grip", async () => {
     const user = userEvent.setup();
     const { onMove, onSelect } = show();
@@ -135,6 +143,12 @@ describe("MenuTree", () => {
     show({ leader: { ...leader, items: [slack, twin, winOnly] } });
     expect(screen.getByRole("alert")).toHaveTextContent("Two items in this menu use a. Give one of them another key.");
     expect(within(row("Twin")).getByText("a")).toHaveAttribute("title", "Another item in this menu uses this key");
+  });
+
+  it("names a shared key the way its keycap shows it", () => {
+    const up = (id: string, label: string): MenuItem => ({ ...slack, key: "ArrowUp", action: { ...slack.action, id, label } });
+    show({ leader: { ...leader, items: [up("one", "First"), up("two", "Second")] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Two items in this menu use ↑. Give one of them another key.");
   });
 
   it("shows ? for an item with no key yet", () => {
@@ -203,7 +217,7 @@ describe("MenuTree", () => {
       expect(onMove).toHaveBeenLastCalledWith(["m", "x"], { menu: ["m"], index: 2 });
     });
 
-    it("drops nothing outside the rows, on cancel or with another button", () => {
+    it("drops nothing outside the rows, on cancel, after Escape or with another button", () => {
       const { onMove } = show();
       layout();
       fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
@@ -213,6 +227,14 @@ describe("MenuTree", () => {
       fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
       fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
       fireEvent.pointerCancel(grip("Slack"));
+      fireEvent.pointerUp(grip("Slack"));
+
+      fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
+      fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(row("Slack").closest("li")).not.toHaveClass("dragging");
+      expect(row("Paint")).not.toHaveClass("drop-before");
+      fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
       fireEvent.pointerUp(grip("Slack"));
 
       fireEvent.pointerDown(grip("Slack"), { button: 2, pointerId: 1 });

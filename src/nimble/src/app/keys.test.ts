@@ -72,7 +72,7 @@ describe("keyLabel", () => {
 describe("settingsShortcut", () => {
   it("is Command-comma on macOS and Ctrl-comma elsewhere", () => {
     expect(settingsShortcut("macos")).toBe("⌘ ,");
-    expect(settingsShortcut("windows")).toBe("Ctrl ,");
-    expect(settingsShortcut("linux")).toBe("Ctrl ,");
+    expect(settingsShortcut("windows")).toBe("Ctrl+,");
+    expect(settingsShortcut("linux")).toBe("Ctrl+,");
   });
 });

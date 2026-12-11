@@ -41,7 +41,10 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
 
 /** A window command's hint, with what only macOS adds. */
 export function windowHint(command: WindowCommand, platform: Platform): string | undefined {
-  return command === "toggle-nimble" && platform === "macos" ? "Built in on macOS, and works with management off" : WINDOW_HINTS[command];
+  if (command === "toggle-nimble" && platform === "macos") return "Built in on macOS, and works with management off";
+  if (command === "resize grow" || command === "resize shrink") return platform === "macos" ? "By 50 points" : "By 50 pixels";
+  if (command === "bar-focus") return `Arrows move, ${platform === "macos" ? "Return" : "Enter"} switches, Esc leaves`;
+  return WINDOW_HINTS[command];
 }
 
 export interface DeskBinding {
@@ -303,7 +306,7 @@ export function assess(
   leaderKeys: { name: string; key: string }[],
   platform: Platform,
 ): Assessment {
-  if (!hasModifier(chord)) return { kind: "refused", message: "Keys need a modifier, such as ⌥ or Ctrl." };
+  if (!hasModifier(chord)) return { kind: "refused", message: `Keys need a modifier, such as ${platform === "macos" ? "⌥ or ⌃" : "Alt or Ctrl"}.` };
   const reserved = reservedBy(chord, platform);
   if (reserved) return { kind: "refused", message: reserved };
   const id = chordId(chord);

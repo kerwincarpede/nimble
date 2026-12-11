@@ -22,6 +22,16 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
   const { list, shown, announce, dragging, move, startDrag, moveDrag, endDrag, cancelDrag } = useItemOrder<HTMLUListElement>(items, onChange);
 
   const replace = (next: Action, quiet = true) => onChange(items.map((item) => (item.id === next.id ? next : item)), { quiet });
+  const remove = (item: Action) => {
+    const index = items.findIndex(({ id }) => id === item.id);
+    const next = items[index + 1] ?? items[index - 1];
+    onRemove(item);
+    if (!next) return;
+    requestAnimationFrame(() => {
+      const row = [...list.current?.querySelectorAll<HTMLElement>(":scope > li") ?? []].find((element) => element.dataset.k === next.id);
+      row?.querySelector<HTMLButtonElement>(".rm")?.focus({ preventScroll: true });
+    });
+  };
 
   return (
     <>
@@ -52,7 +62,7 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
             onPointerCancel={cancelDrag}
             onChange={replace}
             onToggleRerun={onToggleRerun ? (enabled) => onToggleRerun(item.id, enabled) : undefined}
-            onRemove={() => onRemove(item)}
+            onRemove={() => remove(item)}
           />
         ))}
       </ul>
@@ -104,7 +114,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         </button>
         {target.type === "app" ? <AppTile name={item.label} app={target.app} /> : <span className="item-ic"><Icon name={target.type === "unavailable" ? "info" : TARGET_ICONS[target.type]} /></span>}
         <div className="item-txt">
-          <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on switch</span>}</b>
+          <b>{item.label}{target.type !== "app" && rerun && <span className="item-pill">Reruns on Switch</span>}</b>
           <span>{summary}</span>
         </div>
         <span className={`hc ${health.kind === "ok" ? "ok" : health.kind === "off" ? "off" : "warn"}`}>
@@ -145,7 +155,9 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         <div className="item-plat">
           <div className="field wide">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={item.label} autoComplete="off" onChange={(e) => onChange({ ...item, label: e.target.value })} />
+            <input id={`${ids}-name`} type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+              aria-describedby={item.label.trim() ? undefined : `${ids}-name-problem`} onChange={(e) => onChange({ ...item, label: e.target.value })} />
+            {!item.label.trim() && <p className="msg bad" id={`${ids}-name-problem`}>Give it a name.</p>}
           </div>
           <div className="wide item-target">
             <TargetFields
@@ -162,7 +174,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
                 checked={rerun}
                 onChange={(e) => onToggleRerun(e.target.checked)}
               />
-              <span>Rerun when switching to this Bench</span>
+              <span>Run again on Switch</span>
             </label>
           )}
         </div>

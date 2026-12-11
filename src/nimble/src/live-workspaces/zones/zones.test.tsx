@@ -260,11 +260,37 @@ describe("zone editor", () => {
       <ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn().mockRejectedValue("Changed on disk")} onClose={close} />
     </HostContext.Provider>);
     expect(screen.getByRole("button", { name: "Edit on Built-in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit on Built-in" })).toHaveAccessibleDescription("Editing on the display isn’t available on Wayland.");
+    expect(screen.getByText("Editing on the display isn’t available on Wayland.")).toBeVisible();
     await user.click(screen.getByRole("switch", { name: "Use zones" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Changed on disk");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("says where to finish while zones are edited on the display, and keeps Cancel and Undo from doing anything", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    mockCommands({ zone_overlay_open: () => null });
+    render(<ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={close} />);
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Edit on Built-in" }));
+    expect(await screen.findByText("Editing on Built-in. Finish there with Done, or press Esc to cancel.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("names the editing keys the way Windows and Linux label them", () => {
+    render(<HostContext.Provider value={{ platform: "windows", wayland: false }}>
+      <ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={vi.fn()} />
+    </HostContext.Provider>);
+    const how = screen.getByText(/to slice the other way/);
+    expect(how).toHaveTextContent("Hold Shift to slice the other way.");
+    expect(screen.getByText(/split ·/)).toHaveTextContent("V H split · Backspace remove · Ctrl Z undo");
   });
 
   it("resolves competing edits to the same saved layout across Default and Built-in", async () => {

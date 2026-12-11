@@ -93,7 +93,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
         <WorkspacesContext.Provider value={workspaces}>
           <LeadersContext.Provider value={leaders}>
             <ToastProvider>
-              <LeaderPage focus={focus} />
+              <main><LeaderPage focus={focus} /></main>
               {outside && (
                 <button type="button" onClick={() => {
                   setBase(outside);
@@ -257,7 +257,7 @@ describe("LeaderPage", () => {
     expect(within(dialog()).getByLabelText("Leader name")).toHaveValue("Leader 1");
     expect(within(dialog()).getByLabelText("Leader name")).toHaveFocus();
     await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
-    expect(await screen.findByText("Added Leader 1.")).toBeInTheDocument();
+    expect(await screen.findByText("Added Leader 1")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expectLeader("Leader 1");
     expect(screen.getByRole("heading", { name: "What should Leader 1 do?" })).toBeInTheDocument();
@@ -440,6 +440,18 @@ describe("LeaderPage", () => {
     expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menuitem", { name: /^Action/ })).not.toBeInTheDocument();
+    expect(add()).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(add()).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(add()).toHaveAttribute("aria-expanded", "false");
+    expect(add()).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     await user.click(add());
     fireEvent.mouseDown(screen.getByRole("menuitem", { name: /^Menu/ }));
@@ -482,16 +494,18 @@ describe("LeaderPage", () => {
     await replaceText(user, within(inspector()).getByLabelText("Label"), "Chat");
     expect(latest()[0].items[0]).toMatchObject({ key: "z", action: { label: "Chat" } });
 
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
-    await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Deleted Chat.")).toBeInTheDocument();
+    expect(await screen.findByText("Deleted Chat")).toBeInTheDocument();
+    expect(within(map()).getByRole("button", { name: "Z, free" })).toHaveFocus();
     expect(latest()[0].items.map((item) => item.key)).toEqual(["m", "d"]);
     expectLeader("Main");
 
     await user.click(within(tree()).getByRole("button", { name: "Terminal" }));
-    await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     expect(latest()[0].items[0]).toMatchObject({ key: "m", items: [{ key: "e" }] });
+    expect(within(map()).getByRole("button", { name: "T, free" })).toHaveFocus();
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
 
@@ -507,7 +521,7 @@ describe("LeaderPage", () => {
     await replaceText(user, within(dialog()).getByLabelText("Leader name"), "Work");
     await replaceText(user, within(dialog()).getByLabelText("Description"), "  Daily tools and docs  ");
     await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
-    expect(await screen.findByText("Added Work.")).toBeInTheDocument();
+    expect(await screen.findByText("Added Work")).toBeInTheDocument();
     expect(latest()[2]).toMatchObject({ name: "Work", description: "Daily tools and docs" });
     const workRow = rowOf("Work");
     expect(workRow).toHaveTextContent("Daily tools and docs");
@@ -583,10 +597,11 @@ describe("LeaderPage", () => {
 
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Apps" }));
     expect(within(dialog()).getByRole("button", { name: "Try it" })).toBeDisabled();
-    await user.click(within(dialog()).getByRole("button", { name: "Remove leader" }));
+    await user.click(within(dialog()).getByRole("button", { name: "Remove leader…" }));
     await user.click(within(dialog()).getByRole("button", { name: "Remove" }));
-    expect(await screen.findByText("Removed Apps.")).toBeInTheDocument();
+    expect(await screen.findByText("Removed Apps")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Leader Cuts" })).toHaveFocus();
     expect(latest().map((leader) => leader.id)).toEqual(["code"]);
     expectLeader("Code");
   });
@@ -620,7 +635,7 @@ describe("LeaderPage", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add leader" }));
-    expect(within(dialog()).queryByRole("button", { name: "Remove leader" })).not.toBeInTheDocument();
+    expect(within(dialog()).queryByRole("button", { name: "Remove leader…" })).not.toBeInTheDocument();
     await user.click(within(dialog()).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(edits).not.toHaveBeenCalled();
@@ -712,7 +727,7 @@ describe("LeaderPage", () => {
     await user.click(within(dialog()).getByRole("radio", { name: "Tap" }));
     await user.click(within(within(dialog()).getByRole("group", { name: "Or choose a key" })).getByRole("button", { name: "Tab" }));
     await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
-    expect(await screen.findByText("Added Leader 3.")).toBeInTheDocument();
+    expect(await screen.findByText("Added Leader 3")).toBeInTheDocument();
     expect(latest()[2]).toMatchObject({ name: "Leader 3", trigger: { key: "Tab", mode: "tap" } });
   });
 });
@@ -900,7 +915,7 @@ it("keeps autosave out of the leaders column, stays quiet when clean and respect
   expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Add leader" }));
   await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
-  expect(await screen.findByText("Added Leader 3.")).toBeInTheDocument();
+  expect(await screen.findByText("Added Leader 3")).toBeInTheDocument();
   expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
   cleanup();
 
@@ -910,7 +925,7 @@ it("keeps autosave out of the leaders column, stays quiet when clean and respect
   await user.click(within(dialog()).getByRole("button", { name: "Add leader" }));
   expect(await screen.findByText("Added Leader 3. Save to keep it.")).toBeInTheDocument();
   await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Leader 3" }));
-  await user.click(within(dialog()).getByRole("button", { name: "Remove leader" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Remove leader…" }));
   await user.click(within(dialog()).getByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Removed Leader 3. Save to keep it removed.")).toBeInTheDocument();
 });
@@ -920,7 +935,7 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   const { latest } = show({ host: { platform: "macos", wayland: false } });
   await user.click(within(map()).getByRole("button", { name: /^A, \w+, Slack/ }));
   await user.keyboard("{Meta>}c{/Meta}");
-  expect(await screen.findByText("Copied Slack.")).toBeInTheDocument();
+  expect(await screen.findByText("Copied Slack")).toBeInTheDocument();
   await user.click(within(map()).getByRole("button", { name: "B, free" }));
   await user.click(within(screen.getByRole("menu", { name: "Add on b" })).getByRole("menuitem", { name: "Paste Slack" }));
   const pastedSlack = latest()[0].items.find((item) => item.key === "b");
@@ -938,12 +953,12 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
 
   await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^T, \w+, Terminal/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key t" })).getByRole("menuitem", { name: "Paste Slack" }));
-  expect(screen.getByText("Replaced Terminal with Slack.")).toBeInTheDocument();
+  expect(screen.getByText("Replaced Terminal with Slack")).toBeInTheDocument();
   let tools = latest()[0].items.find((item) => item.key === "m");
   expect(tools?.type === "submenu" && tools.items.map((item) => `${item.key} ${item.type === "action" ? item.action.label : item.label}`)).toEqual(["t Slack", "e Empty", "b Slack"]);
   await user.pointer({ keys: "[MouseRight]", target: within(map()).getByRole("button", { name: /^E, Menu, Empty/ }) });
   await user.click(within(screen.getByRole("menu", { name: "Key e" })).getByRole("menuitem", { name: "Delete" }));
-  expect(await screen.findByText(/^Deleted Empty\./)).toBeInTheDocument();
+  expect(await screen.findByText(/^Deleted Empty/)).toBeInTheDocument();
   tools = latest()[0].items.find((item) => item.key === "m");
   expect(tools?.type === "submenu" && tools.items.map((item) => item.key)).toEqual(["t", "b"]);
 });
@@ -970,11 +985,11 @@ it("drags a key on the map to move it or swap it with another", () => {
   };
   drag(/^A, \w+, Slack/, within(map()).getByRole("button", { name: "Z, free" }));
   expect(latest()[0].items.map((item) => item.key)).toEqual(["z", "m", "d"]);
-  expect(screen.getByText("Moved Slack to z.")).toBeInTheDocument();
+  expect(screen.getByText("Moved Slack to z")).toBeInTheDocument();
   expect(within(inspector()).getByLabelText("Label")).toHaveValue("Slack");
   drag(/^Z, \w+, Slack/, within(map()).getByRole("button", { name: /^D, Launch, Launch Desk/ }));
   expect(latest()[0].items.map((item) => `${item.key} ${item.type}`)).toEqual(["d action", "m submenu", "z workspace"]);
-  expect(screen.getByText("Swapped Slack and Launch Desk.")).toBeInTheDocument();
+  expect(screen.getByText("Swapped Slack and Launch Desk")).toBeInTheDocument();
 });
 
 it("puts both splitters back with a double press", async () => {

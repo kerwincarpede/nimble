@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
@@ -79,6 +79,7 @@ function WindowPreview({ item, layout, placement, displays, excluded }: { item: 
 
 function WindowSection({ item, platform, wayland, layout, placement, displays, deskNames, excluded, onChoose, onLayout, onAdjust }: Omit<Props, "heading">) {
   const ids = useId();
+  const section = useRef<HTMLElement>(null);
   const openAppRules = useOpenAppRules();
   const live = displays?.platform === platform ? displays.displays : [];
   const setup = layout ?? connectedSetup(platform, live);
@@ -135,11 +136,14 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
           </Disclosure>
         </div>
       </>}
-      {placement && <ExactPosition key={placement.id} name={item.label} placement={placement} disabled={excluded} onChange={update} onRemove={remove} />}
+      {placement && <ExactPosition key={placement.id} name={item.label} placement={placement} disabled={excluded} onChange={update} onRemove={() => {
+        remove();
+        requestAnimationFrame(() => section.current?.querySelector<HTMLElement>(".bench-preset")?.focus({ preventScroll: true }));
+      }} />}
     </>;
   }
   return (
-    <section aria-label="Window position">
+    <section ref={section} aria-label="Window position">
       <h3>Window</h3>
       {content}
       {excluded && <p className="bench-help">{EXCLUDED_LABEL}. Any saved position is kept. {openAppRules && <button type="button" className="link-btn" onClick={openAppRules}>Open App rules</button>}</p>}
@@ -217,7 +221,9 @@ export function EditAppDialog({ item, target, platform, startPicking, onClose, o
         }} /> : <>
           <div className="field">
             <label htmlFor={id}>Name</label>
-            <input id={id} data-autofocus type="text" value={item.label} autoComplete="off" onChange={(event) => onName(event.target.value)} />
+            <input id={id} data-autofocus type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+              aria-describedby={item.label.trim() ? undefined : `${id}-problem`} onChange={(event) => onName(event.target.value)} />
+            {!item.label.trim() && <p className="msg bad" id={`${id}-problem`}>Give it a name.</p>}
           </div>
           <AppField item={item} platform={platform} target={target} changeButton={changeButton} onPick={() => setPicking(true)} onTarget={onTarget} />
         </>}
@@ -236,6 +242,14 @@ export default function BenchDetails({ heading, ...props }: Props) {
   const last = profile.items.length - 1;
   const off = isOff(profile, item.id);
   const titleProblem = props.layout && placement && ambiguousPlacements(profile, props.layout).has(placement.id);
+  const later = useRef<HTMLButtonElement>(null);
+  const earlier = useRef<HTMLButtonElement>(null);
+  const toFirst = useRef<HTMLButtonElement>(null);
+  const toLast = useRef<HTMLButtonElement>(null);
+  const move = (to: number, end: RefObject<HTMLButtonElement | null>, other: RefObject<HTMLButtonElement | null>) => {
+    props.onMove(to);
+    if (to === 0 || to === last) requestAnimationFrame(() => (end.current?.disabled ? other : end).current?.focus({ preventScroll: true }));
+  };
   const pick = (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus();
     setPicking(true);
@@ -265,12 +279,14 @@ export default function BenchDetails({ heading, ...props }: Props) {
         }}>Choose another app</button></p>}
       </div></div>}
       {failure && <div className="notice bad"><Icon name="warn" /><div><b>Failed last run.</b> {failure}
-        <p>{reruns ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then launch the Bench again."}</p></div></div>}
+        <p>{reruns ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then Launch the Bench again."}</p></div></div>}
       {app && <WindowSection {...props} />}
       {!app && <section aria-label="Item target">
         <div className="field">
           <label htmlFor={id}>Name</label>
-          <input id={id} type="text" value={item.label} autoComplete="off" onChange={(event) => props.onName(event.target.value)} />
+          <input id={id} type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+            aria-describedby={item.label.trim() ? undefined : `${id}-problem`} onChange={(event) => props.onName(event.target.value)} />
+          {!item.label.trim() && <p className="msg bad" id={`${id}-problem`}>Give it a name.</p>}
         </div>
         {target.type === "unavailable" ? <div className="field" role="group" aria-labelledby={`${id}-set-up`}>
             <span className="label" id={`${id}-set-up`}>Set up on {hereName(platform)}</span>
@@ -291,18 +307,18 @@ export default function BenchDetails({ heading, ...props }: Props) {
         <h3>Order</h3>
         {props.orderFiltered && <p className="bench-help">Clear the search to reorder.</p>}
         <div className="row bench-move">
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => props.onMove(index - 1)}><Icon name="up" />Earlier</button>
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => props.onMove(index + 1)}><Icon name="down" />Later</button>
+          <button ref={earlier} type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => move(index - 1, earlier, later)}><Icon name="up" />Earlier</button>
+          <button ref={later} type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => move(index + 1, later, earlier)}><Icon name="down" />Later</button>
           <span role="status">{nth(index + 1)} of {last + 1}</span>
         </div>
         {last > 7 && <div className="row">
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => props.onMove(0)}>Move to first</button>
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => props.onMove(last)}>Move to last</button>
+          <button ref={toFirst} type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => move(0, toFirst, toLast)}>Move to first</button>
+          <button ref={toLast} type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => move(last, toLast, toFirst)}>Move to last</button>
         </div>}
       </section>}
-      {!app && <section>
-        <div><button type="button" className="btn sm danger" onClick={props.onRemove}><Icon name="trash" />Remove from {profile.name}</button></div>
-      </section>}
+      <section>
+        <div><button type="button" className="btn sm danger" onClick={props.onRemove}><Icon name="trash" />Remove from Bench</button></div>
+      </section>
       {picking && createPortal(
         <Dialog title="Choose an app" eyebrow={item.label} className="bench-app-dialog" onClose={() => setPicking(false)}>
           <div className="dlg-body"><AppPicker bare platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, next) => {

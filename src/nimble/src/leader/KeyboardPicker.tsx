@@ -52,6 +52,10 @@ export default function KeyboardPicker({ platform, keyboard, onChange }: { platf
       close();
       return;
     }
+    if (event.key === "Tab") {
+      close();
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const items = [...(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];

@@ -97,6 +97,20 @@ describe("Workspaces", () => {
     expect(calls).toContainEqual({ cmd: "live_workspace_request", payload: { request: { kind: "manage", action: "enable" } } });
   });
 
+  it("gives no keys to a Workspace that failed to save", async () => {
+    const user = userEvent.setup();
+    const { calls, reject } = backend([first]);
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await user.click(await screen.findByRole("button", { name: "New Workspace" }));
+    const dialog = screen.getByRole("dialog", { name: "New Workspace" });
+    expect(within(dialog).getByRole("button", { name: "1" })).toHaveAttribute("aria-pressed", "true");
+    reject("The configuration changed on disk. Reload to continue.");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Notes{Enter}");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The configuration changed on disk.");
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(calls.filter(({ cmd }) => cmd === "runtime_request")).toEqual([]);
+  });
+
   it("moves through the menu with arrows and reorders by Alt+Arrow without reassigning keys", async () => {
     const user = userEvent.setup();
     const { edits } = backend([first, second]);
@@ -443,6 +457,7 @@ describe("Workspaces", () => {
     expect(notice.closest(".notice")).toHaveClass("info");
     await user.click(button("Dismiss"));
     expect(screen.queryByText(/previous built-in Workspaces/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
     expect(localStorage.getItem("nimble.workspaces.upgradeNoticeDismissed")).toBe("true");
     unmount();
     render(<WorkspacesPage />);
@@ -463,6 +478,7 @@ describe("Workspaces", () => {
     expect(button("New Workspace")).toBeEnabled();
     await user.click(button("Dismiss"));
     expect(screen.queryByText(/undid a Workspace edit/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
     expect(screen.getByText(/couldn’t save them/)).toBeVisible();
   });
 
@@ -569,6 +585,38 @@ describe("Workspaces", () => {
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "leave", action: { command: "echo bye" },
     }));
+  });
+
+  it("returns focus to Add action after an action is added or the adder closes", async () => {
+    const user = userEvent.setup();
+    backend([first]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    await user.keyboard("{Escape}");
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Open a URL" }));
+    await user.click(enter.getByRole("button", { name: "Cancel" }));
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    await user.keyboard("echo hi{Enter}");
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+  });
+
+  it("keeps focus in the list after removing an action", async () => {
+    const user = userEvent.setup();
+    backend([{ ...first, enter: [{ command: "echo one" }, { url: "https://example.com" }] }]);
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Code");
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+    await user.click(enter.getByRole("button", { name: "Remove Run a command" }));
+    await waitFor(() => expect(enter.getByRole("listitem", { name: "Open a URL, action 1 of 1" })).toHaveFocus());
+    await user.click(enter.getByRole("button", { name: "Remove Open a URL" }));
+    await waitFor(() => expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus());
   });
 
   it("explains why a Bench action is unavailable when there are no Benches", async () => {

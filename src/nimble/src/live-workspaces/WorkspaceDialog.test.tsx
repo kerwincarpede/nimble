@@ -5,6 +5,7 @@ import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import type { WorkspaceSnapshot } from "./api";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
+import { WorkspaceLinks } from "./WorkspaceDetail";
 import { bindDigit, chordsFor, freeDigits } from "./keyBindings";
 
 const snapshot: WorkspaceSnapshot = {
@@ -17,12 +18,12 @@ const snapshot: WorkspaceSnapshot = {
   ] },
 };
 
-function open(dialogue: WorkspaceDialogue = { kind: "create" }, platform: Platform = "macos") {
+function open(dialogue: WorkspaceDialogue = { kind: "create" }, platform: Platform = "macos", base: WorkspaceSnapshot = snapshot) {
   const onSave = vi.fn();
   const onKeys = vi.fn();
   const onClose = vi.fn();
   render(<HostContext.Provider value={{ platform, wayland: false }}>
-    <WorkspaceDialog dialogue={dialogue} snapshot={snapshot} saving={false} error={null} onSave={onSave} onKeys={onKeys} onClose={onClose}
+    <WorkspaceDialog dialogue={dialogue} snapshot={base} saving={false} error={null} onSave={onSave} onKeys={onKeys} onClose={onClose}
       onReload={vi.fn()} onRecover={vi.fn()} />
   </HostContext.Provider>);
   const dialog = screen.getByRole("dialog", { name: "New Workspace" });
@@ -110,6 +111,52 @@ describe("New Workspace", () => {
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(onSave).toHaveBeenCalled();
     expect(onKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe("New Workspace keys", () => {
+  it("names the keys the way Windows labels them", () => {
+    open({ kind: "create" }, "windows", { ...snapshot, status: { ...snapshot.status, capabilities: { automation: true } } });
+    expect(screen.getByText("Alt+2 switches to it; Alt+Shift+2 sends the front window there.")).toBeInTheDocument();
+  });
+
+  it("names the keys the way a Mac labels them", () => {
+    open();
+    expect(screen.getByText("⌥2 switches to it; ⌥⇧2 sends the front window there.")).toBeInTheDocument();
+  });
+});
+
+describe("Remove Workspace", () => {
+  it("marks Remove as destructive like the app's other confirmations", () => {
+    render(<WorkspaceDialog dialogue={{ kind: "remove", row: snapshot.workspaces[0] }} snapshot={snapshot} saving={false} error={null}
+      onSave={vi.fn()} onClose={vi.fn()} onReload={vi.fn()} onRecover={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Remove Code" })).toHaveClass("btn", "danger");
+  });
+});
+
+describe("Rename Workspace", () => {
+  it("goes back from the summary to change the name", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<WorkspaceDialog dialogue={{ kind: "rename", row: snapshot.workspaces[0] }} snapshot={snapshot} saving={false} error={null}
+      onSave={onSave} onClose={vi.fn()} onReload={vi.fn()} onRecover={vi.fn()} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Cdoe{Enter}");
+    expect(screen.getByRole("heading", { name: "Code → Cdoe" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await user.clear(screen.getByRole("textbox", { name: "Name" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Coding{Enter}");
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    expect(onSave).toHaveBeenCalledWith({ kind: "rename", name: "Code", target: "Coding" });
+  });
+});
+
+describe("Workspace links", () => {
+  it("counts one Bench placement without a plural", () => {
+    render(<WorkspaceLinks row={{ ...snapshot.workspaces[0], benches: [{ name: "Morning", landing: false, placements: 1 }] }} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent(/^Bench Morning · 1 placement$/);
   });
 });
 

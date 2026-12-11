@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** What Settings shows about Nimble's GNOME extension. */
 export type GnomeExtensionState =
   | { state: "notNeeded" }
   | { state: "unsupported"; shell: number | null; supported: number[] }

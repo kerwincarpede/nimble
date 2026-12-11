@@ -83,7 +83,11 @@ it("cancels a browser sign-in that is still waiting", async () => {
   await user.click(screen.getByRole("button", { name: "Add account" }));
   await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
   await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
-  expect(await screen.findByRole("button", { name: "Waiting for browser…" })).toBeDisabled();
+  const waiting = await screen.findByRole("button", { name: "Waiting for browser…" });
+  expect(waiting).toHaveAttribute("aria-disabled", "true");
+  expect(waiting).toHaveFocus();
+  await user.click(waiting);
+  expect(calls.filter(({ cmd }) => cmd === "ai_usage_sign_in")).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   const started = calls.find(({ cmd }) => cmd === "ai_usage_sign_in")?.payload;
   expect(calls).toContainEqual({ cmd: "ai_usage_sign_in_cancel", payload: started });
@@ -177,4 +181,71 @@ it("gives an account without an identity a distinct fallback name", () => {
   const accounts: AiAccount[] = [{ id: "codex", provider: "codex" }, { id: "codex-2", provider: "codex", name: "Codex 2" }];
   expect(distinctName("Codex", accounts)).toBe("Codex 3");
   expect(distinctName("Codex · me@example.com", accounts)).toBe("Codex · me@example.com");
+});
+
+it("returns focus to the button that started a Codex sign-in once its dialog closes", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup({ signIn: () => personal });
+  render(<AiUsageChoices />);
+
+  const add = screen.getByRole("button", { name: "Add account" });
+  await user.click(add);
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add a Codex account" })).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(add).toHaveFocus();
+
+  const configure = screen.getByRole("button", { name: `Configure ${personal.name}` });
+  await user.click(configure);
+  await user.click(within(screen.getByRole("dialog", { name: personal.name })).getByRole("button", { name: "Reconnect" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(configure).toHaveFocus();
+});
+
+it("says where to sign in again when an account Nimble cannot reconnect needs it", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }] } });
+  mockCommands({
+    runtime_request: () => ({ revision: "r1" }) as never,
+    ai_usage: () => usage({ providers: [provider({ id: "claude", provider: "claude", signIn: true })] }),
+  });
+  render(<AiUsageChoices />);
+  expect(await screen.findByText("Needs sign-in")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Configure Claude" }));
+  const dialog = screen.getByRole("dialog", { name: "Claude" });
+  expect(within(dialog).getByText("Sign in to Claude Code again to keep checking this account.")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+});
+
+it("starts keyboard focus on the first thing to change in the account dialogs", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup();
+  render(<AiUsageChoices />);
+
+  await user.click(screen.getByRole("button", { name: `Configure ${personal.name}` }));
+  expect(within(screen.getByRole("dialog", { name: personal.name })).getByRole("textbox", { name: "Name" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  expect(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Claude" })).toHaveFocus();
+});
+
+it("only mentions a kept profile folder when the removed account had one", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }, { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup();
+  render(<ToastProvider><AiUsageChoices /></ToastProvider>);
+
+  await user.click(screen.getByRole("button", { name: "Configure Claude" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Claude" })).getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText("Stopped tracking Claude. Its sign-in in Claude Code is untouched.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Configure Claude" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add account" })).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: `Configure ${personal.name}` }));
+  await user.click(within(screen.getByRole("dialog", { name: personal.name })).getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText(`Stopped tracking ${personal.name}. Its sign-in and profile folder are kept.`)).toBeInTheDocument();
 });

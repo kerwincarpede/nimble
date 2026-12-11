@@ -1355,7 +1355,7 @@ fn display_topology() -> Result<Topology, String> {
         ));
     }
     if topology.is_empty() {
-        return Err("No drawable display is available for desk recovery.".into());
+        return Err("No display is available for Workspace recovery.".into());
     }
     topology.sort_unstable_by_key(|&(id, _)| id);
     Ok(topology)

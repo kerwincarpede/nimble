@@ -19,8 +19,9 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, countItems, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
+import { useAutosave } from "./useAutosave";
 
 interface LeaderProps {
   leader: Leader;
@@ -30,19 +31,22 @@ interface LeaderProps {
   onChange: (leader: Leader) => void;
   onRemove?: () => void;
   autoFocus?: "name" | "key";
+  confirmLabel?: string;
 }
 
-export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus }: LeaderProps) {
+export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus, confirmLabel = "Done" }: LeaderProps) {
   const host = useHost();
   const { platform } = host;
   // With the keyboard helper running, Wayland captures keys like X11 does.
   const wayland = waylandKeys(host) && !status?.nativeInput;
   const openSettings = useOpenSettings();
   const toast = useToast();
+  const [autosave] = useAutosave();
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const backToRemove = useRef(false);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const cap = useRef<HTMLButtonElement>(null);
   const trigger = leader.trigger;
@@ -115,8 +119,8 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     <>
       <div className="field">
         <label htmlFor={`${ids}-name`}>Leader name</label>
-        <input id={`${ids}-name`} type="text" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30} autoComplete="off" aria-invalid={!leader.name.trim()} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
-        {!leader.name.trim() && <p className="msg bad">Name this leader.</p>}
+        <input id={`${ids}-name`} type="text" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30} autoComplete="off" aria-invalid={!leader.name.trim()} aria-describedby={leader.name.trim() ? undefined : `${ids}-name-problem`} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
+        {!leader.name.trim() && <p id={`${ids}-name-problem`} className="msg bad">Name this leader.</p>}
       </div>
       <div className="field">
         <label htmlFor={`${ids}-description`}>Description</label>
@@ -201,11 +205,11 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       )}
       <div className="row">
         <button type="button" className="btn" onClick={start} disabled={listening}>{trigger.mode === "shortcut" ? "Change shortcut" : "Change key"}</button>
-        <button type="button" className="btn ink" disabled={!saved || !trigger.key} title={saved ? undefined : "Save Leader Cuts to try this leader."} onClick={() => request({ kind: "open", leaderId: leader.id }).catch((e: unknown) => toast(String(e), "warn"))}>
+        <button type="button" className="btn ink" disabled={!saved || !trigger.key} title={saved ? undefined : autosave ? `Choose ${confirmLabel} to save this leader, then try it.` : "Save Leader Cuts to try this leader."} onClick={() => request({ kind: "open", leaderId: leader.id }).catch((e: unknown) => toast(String(e), "warn"))}>
           Try it
         </button>
       </div>
-      {!saved && <p className="msg">Save Leader Cuts to try your changes.</p>}
+      {!saved && <p className="msg">{autosave ? `Choose ${confirmLabel} to save your changes, then try them.` : "Save Leader Cuts to try your changes."}</p>}
       {platform === "macos" && trigger.mode !== "shortcut" && permissions?.inputMonitoring === "needed" && (
         <div className="chip-note warn"><Icon name="warn" /><span>Tap and Hold need Input Monitoring. <button type="button" className="link-btn" onClick={() => openSettings("permissions")}>Allow it in Settings</button></span></div>
       )}
@@ -250,10 +254,10 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
           <span className="row">
             <span className="small">Remove {leader.name} and its menu?</span>
             <button type="button" className="btn sm danger" onClick={onRemove}>Remove</button>
-            <button type="button" className="btn sm" onClick={() => setRemoving(false)}>Keep</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToRemove.current = true; setRemoving(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToRemove)} onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader…</button>
         )}
       </div>}
     </>
@@ -305,6 +309,12 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
+function refocus(node: HTMLButtonElement | null, pending: { current: boolean }) {
+  if (!node || !pending.current) return;
+  pending.current = false;
+  node.focus();
+}
+
 export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
   const host = useHost();
   const { platform } = host;
@@ -312,12 +322,14 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const backToDelete = useRef(false);
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
   const known = item.type === "workspace" && profiles.some(({ id }) => id === item.profileId);
   const bench = item.type === "workspace" ? profiles.find(({ id }) => id === item.profileId) : undefined;
   const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
+  const held = item.type === "submenu" ? countItems(item.items) : 0;
 
   const recordKey = (event: KeyboardEvent) => {
     if (!listening) return;
@@ -352,7 +364,8 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
       <div className="field">
         <label htmlFor={`${ids}-label`}>Label</label>
-        <input id={`${ids}-label`} type="text" value={labelOf(item)} autoComplete="off" aria-invalid={!labelOf(item).trim()} onChange={(e) => onChange(namedItem(item, e.target.value, !e.target.value.trim()))} />
+        <input id={`${ids}-label`} type="text" value={labelOf(item)} autoComplete="off" aria-invalid={!labelOf(item).trim()} aria-describedby={labelOf(item).trim() ? undefined : `${ids}-label-problem`} onChange={(e) => onChange(namedItem(item, e.target.value, !e.target.value.trim()))} />
+        {!labelOf(item).trim() && <p id={`${ids}-label-problem`} className="msg bad">{item.type === "submenu" ? "Give the menu a label." : "Give the action a label."}</p>}
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>
@@ -404,7 +417,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       )}
       {item.type === "submenu" && (
         <>
-          <p className="faint small">Holds {item.items.length} item{item.items.length === 1 ? "" : "s"}.</p>
+          <p className="faint small">Holds {held} item{held === 1 ? "" : "s"}.</p>
           <div className="row"><button type="button" className="btn sm" onClick={onOpen}>Open menu<Icon name="chev" /></button></div>
         </>
       )}
@@ -417,11 +430,11 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
         </span>
         {deleting ? (
           <span className="row">
-            <button type="button" className="btn sm danger" onClick={onDelete}>Delete{item.type === "submenu" && item.items.length ? ` with ${item.items.length} item${item.items.length === 1 ? "" : "s"}` : ""}</button>
-            <button type="button" className="btn sm" onClick={() => setDeleting(false)}>Keep</button>
+            <button type="button" className="btn sm danger" onClick={onDelete}>Delete{held ? ` with ${held} item${held === 1 ? "" : "s"}` : ""}</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" onClick={() => setDeleting(true)}><Icon name="trash" />Delete</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToDelete)} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
         )}
       </div>
     </>

@@ -1090,7 +1090,7 @@ fn bench_resizing_window() -> Result<(), String> {
     })?;
     let run = nimble.run_bench("activate")?;
     let placed = run["items"][0]["placements"].to_string();
-    let waited = placed.contains("Window joined workspace 'second'.")
+    let waited = placed.contains("Window joined Workspace 'second'.")
         || placed.contains("A window kept moving.");
     if !waited || !system.minimised(&third)? {
         return Err(format!("Nimble gave up on a moving window: {run}"));
@@ -1893,7 +1893,7 @@ fn terminal_commands() -> Result<(), String> {
             Err(format!("{what} ended with {}: {error}", output.status))
         }
     };
-    let stopped = "Nimble host is stopped.";
+    let stopped = "Nimble isn’t running.";
     expect(
         "status with Nimble closed",
         terminal.nimble(&["status"])?,
@@ -2640,7 +2640,7 @@ fn leader_reports_failed_bench() -> Result<(), String> {
         if shown
             && view["status"]
                 .as_str()
-                .is_some_and(|text| text.contains("Every item in this bench is off"))
+                .is_some_and(|text| text.contains("Every item in this Bench is off"))
         {
             Ok(true)
         } else {

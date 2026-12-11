@@ -5,23 +5,23 @@
   gap: 4px;
   box-sizing: border-box;
   padding: 0 5px;
-  color: var(--on-float);
+  color: var(--bar-ink);
   white-space: nowrap;
 }
 
 .workspace-bar[data-hover] .bar-slot.bar-system-reading:hover,
 .bar-slot.bar-system-reading[aria-expanded="true"] {
-  background: color-mix(in oklab, var(--on-float) 10%, transparent);
+  background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
 }
 
 .bar-system-reading .i {
   width: 14px;
   height: 14px;
-  color: color-mix(in oklab, var(--on-float) 70%, transparent);
+  color: color-mix(in oklab, var(--bar-ink) 70%, transparent);
 }
 
 .bar-system-cpu .i {
-  color: color-mix(in oklab, var(--t2-fg) 80%, var(--on-float));
+  color: color-mix(in oklab, var(--t2-fg) 80%, var(--bar-ink));
 }
 
 .bar-system-value {

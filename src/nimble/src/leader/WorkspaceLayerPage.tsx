@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Segmented } from "../app/controls";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
@@ -185,11 +185,17 @@ function shortcutChoice({ settings, snapshot }: WorkspaceLayerEditor, choice: st
   return deskCommand(settings, command as DeskBinding["verb"], desk?.workspace ?? snapshot?.workspaces[0]?.name ?? "", current);
 }
 
+function focusMapKey(key: string) {
+  document.querySelector<HTMLElement>(`[aria-label="Keys in this menu"] [data-key="${CSS.escape(key)}"]`)?.focus();
+}
+
 function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; editor: WorkspaceLayerEditor }) {
   const { platform } = useHost();
   const ids = useId();
   const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const backToDelete = useRef(false);
   const { setError, settings, snapshot } = editor;
   const { chord, value } = binding;
   const desk = typeof value === "string" ? parseDesk(value) : null;
@@ -206,7 +212,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     void started.then((results) => {
       if (gone) return;
       if (results.some(({ status }) => status === "rejected")) {
-        setError("Could not pause shortcuts for recording. Try again.");
+        setError("Couldn't pause shortcuts for recording. Try again.");
         setRecording(false);
       } else setReady(true);
     });
@@ -230,7 +236,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     editor.rebind(chord, shortChord(recorded));
   };
   const convertible = binding.grouped && !binding.shifted;
-  const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run" });
+  const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run", platform });
   const choose = (next: string) => {
     const kind = kindChoice(next);
     if (kind) editor.convert(chord, binding.key, kind);
@@ -269,12 +275,27 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       {typeof value !== "string" && (
         <div className="field">
           <label htmlFor={`${ids}-run`}>Command</label>
-          <input id={`${ids}-run`} type="text" className="mono" value={value.run} autoComplete="off" spellCheck={false} aria-invalid={!value.run.trim()} onChange={(event) => editor.setShortcut(chord, { run: event.target.value })} />
+          <input id={`${ids}-run`} type="text" className="mono" value={value.run} autoComplete="off" spellCheck={false} aria-invalid={!value.run.trim()} aria-describedby={value.run.trim() ? undefined : `${ids}-run-problem`} onChange={(event) => editor.setShortcut(chord, { run: event.target.value })} />
+          {!value.run.trim() && <p id={`${ids}-run-problem`} className="msg bad">Enter a command to run.</p>}
         </div>
       )}
       <div className="insp-foot">
         <span />
-        <button type="button" className="btn sm ghost danger" onClick={() => editor.removeShortcut(chord)}><Icon name="trash" />Delete</button>
+        {deleting ? (
+          <span className="row">
+            <button type="button" className="btn sm danger" onClick={() => {
+              editor.removeShortcut(chord);
+              if (binding.grouped) focusMapKey(binding.key);
+            }}>Delete</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
+          </span>
+        ) : (
+          <button type="button" className="btn sm ghost danger" ref={(node) => {
+            if (!node || !backToDelete.current) return;
+            backToDelete.current = false;
+            node.focus();
+          }} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
+        )}
       </div>
     </>
   );
@@ -284,7 +305,7 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
   const { profiles } = useWorkspaces();
   const { platform } = useHost();
   const { binding, item, itemPath, layer } = editor;
-  const groups = workspaceActions({ named: !!editor.snapshot?.workspaces.length, actions: true, run: false });
+  const groups = workspaceActions({ named: !!editor.snapshot?.workspaces.length, actions: true, run: false, platform });
   const chooseFor = (path: string[], current: MenuItem, next: string) => {
     const kind = kindChoice(next);
     if (!kind) return editor.replaceItem(path[0], shortcutChoice(editor, next));
@@ -307,7 +328,10 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
             return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={(next) => chooseFor(itemPath, item, next)} />;
           }}
           onChange={(next) => editor.updateItem(itemPath, item, next)}
-          onDelete={() => editor.removeItem(itemPath)}
+          onDelete={() => {
+            editor.removeItem(itemPath);
+            if (itemPath.slice(0, -1).join(" ") === editor.path.join(" ")) focusMapKey(itemPath[itemPath.length - 1]);
+          }}
           onOpen={() => editor.goTo(itemPath)}
         />
       ) : (

@@ -9,7 +9,7 @@ import { placementLabel, shortPosition } from "./benchMapGeometry";
 import { DeskTag } from "./DeskTag";
 import type { Health } from "./health";
 import { displayLabel, folderName, previewWindows } from "./layouts";
-import { canRerunOnSwitch, isOff, KIND_NAMES, TARGET_ICONS, targetSummary } from "./profile";
+import { canRerunOnSwitch, isOff, KIND_NAMES, plural, TARGET_ICONS, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import { useItemOrder } from "./useItemOrder";
 
@@ -110,7 +110,7 @@ export default function BenchOrder({ profile, platform, wayland, compact, layout
         </div>
       </header>
       {editor}
-      {filter && <div className="row spread bench-filter"><p role="status">{rows.length ? `${rows.length} of ${items.length} items` : "No matching items."}</p><button type="button" className="link-btn" onClick={() => onQuery("")}>Clear search</button></div>}
+      {filter && <div className="row spread bench-filter"><p role="status">{rows.length ? `${rows.length} of ${plural(items.length, "item")}` : "No matching items."}</p><button type="button" className="link-btn" onClick={() => onQuery("")}>Clear search</button></div>}
       {items.length > 0 ? (
         <ol className="bench-items" ref={list} aria-label="Things to open">
           {rows.map(({ item, index, where, places, saved }) => {
@@ -123,9 +123,9 @@ export default function BenchOrder({ profile, platform, wayland, compact, layout
             const reruns = canRerunOnSwitch(target) && profile.rerunOnSwitch?.includes(item.id);
             return (
               <li key={item.id} data-k={item.id} value={index + 1} className={[dragging === item.id ? "dragging" : "", off ? "off" : ""].filter(Boolean).join(" ") || undefined}>
-                <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}. Use the arrow keys.`}
+                <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}${filter || items.length < 2 ? "" : ". Use the arrow keys."}`}
                   onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
-                <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts={filter || items.length < 2 ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
                   aria-label={`${index + 1}. ${item.label}, ${where}${folder ? `, folder ${folder}` : ""}${off ? ", Off" : isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${!off && failed(item.id) ? ", Failed last run" : ""}`}
                   title={places.length ? places.join("\n") : where}
                   onPointerDown={(event) => onDrag(event, item)}

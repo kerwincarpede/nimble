@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import "../app/settings.css";
 import { Segmented, Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
+import { moveRadio } from "../app/radioGroup";
 import type { Platform } from "../runtime/types";
 import { useToast } from "../app/toast";
 import { Card } from "../live-workspaces/PageParts";
@@ -193,7 +194,7 @@ interface CardProps {
 function PresetCard({ name, hint, look, settings, platform, checked, badge, onChoose, onDelete }: CardProps) {
   return (
     <div className="focus-preset" data-checked={checked || undefined}>
-      <button type="button" role="radio" aria-checked={checked} aria-label={name} title={hint} onClick={onChoose}>
+      <button type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1} aria-label={name} title={hint} onClick={onChoose}>
         <Thumb settings={applyLook(settings, look)} platform={platform} />
         <span className="name">
           <span>{name}</span>
@@ -217,6 +218,7 @@ function choiceHint(choice: Choice): string {
 }
 
 function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings; onSave: (name: string) => void; onCancel: () => void }) {
+  const problemId = useId();
   const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
   const problem = presetNameProblem(name);
@@ -233,13 +235,15 @@ function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings;
         aria-label="Preset name"
         placeholder="Name this preset"
         maxLength={MAX_PRESET_NAME + 8}
+        aria-invalid={(tried && !!problem) || undefined}
+        aria-describedby={tried && problem ? problemId : undefined}
         value={name}
         autoFocus
         onChange={(event) => setName(event.target.value)}
       />
       <button type="submit" className="btn sm ink">{replaces ? "Replace" : "Save"}</button>
       <button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button>
-      {tried && problem && <p className="msg warn" role="alert">{problem}</p>}
+      {tried && problem && <p id={problemId} className="msg warn" role="alert">{problem}</p>}
       {!problem && replaces && <p className="msg">Replaces your preset of the same name.</p>}
     </form>
   );
@@ -294,7 +298,25 @@ export default function FocusSettings() {
   const [settings, save] = useHighlight();
   const [support, setSupport] = useState<HighlightSupport | null>(null);
   const [ignoreText, setIgnoreText] = useState<string | null>(null);
+  const ignoreDraft = useRef<string | null>(null);
+  const latest = useRef(settings);
+  const saveIgnore = useRef(() => {});
   const [naming, setNaming] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const presetCards = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<{ card: string | null } | "save" | null>(null);
+
+  useEffect(() => {
+    const target = focusNext.current;
+    if (target === null) return;
+    const cards = [...(presetCards.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];
+    const element = target === "save"
+      ? saveButton.current
+      : cards.find((card) => (target.card === null ? card.getAttribute("aria-checked") === "true" : card.getAttribute("aria-label") === target.card));
+    if (!element) return;
+    focusNext.current = null;
+    element.focus();
+  });
 
   useEffect(() => {
     highlight({ kind: "support" }).then(setSupport).catch(() => {});
@@ -304,6 +326,22 @@ export default function FocusSettings() {
     save(next).catch((error: unknown) => toast(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`, "warn"));
   };
   const change = (next: Partial<HighlightSettings>) => replace({ ...settings, ...next });
+  useEffect(() => {
+    latest.current = settings;
+    saveIgnore.current = () => {
+      const text = ignoreDraft.current;
+      if (text === null) return;
+      ignoreDraft.current = null;
+      const ignore = parseIgnore(text);
+      if (ignore.join("\n") !== settings.ignore.join("\n")) change({ ignore });
+    };
+  });
+  useEffect(() => {
+    if (ignoreText === null) return;
+    const timer = window.setTimeout(() => saveIgnore.current(), 500);
+    return () => window.clearTimeout(timer);
+  }, [ignoreText]);
+  useEffect(() => () => saveIgnore.current(), []);
   const shape = (next: Partial<Look>) => replace(tune(settings, next));
   const choice = currentChoice(settings);
   const custom = customLook(settings);
@@ -325,7 +363,7 @@ export default function FocusSettings() {
             <span className="hint">{choiceHint(choice)}</span>
           </p>
           {choice.kind === "custom" && !naming && (
-            <button type="button" className="btn sm" onClick={() => setNaming(true)}>
+            <button ref={saveButton} type="button" className="btn sm" onClick={() => setNaming(true)}>
               <Icon name="plus" />
               Save as preset
             </button>
@@ -334,8 +372,12 @@ export default function FocusSettings() {
         {naming && (
           <SaveForm
             settings={settings}
-            onCancel={() => setNaming(false)}
+            onCancel={() => {
+              focusNext.current = "save";
+              setNaming(false);
+            }}
             onSave={(name) => {
+              focusNext.current = { card: name.trim() };
               replace(savePreset(settings, name));
               setNaming(false);
               toast(`Saved ${name.trim()}`, "ok");
@@ -357,7 +399,7 @@ export default function FocusSettings() {
       </section>
 
         <Card id="ws-focus-presets" title="Presets">
-          <div className="focus-presets" role="radiogroup" aria-label="Presets">
+          <div ref={presetCards} className="focus-presets" role="radiogroup" aria-label="Presets" onKeyDown={moveRadio}>
             {PRESETS.map((preset) => (
               <PresetCard
                 key={preset.id}
@@ -370,7 +412,7 @@ export default function FocusSettings() {
                 onChoose={() => replace(applyLook(settings, preset.look))}
               />
             ))}
-            {settings.presets.map((preset) => (
+            {settings.presets.map((preset, index) => (
               <PresetCard
                 key={`saved:${preset.name}`}
                 {...card}
@@ -380,8 +422,13 @@ export default function FocusSettings() {
                 checked={choice.kind === "saved" && choice.name === preset.name}
                 onChoose={() => replace(applyLook(settings, preset))}
                 onDelete={() => {
+                  focusNext.current = { card: null };
                   replace(deletePreset(settings, preset.name));
-                  toast(`Deleted ${preset.name}`, "ok");
+                  toast(`Deleted ${preset.name}`, "ok", { label: "Undo", run: () => {
+                    const current = latest.current;
+                    if (current.presets.some(({ name }) => name.toLowerCase() === preset.name.toLowerCase())) return;
+                    replace({ ...current, presets: [...current.presets.slice(0, index), preset, ...current.presets.slice(index)] });
+                  } });
                 }}
               />
             ))}
@@ -495,12 +542,13 @@ export default function FocusSettings() {
               aria-label="Skip these apps"
               rows={2}
               value={ignoreText ?? settings.ignore.join("\n")}
-              onChange={(event) => setIgnoreText(event.target.value)}
+              onChange={(event) => {
+                ignoreDraft.current = event.target.value;
+                setIgnoreText(event.target.value);
+              }}
               onBlur={() => {
-                if (ignoreText === null) return;
-                const ignore = parseIgnore(ignoreText);
+                saveIgnore.current();
                 setIgnoreText(null);
-                if (ignore.join("\n") !== settings.ignore.join("\n")) change({ ignore });
               }}
             />
           </div>

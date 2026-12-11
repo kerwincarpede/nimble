@@ -173,14 +173,14 @@ impl Activation {
             Some(LayoutOutcome::Restored { .. }) | None => {}
         }
         let verb = match self.mode {
-            ActivationMode::Activate => "activated",
-            ActivationMode::Switch => "switched to",
-            ActivationMode::Restore => "restored",
+            ActivationMode::Activate => "launch",
+            ActivationMode::Switch => "switch",
+            ActivationMode::Restore => "rearrange",
         };
         (!parts.is_empty()).then(|| {
             let sentences: Vec<String> = parts.iter().map(|part| sentence(part)).collect();
             format!(
-                "{} was not fully {verb}. {}",
+                "{} didn't fully {verb}. {}",
                 self.profile_name,
                 sentences.join(" ")
             )
@@ -541,14 +541,14 @@ impl Activations {
         profile: &Profile,
     ) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
-            return Err("Add an item before activating this bench.".into());
+            return Err("Add an item before running this Bench.".into());
         }
         self.reserve_run(profile, ActivationMode::Activate, &profile.items, false)
     }
 
     pub(super) fn start_switch_run(&self, profile: &Profile) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
-            return Err("Add an item before switching to this bench.".into());
+            return Err("Add an item before switching to this Bench.".into());
         }
         self.reserve_run(profile, ActivationMode::Switch, &profile.items, true)
     }
@@ -594,7 +594,7 @@ impl Activations {
                 )
                 && !(supersede_switch && plan.mode == ActivationMode::Switch)
             {
-                return Err("A bench is already activating.".into());
+                return Err("A Bench is already running.".into());
             }
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;
@@ -1080,9 +1080,9 @@ pub(super) fn check_restore(
     if has_platform_layout || has_wayland_command {
         Ok(())
     } else if wayland {
-        Err("Configure a display layout or Wayland compositor command before restoring.".into())
+        Err("Arrange windows or add a compositor command for this Bench first.".into())
     } else {
-        Err("Add a display layout for this platform before restoring.".into())
+        Err("Arrange windows for this Bench on this system first.".into())
     }
 }
 
@@ -1437,7 +1437,7 @@ pub(super) fn finalize_layout<D: WindowAccess>(
     }
     if let Some(desk) = landing_desk.map(str::trim).filter(|name| !name.is_empty()) {
         notes.push(format!(
-            "Landing workspace '{desk}' is not supported on this platform."
+            "Landing Workspace '{desk}' is not supported on this platform."
         ));
     }
     if notes.is_empty() {
@@ -1668,7 +1668,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. 1 of 4 items failed. Editor: Not found \
+            "Work didn't fully launch. 1 of 4 items failed. Editor: Not found \
              (gtk-launch exited with code 2). 1 of 4 items is unavailable on this platform."
         );
 
@@ -1679,7 +1679,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. It was cancelled, so 3 of 4 items were skipped."
+            "Work didn't fully launch. It was cancelled, so 3 of 4 items were skipped."
         );
 
         let single = Profile {
@@ -1693,14 +1693,23 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. It was cancelled."
+            "Work didn't fully launch. It was cancelled."
         );
 
         activations.start(&single).unwrap();
         activations.execute(single.clone(), |_| ItemResult::Unavailable);
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. 1 of 1 item is unavailable on this platform."
+            "Work didn't fully launch. 1 of 1 item is unavailable on this platform."
+        );
+
+        activations.start_switch_run(&single).unwrap();
+        activations.execute(single.clone(), |_| ItemResult::Failed {
+            reason: "Not found".into(),
+        });
+        assert_eq!(
+            activations.current().unwrap().shortfall().unwrap(),
+            "Work didn't fully switch. 1 of 1 item failed. Browser: Not found."
         );
 
         activations.start_restore(&single, &single.items).unwrap();
@@ -1723,7 +1732,7 @@ mod tests {
         let message = activations.current().unwrap().shortfall().unwrap();
         assert_eq!(
             message,
-            "Work was not fully restored. Browser was not placed: No matching window was found. \
+            "Work didn't fully rearrange. Browser was not placed: No matching window was found. \
              No windows were moved (1 placement skipped)."
         );
         assert!(!message.contains("unavailable on this platform"));
@@ -2294,12 +2303,15 @@ mod tests {
                 .all(|item| item.result != ItemResult::Unavailable)
         );
 
-        assert!(check_restore(&profile, Platform::Windows, false).is_err());
+        assert_eq!(
+            check_restore(&profile, Platform::Windows, false),
+            Err("Arrange windows for this Bench on this system first.".into())
+        );
         let mut no_layouts = profile.clone();
         no_layouts.layouts.clear();
-        assert!(
-            check_restore(&no_layouts, Platform::Linux, true)
-                .is_err_and(|message| message.contains("Wayland compositor command"))
+        assert_eq!(
+            check_restore(&no_layouts, Platform::Linux, true),
+            Err("Arrange windows or add a compositor command for this Bench first.".into())
         );
         let wayland = plan_layout::<FakeDesktop>(
             &profile,
@@ -2657,8 +2669,8 @@ mod tests {
         assert!(matches!(
             finalized,
             Some(LayoutOutcome::Partial { message })
-                if message.contains("Workspace target 'dev' is not supported")
-                    && message.contains("Landing workspace 'code' is not supported")
+                if message.contains("Workspace 'dev' is not supported")
+                    && message.contains("Landing Workspace 'code' is not supported")
         ));
     }
 

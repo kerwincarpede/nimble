@@ -3,6 +3,7 @@ import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
+import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import type { BarOverview, BarOverviewTile, BarOverviewWorkspace } from "../api";
 import { labelSpace } from "./overviewLabels";
@@ -27,11 +28,12 @@ function OverviewCard({ workspace, current, onSwitch }: {
   onSwitch: (name: string) => void;
 }) {
   const description = useId();
+  const { platform } = useHost();
   const { name, tiles, showing, windows, chord } = workspace;
   const empty = windows === 0;
   const count = `${windows} ${windows === 1 ? "window" : "windows"}`;
   const position = current ? "Current" : showing ? "Showing" : null;
-  const key = chord ? keyLabel(chord, "macos") : null;
+  const key = chord ? keyLabel(chord, platform) : null;
 
   return (
     <button
@@ -55,7 +57,7 @@ function OverviewCard({ workspace, current, onSwitch }: {
         })}
       </span>
       <span className="bar-overview-name" title={name}>{name}</span>
-      <span id={description} hidden>{[count, position, empty ? "Empty" : null, key].filter(Boolean).join(", ")}</span>
+      <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
         <span>{count}</span>
         {position && <span className="bar-overview-badge">{position}</span>}
@@ -98,9 +100,20 @@ function CurrentLayout({ workspace, onLayout }: {
   workspace: BarOverviewWorkspace;
   onLayout: (name: string, layout: WorkspaceLayout | null) => void;
 }) {
+  const options = useRef<HTMLDivElement>(null);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (workspace.layoutOverride || !returning.current) return;
+    returning.current = false;
+    options.current?.querySelector<HTMLButtonElement>("[aria-pressed='true']")?.focus({ preventScroll: true });
+  }, [workspace.layoutOverride]);
+  const restoreDefault = () => {
+    returning.current = true;
+    onLayout(workspace.name, null);
+  };
   return (
     <div className="bar-overview-layout">
-      <div role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
+      <div ref={options} role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
         {LAYOUT_ORDER.map((layout) => (
           <button key={layout} type="button" aria-pressed={workspace.layout === layout}
             onClick={() => onLayout(workspace.name, layout)}>{layoutTitle(layout)}</button>
@@ -108,7 +121,7 @@ function CurrentLayout({ workspace, onLayout }: {
       </div>
       <div className="bar-overview-layout-detail">
         <span role="status">{workspace.layout === "zones" ? workspace.zoneLayoutName ?? "Zones" : layoutTitle(workspace.layout ?? "tiles")}</span>
-        {workspace.layoutOverride && <button type="button" onClick={() => onLayout(workspace.name, null)}>Use default layout</button>}
+        {workspace.layoutOverride && <button type="button" onClick={restoreDefault}>Use default layout</button>}
       </div>
     </div>
   );

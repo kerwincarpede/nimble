@@ -265,7 +265,7 @@ impl Access {
         match self {
             Self::Accessibility => format!("{subject} needs Accessibility permission."),
             Self::GnomeExtension => format!(
-                "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app."
+                "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Settings → Permissions or in GNOME's Extensions app."
             ),
             Self::Compositor(name) => format!(
                 "{subject} needs {name}, which is not answering Nimble. Nimble tries again every few seconds."
@@ -863,7 +863,7 @@ impl Manager {
         let known = self.known_displays();
         let mut state = self.state.lock().unwrap();
         if !state.tiling() || state.workspace_edit_pending {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         let screens = state.screens().to_vec();
         let config = effective(
@@ -1853,9 +1853,7 @@ impl Manager {
             let view = desks.view(&screens);
             let candidates = tiler.isolation_candidates(&effective_config);
             if sent.is_some_and(|id| !candidates.iter().any(|window| window.id == id)) {
-                return Err(
-                    "The bench window is ineligible for isolated Workspace placement.".into(),
-                );
+                return Err("Nimble can't move this Bench window into its Workspace.".into());
             }
             let unparked_transfers = tiler
                 .observed
@@ -2067,7 +2065,7 @@ impl Manager {
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
             return Err(
-                "Restore the pending Workspace windows before placing a bench window.".into(),
+                "Restore the pending Workspace windows before placing a Bench window.".into(),
             );
         }
         let id = identify(&mut tiler);
@@ -2614,7 +2612,7 @@ impl Manager {
         let config = fresh.as_ref().unwrap_or(config);
         let mut state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         if !state.support.layout {
             return Err("Layouts aren’t available on this system.".into());
@@ -3023,7 +3021,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
         let automation = {
             let state = manager.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Enable and resume the window manager first.".into());
+                return Err("Turn on and resume window management first.".into());
             }
             state.support.automation
         };
@@ -3062,7 +3060,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
 impl Manager {
     fn key_desk_action(&self, desk: &crate::tiling::actions::DeskCommand) -> Result<(), String> {
         if !self.state.lock().unwrap().tiling() {
-            return Err("Enable and resume the window manager first.".into());
+            return Err("Turn on and resume window management first.".into());
         }
         self.desk_command(desk.command, desk.desk.as_deref(), desk.no_wrap)
     }
@@ -3516,7 +3514,7 @@ fn run_loop(
                 if manager.state.lock().unwrap().tiling() {
                     crate::bar::focus(app, action == Action::ChooseLayout)
                 } else {
-                    Err("Enable and resume the window manager first.".into())
+                    Err("Turn on and resume window management first.".into())
                 }
             }
             _ => {
@@ -3775,14 +3773,14 @@ impl Manager {
             state.isolation.parked_frame(id)
         });
         let assignment = if state.ownership() != "manager" || state.paused {
-            Err("Enable and unpause window management to capture workspaces and order.".into())
+            Err("Turn on and resume window management to capture each window's Workspace and order.".into())
         } else if state.recovery_pending() {
             Err(
-                "Restore the pending Workspace windows before capturing workspaces and order."
+                "Restore the pending Workspace windows before capturing each window's Workspace and order."
                     .into(),
             )
         } else if state.desk_error.is_some() || state.tiling_error.is_some() {
-            Err("Window management could not read the current workspace layout.".into())
+            Err("Window management could not read the current Workspace layout.".into())
         } else {
             let windows = tiler
                 .capture_windows()
@@ -3844,7 +3842,7 @@ fn match_captured_element(
     );
     match matches.as_slice() {
         [(desk, order)] => Ok((desk.clone(), *order)),
-        [] => Err("Unmanaged window, or no live workspace tree position.".into()),
+        [] => Err("Nimble doesn't manage this window, so it has no Workspace or order.".into()),
         _ => Err("More than one managed Accessibility element matched; skipped.".into()),
     }
 }
@@ -4137,6 +4135,14 @@ mod tests {
         manager.state.lock().unwrap().snapshot()
     }
 
+    #[test]
+    fn a_missing_gnome_extension_points_to_settings_permissions() {
+        assert_eq!(
+            Access::GnomeExtension.needed_by("Workspace recovery"),
+            "Workspace recovery needs Nimble's GNOME extension, which is off. Turn it on in Settings → Permissions or in GNOME's Extensions app."
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn capture_requires_exactly_one_equal_retained_element() {
@@ -4148,10 +4154,9 @@ mod tests {
             match_captured_element(&a, vec![(equal.clone(), "Code".into(), 2)]),
             Ok(("Code".into(), 2))
         );
-        assert!(
-            match_captured_element(&a, vec![(other, "Code".into(), 2)])
-                .unwrap_err()
-                .contains("Unmanaged")
+        assert_eq!(
+            match_captured_element(&a, vec![(other, "Code".into(), 2)]).unwrap_err(),
+            "Nimble doesn't manage this window, so it has no Workspace or order."
         );
         assert!(
             match_captured_element(
@@ -4217,10 +4222,9 @@ mod tests {
         let (assignment, _) = manager.capture_window(&crate::tiling::WindowHandle::new(
             CFString::new("window").as_CFType(),
         ));
-        assert!(
-            assignment
-                .unwrap_err()
-                .contains("pending Workspace windows")
+        assert_eq!(
+            assignment.unwrap_err(),
+            "Restore the pending Workspace windows before capturing each window's Workspace and order."
         );
     }
 

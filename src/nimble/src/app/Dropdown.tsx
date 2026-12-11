@@ -44,7 +44,7 @@ export default function Dropdown({ id, label, value, options, onChange, classNam
   const typed = useRef({ text: "", at: 0 });
   const chosen = options.findIndex((option) => option.value === value);
   const current = options[chosen];
-  const first = Math.max(nextEnabled(options, 0, 1), 0);
+  const first = nextEnabled(options, 0, 1);
   const start = chosen >= 0 && !options[chosen].disabled ? chosen : first;
   const open = active !== null;
 
@@ -124,7 +124,7 @@ export default function Dropdown({ id, label, value, options, onChange, classNam
       return;
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") move(event.key === "ArrowDown" ? 1 : -1);
     else if (event.key === "Home") setActive(first);
-    else if (event.key === "End") setActive(Math.max(nextEnabled(options, options.length - 1, -1), 0));
+    else if (event.key === "End") setActive(nextEnabled(options, options.length - 1, -1));
     else if (event.key === "Enter" || (event.key === " " && !typing)) {
       if (active === null) setActive(start);
       else pick(active);
@@ -137,7 +137,7 @@ export default function Dropdown({ id, label, value, options, onChange, classNam
     <>
       <button ref={button} id={id} type="button" role="combobox" className={`dropdown ${className}`.trim()} disabled={disabled}
         aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
-        aria-activedescendant={open ? `${listId}-${active}` : undefined} aria-describedby={describedBy} aria-invalid={invalid || undefined}
+        aria-activedescendant={active !== null && active >= 0 ? `${listId}-${active}` : undefined} aria-describedby={describedBy} aria-invalid={invalid || undefined}
         autoFocus={autoFocus} data-autofocus={autoFocus || undefined}
         onMouseDown={(event) => event.preventDefault()} onClick={() => {
           button.current?.focus({ preventScroll: true });

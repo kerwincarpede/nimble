@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,6 +47,23 @@ describe("FocusSettings", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(() => Promise.resolve()) } });
   });
 
+  it("saves skipped apps while you type, without leaving the field", async () => {
+    const user = userEvent.setup();
+    const { saved } = start();
+    await user.type(screen.getByRole("textbox", { name: "Skip these apps" }), "Slack{Enter}zoom");
+    expect(screen.getByRole("textbox", { name: "Skip these apps" })).toHaveFocus();
+    await waitFor(() => expect(lastSaved(saved)?.ignore).toEqual(["Slack", "zoom"]));
+    expect(screen.getByRole("textbox", { name: "Skip these apps" })).toHaveValue("Slack\nzoom");
+  });
+
+  it("saves skipped apps typed just before the page closes", async () => {
+    const user = userEvent.setup();
+    const { saved } = start();
+    await user.type(screen.getByRole("textbox", { name: "Skip these apps" }), "Slack");
+    cleanup();
+    await waitFor(() => expect(lastSaved(saved)?.ignore).toEqual(["Slack"]));
+  });
+
   it("starts off with Frame chosen and turns on from the switch", async () => {
     const user = userEvent.setup();
     const { saved } = start();
@@ -76,6 +93,18 @@ describe("FocusSettings", () => {
     expect(within(screen.getByTestId("focus-preview")).getByTestId("highlight-dim")).toBeInTheDocument();
   });
 
+  it("moves through the presets with the arrow keys, one tab stop for the group", async () => {
+    const user = userEvent.setup();
+    const { saved } = start(undefined, { enabled: true });
+    const presets = screen.getByRole("radiogroup", { name: "Presets" });
+    expect(within(presets).getAllByRole("radio").filter((card) => card.tabIndex === 0)).toEqual([within(presets).getByRole("radio", { name: "Frame" })]);
+    within(presets).getByRole("radio", { name: "Frame" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(presets).getByRole("radio", { name: "Aura" })).toHaveFocus();
+    await waitFor(() => expect(within(presets).getByRole("radio", { name: "Aura" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(lastSaved(saved)).toMatchObject({ mark: "aura" }));
+  });
+
   it("keeps your changes as Custom while you try presets, and goes back to them", async () => {
     const user = userEvent.setup();
     const { saved } = start(undefined, { enabled: true });
@@ -98,6 +127,8 @@ describe("FocusSettings", () => {
     const name = screen.getByRole("textbox", { name: "Preset name" });
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Give the preset a name.");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give the preset a name.");
     await replaceText(user, name, "Frame");
     expect(screen.getByRole("alert")).toHaveTextContent(/built-in/);
     await replaceText(user, name, "Bold corners");
@@ -106,6 +137,7 @@ describe("FocusSettings", () => {
     expect(await screen.findByText("Saved Bold corners")).toBeInTheDocument();
     const presets = screen.getByRole("radiogroup", { name: "Presets" });
     expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveAttribute("aria-checked", "true");
+    expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveFocus();
     expect(within(presets).queryByRole("radio", { name: "Custom" })).toBeNull();
     fireEvent.change(screen.getByRole("slider", { name: "Width" }), { target: { value: "8" } });
     await user.click(await screen.findByRole("button", { name: "Save as preset" }));
@@ -116,6 +148,10 @@ describe("FocusSettings", () => {
     await user.click(screen.getByRole("button", { name: "Delete bold corners" }));
     await waitFor(() => expect(lastSaved(saved).presets).toEqual([]));
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold corners", width: 8 })]));
+    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "bold corners" })).toBeInTheDocument();
   });
 
   it("closes the name field on Cancel or Escape", async () => {
@@ -124,10 +160,12 @@ describe("FocusSettings", () => {
     await user.click(screen.getByRole("button", { name: "Save as preset" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save as preset" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Save as preset" }));
     expect(screen.getByRole("textbox", { name: "Preset name" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save as preset" })).toHaveFocus();
   });
 
   it("draws the preview's mark above the window, so an inside mark stays visible", () => {

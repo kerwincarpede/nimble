@@ -49,7 +49,7 @@ export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, expande
 }) {
   const percent = useContext(kind === "cpu" ? CpuPercent : MemoryPercent);
   const label = kind === "cpu" ? "CPU" : "Memory";
-  const description = iconOnly ? label : percent === null ? `${label} unavailable` : `${label}: ${percent}%`;
+  const description = percent === null ? `${label} unavailable` : `${label}: ${percent}%`;
   return (
     <button type="button" className={`bar-slot bar-system-reading bar-system-${kind}`} aria-label={description}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>

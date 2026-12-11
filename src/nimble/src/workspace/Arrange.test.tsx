@@ -102,6 +102,25 @@ describe("Arrange", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("moves between display setups with the arrow keys and keeps only tabs in the tab list", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={profile({ layouts: [desk, laptopOnly] })} displays={connected([builtIn])} />);
+    const tabs = within(screen.getByRole("tablist", { name: "Display setups" })).getAllByRole("tab");
+    expect(within(screen.getByRole("tablist", { name: "Display setups" })).queryByRole("button")).not.toBeInTheDocument();
+    const [deskTab, laptopTab] = tabs;
+    expect(laptopTab).toHaveAttribute("tabindex", "0");
+    expect(deskTab).toHaveAttribute("tabindex", "-1");
+    laptopTab.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(deskTab).toHaveFocus();
+    expect(deskTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{End}");
+    expect(laptopTab).toHaveFocus();
+    expect(laptopTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(deskTab).toHaveFocus();
+  });
+
   it("keeps a second setup for the same display IDs when their geometry changes", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -138,6 +157,7 @@ describe("Arrange", () => {
     expect(screen.queryByRole("button", { name: /Notes/ })).not.toBeInTheDocument();
     const slackButton = screen.getByRole("button", { name: /Slack/ });
     expect(slackButton).toHaveTextContent("not placed");
+    expect(slackButton).toHaveAttribute("title", "Slack");
 
     await user.click(slackButton);
     const placed = lastProfile(onChange).layouts?.[0].placements ?? [];
@@ -225,6 +245,20 @@ describe("Arrange", () => {
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });
   });
 
+  it("lets an exact size be cleared and typed again without jumping back", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: /^Figma(?! window)/ }));
+    await user.click(screen.getByText("Exact position for Figma"));
+    const width = screen.getByLabelText("Width %");
+    await user.clear(width);
+    expect(width).toHaveValue(null);
+    await user.type(width, "40");
+    expect(width).toHaveValue(40);
+    expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toMatchObject({ width: 40 });
+  });
+
   it("removes a window from the layout", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -234,6 +268,7 @@ describe("Arrange", () => {
     expect(lastProfile(onChange).layouts?.[0].placements).toEqual([]);
     expect(screen.queryByText(/Exact position/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Figma(?! window)/ })).toHaveTextContent("not placed");
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: /^Figma(?! window)/ })).toHaveFocus());
   });
 
   it("removes a setup", async () => {
@@ -242,13 +277,39 @@ describe("Arrange", () => {
     render(<Harness initial={profile({ layouts: [windowsSetup, laptopOnly, desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
     expect(screen.getByRole("tab", { name: /Built-in \+ Studio/ })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "Remove the Built-in + Studio setup" }));
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Remove" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup, laptopOnly]);
     expect(screen.getAllByRole("tab")).toHaveLength(1);
     expect(screen.getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "true");
+    await vi.waitFor(() => expect(screen.getByRole("tab", { name: /Built-in/ })).toHaveFocus());
 
     await user.click(screen.getByRole("button", { name: "Remove the Built-in setup" }));
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Remove" }));
     expect(lastProfile(onChange).layouts).toEqual([windowsSetup]);
     expect(screen.getByText(/No display setups yet/)).toBeInTheDocument();
+  });
+
+  it("asks before removing a setup and its saved positions, and keeps it on Keep or Escape", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness initial={profile({ layouts: [desk] })} displays={connected([builtIn, studio])} onChange={onChange} />);
+    const remove = () => screen.getByRole("button", { name: "Remove the Built-in + Studio setup" });
+    await user.click(remove());
+    const confirm = screen.getByRole("alert");
+    expect(confirm).toHaveTextContent("Remove the Built-in + Studio setup and its 1 saved position? This can't be undone.");
+    expect(within(confirm).getByRole("button", { name: "Keep" })).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(within(confirm).getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(remove()).toHaveFocus());
+
+    await user.click(remove());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(remove()).toHaveFocus());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: /Built-in \+ Studio/ })).toBeInTheDocument();
   });
 
   it("says to add an app when there is nothing to place", () => {
@@ -332,6 +393,7 @@ describe("Arrange", () => {
     const figmaRect = screen.getByRole("button", { name: "Figma window, Excluded · not positioned" });
     expect(figmaRect).toHaveClass("wrect", "ex");
     expect(screen.getByRole("button", { name: /Slack/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Slack/ })).toHaveAttribute("title", "Slack, Excluded · not positioned");
     await user.click(figmaRect);
     expect(screen.getByRole("button", { name: "Right half" })).toBeDisabled();
     expect(screen.getByText("Excluded · not positioned. Its saved spot is kept.")).toBeInTheDocument();

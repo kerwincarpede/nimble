@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Grip, Icon } from "../app/icons";
 import { useFlip } from "../app/motion";
 import { useHost } from "../app/platform";
@@ -10,6 +10,10 @@ import { KIND_ICONS, duplicateKeys, kindOf, labelOf } from "./keymap";
 import { keyText } from "./menuKeys";
 import { countItems, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
+
+function nameOf(item: MenuItem): string {
+  return labelOf(item).trim() || (item.type === "submenu" ? "Untitled menu" : "Untitled item");
+}
 
 export interface Drop {
   menu: string[];
@@ -43,6 +47,18 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
   const { platform } = useHost();
   const root = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string[]; drop: Drop | null } | null>(null);
+  const dragging = drag !== null;
+
+  useEffect(() => {
+    if (!dragging) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setDrag(null);
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [dragging]);
 
   const dropAt = (event: PointerEvent): Drop | null => {
     const rows = [...(root.current?.querySelectorAll<HTMLElement>(".node[data-path]") ?? [])];
@@ -83,7 +99,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 <button
                   type="button"
                   className="grip"
-                  aria-label={`Move ${labelOf(item)}. Use the arrow keys.`}
+                  aria-label={`Move ${nameOf(item)}. Use the arrow keys.`}
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => {
                     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -112,11 +128,11 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                   e.stopPropagation();
                   onSelect(path);
                 }}>
-                  {labelOf(item)}
+                  {nameOf(item)}
                 </button>
                 <span className="node-meta">{meta(item, platform, profiles)}</span>
                 {item.type === "submenu" ? (
-                  <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${item.label}`} onClick={(e) => {
+                  <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${nameOf(item)}`} onClick={(e) => {
                     e.stopPropagation();
                     onToggle(path);
                   }}>
@@ -125,7 +141,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 ) : <span />}
               </div>
               {dup.has(item.key) && items.findIndex((other) => other.key === item.key) === index && (
-                <p className="msg bad dup-note" role="alert"><Icon name="warn" />Two items in this menu use {item.key}. Give one of them another key.</p>
+                <p className="msg bad dup-note" role="alert"><Icon name="warn" />Two items in this menu use {keyText(item.key, platform)}. Give one of them another key.</p>
               )}
               {open && item.items.length > 0 && <Branch items={item.items} parent={path} render={rows} />}
             </li>

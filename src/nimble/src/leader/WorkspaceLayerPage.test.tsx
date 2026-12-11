@@ -15,7 +15,7 @@ import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspac
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
-function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"]) {
+function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [{ name: "Mail", color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
@@ -28,6 +28,7 @@ function backend(saveError?: string, capabilities?: ManagementStatus["capabiliti
     live_workspace_request: ({ request }) => {
       if (request.kind === "recordKeys") {
         recording.push(`workspace:${request.recording}`);
+        if (recordFails && request.recording) throw new Error("busy");
         return null;
       }
       return snapshot;
@@ -109,6 +110,15 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     }));
   });
 
+  it("says when it couldn't pause shortcuts to record one", async () => {
+    const user = userEvent.setup();
+    backend(undefined, undefined, true);
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    expect(await screen.findByText("Couldn't pause shortcuts for recording. Try again.")).toBeInTheDocument();
+  });
+
   it("changes, turns off and restores the Workspace key", async () => {
     const user = userEvent.setup();
     const { saves } = backend();
@@ -133,6 +143,19 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(within(screen.getByRole("dialog", { name: "Restore Workspace defaults?" })).getByRole("button", { name: "Restore defaults" }));
     expect(key(/^1, Switch to Mail/)).toBeVisible();
     expect(screen.queryByText(/The Workspace key is off/)).not.toBeInTheDocument();
+  });
+
+  it("returns focus to Restore Workspace defaults… after cancelling it", async () => {
+    const user = userEvent.setup();
+    backend();
+    await open();
+    await user.click(button("Workspace key"));
+    await user.click(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Restore Workspace defaults?" })).getByRole("button", { name: "Cancel" }));
+    expect(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(within(screen.getByRole("dialog", { name: "Edit Workspace key" })).getByRole("button", { name: "Restore Workspace defaults…" })).toHaveFocus();
   });
 
   it("highlights the held keys on the map while the Workspace key is on", async () => {
@@ -183,7 +206,9 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await menuItem(user, "Workspace or window action");
     await does(user, "Open or run", "Run shell command");
     expect(button("Save Workspace shortcuts")).toBeDisabled();
+    expect(inspector().getByLabelText("Command")).toHaveAccessibleDescription("Enter a command to run.");
     await replaceText(user, inspector().getByLabelText("Command"), "date");
+    expect(inspector().getByLabelText("Command")).not.toHaveAccessibleDescription();
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toMatchObject({ "Alt+J": "workspace-switch Mail", "Alt+Shift+K": { run: "date" } }));
   });
@@ -207,6 +232,26 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^A, Switch to Mail/)).toBeVisible();
     await user.click(button("Discard changes"));
     expect(key(/^4, Switch to Mail/)).toBeVisible();
+  });
+
+  it("asks before deleting a Workspace shortcut in the inspector and puts focus on the freed key after any delete", async () => {
+    const user = userEvent.setup();
+    backend();
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
+    expect(key(/^4, Switch to Mail/)).toBeVisible();
+    expect(inspector().getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(inspector().getByRole("button", { name: "Keep" }));
+    expect(inspector().getByRole("button", { name: "Delete…" })).toHaveFocus();
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
+    await user.click(inspector().getByRole("button", { name: "Delete" }));
+    expect(key(/^4, free/)).toHaveFocus();
+    await user.click(key(/^T, free/));
+    await menuItem(user, "Previous Bench");
+    await user.click(inspector().getByRole("button", { name: "Delete…" }));
+    await user.click(inspector().getByRole("button", { name: "Delete" }));
+    expect(key(/^T, free/)).toHaveFocus();
   });
 
   it("drags a Workspace key to another key and refuses a leader's key", async () => {
@@ -299,5 +344,20 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(await screen.findByRole("heading", { name: "Keyboard map" })).toBeVisible();
     await user.click(key(/^4, Switch to Mail/));
     expect(inspector().getByRole("button", { name: "Does" })).toBeVisible();
+  });
+
+  it.each([["windows", "Win"], ["linux", "Super"]] as const)("names the Workspace keys as %s labels them", async (platform, meta) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    render(<Editor platform={platform} />);
+    await user.click(await screen.findByRole("button", { name: "Workspace key" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit Workspace key" }));
+    expect(dialog.getByText("Hold Alt and press a key to switch Workspaces or run an action. Hold Alt+Shift for a second set of keys.")).toBeVisible();
+    expect(dialog.getByText("Goes back to Alt, with a number for each Workspace.")).toBeVisible();
+    await user.click(dialog.getByRole("combobox", { name: "Workspace key" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Disabled", "Alt", "Ctrl", meta]);
+    await user.keyboard("{Escape}");
+    await user.click(dialog.getByRole("button", { name: "Restore Workspace defaults…" }));
+    expect(screen.getByText(/^This sets the Workspace key to Alt and/)).toBeVisible();
   });
 });

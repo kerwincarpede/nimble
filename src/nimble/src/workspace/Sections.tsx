@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
@@ -53,7 +53,8 @@ const MODE_TEXT = { activate: "launches it", switch: "switches to it", restore: 
 
 export function LeaderCutsSection({ profile, onShowLeader }: { profile: Profile; onShowLeader: (focus: LeaderFocus) => void }) {
   const { platform } = useHost();
-  const { config, edit } = useLeaders();
+  const { config, error, edit } = useLeaders();
+  const problemId = useId();
   const leaders = config?.leaders ?? [];
   const paths = workspacePaths(leaders, profile.id);
   const addKey = () => {
@@ -79,7 +80,8 @@ export function LeaderCutsSection({ profile, onShowLeader }: { profile: Profile;
       </ul> : <p className="bench-help">No key reaches this Bench yet.</p>}
       <div>{paths.length > 0
         ? <button type="button" className="btn sm" onClick={() => onShowLeader({ leaderId: paths[0].leader.id, keys: paths[0].keys })}>Show in Leader Cuts<Icon name="out" /></button>
-        : <button type="button" className="btn sm" disabled={!config} onClick={addKey}><Icon name="key" />Add a key in Leader Cuts</button>}</div>
+        : <button type="button" className="btn sm" disabled={!config} aria-describedby={!config && error ? problemId : undefined} onClick={addKey}><Icon name="key" />Add a key in Leader Cuts</button>}</div>
+      {!config && error && <p className="bench-help" id={problemId}>Leader Cuts couldn't load: {error}</p>}
     </section>
   );
 }

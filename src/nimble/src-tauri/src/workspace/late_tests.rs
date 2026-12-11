@@ -286,7 +286,7 @@ fn a_minimised_window_comes_back_before_it_joins_its_workspace() {
     assert_eq!(log(&plan), ["restore 7", "send 7 Dev"]);
     assert!(
         matches!(&placed[..], [PlacementResult::Restored { message, .. }]
-            if message == "Window joined workspace 'Dev'."),
+            if message == "Window joined Workspace 'Dev'."),
         "{placed:?}"
     );
 }

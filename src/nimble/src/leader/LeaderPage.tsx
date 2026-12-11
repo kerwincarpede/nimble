@@ -75,6 +75,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
   const addRoot = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
   const clashing = conflicts(leaders);
   const hyperLeader = leaders.find((other) => other.trigger.mode === "hyper");
@@ -161,7 +163,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (dialog?.mode === "add") {
       edit({ leaders: [...leaders, normalizedNext] });
       chooseLeader(normalizedNext.id);
-      toast(autosave ? `Added ${normalizedNext.name}.` : `Added ${normalizedNext.name}. Save to keep it.`, "info");
+      toast(autosave ? `Added ${normalizedNext.name}` : `Added ${normalizedNext.name}. Save to keep it.`, "info");
     } else {
       const current = leaders.find(({ id }) => id === next.id);
       if (!current) {
@@ -191,7 +193,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setSelected("root");
       setLevel([]);
     }
-    toast(autosave ? `Removed ${which.name}.` : `Removed ${which.name}. Save to keep it removed.`, "info");
+    toast(autosave ? `Removed ${which.name}` : `Removed ${which.name}. Save to keep it removed.`, "info");
   };
   const addItem = (kind: Kind, key?: string) => {
     if (!leader) return;
@@ -221,7 +223,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (!removed) return;
     setItems(items);
     setSelected(level.length ? level : "root");
-    toast(autosave ? `Deleted ${labelOf(removed)}.` : `Deleted ${labelOf(removed)}. Save to keep it deleted.`, "info");
+    toast(autosave ? `Deleted ${labelOf(removed)}` : `Deleted ${labelOf(removed)}. Save to keep it deleted.`, "info");
   };
   const copyKey = (key: string, cut = false) => {
     if (!leader) return;
@@ -233,7 +235,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setSelected(level.length ? level : "root");
       toast(`Cut ${labelOf(item)}. Right-click a key and choose Paste to put it there.`, "info");
     } else {
-      toast(`Copied ${labelOf(item)}.`, "info");
+      toast(`Copied ${labelOf(item)}`, "info");
     }
   };
   const pasteKeyAt = (key: string | null) => {
@@ -244,7 +246,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setItems(updateAt(leader.items, [...level, key], pasted(clipboard, key)));
       setSelected([...level, key]);
       setAdding(null);
-      toast(`Replaced ${labelOf(replaced)} with ${labelOf(clipboard)}.`, "info");
+      toast(`Replaced ${labelOf(replaced)} with ${labelOf(clipboard)}`, "info");
       return;
     }
     const free = pasteKey(siblings, clipboard, key);
@@ -255,7 +257,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setItems(insertAt(leader.items, level, pasted(clipboard, free)));
     setSelected([...level, free]);
     setAdding(null);
-    toast(`Pasted ${labelOf(clipboard)} on ${keyText(free, platform)}.`, "info");
+    toast(`Pasted ${labelOf(clipboard)} on ${keyText(free, platform)}`, "info");
   };
   const moveKey = (from: string, to: string) => {
     if (!leader) return;
@@ -266,8 +268,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setSelected([...level, to]);
     if (item) {
       toast(moved.swapped
-        ? `Swapped ${labelOf(item)} and ${labelOf(moved.swapped)}.`
-        : `Moved ${labelOf(item)} to ${keyText(to, platform)}.`, "info");
+        ? `Swapped ${labelOf(item)} and ${labelOf(moved.swapped)}`
+        : `Moved ${labelOf(item)} to ${keyText(to, platform)}`, "info");
     }
   };
   const fill = (idea: IdeaName) => {
@@ -302,7 +304,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       <PanelRow panel="leaders" first={
         <aside className="lc-left" aria-label="Leaders">
           <div className="lp-head">
-            <h1>Leader Cuts</h1>
+            <h1 tabIndex={-1}>Leader Cuts</h1>
           </div>
           <p className="lc-intro">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
           {recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>}
@@ -390,7 +392,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <SaveStatus />
         </aside>
       } second={
-        <section className="lc-centre" aria-label="Keyboard map">
+        <section ref={centre} className="lc-centre" aria-label="Keyboard map">
           {showingWorkspaceLayer ? <WorkspaceMap editor={layerEditor} leaders={leaders} onEditKey={() => setWorkspaceKeyOpen(true)} /> : leader ? (
             <KeyboardMap
               leader={leader}
@@ -436,13 +438,21 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">
               <p className="engrave">{leaderName(leader)}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
-              <div className="add-menu" ref={addRoot}>
-                <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
+              <div className="add-menu" ref={addRoot} onKeyDown={(e) => {
+                if (e.key !== "Escape" || !addOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setAddOpen(false);
+                addButton.current?.focus();
+              }} onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setAddOpen(false);
+              }}>
+                <button ref={addButton} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
                   <Icon name="plus" />
                   Add{target ? ` to ${target}` : ""}
                 </button>
                 {addOpen && (
-                  <div className="add-pop" role="menu" onKeyDown={(e) => e.key === "Escape" && setAddOpen(false)}>
+                  <div className="add-pop" role="menu">
                     {ADD_KINDS.map(({ kind, title, text, icon }) => (
                       <button key={kind} type="button" role="menuitem" onClick={() => addItem(kind)}>
                         <Icon name={icon} />
@@ -508,7 +518,10 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 onDelete={() => {
                   setItems(removeAt(leader.items, selected)[0]);
                   setSelected(level.length ? level : "root");
-                  toast(autosave ? `Deleted ${labelOf(selectedItem)}.` : `Deleted ${labelOf(selectedItem)}. Save to keep it deleted.`, "info");
+                  if (selected.slice(0, -1).join(" ") === level.join(" ")) {
+                    centre.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(selected[selected.length - 1])}"]`)?.focus();
+                  }
+                  toast(autosave ? `Deleted ${labelOf(selectedItem)}` : `Deleted ${labelOf(selectedItem)}. Save to keep it deleted.`, "info");
                 }}
                 onOpen={() => goTo(selected)}
               />

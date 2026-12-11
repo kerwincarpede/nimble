@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
@@ -170,6 +170,16 @@ describe("Items", () => {
     expect(onRemove).toHaveBeenCalledWith(notes);
   });
 
+  it("marks an emptied Name field and says what it needs", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[notes]} />);
+    await user.click(screen.getByRole("button", { name: "Edit Notes" }));
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give it a name.");
+  });
+
   it("edits this computer's target and renames the item quietly", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -244,6 +254,20 @@ describe("Items", () => {
     expect(onRemove).toHaveBeenCalledWith(figma);
   });
 
+  it("closes the app picker, and only the picker, with Escape", async () => {
+    const user = userEvent.setup();
+    mockCommands({ workspace_request: () => [] });
+    const outside = vi.fn();
+    render(<div onKeyDown={outside}><Harness initial={[figma]} health={() => ({ kind: "missing", text: "Not installed on this Mac" })} /></div>);
+    await user.click(screen.getByRole("button", { name: "Choose another app" }));
+    await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.");
+    expect(screen.getByLabelText("Search apps")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Search apps")).not.toBeInTheDocument();
+    expect(screen.getByText("Figma isn't installed on this Mac. Nimble skips it when you launch.")).toBeInTheDocument();
+    expect(outside).not.toHaveBeenCalled();
+  });
+
   it("uses this computer's name and platform from the host", async () => {
     const user = userEvent.setup();
     const app = action("code", "Code", { windows: { type: "app", app: { kind: "exe", path: "C:\\Code.exe" } } });
@@ -268,15 +292,28 @@ describe("Items", () => {
     const user = userEvent.setup();
     const onToggleRerun = vi.fn();
     render(<Harness initial={[figma, docs]} rerunOnSwitch={["docs"]} onToggleRerun={onToggleRerun} />);
-    expect(screen.getByText("Reruns on switch")).toBeInTheDocument();
+    expect(screen.getByText("Reruns on Switch")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Figma" }));
-    expect(screen.queryByRole("checkbox", { name: "Rerun when switching to this Bench" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Run again on Switch" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Docs" }));
-    const checkbox = screen.getByRole("checkbox", { name: "Rerun when switching to this Bench" });
+    const checkbox = screen.getByRole("checkbox", { name: "Run again on Switch" });
     expect(checkbox).toBeChecked();
     await user.click(checkbox);
     expect(onToggleRerun).toHaveBeenCalledWith("docs", false);
+  });
+
+  it("moves focus to the next item's Remove after removing one", async () => {
+    const user = userEvent.setup();
+    function Removable() {
+      const [items, setItems] = useState([figma, notes, docs]);
+      return <Items items={items} health={() => ready} onChange={setItems} onRemove={(item) => setItems(items.filter(({ id }) => id !== item.id))} />;
+    }
+    render(<Removable />);
+    await user.click(screen.getByRole("button", { name: "Remove Notes" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Docs" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove Docs" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Figma" })).toHaveFocus());
   });
 });

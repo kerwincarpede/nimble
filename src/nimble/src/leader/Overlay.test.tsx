@@ -80,6 +80,11 @@ describe("Overlay", () => {
     expect(screen.getByText("Hold Tab")).toBeInTheDocument();
   });
 
+  it("labels Escape the way each system's keyboard does", () => {
+    const { menu } = open(leaderWith("always"), { platform: "windows" });
+    expect(menu.querySelector(".ov-foot")).toHaveTextContent("Esc close");
+  });
+
   it("writes a shortcut as is, and nothing for no key", () => {
     open(leaderWith("delayed", { name: "Code", trigger: { key: "Control+Space", mode: "shortcut", holdMs: 300 } }), { platform: "linux" });
     expect(screen.getByText("Ctrl+Space")).toBeInTheDocument();
@@ -264,12 +269,12 @@ describe("Overlay", () => {
   it("shows why the backend refused to run", async () => {
     const { press } = open(leaderWith("delayed"), {}, {
       leader_request: () => {
-        throw "This action has no target on Linux.";
+        throw "This action isn’t set up on Linux.";
       },
     });
     press("s");
     await act(async () => vi.advanceTimersByTime(140));
-    expect(screen.getByRole("status")).toHaveTextContent("This action has no target on Linux.");
+    expect(screen.getByRole("status")).toHaveTextContent("This action isn’t set up on Linux.");
   });
 
   it("dismisses with Escape, or Backspace at the top", async () => {
@@ -380,7 +385,7 @@ describe("Overlay", () => {
       const { menu } = open(leaderWith("always"));
       expect(menu).toHaveAttribute("data-style", "glassList");
       expect(menu).toHaveClass("s-glassList");
-      expect(screen.getByText("options")).toBeInTheDocument();
+      expect(screen.getByText("close")).toBeInTheDocument();
     });
 
     it("puts Key grid keycaps where they sit on the keyboard and ripples them from the middle", async () => {
@@ -496,6 +501,26 @@ describe("Overlay", () => {
       press("Escape");
       await act(async () => {});
       expect(requests()).toEqual([{ kind: "dismiss" }]);
+    });
+
+    it("offers ? and ⌫ in the Glass list's footer only when they do something", () => {
+      const foot = (menu: HTMLElement) => menu.querySelector(".ov-foot") as HTMLElement;
+      const shown = open(leaderWith("always"), { settings: styled("glassList") });
+      expect(foot(shown.menu)).not.toHaveTextContent(/options|back/);
+      shown.press("m");
+      expect(foot(shown.menu)).toHaveTextContent(/back/);
+      expect(foot(shown.menu)).not.toHaveTextContent(/options/);
+      const waiting = open(leaderWith("delayed", { name: "Waiting" }), { settings: styled("glassList") });
+      expect(foot(waiting.menu)).toHaveTextContent(/options/);
+    });
+
+    it("offers only close in the Glass list's footer while it reports a failed run", async () => {
+      const { menu } = open(leaderWith("always"), { settings: styled("glassList") });
+      await settle();
+      await act(() => emit(ERROR_EVENT, "Couldn't start code"));
+      const foot = menu.querySelector(".ov-foot") as HTMLElement;
+      expect(foot).toHaveTextContent(/close/);
+      expect(foot).not.toHaveTextContent(/options|back/);
     });
 
     it("keeps a one-line message in the Key grid's header while the menu is open", () => {

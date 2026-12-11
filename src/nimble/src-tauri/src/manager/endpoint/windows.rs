@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn one_host_owns_the_pipe_and_a_stopped_host_is_reported() {
         let (name, sid) = (test_name(), user_sid().unwrap());
-        let expected = "Nimble host is stopped. Start the desktop app.";
+        let expected = "Nimble isn’t running. Open the Nimble app first.";
         let stopped = |result: io::Result<Stream>| super::super::stopped(result.err().unwrap());
         assert_eq!(stopped(connect_at(&name, &sid)), expected);
         let listener = Listener::open_at(name.clone(), sid.clone()).unwrap();

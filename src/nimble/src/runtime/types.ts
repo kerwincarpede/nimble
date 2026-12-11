@@ -1,16 +1,10 @@
 export type Platform = "windows" | "macos" | "linux";
 
-/** What this system's Workspace bar backend supports. */
 export interface BarSupport {
-  /** This system can show the bar. */
   showsBar: boolean;
-  /** The system keeps the bar's space clear itself. */
   reservesSpace: boolean;
-  /** Bars can sit beside a camera housing. */
   notch?: boolean;
-  /** The bar can sit over a menu bar that hides itself. */
   menuBar?: boolean;
-  /** Why this system can't show the bar, when it can't. */
   unavailable?: string;
 }
 
@@ -159,7 +153,7 @@ export function targetProblem(target: Target, platform: Platform): string | null
       const empty = c.mode === "argv" ? !c.program.trim() : !c.script.trim();
       if (empty) return "Enter a command to run.";
       if (c.timeoutMs < 1 || c.timeoutMs > 3600000) return "Stop the command within an hour.";
-      if (c.maxOutputBytes < 0 || c.maxOutputBytes > 1048576) return "Keep at most 1 MiB of output.";
+      if (c.maxOutputBytes < 0 || c.maxOutputBytes > 1048576) return "Keep at most 1024 KB of output.";
       if (c.env.some((v) => !v.name || v.name.includes("="))) return "Environment names cannot be empty or contain =.";
       return null;
     }

@@ -103,6 +103,65 @@ describe("KeyboardMap", () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
+  it("puts focus back on the key after a right-click menu choice or Cancel", async () => {
+    const user = userEvent.setup();
+    show({ adding: "b", onCopy: vi.fn(), onDelete: vi.fn() });
+    await user.click(within(screen.getByRole("menu", { name: "Add on b" })).getByRole("menuitem", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "B, free" })).toHaveFocus();
+    const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Copy/ }));
+    expect(slackKey).toHaveFocus();
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+    expect(slackKey).toHaveFocus();
+  });
+
+  it("moves through a key's menus with the arrow keys", async () => {
+    const user = userEvent.setup();
+    show({ onCopy: vi.fn(), onCut: vi.fn(), onDelete: vi.fn() });
+    await user.pointer({ keys: "[MouseRight]", target: screen.getByRole("button", { name: "A, App, Slack" }) });
+    const menu = within(screen.getByRole("menu", { name: "Key a" }));
+    expect(menu.getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: /Cut/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menu.getByRole("menuitem", { name: /Copy/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+  });
+
+  it("closes a key's menus when Tab leaves them, going on from the key", async () => {
+    const user = userEvent.setup();
+    const { onFree } = show({ adding: "b", onCopy: vi.fn() });
+    await user.tab();
+    expect(onFree).toHaveBeenLastCalledWith(null);
+    expect(screen.getByRole("button", { name: "N, free" })).toHaveFocus();
+    const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.tab();
+    expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "S, free" })).toHaveFocus();
+  });
+
+  it("moves through a free key's menu with the arrow keys", async () => {
+    const user = userEvent.setup();
+    show({ adding: "b" });
+    const menu = within(screen.getByRole("menu", { name: "Add on b" }));
+    const items = menu.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(items[items.length - 1]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(items[items.length - 1]).toHaveFocus();
+  });
+
   it("marks a key two items share", () => {
     show({ leader: { ...main, items: [slack, twin] } });
     expect(screen.getByRole("button", { name: "A, App, Slack" })).toHaveClass("dup");
@@ -341,6 +400,18 @@ describe("KeyboardMap's keyboard picker", () => {
 
   const cols = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--cols");
   const rows = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--rows");
+
+  it("closes the keyboard menu when Tab leaves it", async () => {
+    const user = userEvent.setup();
+    show();
+    const chip = screen.getByRole("button", { name: /^Keyboard: / });
+    await user.click(chip);
+    await user.tab();
+    expect(screen.queryByRole("menu", { name: "Keyboard" })).not.toBeInTheDocument();
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(chip).not.toHaveFocus();
+  });
 
   it("shows the full-size keyboard until another is picked, and remembers the pick", async () => {
     const user = userEvent.setup();

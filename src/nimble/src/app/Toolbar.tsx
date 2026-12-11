@@ -31,7 +31,7 @@ function UpdateChip({ updates }: { updates: Props["updates"] }) {
       type="button"
       className="tb-update"
       title="Updates"
-      aria-label={installing ? `Installing Nimble ${available.info.version}` : `Update available: Nimble ${available.info.version}`}
+      aria-label={installing ? `Installing Nimble ${available.info.version}${percent === null ? "" : `, ${Math.round(percent)}%`}` : `Update available: Nimble ${available.info.version}`}
       onClick={updates.openDialog}
     >
       <Icon name="update" />
@@ -46,7 +46,6 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
   const { saved, status } = useLeaders();
   const leaders = saved?.leaders ?? [];
   const clashing = conflicts(leaders);
-  const failed = !!status?.error;
   return (
     <header className="toolbar">
       <div className="tb-left">
@@ -70,15 +69,16 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
             {leaders.map((leader) => {
               const unbound = !leader.trigger.key;
               const problem = capsLockTapStatusProblem(leader.trigger, platform, waylandKeys(host), status);
-              const warn = clashing.has(leader.id) || failed || !!problem;
+              const reason = problem ?? (clashing.has(leader.id) ? "Another leader uses the same key." : status?.error ?? null);
+              const warn = !!reason;
               const phrase = triggerPhrase(leader.trigger, platform);
               return (
                 <button
                   key={leader.id}
                   type="button"
                   className="tb-lead"
-                  title={problem ?? `${leaderName(leader)} · ${phrase}`}
-                  aria-description={problem ?? undefined}
+                  title={reason ?? `${leaderName(leader)} · ${phrase}`}
+                  aria-description={reason ?? undefined}
                   aria-label={`${leaderName(leader)} leader, ${phrase}${warn ? ", needs attention" : ""}`}
                   onClick={() => onLeader(leader.id)}
                 >

@@ -148,7 +148,7 @@ interface Render {
 }
 
 function textSizeValue(overrides: Partial<TextSize> = {}): TextSize {
-  return { scale: 110, set: vi.fn(async () => true), step: vi.fn(async () => true), ...overrides };
+  return { scale: 110, set: vi.fn(async () => null), step: vi.fn(async () => null), ...overrides };
 }
 
 function updatesValue(overrides: Partial<Updates> = {}): Updates {
@@ -250,6 +250,15 @@ describe("Settings", () => {
       expect(requests(calls, "resumeWindowManagementAtLogin")).toEqual([]);
     });
 
+    it("waits for Start at login before offering it or saying to turn it on", async () => {
+      backend({ startAtLogin: true });
+      settings({ platform: "macos" });
+      expect(screen.getByRole("switch", { name: "Start at login" })).toBeDisabled();
+      expect(screen.queryByText("Turn on Start at login to use this setting.")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toBeEnabled());
+      expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "true");
+    });
+
     it("can change the resume preference only while Start at login is on", async () => {
       const user = userEvent.setup();
       const calls = backend();
@@ -257,7 +266,7 @@ describe("Settings", () => {
       const start = screen.getByRole("switch", { name: "Start at login" });
       const resume = screen.getByRole("switch", { name: "Resume window management at login" });
       expect(resume).toBeDisabled();
-      expect(resume).toHaveAccessibleDescription("Turn on Start at login to use this setting.");
+      await waitFor(() => expect(resume).toHaveAccessibleDescription("Turn on Start at login to use this setting."));
       await user.click(resume);
       expect(requests(calls, "setResumeWindowManagementAtLogin")).toEqual([]);
 
@@ -322,6 +331,20 @@ describe("Settings", () => {
       expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "false");
     });
 
+    it("clears the reason once Start at login changes on a later try", async () => {
+      const user = userEvent.setup();
+      const setStartAtLogin = vi.fn((enabled: boolean) => enabled).mockImplementationOnce(() => {
+        throw new Error("The login items list is locked");
+      });
+      backend({ setStartAtLogin });
+      settings();
+      await user.click(screen.getByRole("switch", { name: "Start at login" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The login items list is locked");
+      await user.click(screen.getByRole("switch", { name: "Start at login" }));
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "true"));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("explains where Nimble keeps running, with or without a tray", async () => {
       backend({ tray: false });
       settings({ platform: "macos" });
@@ -348,7 +371,7 @@ describe("Settings", () => {
       const calls = backend({ permissions: () => permissions });
       settings({ platform: "macos", section: "permissions" });
       expect(screen.getByText("What macOS needs to allow before Nimble can do its job.")).toBeInTheDocument();
-      await waitFor(() => expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).toBeInTheDocument());
+      await waitFor(() => expect(within(nav()).getByRole("button", { name: "Permissions, needs attention" }).querySelector(".pip")).toBeInTheDocument());
       const accessibility = screen.getByText("Accessibility").closest(".set-row") as HTMLElement;
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
       expect(within(accessibility).getByText("Needed")).toBeInTheDocument();
@@ -356,10 +379,29 @@ describe("Settings", () => {
       expect(within(input).queryByRole("button")).not.toBeInTheDocument();
 
       permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
-      await user.click(within(accessibility).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(accessibility).getByRole("button", { name: "Open System Settings for Accessibility" }));
       await waitFor(() => expect(within(accessibility).getByText("Allowed")).toBeInTheDocument());
       expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "accessibility" }]);
       expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).not.toBeInTheDocument();
+    });
+
+    it("on macOS waits for the check instead of saying a permission is needed", async () => {
+      backend({ permissions: { accessibility: "allowed", inputMonitoring: "allowed" } });
+      settings({ platform: "macos", section: "permissions" });
+      const accessibility = screen.getByText("Accessibility").closest(".set-row") as HTMLElement;
+      expect(within(accessibility).getByText("Checking…")).toBeInTheDocument();
+      expect(within(accessibility).queryByText("Needed")).not.toBeInTheDocument();
+      expect(within(accessibility).queryByRole("button")).not.toBeInTheDocument();
+      expect(await within(accessibility).findByText("Allowed")).toBeInTheDocument();
+    });
+
+    it("on macOS shows Input Monitoring as allowed when this Mac doesn't ask for it", async () => {
+      backend({ permissions: { accessibility: "allowed", inputMonitoring: "notNeeded" } });
+      settings({ platform: "macos", section: "permissions" });
+      const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
+      expect(await within(input).findByText("Allowed")).toBeInTheDocument();
+      expect(within(input).queryByRole("button")).not.toBeInTheDocument();
+      expect(within(input).queryByText("Needed")).not.toBeInTheDocument();
     });
 
     it("rechecks when the window comes back into focus", async () => {
@@ -386,8 +428,32 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await user.click(await within(input).findByRole("button", { name: "Open System Settings for Input Monitoring" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
+    });
+
+    it("clears the reason once System Settings opens on a later try", async () => {
+      const user = userEvent.setup();
+      let opens = 0;
+      mockCommands({
+        app_info: () => ({ name: "Nimble", version: "0.4.0" }),
+        runtime_request: ({ request }) => {
+          if (request.kind === "permissions") return { accessibility: "needed", inputMonitoring: "needed" };
+          if (request.kind === "openPermission") {
+            opens += 1;
+            if (opens === 1) throw new Error("System Settings is not available");
+            return null;
+          }
+          throw new Error(`Unexpected ${request.kind}`);
+        },
+      });
+      settings({ platform: "macos", section: "permissions" });
+      const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
+      await user.click(await within(input).findByRole("button", { name: "Open System Settings for Input Monitoring" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
+      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(opens).toBe(2);
     });
 
     it("on Windows has nothing to allow", () => {
@@ -406,7 +472,7 @@ describe("Settings", () => {
     });
 
     it.each([
-      [{ state: "bound" } as PortalStatus, "Wayland session. Your desktop registered Ctrl+Alt+Space for Nimble. Change them in your desktop's keyboard settings.", "Approved"],
+      [{ state: "bound" } as PortalStatus, "Wayland session. Your desktop registered Ctrl+Alt+Space for Nimble. Change shortcuts in your desktop's keyboard settings.", "Approved"],
       [{ state: "pending" } as PortalStatus, "Wayland session. Approve the shortcuts in your desktop's prompt.", null],
       [{ state: "unavailable", reason: "No portal service." } as PortalStatus, "Wayland session. Your desktop could not register the shortcuts. No portal service.", "Not available"],
       [{ state: "notUsed" } as PortalStatus, "Wayland session. Nimble asks your desktop to register each leader's shortcut.", null],
@@ -434,6 +500,14 @@ describe("Settings", () => {
       expect(within(missing).getByText(/0\.55 or later with a Lua config\. This is Hyprland 0\.54/)).toBeInTheDocument();
     });
 
+    it("on Wayland lists three registered keys as a sentence", () => {
+      backend();
+      const leader = SAVED.leaders[0];
+      const three = { leaders: ["F5", "F6", "F7"].map((key, index) => ({ ...leader, id: key, name: `Leader ${index}`, trigger: { ...leader.trigger, key } })) };
+      settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(three, statusWith({ state: "bound" })) });
+      expect(screen.getByText(/registered F5, F6 and F7 for Nimble\./)).toBeInTheDocument();
+    });
+
     it("on Wayland says your leaders when none has a key", () => {
       backend();
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders({ leaders: [] }, statusWith({ state: "bound" })) });
@@ -451,10 +525,11 @@ describe("Settings", () => {
       expect(screen.getByText("Keyboard helper")).toBeInTheDocument();
       expect(screen.getByText(/can read every key you type on every keyboard/)).toBeInTheDocument();
       expect(screen.getByText(/Hold both Shift keys and Escape/)).toBeInTheDocument();
-      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      await user.click(await screen.findByRole("button", { name: "Turn on the keyboard helper" }));
       expect(await screen.findByText("On")).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Remove" }));
-      expect(await screen.findByRole("button", { name: "Turn on…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove the keyboard helper" })).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Remove the keyboard helper" }));
+      expect(await screen.findByRole("button", { name: "Turn on the keyboard helper" })).toHaveFocus();
       expect(changes).toEqual([true, false]);
       expect(requests(calls, "setKeyboardHelper")).toHaveLength(2);
     });
@@ -464,14 +539,14 @@ describe("Settings", () => {
       backend({ keyboardHelper: { state: "unavailable", reason: "The keyboard helper needs systemd, which this system doesn't use." } });
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
       expect(await screen.findByText("The keyboard helper needs systemd, which this system doesn't use.")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Turn on the keyboard helper" })).not.toBeInTheDocument();
       cleanup();
 
       backend({ setKeyboardHelper: () => { throw new Error("The system didn't allow the change."); } });
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
-      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      await user.click(await screen.findByRole("button", { name: "Turn on the keyboard helper" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("The system didn't allow the change.");
-      expect(screen.getByRole("button", { name: "Turn on…" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Turn on the keyboard helper" })).toBeEnabled();
     });
 
     it("on GNOME with the extension still shows the portal and the extension", async () => {
@@ -604,7 +679,8 @@ describe("Settings", () => {
       await user.click(await screen.findByRole("button", { name: "Open settings.toml in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFile")).toEqual([{ kind: "openFile", file: "settings" }]));
       expect(screen.queryByRole("button", { name: "Open settings.toml in editor" })).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
+      expect(screen.getAllByText(/^Open (folder )?in VS Code$/).map((label) => label.textContent)).toEqual(["Open folder in VS Code", "Open in VS Code"]);
+      await user.click(screen.getByRole("button", { name: "Open folder in VS Code" }));
       await waitFor(() => expect(requests(calls, "openFolderInVsCode")).toEqual([{ kind: "openFolderInVsCode" }]));
     });
 
@@ -613,7 +689,7 @@ describe("Settings", () => {
       settings({ section: "configuration" });
       await screen.findByRole("button", { name: "Open settings.toml in editor" });
       await waitFor(() => expect(requests(calls, "vscode")).toHaveLength(1));
-      expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open folder in VS Code" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /as code/ })).not.toBeInTheDocument();
     });
 
@@ -621,7 +697,7 @@ describe("Settings", () => {
       const user = userEvent.setup();
       backend({ vscode: true, openFolderInVsCode: () => { throw new Error("VS Code could not be opened."); } });
       settings({ section: "configuration" });
-      await user.click(await screen.findByRole("button", { name: "Open in VS Code" }));
+      await user.click(await screen.findByRole("button", { name: "Open folder in VS Code" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("VS Code could not be opened.");
     });
 
@@ -681,8 +757,9 @@ describe("Settings", () => {
       backend();
       const { updates } = settings({ section: "updates" });
       expect(await screen.findByText("Nimble 0.4.0", { selector: "b" })).toBeInTheDocument();
-      expect(screen.getByText("Stable · Up to date.")).toBeInTheDocument();
+      expect(screen.getByText("Stable", { selector: "p" })).toBeInTheDocument();
       expect(screen.getByText("Up to date")).toBeInTheDocument();
+      expect(screen.queryByText(/Up to date\./)).not.toBeInTheDocument();
       expect(screen.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
       expect(screen.getByText("Get updates after they've been tried on Edge.")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Check now" }));
@@ -695,6 +772,7 @@ describe("Settings", () => {
       const available = { info: { current: "0.4.0", version: "0.5.0", date: null, changes: [] }, fake: false };
       const { updates } = settings({ section: "updates", updates: { available } });
       expect(screen.getByText("Nimble 0.5.0 is available")).toBeInTheDocument();
+      expect(screen.queryByText(/is available\./)).not.toBeInTheDocument();
       expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Install…" }));
       expect(updates.openDialog).toHaveBeenCalledOnce();
@@ -727,7 +805,7 @@ describe("Settings", () => {
     it("explains Edge and that moving back keeps this version", () => {
       backend();
       settings({ section: "updates", updates: { channel: "edge" } });
-      expect(screen.getByText("Edge · Up to date.")).toBeInTheDocument();
+      expect(screen.getByText("Edge", { selector: "p" })).toBeInTheDocument();
       expect(screen.getByText("Get new features and fixes sooner. You may run into bugs.")).toBeInTheDocument();
       expect(screen.getByText(/moving back to Stable keeps this version/)).toBeInTheDocument();
     });
@@ -859,17 +937,31 @@ describe("Settings › Appearance", () => {
       expect(textSize.set).toHaveBeenCalledWith(125);
     });
 
-    it("goes back to the saved size when a new one cannot be saved", async () => {
+    it("clears the reason once a new size saves", async () => {
       themed();
-      const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => false) } });
+      const set = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce("Could not save the text size: disk full");
+      settings({ section: "appearance", textSize: { set } });
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "90" } });
+      fireEvent.keyUp(slider);
+      expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+      fireEvent.change(slider, { target: { value: "95" } });
+      fireEvent.keyUp(slider);
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    });
+
+    it("goes back to the saved size and says why when a new one cannot be saved", async () => {
+      themed();
+      const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => "Could not save the text size: disk full") } });
       const slider = screen.getByRole("slider", { name: "Text size" });
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(90);
       await waitFor(() => expect(slider).toHaveValue("110"));
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not save the text size: disk full");
       fireEvent.blur(slider);
       expect(textSize.set).toHaveBeenCalledOnce();
-      expect(screen.getByText(/Ctrl \+, Ctrl - and Ctrl 0/)).toBeInTheDocument();
+      expect(screen.getByText(/Ctrl\+\+, Ctrl\+- and Ctrl\+0 change it too/)).toBeInTheDocument();
     });
 
 });
@@ -883,10 +975,14 @@ describe("Settings › About", () => {
     expect(sections[sections.length - 1]).toBe("About");
     await user.click(within(nav()).getByRole("button", { name: "About" }));
     expect(screen.getByRole("img", { name: "Nimble" })).toBeInTheDocument();
+    expect(screen.getByText(/^Workspaces, Benches and Leader Cuts for Windows, macOS and Linux\./)).toBeInTheDocument();
     expect(await screen.findByText("0.4.0", { selector: ".about-ver" })).toBeInTheDocument();
     expect(screen.getByText("Linux · Wayland")).toBeInTheDocument();
+    expect(screen.getByText("Nimble checks for updates when it starts and every six hours.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Updates…" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
+    expect(screen.getByText(/^Nimble checks when it starts and every six hours,/)).toBeInTheDocument();
+    expect(within(nav()).getByRole("button", { name: "Updates" })).toHaveFocus();
   });
 
   it("names macOS, Windows and X11", () => {
@@ -961,8 +1057,18 @@ describe("Settings › About", () => {
     await user.click(button);
     await waitFor(() => expect(requests(calls, "revealLogsFolder")).toHaveLength(1));
     await user.click(button);
-    expect(await screen.findByText(/Could not open logs: .*File manager unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't open the logs folder: .*File manager unavailable/)).toBeInTheDocument();
     expect(requests(calls, "revealLogsFolder")).toHaveLength(2);
+  });
+
+  it("names every reason Nimble goes online", () => {
+    backend();
+    settings({ section: "about" });
+    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
+    cleanup();
+    backend();
+    settings({ section: "updates" });
+    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
   });
 
   it("copies a link instead of opening it", async () => {
@@ -977,7 +1083,16 @@ describe("Settings › About", () => {
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
     writeText.mockRejectedValueOnce(new Error("denied"));
     await user.click(screen.getByRole("button", { name: "Copy the documentation link" }));
-    expect(await screen.findByText("Couldn't copy the link")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't copy the link");
+  });
+
+  it("says so when there is no clipboard to copy a link to", async () => {
+    const user = userEvent.setup();
+    backend();
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    settings({ section: "about" });
+    await user.click(screen.getByRole("button", { name: "Copy the releases link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't copy the link");
   });
 });
 
