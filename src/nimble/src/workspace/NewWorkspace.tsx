@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
@@ -38,6 +38,12 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const [step, setStep] = useState(0);
   const [touched, setTouched] = useState(false);
   const [adding, setAdding] = useState<AddKind | null>(null);
+  const kindButtons = useRef(new Map<AddKind, HTMLButtonElement>());
+  const closeAdder = () => {
+    const kind = adding;
+    setAdding(null);
+    if (kind) requestAnimationFrame(() => kindButtons.current.get(kind)?.focus({ preventScroll: true }));
+  };
   const [open, setOpen] = useState<OpenWindows | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [assignments, setAssignments] = useState(false);
@@ -244,7 +250,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
             </div>
             <div className="types">
               {addKinds(fileManager(platform)).map(({ kind, label, text, icon }) => (
-                <button key={kind} type="button" className="type" aria-pressed={adding === kind} onClick={() => setAdding(adding === kind ? null : kind)}>
+                <button key={kind} ref={(element) => { if (element) kindButtons.current.set(kind, element); else kindButtons.current.delete(kind); }} type="button" className="type" aria-pressed={adding === kind} onClick={() => setAdding(adding === kind ? null : kind)}>
                   <Icon name={icon} />
                   <b>{label}</b>
                   <small>{text}</small>
@@ -255,10 +261,10 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               <Adder
                 kind={adding}
                 taken={appsOf(profile.items, platform)}
-                onClose={() => setAdding(null)}
+                onClose={closeAdder}
                 onAdd={(item) => {
                   setProfile({ ...profile, items: [...profile.items, item] });
-                  setAdding(null);
+                  closeAdder();
                 }}
               />
             )}

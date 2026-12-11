@@ -73,6 +73,22 @@ describe("NewWorkspace", () => {
     await act(async () => {});
   });
 
+  it("returns focus to the kind button after adding something or closing the form", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    expect(screen.getByRole("list", { name: "Things to open" })).toHaveTextContent("linear.app");
+    await waitFor(() => expect(website).toHaveFocus());
+    const command = screen.getByRole("button", { name: /Command/ });
+    await user.click(command);
+    await user.click(within(screen.getByText("Add a command").parentElement!).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(command).toHaveFocus());
+  });
+
   it("walks a blank bench through Name, What opens and Arrange windows", async () => {
     const user = userEvent.setup();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
