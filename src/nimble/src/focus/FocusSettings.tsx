@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import "../app/settings.css";
 import { Segmented, Switch } from "../app/controls";
 import { Icon } from "../app/icons";
@@ -218,6 +218,7 @@ function choiceHint(choice: Choice): string {
 }
 
 function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings; onSave: (name: string) => void; onCancel: () => void }) {
+  const problemId = useId();
   const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
   const problem = presetNameProblem(name);
@@ -234,13 +235,15 @@ function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings;
         aria-label="Preset name"
         placeholder="Name this preset"
         maxLength={MAX_PRESET_NAME + 8}
+        aria-invalid={(tried && !!problem) || undefined}
+        aria-describedby={tried && problem ? problemId : undefined}
         value={name}
         autoFocus
         onChange={(event) => setName(event.target.value)}
       />
       <button type="submit" className="btn sm ink">{replaces ? "Replace" : "Save"}</button>
       <button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button>
-      {tried && problem && <p className="msg warn" role="alert">{problem}</p>}
+      {tried && problem && <p id={problemId} className="msg warn" role="alert">{problem}</p>}
       {!problem && replaces && <p className="msg">Replaces your preset of the same name.</p>}
     </form>
   );

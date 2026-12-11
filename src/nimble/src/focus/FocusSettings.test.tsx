@@ -110,6 +110,8 @@ describe("FocusSettings", () => {
     const name = screen.getByRole("textbox", { name: "Preset name" });
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Give the preset a name.");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give the preset a name.");
     await replaceText(user, name, "Frame");
     expect(screen.getByRole("alert")).toHaveTextContent(/built-in/);
     await replaceText(user, name, "Bold corners");
