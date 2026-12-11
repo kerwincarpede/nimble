@@ -343,7 +343,7 @@ function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionN
       ) : (
         <span className="row">
           <span className="pill warn"><Icon name="warn" />Needed</span>
-          <button type="button" className="btn sm ink" onClick={() => onOpen(name)}>Open System Settings</button>
+          <button type="button" className="btn sm ink" aria-label={`Open System Settings for ${title}`} onClick={() => onOpen(name)}>Open System Settings</button>
         </span>
       )}
     </div>

@@ -370,7 +370,7 @@ describe("Settings", () => {
       expect(within(input).queryByRole("button")).not.toBeInTheDocument();
 
       permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
-      await user.click(within(accessibility).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(accessibility).getByRole("button", { name: "Open System Settings for Accessibility" }));
       await waitFor(() => expect(within(accessibility).getByText("Allowed")).toBeInTheDocument());
       expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "accessibility" }]);
       expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).not.toBeInTheDocument();
@@ -400,7 +400,7 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
     });
 
@@ -421,9 +421,9 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
-      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
       expect(opens).toBe(2);
     });
