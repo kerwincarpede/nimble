@@ -173,12 +173,14 @@ describe("Keys", () => {
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     expect(screen.getByText("⌥J already focuses the window to the left.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Keep ⌥4" }));
+    expect(key("Switch to Code")).toHaveFocus();
     expect(saves).toHaveLength(0);
     expect(recordKeys().slice(-1)).toEqual([false]);
 
     await user.click(code);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     await user.click(screen.getByRole("button", { name: "Use it here" }));
+    expect(key("Switch to Code")).toHaveFocus();
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "workspace-switch Code" });
 

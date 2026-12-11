@@ -94,7 +94,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
   const label = chords.length ? keyLabel(chords[0], platform) : "No key";
   return (
     <span className="ws-chord">
-      <button ref={button} type="button" disabled={disabled}
+      <button ref={button} type="button" disabled={disabled} data-cell={cellId(cell)}
         className={`kc sm${recording ? " listening" : ""}${chords.length ? "" : " empty"}${refused ? " bad" : ""}`}
         aria-label={recording ? `${cellName(cell)}: listening. Press keys, Esc cancels, Backspace clears.` : `${cellName(cell)}: ${label}. Press to record a new key.`}
         onClick={(event) => {
@@ -222,6 +222,8 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       onClear: () => { if (saved.length) void apply((current) => unbind(current, cell), id); },
     };
   };
+  const focusCell = (id: string) => [...document.querySelectorAll<HTMLButtonElement>("button[data-cell]")]
+    .find((button) => button.dataset.cell === id)?.focus();
   const inline = (cell: KeyCell) => {
     const id = cellId(cell);
     if (clash && cellId(clash.cell) === id) {
@@ -229,8 +231,12 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       return (
         <div className="ws-clash" role="alert">
           <p>{keyLabel(clash.chord, platform)} already {clash.does}.</p>
-          <button type="button" className="btn" disabled={disabled} onClick={() => { setClash(null); void apply((current) => bind(current, cell, clash.chord, stop), id); }}>Use it here</button>
-          <button type="button" className="btn ghost" onClick={() => setClash(null)}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
+          <button type="button" className="btn" disabled={disabled} onClick={() => {
+            setClash(null);
+            focusCell(id);
+            void apply((current) => bind(current, cell, clash.chord, stop), id);
+          }}>Use it here</button>
+          <button type="button" className="btn ghost" onClick={() => { setClash(null); focusCell(id); }}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
         </div>
       );
     }
