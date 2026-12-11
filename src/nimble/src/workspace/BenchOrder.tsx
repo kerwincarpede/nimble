@@ -123,7 +123,7 @@ export default function BenchOrder({ profile, platform, wayland, compact, layout
             const reruns = canRerunOnSwitch(target) && profile.rerunOnSwitch?.includes(item.id);
             return (
               <li key={item.id} data-k={item.id} value={index + 1} className={[dragging === item.id ? "dragging" : "", off ? "off" : ""].filter(Boolean).join(" ") || undefined}>
-                <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}. Use the arrow keys.`}
+                <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}${filter || items.length < 2 ? "" : ". Use the arrow keys."}`}
                   onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
                 <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                   aria-label={`${index + 1}. ${item.label}, ${where}${folder ? `, folder ${folder}` : ""}${off ? ", Off" : isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${!off && failed(item.id) ? ", Failed last run" : ""}`}
