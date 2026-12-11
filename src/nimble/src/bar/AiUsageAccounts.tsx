@@ -69,7 +69,8 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
       <div className="dlg-body">
         <p>{waiting ? "Finish signing in in your browser. Nimble keeps this sign-in apart from your Codex CLI." : "Sign in with ChatGPT in your browser. Nimble keeps this sign-in apart from your Codex CLI."}</p>
         <div className="row-actions ai-account-actions">
-          <button type="button" className="btn ink" disabled={waiting !== null} onClick={signIn} data-autofocus>
+          <button type="button" className="btn ink" aria-disabled={waiting !== null || undefined}
+            onClick={waiting === null ? signIn : undefined} data-autofocus>
             {waiting ? "Waiting for browser…" : "Sign in with browser"}
           </button>
           <button type="button" className="btn" disabled={waiting !== null} onClick={useProfile}>Use an existing profile</button>

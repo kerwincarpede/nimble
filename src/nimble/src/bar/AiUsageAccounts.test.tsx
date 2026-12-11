@@ -83,7 +83,11 @@ it("cancels a browser sign-in that is still waiting", async () => {
   await user.click(screen.getByRole("button", { name: "Add account" }));
   await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
   await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
-  expect(await screen.findByRole("button", { name: "Waiting for browser…" })).toBeDisabled();
+  const waiting = await screen.findByRole("button", { name: "Waiting for browser…" });
+  expect(waiting).toHaveAttribute("aria-disabled", "true");
+  expect(waiting).toHaveFocus();
+  await user.click(waiting);
+  expect(calls.filter(({ cmd }) => cmd === "ai_usage_sign_in")).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   const started = calls.find(({ cmd }) => cmd === "ai_usage_sign_in")?.payload;
   expect(calls).toContainEqual({ cmd: "ai_usage_sign_in_cancel", payload: started });
