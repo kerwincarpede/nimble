@@ -167,35 +167,40 @@ pub(super) fn neighbour(
 ) -> Option<WindowId> {
     let (_, frame) = frames.iter().find(|(w, _)| *w == id)?;
     let (x, y) = frame.centre();
-    frames
-        .iter()
-        .filter_map(|(other, f)| {
-            let (a, b) = f.centre();
-            let dx = i64::from(a) - i64::from(x);
-            let dy = i64::from(b) - i64::from(y);
-            let (forward, side) = match dir {
-                Direction::Left => (-dx, dy),
-                Direction::Right => (dx, dy),
-                Direction::Up => (-dy, dx),
-                Direction::Down => (dy, dx),
-            };
-            // A window level with this one comes before one off to the side,
-            // even when the diagonal one's centre is nearer.
-            let beside = match dir {
-                Direction::Left | Direction::Right => {
-                    f.y < frame.y + frame.height && frame.y < f.y + f.height
-                }
-                Direction::Up | Direction::Down => {
-                    f.x < frame.x + frame.width && frame.x < f.x + f.width
-                }
-            };
-            (forward > 0).then_some((
-                (!beside, forward * forward + side * side, side.abs(), *other),
-                *other,
-            ))
-        })
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, id)| id)
+    let across = matches!(dir, Direction::Left | Direction::Right);
+    // The span this window covers across the direction of travel.
+    let (start, end) = if across {
+        (frame.y, frame.y + frame.height)
+    } else {
+        (frame.x, frame.x + frame.width)
+    };
+    let mut best: Option<((bool, i64, i64, WindowId), WindowId)> = None;
+    for (other, f) in frames {
+        let (a, b) = f.centre();
+        let dx = i64::from(a) - i64::from(x);
+        let dy = i64::from(b) - i64::from(y);
+        let (forward, side) = match dir {
+            Direction::Left => (-dx, dy),
+            Direction::Right => (dx, dy),
+            Direction::Up => (-dy, dx),
+            Direction::Down => (dy, dx),
+        };
+        if forward <= 0 {
+            continue;
+        }
+        // A window level with this one comes before one off to the side,
+        // even when the diagonal one's centre is nearer.
+        let beside = if across {
+            f.y < end && start < f.y + f.height
+        } else {
+            f.x < end && start < f.x + f.width
+        };
+        let key = (!beside, forward * forward + side * side, side.abs(), *other);
+        if best.is_none_or(|(least, _)| key < least) {
+            best = Some((key, *other));
+        }
+    }
+    best.map(|(_, id)| id)
 }
 
 impl Container {
