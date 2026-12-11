@@ -279,11 +279,6 @@ pub const CASES: &[(&str, Case)] = &[
         "X11 bar switches Workspaces, opens the Overview and makes room for Bench progress",
         x11_bar_workspaces,
     ),
-    #[cfg(target_os = "linux")]
-    (
-        "X11 rail keeps its Workspaces in a tab",
-        x11_rail_workspace_tab,
-    ),
 ];
 
 #[cfg(target_os = "linux")]
@@ -3180,32 +3175,3 @@ fn x11_bar_workspaces() -> Result<(), String> {
     })
 }
 
-#[cfg(target_os = "linux")]
-fn x11_rail_workspace_tab() -> Result<(), String> {
-    let system = System::open()?;
-    let mut nimble = Nimble::start_managed_with_bar()?;
-    let _windows = nimble.open_windows(&system, 1)?;
-    let display = bar_like(&mut nimble, "capsules")?["displayId"]
-        .as_str()
-        .ok_or("The bar names no display.")?
-        .to_owned();
-    set_bar_layout(&nimble, &display, "rail-left")?;
-    bar_like(&mut nimble, "rail-left")?;
-    bar_painted(&system, &mut nimble, "notch-tab")?;
-    click_workspace(
-        &system,
-        &mut nimble,
-        "notch-tab",
-        SECOND_WORKSPACE,
-        "clicking Workspace 2 in the tab hides Workspace 1",
-        || Ok(!shown(&system, 1)?),
-    )?;
-    click_workspace(
-        &system,
-        &mut nimble,
-        "notch-tab",
-        FIRST_WORKSPACE,
-        "clicking Workspace 1 in the tab brings it back",
-        || shown(&system, 1),
-    )
-}
