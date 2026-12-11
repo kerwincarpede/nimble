@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nimble — Workspaces UX Study (Gemini 4 Neon)</title>
+  <link rel="stylesheet" href="../shared/nimble.css" />
+  <link rel="stylesheet" href="./study.css" />
+</head>
+<body class="study-body">
+  <!-- Reviewer control strip (clearly outside the Nimble app frame) -->
+  <div class="study-bar" role="region" aria-label="Prototype controls">
+    <div class="study-bar-brand">
+      <span class="study-dot" aria-hidden="true"></span>
+      <strong>Workspaces UX Study</strong>
+      <span class="study-sep" aria-hidden="true">·</span>
+      <span class="study-author">Gemini 4 Neon</span>
+    </div>
+    <div class="study-bar-controls">
+      <div class="study-group" role="group" aria-label="Theme">
+        <span class="study-label">Theme</span>
+        <div class="study-pills" id="study-theme-pills">
+          <button type="button" data-theme-choice="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+      <div class="study-group" role="group" aria-label="Scenario">
+        <span class="study-label">Scenario</span>
+        <div class="study-pills" id="study-scenario-pills">
+          <button type="button" data-scenario="one" aria-pressed="true">One display</button>
+          <button type="button" data-scenario="three" aria-pressed="false">Three displays</button>
+          <button type="button" data-scenario="problems" aria-pressed="false">Problems</button>
+          <button type="button" data-scenario="paused" aria-pressed="false">Paused</button>
+          <button type="button" data-scenario="first-run" aria-pressed="false">First run</button>
+        </div>
+      </div>
+      <div class="study-group study-hash-group">
+        <code id="study-hash-readout" class="study-hash" title="Current address">#desktop</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nimble application window frame -->
+  <div class="study-frame">
+    <div class="app" id="app">
+      <!-- Authentic Nimble Toolbar -->
+      <header class="toolbar">
+        <div class="tb-left">
+          <span class="logo" role="img" aria-label="Nimble" style="--logo: 18px;">
+            <svg class="mark" viewBox="0 0 120 120" width="18" height="18" aria-hidden="true" focusable="false">
+              <g class="mark-win mark-main">
+                <rect x="14" y="16" width="42" height="88" rx="11"></rect>
+              </g>
+              <rect class="mark-win mark-side" x="64" y="64" width="42" height="40" rx="11"></rect>
+              <rect class="mark-stray" x="64" y="16" width="42" height="40" rx="11"></rect>
+            </svg>
+            <span class="logo-word" aria-hidden="true">n<span class="logo-i">ı<i></i></span>mble</span>
+          </span>
+        </div>
+
+        <nav class="seg ready" aria-label="Sections" id="top-nav-seg">
+          <span class="seg-thumb" id="top-nav-thumb"></span>
+          <button type="button" aria-current="page" data-top-section="workspaces">Workspaces</button>
+          <button type="button" data-top-section="benches">Benches</button>
+          <button type="button" data-top-section="leaders">Leader Cuts</button>
+        </nav>
+
+        <div class="tb-right">
+          <div class="tb-status" role="group" aria-label="Your leaders">
+            <span class="tb-label">Leaders</span>
+            <button type="button" class="tb-lead" title="Main leader · Right ⌘" aria-label="Main leader, Right Command" data-toast="Opens Leader Cuts → Right ⌘">
+              <span class="live"></span>
+              <kbd class="kc xs">Right ⌘</kbd>
+            </button>
+            <button type="button" class="tb-lead" title="Hyper leader · Hyper" aria-label="Hyper leader, Hyper" data-toast="Opens Leader Cuts → Hyper">
+              <span class="live"></span>
+              <kbd class="kc xs hyper-keycap">
+                <svg class="hyper-mark" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
+                  <defs>
+                    <linearGradient id="hm-fill-top" gradientUnits="userSpaceOnUse" x1="5" y1="3" x2="19" y2="21">
+                      <stop offset="0" class="hm-cool"></stop>
+                      <stop offset=".4" class="hm-orchid"></stop>
+                      <stop offset=".68" class="hm-rose"></stop>
+                      <stop offset="1" class="hm-warm"></stop>
+                    </linearGradient>
+                  </defs>
+                  <path d="M12 .8C12.77 9.31 15.13 8.64 23.2 12C14.69 12.77 15.36 15.13 12 23.2C11.23 14.69 8.87 15.36 .8 12C9.31 11.23 8.64 8.87 12 .8Z" fill="url(#hm-fill-top)"></path>
+                </svg>
+                Hyper
+              </kbd>
+            </button>
+          </div>
+          <button type="button" class="gear" aria-label="Settings" title="Settings (⌘,)" data-toast="Opens Nimble settings">
+            <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.4"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>
+          </button>
+          <button type="button" class="tb-ver" title="Updates" aria-label="Nimble 0.61.2, Edge channel" data-toast="Nimble 0.61.2 · Edge channel is up to date">
+            <span class="mono">0.61.2</span>
+            <span class="chan edge">Edge</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspaces Page -->
+      <main class="content" id="app-content">
+        <div class="nx-page" id="ws-root">
+          <!-- Management strip -->
+          <div id="management-strip-slot"></div>
+          <!-- Transient notices (Undo move / Undo remove) -->
+          <div id="banner-slot" class="nx-banners" aria-live="polite"></div>
+
+          <!-- Two-column workspace shell: One Left Nav + One Flexible Main Stage -->
+          <div class="nx-shell" id="nx-shell">
+            <aside class="nx-nav" id="nx-nav" aria-label="Workspaces navigation"></aside>
+            <section class="nx-main" id="nx-main" tabindex="-1" aria-label="Workspaces content"></section>
+          </div>
+        </div>
+      </main>
+
+      <!-- Dialog layer -->
+      <div id="dialog-root"></div>
+
+      <!-- Toasts -->
+      <div class="toasts" id="toast-root" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script src="./study.js"></script>
+</body>
+</html>
