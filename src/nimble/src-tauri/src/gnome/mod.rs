@@ -549,6 +549,16 @@ mod tests {
         );
     }
 
+    /// GNOME 50.1, which Ubuntu 26.04 ships, reads every child of
+    /// `top_window_group` as a window and stops reserving space when one is
+    /// not. Later versions do not, so the GNOME Shell checks cannot see this.
+    #[test]
+    fn the_extension_keeps_its_own_actors_out_of_the_top_window_group() {
+        let script = include_str!("../../gnome/nimble@kerwincarpede.github.io/extension.js");
+        assert!(!script.contains("top_window_group"));
+        assert!(script.contains("global.window_group.add_child(this._highlight)"));
+    }
+
     #[test]
     fn only_a_running_extension_new_enough_places_bars() {
         assert!(!places_bars(None));
