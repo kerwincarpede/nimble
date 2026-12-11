@@ -244,6 +244,20 @@ describe("Items", () => {
     expect(onRemove).toHaveBeenCalledWith(figma);
   });
 
+  it("closes the app picker, and only the picker, with Escape", async () => {
+    const user = userEvent.setup();
+    mockCommands({ workspace_request: () => [] });
+    const outside = vi.fn();
+    render(<div onKeyDown={outside}><Harness initial={[figma]} health={() => ({ kind: "missing", text: "Not installed on this Mac" })} /></div>);
+    await user.click(screen.getByRole("button", { name: "Choose another app" }));
+    await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.");
+    expect(screen.getByLabelText("Search apps")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Search apps")).not.toBeInTheDocument();
+    expect(screen.getByText("Figma isn't installed on this Mac. Nimble skips it when you launch.")).toBeInTheDocument();
+    expect(outside).not.toHaveBeenCalled();
+  });
+
   it("uses this computer's name and platform from the host", async () => {
     const user = userEvent.setup();
     const app = action("code", "Code", { windows: { type: "app", app: { kind: "exe", path: "C:\\Code.exe" } } });

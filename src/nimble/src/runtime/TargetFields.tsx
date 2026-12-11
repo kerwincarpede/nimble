@@ -114,7 +114,12 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
     addManual();
   };
   return (
-    <div className={`adder${bare ? " bare" : ""}`} ref={root}>
+    <div className={`adder${bare ? " bare" : ""}`} ref={root} onKeyDown={bare ? undefined : (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>
       {!bare && <div className="adder-head">
         <b>{title}</b>
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
