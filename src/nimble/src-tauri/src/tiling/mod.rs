@@ -4714,6 +4714,40 @@ mod tests {
         assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_class_rule_applies_to_an_x11_window_started_without_a_desktop_entry() {
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        // X11 names a window without a desktop entry after its `WM_CLASS`.
+        let started_from_a_shell = |id, class: &str, frame| Observed {
+            app_ids: Vec::new(),
+            id,
+            bundle_id: None,
+            app_name: class.into(),
+            frame,
+        };
+        let calculator = rect(300, 200, 240, 320);
+        let config = TilingConfig {
+            float: vec![rules::AppRule {
+                wm_class: Some("XCalc".into()),
+                ..rules::AppRule::default()
+            }],
+            ..no_gaps()
+        };
+        let mut scenario = Scenario::new(
+            screens,
+            vec![
+                started_from_a_shell(1, "XTerm", rect(10, 10, 300, 200)),
+                started_from_a_shell(2, "XCalc", calculator),
+            ],
+            config,
+        );
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], rect(0, 0, 1200, 800));
+        assert_eq!(frames[&2], calculator);
+        assert!(scenario.step().0.is_empty());
+    }
+
     #[test]
     fn a_window_floated_by_hand_stays_floating_when_the_workspace_leaves_zones() {
         use tree::Mode;
