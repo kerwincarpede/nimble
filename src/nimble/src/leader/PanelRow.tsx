@@ -8,12 +8,11 @@ const LEGACY_INSPECTOR_DEFAULT = 460;
 const LEGACY_INSPECTOR_MAX = 800;
 
 const panels = {
-  workspaces: { initial: 300, min: 240, max: 560, direction: 1, row: "ws-panel-row", fold: "Workspaces" },
+  workspaces: { initial: 256, min: 220, max: 480, direction: 1, row: "ws-panel-row", fold: "menu" },
   leaders: { initial: 300 as number | null, min: 190, max: 560 as number | null, direction: 1, row: "lc-top", fold: null },
   inspector: { initial: null as number | null, min: 280, max: null as number | null, direction: -1, row: "lc-bottom", fold: "Details" },
   "benches-library": { initial: 272, min: 260, max: 400, direction: 1, row: "bench-library-row", fold: null },
   "benches-details": { initial: 384, min: 360, max: 560, direction: -1, row: "bench-details-row", fold: null },
-  pane: { initial: 420 as number | null, min: 380, max: 560 as number | null, direction: -1, row: "ws-pane-row", fold: null },
 };
 
 type PanelName = keyof typeof panels;
@@ -23,7 +22,7 @@ function panelKeys(panel: PanelName) {
     const prefix = panel === "benches-library" ? "nimble.benches.library" : "nimble.benches.details";
     return { storageKey: `${prefix}Width`, customKey: `${prefix}WidthCustom`, foldKey: `${prefix}Folded` };
   }
-  const prefix = panel === "workspaces" ? "nimble.workspaces.list" : panel === "pane" ? "nimble.workspaces.pane" : `nimble.leaderCuts.${panel}`;
+  const prefix = panel === "workspaces" ? "nimble.workspaces.list" : `nimble.leaderCuts.${panel}`;
   return { storageKey: `${prefix}Width`, customKey: `${prefix}WidthCustom`, foldKey: `${prefix}Folded` };
 }
 

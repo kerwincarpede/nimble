@@ -1,0 +1,80 @@
+import { useState } from "react";
+import Dialog from "../app/Dialog";
+import type { NamedWorkspace } from "./api";
+import { displayLayout } from "./map/layout";
+import type { NotConnected } from "./map/remembered";
+import { Card, RowSplit } from "./PageParts";
+import { plateStyle } from "./presentation";
+import { effectiveGaps, gapsText, type DisplayInfo, type TilingSettings } from "./tiling";
+import { joinNames, layoutTitle, resolveZones } from "./zones/settings";
+
+function keptParts(display: NotConnected): string[] {
+  return [
+    display.layout && "its own layout",
+    display.gaps && "its own gaps",
+    display.zones && "its zones and Workspace display overrides",
+    display.bar && "its bar layout and readings",
+  ].filter((part): part is string => !!part);
+}
+
+export function ForgetDialog({ display, onForget, onClose }: { display: NotConnected; onForget: () => void; onClose: () => void }) {
+  const parts = keptParts(display);
+  const moves = display.workspaces.length ? ` ${joinNames(display.workspaces)} ${display.workspaces.length === 1 ? "moves" : "move"} to the main display.` : "";
+  return (
+    <Dialog title={`Forget ${display.name}?`} className="ws-dialogue" onClose={onClose} footer={<>
+      <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn danger" onClick={() => { onClose(); onForget(); }}>Forget</button>
+    </>}>
+      <div className="dlg-body">
+        <p>{parts.length ? `Nimble forgets ${joinNames(parts)}.` : "Nimble forgets this display."}{moves}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+export default function AwayDisplay({ display, info, known, rows, tiling, mainName, editable, editZones, onKeep, onRemove, onForget }: {
+  display: NotConnected;
+  info: DisplayInfo;
+  known: DisplayInfo[];
+  rows: NamedWorkspace[];
+  tiling: TilingSettings | null;
+  mainName: string;
+  editable: boolean;
+  editZones?: () => void;
+  onKeep: (workspace: string) => void;
+  onRemove: (part: "layout" | "gaps") => void;
+  onForget: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const zones = resolveZones({ workspace: null, display: display.id }, tiling, rows, known);
+  const remove = (part: "layout" | "gaps") => <button type="button" className="btn sm ghost" disabled={!editable}
+    aria-label={`Remove the ${part} for ${display.name}`} onClick={() => onRemove(part)}>Remove</button>;
+  const nothing = !display.layout && !display.gaps && !display.zones && !display.bar;
+  return (
+    <div className="wp-deck two">
+      {display.workspaces.length > 0 && <Card id="ws-away-waiting" title="Waiting Workspaces" level={3}>
+        <ul className="wp-kept">
+          {rows.map((row, index) => display.workspaces.includes(row.name) && (
+            <RowSplit key={row.name} as="li" hint={`On ${mainName} for now`}
+              title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</>}>
+              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep ${row.name} on ${mainName}`} onClick={() => onKeep(row.name)}>Keep it there</button>
+            </RowSplit>
+          ))}
+        </ul>
+      </Card>}
+      <Card id="ws-away-kept" title="Kept until you plug it in" level={3}
+        tools={<button type="button" className="btn sm" disabled={!editable} onClick={() => setAsking(true)}>Forget {display.name}…</button>}>
+        <ul className="wp-kept">
+          {display.layout && <RowSplit as="li" title="Layout" hint={layoutTitle(displayLayout(tiling, info, known).layout)}>{remove("layout")}</RowSplit>}
+          {display.gaps && <RowSplit as="li" title="Gaps" hint={gapsText(effectiveGaps(tiling ?? {}, info, known))}>{remove("gaps")}</RowSplit>}
+          {display.zones && <RowSplit as="li" title="Zones" hint={`${zones.zones.name}, and any Workspace zones set for this display`}>
+            {editZones && <button type="button" className="btn sm ghost" disabled={!editable} onClick={editZones}>Edit zones…</button>}
+          </RowSplit>}
+          {display.bar && <RowSplit as="li" title="Workspace bar" hint="Its bar layout and readings" />}
+          {nothing && <li className="ws-muted">Only the Workspaces waiting for it.</li>}
+        </ul>
+      </Card>
+      {asking && <ForgetDialog display={display} onForget={onForget} onClose={() => setAsking(false)} />}
+    </div>
+  );
+}

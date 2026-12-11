@@ -1,7 +1,7 @@
 import { forget, remembered } from "../../leader/storage";
 import { liveWorkspaces, type KnownDisplay, type ManagementStatus, type NamedWorkspace, type WorkspaceSnapshot } from "../api";
 import { displayLabel, matchDisplay } from "../presentation";
-import type { TilingSettings } from "../tiling";
+import { allDisplays, ruleFor, type TilingSettings } from "../tiling";
 
 export type { KnownDisplay } from "../api";
 
@@ -101,6 +101,33 @@ export function notConnected(known: KnownDisplay[], status: ManagementStatus, ti
       };
     })
     .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.bar);
+}
+
+export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, tiling: TilingSettings | null, rows: NamedWorkspace[], barKept: string[] = []): NotConnected[] {
+  const everyone = allDisplays(status.displays, known);
+  const rules = tiling?.displays ?? [];
+  const matched = new Set(everyone.map((display) => ruleFor(rules, display, everyone)));
+  const named: KnownDisplay[] = [];
+  const add = (id: string, name: string) => {
+    const label = displayLabel(name);
+    if ([...everyone, ...named].some((display) => display.id === id || displayLabel(display.name) === label)) return;
+    named.push({ id, name });
+  };
+  rules.forEach((rule, index) => {
+    const name = rule.name ?? rule.id;
+    if (name && !matched.has(index)) add(rule.id ?? name, name);
+  });
+  const gone = known.filter(({ id }) => !status.displays.some((display) => display.id === id))
+    .map((display) => ({ ...display, primary: false, workArea: { x: 0, y: 0, width: 0, height: 0 } }));
+  const settled = rows.map((row) => {
+    const { display } = row;
+    if (!display || matchDisplay(display, status.displays)) return row;
+    const remembered = matchDisplay(display, gone);
+    if (remembered) return { ...row, display: remembered.id };
+    add(display, display === "built-in" ? "Built-in display" : display);
+    return row;
+  });
+  return notConnected([...known, ...named], status, tiling, settled, barKept);
 }
 
 export function forgetRule(settings: TilingSettings, display: KnownDisplay, all: KnownDisplay[]): TilingSettings {

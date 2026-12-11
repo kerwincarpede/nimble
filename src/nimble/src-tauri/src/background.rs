@@ -92,6 +92,9 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
                 crate::leader::dismiss(window.app_handle());
             } else {
                 let _ = window.hide();
+                if window.label() == MAIN {
+                    crate::main_window::went_away();
+                }
             }
         }
         WindowEvent::Focused(false) if dismisses_on_blur(window.label()) => {
@@ -130,6 +133,8 @@ pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(target_os = "macos")]
+    crate::main_window::watch_app_hiding(app);
     #[cfg(not(target_os = "macos"))]
     {
         apply_start_at_login(app);

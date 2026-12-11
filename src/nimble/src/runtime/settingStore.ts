@@ -75,11 +75,18 @@ export function saveSetting(key: SettingKey, value: unknown): Promise<void> {
       );
     });
   writing.set(key, write);
+  notify();
   const done = () => {
-    if (writing.get(key) === write) writing.delete(key);
+    if (writing.get(key) !== write) return;
+    writing.delete(key);
+    notify();
   };
   write.then(done, done);
   return write;
+}
+
+export function savingSettings(): boolean {
+  return writing.size > 0;
 }
 
 export function startSettings() {

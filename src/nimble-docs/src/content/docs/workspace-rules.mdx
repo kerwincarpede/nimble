@@ -7,7 +7,7 @@ Give a calculator room to float, keep a dictation overlay close, or open your no
 
 ## App rules
 
-Open **Workspaces → Behaviour → App rules** and choose **Add rule**. Pick an app or enter an identifier manually. Edit a rule to add more IDs, for example when an app has a helper process with its own ID.
+Open **Workspaces → App rules** and choose **Add rule**. Pick an app or enter an identifier manually. Edit a rule to add more IDs, for example when an app has a helper process with its own ID.
 
 | Rule | What happens |
 | --- | --- |
@@ -23,7 +23,7 @@ Set an **Overlay app** in **App rules** if you want its window to follow focus b
 
 ## Events
 
-Under **Workspaces → Behaviour → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
+Under **Workspaces → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
 
 Event commands run one at a time with `sh -c`, or `cmd /C` on Windows, and stop after 60 seconds. They run on any system where Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. The variable buttons insert names you can use in the command:
 
