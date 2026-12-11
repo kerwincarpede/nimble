@@ -21,8 +21,10 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    popup.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const close = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -30,7 +32,21 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   return (
-    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), trigger.current?.focus(), setOpen(false))}>
+    <div className="add-menu" ref={root} onKeyDown={(event) => {
+      if (!open) return;
+      if (event.key === "Escape" || event.key === "Tab") {
+        if (event.key === "Escape") event.stopPropagation();
+        trigger.current?.focus();
+        setOpen(false);
+        return;
+      }
+      const choices = [...(popup.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+      const index = choices.indexOf(document.activeElement as HTMLButtonElement);
+      const next = { ArrowDown: (index + 1) % choices.length, ArrowUp: index <= 0 ? choices.length - 1 : index - 1, Home: 0, End: choices.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      choices[next]?.focus();
+    }}>
       <button ref={trigger} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => {
         trigger.current?.focus();
         setOpen(!open);
@@ -40,9 +56,9 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
         <Icon name="down" />
       </button>
       {open && (
-        <div className="pop right add-kinds" role="menu">
+        <div ref={popup} className="pop right add-kinds" role="menu">
           {addChoices(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
-            <button key={kind} type="button" role="menuitem" onClick={() => {
+            <button key={kind} type="button" role="menuitem" tabIndex={-1} onClick={() => {
               trigger.current?.focus();
               setOpen(false);
               onChoose(kind);

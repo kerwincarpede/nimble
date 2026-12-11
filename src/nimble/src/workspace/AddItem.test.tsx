@@ -87,6 +87,35 @@ describe("AddMenu", () => {
   });
 });
 
+describe("AddMenu keyboard", () => {
+  it("moves focus into the menu and through its items with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    render(<AddMenu onChoose={onChoose} />);
+    const button = screen.getByRole("button", { name: "Add" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: /An app/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: /A folder/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: /A command/ })).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("menuitem", { name: /An app/ })).toHaveFocus();
+    await user.keyboard("{End}{Enter}");
+    expect(onChoose).toHaveBeenCalledWith("command");
+    expect(button).toHaveFocus();
+  });
+
+  it("closes when Tab leaves it", async () => {
+    const user = userEvent.setup();
+    render(<><AddMenu onChoose={() => {}} /><button type="button">After</button></>);
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
 describe("Adder", () => {
   it("adds a picked app for this platform only", async () => {
     const user = userEvent.setup();
