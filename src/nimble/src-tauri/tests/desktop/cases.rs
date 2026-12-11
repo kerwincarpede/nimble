@@ -241,6 +241,31 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     ("tiles win over Windows Snap", crate::drag_cases::snapped),
+    #[cfg(target_os = "windows")]
+    (
+        "dragging an outline swaps and inserts",
+        crate::drag_cases::swap_and_insert_outlined,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "dragging an outline drops a window in a zone",
+        crate::drag_cases::zone_drop_outlined,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "a cancelled outline drag puts the window back",
+        crate::drag_cases::cancelled_outlined,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "resizing an outline shares the space",
+        crate::drag_cases::resized_outlined,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "tiles win over Windows Snap when dragging an outline",
+        crate::drag_cases::snapped_outlined,
+    ),
     #[cfg(target_os = "linux")]
     (
         "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",
