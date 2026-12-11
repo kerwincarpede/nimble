@@ -131,6 +131,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
         setSelected(profile.id);
         setArrived(profile.id);
         toast(`Created ${profile.name}`);
+        requestAnimationFrame(() => benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
       }}
     />
   );

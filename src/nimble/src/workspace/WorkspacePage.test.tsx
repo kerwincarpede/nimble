@@ -687,6 +687,18 @@ describe("WorkspacePage", () => {
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
   });
 
+  it("moves focus to the first Bench after creating it from the empty page", async () => {
+    const user = userEvent.setup();
+    backend({ profiles: [] });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "From what's open now" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Figma/ }));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await replaceText(user, screen.getByLabelText("Name"), "Design");
+    await user.click(screen.getByRole("button", { name: "Create Bench" }));
+    await waitFor(() => expect(row("Design")).toHaveFocus());
+  });
+
   it("creates a bench from what's open and selects it", async () => {
     const user = userEvent.setup();
     const calls = backend({ profiles: [writing] });
