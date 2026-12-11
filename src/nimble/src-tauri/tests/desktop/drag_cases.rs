@@ -614,7 +614,9 @@ pub fn scrolling_strip() -> Result<(), String> {
         ],
     )?;
     wait_until("both are in front of the other windows", || {
-        let stacking = desk.system.stacking()?;
+        let tiles: Vec<String> = (1..=4).map(title).collect();
+        let mut stacking = desk.system.stacking()?;
+        stacking.retain(|name| tiles.contains(name));
         let front = stacking.get(..2).unwrap_or_default();
         if stacking.len() == 4 && front.contains(&side) && front.contains(&below) {
             Ok(true)

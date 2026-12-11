@@ -373,7 +373,13 @@ fn record(shared: &mut Vec<Arc<TrackedApp>>, window: &Observed) -> Arc<TrackedAp
 
 fn take_dropped(dropped: &mut Option<Drop>, id: WindowId) -> Option<Drop> {
     let drop = dropped.take_if(|drop| drop.id == id)?;
-    (drop.at.elapsed() < DROP_LIFE).then_some(drop)
+    drop.is_fresh().then_some(drop)
+}
+
+impl Drop {
+    fn is_fresh(&self) -> bool {
+        self.at.elapsed() < DROP_LIFE
+    }
 }
 
 impl Engine {
