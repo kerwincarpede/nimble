@@ -985,6 +985,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Client work", "Writing", "Client work 2"]));
     expect(screen.getByText("Duplicated as Client work 2")).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Client work 2. Rename" })).toBeInTheDocument();
+    await waitFor(() => expect(row("Client work 2")).toHaveFocus());
 
     await user.click(row("Client work"));
     await user.click(screen.getByRole("button", { name: "More for Client work" }));

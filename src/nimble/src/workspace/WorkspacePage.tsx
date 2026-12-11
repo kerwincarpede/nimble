@@ -249,6 +249,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
                 setSelected(copy.id);
                 setArrived(copy.id);
                 toast(`Duplicated as ${copy.name}`);
+                requestAnimationFrame(() => benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
               }}
               onDelete={() => {
                 change((list) => list.filter(({ id }) => id !== current.id));
