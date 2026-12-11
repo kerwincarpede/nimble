@@ -1788,7 +1788,7 @@ fn leader_desktop_shortcuts() -> Result<(), String> {
     focus_field(&system, &mut windows, 1)?;
     focus_field(&system, &mut windows, 2)?;
     open_leader_menu(&system, &mut nimble)?;
-    system.fast_alt_tab()?;
+    system.alt_tab_before_nimble_reads_it()?;
     closed_or_state(&system, &mut nimble)?;
     wait_until("a fast Alt+Tab reaches the desktop", || {
         Ok(system.focused()? == title(1))

@@ -364,18 +364,16 @@ impl System {
         self.key(key, false)
     }
 
-    /// Openbox's window switcher only closes if Openbox sees Alt come up, so Alt
-    /// stays down until the switcher shows that Openbox has the keyboard.
     pub fn alt_tab(&self) -> Result<(), String> {
-        let before = self.desktop_windows()?;
+        let before = self.openbox_windows()?;
         self.key("Alt", true)?;
         let opened = self
-            .desktop_catches_up()
+            .wait_for_openbox_to_handle_earlier_events()
             .and_then(|()| self.tap("Tab"))
             .and_then(|()| {
                 wait_until("the desktop's window switcher opens", || {
                     Ok(self
-                        .desktop_windows()?
+                        .openbox_windows()?
                         .iter()
                         .any(|window| !before.contains(window)))
                 })
@@ -384,11 +382,10 @@ impl System {
         opened
     }
 
-    /// Lets go of Tab and Alt before Nimble can read either key.
-    pub fn fast_alt_tab(&self) -> Result<(), String> {
+    pub fn alt_tab_before_nimble_reads_it(&self) -> Result<(), String> {
         let (alt, tab) = (self.key_code("Alt")?, self.key_code("Tab")?);
         self.send_key(alt, true)?;
-        let ready = self.desktop_catches_up();
+        let ready = self.wait_for_openbox_to_handle_earlier_events();
         self.conn
             .grab_server()
             .map_err(text)?
@@ -405,8 +402,7 @@ impl System {
         ready.and(sent)
     }
 
-    /// The windows Openbox itself shows, such as frames and its window switcher.
-    fn desktop_windows(&self) -> Result<Vec<Window>, String> {
+    fn openbox_windows(&self) -> Result<Vec<Window>, String> {
         let check = self.atoms._NET_SUPPORTING_WM_CHECK;
         let manager = self
             .values(self.root, check, AtomEnum::WINDOW)
@@ -434,9 +430,7 @@ impl System {
             .collect())
     }
 
-    /// Openbox drops and remakes its key bindings whenever another keyboard is
-    /// used. It answers this request only after everything sent to it earlier.
-    fn desktop_catches_up(&self) -> Result<(), String> {
+    fn wait_for_openbox_to_handle_earlier_events(&self) -> Result<(), String> {
         let window = self.conn.generate_id().map_err(text)?;
         self.conn
             .create_window(
