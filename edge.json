@@ -1,0 +1,352 @@
+{
+  "version": "0.61.4",
+  "notes": "- Check for Edge updates without hitting GitHub's rate limit",
+  "pub_date": "2026-12-11T13:08:21Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhoTHFmaFV5ekt0MmMrbDg5YzIrUDh6VHhBMm9YTGlyajhDYXpJZDloczJBK0pjMjkvQ1hqdk9aaHl5cjZ6NXErSTJGamt4Zks2dVdvcXNwcEtqYWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0NDcyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYxLjQKRkNjdDd2VXpSdndCMllkSTNIcmFHUEllR0hQRHB5U0UxVTlldld1ekx4RDB6SmxtNVZhQUdjTkk3T1ZzWmRQQTBoRzNhaFBJdjdSSTAwaXpRb2c1QUE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_aarch64.app.tar.gz"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhoTHFmaFV5ekt0MmMrbDg5YzIrUDh6VHhBMm9YTGlyajhDYXpJZDloczJBK0pjMjkvQ1hqdk9aaHl5cjZ6NXErSTJGamt4Zks2dVdvcXNwcEtqYWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0NDcyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYxLjQKRkNjdDd2VXpSdndCMllkSTNIcmFHUEllR0hQRHB5U0UxVTlldld1ekx4RDB6SmxtNVZhQUdjTkk3T1ZzWmRQQTBoRzNhaFBJdjdSSTAwaXpRb2c1QUE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_aarch64.app.tar.gz"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIand6NHR3NmYwemlUMTdhSXNkc0NsbWJkZlBLTXJaTURPejFpMVZscnZ2dGRlMXlvSXViamhuUkxuczNpQkgycU9RZlhxamthcm9OSGZwMHMyaVJ3SHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MTk5CWZpbGU6TmltYmxlXzAuNjEuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuNjEuNApEU1BQNmtkVncxcUh6T2ZQU291L0tMRm91VzA0c1hqZTZMWll6T01CdC96MmJldEpZbGRteWhQRHJCTEsrcnRPSEpEQ0FqSU9MQnk2Vy91OGFhZDZDQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_0.61.4_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIand6NHR3NmYwemlUMTdhSXNkc0NsbWJkZlBLTXJaTURPejFpMVZscnZ2dGRlMXlvSXViamhuUkxuczNpQkgycU9RZlhxamthcm9OSGZwMHMyaVJ3SHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MTk5CWZpbGU6TmltYmxlXzAuNjEuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuNjEuNApEU1BQNmtkVncxcUh6T2ZQU291L0tMRm91VzA0c1hqZTZMWll6T01CdC96MmJldEpZbGRteWhQRHJCTEsrcnRPSEpEQ0FqSU9MQnk2Vy91OGFhZDZDQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_0.61.4_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajJBNTJRWWQ2UE9OQU9qbGxlY0x6WTJVQ0ErZWtWMUErM25kcFpQV0JPcnA5L1JmYWVIQWRuQkxISklzMGVFbVBDSkF5cmt0UFVoKy9La3hVa09HS1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MTk5CWZpbGU6TmltYmxlXzAuNjEuNF9hbWQ2NC5kZWIJdmVyc2lvbjowLjYxLjQKTHJKd251RkM4UFdUdkVza2N2NU9aVzV6YkEzcG4rMW1Kc1Jxd2QzWW0yb0JnT09YRGYvUVNlaUVwQUtWeFN6WW5FN0cyMk1ISnd3RDZGdFIyczhhQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_0.61.4_amd64.deb"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFlbDR6VkoyQS9Qc2ZSRC8xS1hDeThhR2QzbHdTZllVZ0FKVHg3VVVaeHowcHBVMndQRU1xNllYZjRLSUcvU2Y5OGVXOCtxZ2pXMkIvMzU0MWNmYUFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MTk5CWZpbGU6TmltYmxlLTAuNjEuNC0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjYxLjQKT1ZhU2Q3Q0wxZXBtT25ja0VPU3hxbXVaMzgrWHB4SGM3WnlRMlIra3VIR3k0YjRRZ1BUUWVFQkh4dW1OYmJGMXFpTEVtbWZGd3pQdmN4OUJtSXgvQWc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble-0.61.4-1.x86_64.rpm"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajNySjE0ZVQyZVc4Y1ZnUmJxdWt2NVlUdFpKalpPdndhYTdwQmJPSmVQWkNjcUtNV0NrZDhYdnJPUlMrVzFESmx0OG1PM21yeXltdVhWYmNaM3U4OWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MzEwCWZpbGU6TmltYmxlXzAuNjEuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC42MS40Ci9rUG5WK3Q3T2ZuRmc2eEpjcjZRck5GYjR3WDhFaVV1UTZlYWt6ZXRLVDlJLzBzRVBRTEd1UkNLYUxoZDNRK28wZEJmTDlrN1daSVVqdXNRUDdMdUR3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_0.61.4_x64_en-US.msi"
+    },
+    "windows-x86_64-msi": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajNySjE0ZVQyZVc4Y1ZnUmJxdWt2NVlUdFpKalpPdndhYTdwQmJPSmVQWkNjcUtNV0NrZDhYdnJPUlMrVzFESmx0OG1PM21yeXltdVhWYmNaM3U4OWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTk0MzEwCWZpbGU6TmltYmxlXzAuNjEuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC42MS40Ci9rUG5WK3Q3T2ZuRmc2eEpjcjZRck5GYjR3WDhFaVV1UTZlYWt6ZXRLVDlJLzBzRVBRTEd1UkNLYUxoZDNRK28wZEJmTDlrN1daSVVqdXNRUDdMdUR3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.61.4/Nimble_0.61.4_x64_en-US.msi"
+    }
+  },
+  "changes": [
+    {
+      "version": "0.61.4",
+      "items": [
+        "Check for Edge updates without hitting GitHub's rate limit"
+      ]
+    },
+    {
+      "version": "0.61.3",
+      "items": [
+        "Make the Workspaces page clearer"
+      ]
+    },
+    {
+      "version": "0.61.2",
+      "items": [
+        "Keep windows in their Workspace and place after the screen locks"
+      ]
+    },
+    {
+      "version": "0.61.1",
+      "items": [
+        "Keep windows in place after locking and stop missing move shortcuts"
+      ]
+    },
+    {
+      "version": "0.61.0",
+      "items": [
+        "Place the leader menu and bar on Wayland"
+      ]
+    },
+    {
+      "version": "0.60.0",
+      "items": [
+        "Use tap, hold and Hyper keys on Wayland"
+      ]
+    },
+    {
+      "version": "0.59.0",
+      "items": [
+        "Show the Workspace bar on Windows",
+        "Manage windows and Workspaces on Linux X11"
+      ]
+    },
+    {
+      "version": "0.58.0",
+      "items": [
+        "Show the Workspace bar on Windows"
+      ]
+    },
+    {
+      "version": "0.57.0",
+      "items": [
+        "Make zones and gaps easy to edit on every display"
+      ]
+    },
+    {
+      "version": "0.56.1",
+      "items": [
+        "Make Leader Cuts reliable on Windows"
+      ]
+    },
+    {
+      "version": "0.56.0",
+      "items": [
+        "Manage windows and Workspaces on Windows"
+      ]
+    },
+    {
+      "version": "0.55.1",
+      "items": []
+    },
+    {
+      "version": "0.55.0",
+      "items": [
+        "Use Workspace rules and keys on every desktop"
+      ]
+    },
+    {
+      "version": "0.54.3",
+      "items": [
+        "Keep your app in front when you click the Workspace bar",
+        "Keep focus highlight controls inside their rows",
+        "Keep focus on a visible window after a Bench runs"
+      ]
+    },
+    {
+      "version": "0.54.2",
+      "items": [
+        "Keep your app in front when you click the Workspace bar",
+        "Keep focus highlight controls inside their rows"
+      ]
+    },
+    {
+      "version": "0.54.1",
+      "items": [
+        "Keep your app in front when you click the Workspace bar"
+      ]
+    },
+    {
+      "version": "0.54.0",
+      "items": [
+        "Make every dropdown and expandable panel match the rest of the app"
+      ]
+    },
+    {
+      "version": "0.53.6",
+      "items": [
+        "Resume Workspace controls after windows return"
+      ]
+    },
+    {
+      "version": "0.53.5",
+      "items": []
+    },
+    {
+      "version": "0.53.4",
+      "items": [
+        "Switch Workspaces, move focus and tile windows with less work"
+      ]
+    },
+    {
+      "version": "0.53.3",
+      "items": [
+        "Track multiple Codex subscriptions in AI usage",
+        "Follow focus and redraw the focus highlight sooner"
+      ]
+    },
+    {
+      "version": "0.53.2",
+      "items": [
+        "Track multiple Codex subscriptions in AI usage"
+      ]
+    },
+    {
+      "version": "0.53.1",
+      "items": [
+        "Remove extra bottom space in tiles and Workspaces"
+      ]
+    },
+    {
+      "version": "0.53.0",
+      "items": [
+        "Load configuration from settings.toml"
+      ]
+    },
+    {
+      "version": "0.52.2",
+      "items": [
+        "Open apps on a chosen Workspace and add generic keyboards"
+      ]
+    },
+    {
+      "version": "0.52.1",
+      "items": [
+        "Give Nimble a black app icon and a logo that shuffles",
+        "Stabilise the volume test that blocked the release"
+      ]
+    },
+    {
+      "version": "0.51.0",
+      "items": [
+        "Keep your app focused under the leader menu",
+        "Focus or hide apps on Windows and X11"
+      ]
+    },
+    {
+      "version": "0.49.11",
+      "items": [
+        "Switch Workspace when you choose a hidden window in Mission Control"
+      ]
+    },
+    {
+      "version": "0.49.10",
+      "items": []
+    },
+    {
+      "version": "0.49.9",
+      "items": [
+        "Keep window order when switching out of Zones"
+      ]
+    },
+    {
+      "version": "0.49.8",
+      "items": [
+        "Move and tile windows when another app is busy or too wide"
+      ]
+    },
+    {
+      "version": "0.49.7",
+      "items": []
+    },
+    {
+      "version": "0.49.6",
+      "items": []
+    },
+    {
+      "version": "0.49.5",
+      "items": [
+        "Keep the notch's corners attached while it grows and shrinks",
+        "Draw the whole highlight on Linux X11"
+      ]
+    },
+    {
+      "version": "0.49.4",
+      "items": [
+        "Run leader actions after Nimble sees a new display",
+        "Keep hidden windows hidden when the Dock changes height",
+        "Keep the notch's corners attached while it grows and shrinks"
+      ]
+    },
+    {
+      "version": "0.49.3",
+      "items": [
+        "Run leader actions after Nimble sees a new display",
+        "Keep hidden windows hidden when the Dock changes height"
+      ]
+    },
+    {
+      "version": "0.49.2",
+      "items": [
+        "Run leader actions after Nimble sees a new display"
+      ]
+    },
+    {
+      "version": "0.49.1",
+      "items": []
+    },
+    {
+      "version": "0.49.0",
+      "items": [
+        "See the new layout at the notch when you switch a Workspace"
+      ]
+    },
+    {
+      "version": "0.48.3",
+      "items": [
+        "Make behavioral tests easy for agents",
+        "Let agents compare performance before and after a change"
+      ]
+    },
+    {
+      "version": "0.48.1",
+      "items": []
+    },
+    {
+      "version": "0.48.0",
+      "items": [
+        "Keep the Benches list in view and stop it flickering while reordering",
+        "Read CPU and memory on Windows and Linux"
+      ]
+    },
+    {
+      "version": "0.47.0",
+      "items": [
+        "Keep the Benches list in view and stop it flickering while reordering"
+      ]
+    },
+    {
+      "version": "0.46.0",
+      "items": [
+        "Show only the settings that work on your system",
+        "Check AI usage on Windows and Linux",
+        "Read battery and sound on Windows and Linux"
+      ]
+    },
+    {
+      "version": "0.45.0",
+      "items": [
+        "Simplify Bench editing and window placement"
+      ]
+    },
+    {
+      "version": "0.44.1",
+      "items": [
+        "Stop repeating Bench progress on the Benches page",
+        "Close the finished Bench notch after the pointer moves away",
+        "Smooth the Bench notch as it opens and closes",
+        "Show an icon in the Workspace bar when window management is off",
+        "Run held leader sequences without waiting for the menu"
+      ]
+    },
+    {
+      "version": "0.44.0",
+      "items": [
+        "Stop repeating Bench progress on the Benches page",
+        "Close the finished Bench notch after the pointer moves away",
+        "Smooth the Bench notch as it opens and closes",
+        "Show an icon in the Workspace bar when window management is off"
+      ]
+    },
+    {
+      "version": "0.43.4",
+      "items": [
+        "Stop repeating Bench progress on the Benches page",
+        "Close the finished Bench notch after the pointer moves away",
+        "Smooth the Bench notch as it opens and closes"
+      ]
+    },
+    {
+      "version": "0.43.3",
+      "items": [
+        "Stop repeating Bench progress on the Benches page",
+        "Close the finished Bench notch after the pointer moves away"
+      ]
+    },
+    {
+      "version": "0.43.1",
+      "items": [
+        "Remove the shadow from notch Bench progress"
+      ]
+    }
+  ]
+}
