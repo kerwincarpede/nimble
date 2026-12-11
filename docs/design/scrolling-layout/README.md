@@ -1,0 +1,93 @@
+# Scrolling layout
+
+A fourth layout beside Tiles, Accordion and Zones. The focused window sits in the centre of the display. Its neighbours wait on each side, and moving focus scrolls them into the centre.
+
+Open [index.html](index.html) in a browser to try it. Every value is a fixture; nothing reads the machine. It covers four display shapes, a second display beside the first, and today's layouts with the same windows for comparison.
+
+## How it behaves
+
+- Windows sit in one ordered strip. **Focus left** and **Focus right** move along it, and the focused window is always centred. A portrait display scrolls up and down, the way Accordion already follows the longer side.
+- Both side windows show their left side, where most apps keep their title, sidebar and the start of each line. The left one tucks behind the main window; the right one runs off the right edge.
+- The side windows keep the main window's size, so scrolling moves windows without resizing them. Apps don't redraw their content on every step.
+- The main area can hold one window or several in zones. The whole group scrolls together.
+- Clicking a side window centres it once the mouse button is up.
+- **Shrink** and **Grow** change how much of the sides shows on that Workspace, without changing the saved default.
+
+## Settings
+
+| Setting | Values | Default | Scope |
+| --- | --- | --- | --- |
+| Show on each side | 0 to 40% of the display, or left and right separately | 12% | Everywhere, or per display |
+| Side windows | Show their left side, Run off the edge, Fit the space | Show their left side | Everywhere |
+| With a display on the right | Narrow it, Tuck it behind | Narrow it | Everywhere |
+| Zones in the main area | One window, Top and bottom, Halves, Main and two | One window | Everywhere |
+| Gaps | Side by side, stacked, around the edge | Nimble's shared gaps | Everywhere, or per display, as today |
+| First and last window | Leave space, Wrap around | Leave space | Everywhere |
+| Only one window | Keep centred, Fill the display | Keep centred | Everywhere |
+| Animate scrolling | On or off, 0 to 500 ms | On, 220 ms | Everywhere |
+
+| Include in `⌥ T` | A checkbox each for Tiles, Accordion, Scrolling and Zones; one always stays on | All on | Everywhere |
+
+A percentage suits a laptop and an ultrawide better than points would. `[[tiling.workspaces.named]] layout = "scrolling"` gives one Workspace the layout, as for the others.
+
+## The hard part: windows past the edge
+
+niri draws every window itself, so it can clip a strip at the edge of a display. Nimble moves other apps' windows, so whatever leaves one display can show up on the next.
+
+Other tools hit this limit:
+
+- [PaperWM.spoon](https://github.com/mogenson/PaperWM.spoon#limitations) says macOS won't move a window fully off-screen, and tells users to arrange their displays vertically.
+- [Paneru](https://github.com/karinushka/paneru) says macOS relocates a window to another display when it goes too far off-screen, and keeps a 5 px sliver in view.
+- [komorebi](https://komorebi.lgug2z.com/guides/known-issues/) limits its Scrolling layout on Windows to a single monitor.
+
+Nimble can avoid asking users to rearrange displays with three rules:
+
+1. **Only the right side ever leaves the display, and only when no display is there.** `clear_of_others` in `tiling/isolation.rs` already answers that for a frame. The left window tucks, so a display on the left never matters. (**Run off the edge** sends the left window past the edge too, unless a display is there.)
+2. **Windows further along wait exactly behind the main window.** They have the same frame, so nothing shows and nothing has to be fully off-screen. A translucent main window would show them, as it does in Accordion today.
+3. **Nothing goes above the top of the display.** macOS keeps title bars below the menu bar, so on a portrait display the window above always tucks. You see the top of both side windows.
+
+### A display on the right
+
+The right window can't run off the edge, and tucking it would show its right side. So it narrows to the space instead, and you see all of it. This resizes a window twice as it passes through, once on the way in and once on the way out.
+
+Apps have a smallest width, often around 400 pt. On a wide display 15 to 20% is enough room. On a laptop 12% is about 200 pt, which isn't. Then the window goes as narrow as the app allows, stays against the right edge, and the rest of it sits behind the main window. Users can show more on the right to fit all of it.
+
+There may be a better answer on macOS. With **Displays have separate Spaces** on, macOS draws a window on one display only. If a narrowed window has more than half its width on this display, its left side could stay in view and macOS would cut off the rest. This is untested and needs two displays, so the first version leaves it out. Windows and X11 draw a window across displays, so they keep the rule above.
+
+## Where it goes in the code
+
+Line numbers are from `dd8002bc`.
+
+| Part | Change |
+| --- | --- |
+| `tiling/tree.rs:72` | Add `Mode::Scrolling`. Each child of the root is one group: a window, or a `Container` for zones. **Join**, **Balance** and dragging keep working inside a group. |
+| New `tiling/scrolling.rs` | The frame maths as a pure function of area, gaps, strip, focus, settings and neighbouring displays, with property tests. |
+| `tiling/mod.rs:1069`, `:2887`, `:2971` | Lay out again when focus moves. Today that is gated on `has_accordion()`. |
+| `tiling/mod.rs:1188` | `fit_minimum` pulls every frame back inside the display. Skip that for side windows. |
+| `tiling/mod.rs:757` | `screen_for` takes a window's display from its centre, and a side window's centre is off the display. Use the display of its strip while it sits where Nimble put it. |
+| `manager/desks.rs:243`, `:709`, `:814`, `manager/mod.rs:1638`, `tiling/isolation.rs:513` | The same centre-point assumption: new-window membership, Workspace raise order, display changes, opening an app and recovery. |
+| `tiling/mod.rs:1231` | Leave windows waiting behind the main one out of drag targets. |
+| `tiling/actions.rs:252`, `tiling/mod.rs:1842` | `cycle-layout` gains Scrolling and skips the layouts left out of the cycle. `toggle-layout` leaves it alone, as it does Zones. |
+| `tiling/rules.rs` | A `[tiling.scrolling]` table and a per-display `scrolling` override, plus the JSON schema. |
+| `workspace/profiles.rs:72` | Benches can ask for `"scrolling"`. |
+| Frontend | `api.ts`, `LayoutPicker`, `LayoutSetup`, `SpacingSetup` and its preview, the desktop map, the bar's Overview and layout notice, and the key descriptions. |
+| Docs | `layouts.mdx`, `config-files.mdx`, `workspace-shortcuts.mdx`, the landing demo and the README. |
+
+`Support.animation` is false on Windows and X11, so scrolling jumps there at first. Nimble doesn't manage windows on Wayland, so the layout isn't available there.
+
+Scrolling runs on every focus change. Windows whose frame hasn't changed aren't moved, so one step should move about four windows however long the strip is. It needs its own benchmark in `benches/performance.rs`.
+
+## Order of work
+
+1. **Check real desktops early.** One window partly off the right edge on macOS, Windows and X11. Beside another display, the tests use simulated displays until two are connected. Keeping the left side of a window in view there on macOS is a later improvement.
+2. **Engine and config.** Frame maths, the display-ownership fixes, focus, move, join, resize and restart, with desktop tests on all three systems.
+3. **Settings, bar and docs.** The cards in this prototype.
+4. **Later.** Trackpad and wheel scrolling, which needs a new input hook on each system, animation on Windows and X11, and the zone editor's saved layouts in the main area.
+
+Steps 1 to 3 ship together, because every merge to `main` reaches users.
+
+## Decisions
+
+1. **Zones** split the main area, as in this prototype.
+2. **`⌥ T`** goes through Tiles, Accordion, Scrolling and Zones. Each layout can be left out of the cycle. From a layout that is left out, it goes to the next one that isn't.
+3. **Scrolling animates by default**, at 220 ms, with its own switch.

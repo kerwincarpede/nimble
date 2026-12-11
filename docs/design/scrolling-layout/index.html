@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimble Scrolling layout</title>
+<style>
+/* Layout: the display on top, its controls under it, then the settings as Nimble cards.
+   Colours are Nimble's tokens from src/nimble/src/App.css. */
+:root {
+  color-scheme: light dark;
+  --n-bg: light-dark(#ffffff, #101113);
+  --n-surface: light-dark(#f4f5f7, #17181b);
+  --n-surface-2: light-dark(#ebedf0, #1c1e22);
+  --n-sunk: light-dark(#eef0f2, #141518);
+  --n-line: light-dark(#e3e5e9, #26282d);
+  --n-line-2: light-dark(#cdd1d8, #34373e);
+  --n-ink: light-dark(#16181c, #ecedef);
+  --n-ink-2: light-dark(#565c66, #a0a4ad);
+  --n-ink-3: light-dark(#6b717b, #80858f);
+  --n-accent: light-dark(#4b62e3, #8297ff);
+  --n-on-accent: light-dark(#ffffff, #0b0c10);
+  --n-accent-soft: light-dark(rgb(75 98 227 / 11%), rgb(130 151 255 / 13%));
+  --n-accent-edge: light-dark(rgb(75 98 227 / 45%), rgb(130 151 255 / 45%));
+  --n-warn: light-dark(#a0551a, #e29a50);
+  --n-win: light-dark(#fbfbfc, #24262b);
+  --n-win-bar: light-dark(#eff0f3, #2d3036);
+  --n-win-line: light-dark(#d4d7dd, #3f434b);
+  --n-wall-a: light-dark(#7f93bf, #34436a);
+  --n-wall-b: light-dark(#3d5079, #121828);
+  --n-seg-on: light-dark(#ffffff, #2d3036);
+  --n-key-edge: light-dark(#c3c8d0, #060708);
+  --ui: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --move: 220ms;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--n-ink); font: 13.5px/1.45 var(--ui); font-variant-numeric: tabular-nums; }
+.app { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; padding-block: 4px 12px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--n-accent); outline-offset: 2px; }
+
+/* Display */
+.desk { display: flex; justify-content: center; align-items: stretch; gap: 5px; min-width: 0; }
+.display { position: relative; overflow: hidden; border-radius: 9px; flex: none; touch-action: pan-y;
+  background: linear-gradient(150deg, var(--n-wall-a), var(--n-wall-b)); box-shadow: 0 0 0 3px light-dark(#1d1f24, #060708); }
+.beside { position: relative; overflow: hidden; flex: 0 1 84px; min-width: 40px; border-radius: 9px;
+  background: linear-gradient(150deg, var(--n-wall-a), var(--n-wall-b)); box-shadow: 0 0 0 3px light-dark(#1d1f24, #060708); opacity: .62; }
+.beside span { position: absolute; inset: auto 6px 8px; text-align: center; color: #fff; font-size: 11px; line-height: 1.25; }
+.beside i { position: absolute; inset: 12% 14% 34%; background: var(--n-win); border-radius: 5px; }
+.bar { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 4px; padding: 0 9px; color: #fff; background: rgb(0 0 0 / 34%); font-size: 10px; z-index: 300; }
+.bar b { font-weight: 600; padding: 0 5px; border-radius: 4px; }
+.bar b.on { background: rgb(255 255 255 / 92%); color: #16181c; }
+.bar em { margin-inline-start: auto; font-style: normal; opacity: .9; }
+
+.win { position: absolute; left: 0; top: 0; padding: 0; border: 0; text-align: start; cursor: pointer; overflow: hidden; border-radius: 7px;
+  background: var(--n-win); box-shadow: 0 0 0 1px var(--n-win-line), 0 5px 16px rgb(0 0 0 / 26%);
+  transition: transform var(--move) var(--ease), width var(--move) var(--ease), height var(--move) var(--ease), opacity var(--move) linear; }
+.win.still { transition: none; }
+.win.gone { opacity: 0; pointer-events: none; }
+.win.focused { box-shadow: 0 0 0 2px var(--n-accent), 0 8px 22px rgb(0 0 0 / 34%); }
+.win:focus-visible { outline: none; }
+.win .title { position: absolute; inset: 0 0 auto; height: 20px; display: flex; align-items: center; gap: 4px; padding: 0 7px; background: var(--n-win-bar); border-bottom: 1px solid var(--n-win-line); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.win .title i { width: 6px; height: 6px; border-radius: 50%; background: var(--n-line-2); flex: none; }
+.win.focused .title i:nth-child(1) { background: #ec6a5e; }
+.win.focused .title i:nth-child(2) { background: #f4bf4f; }
+.win.focused .title i:nth-child(3) { background: #61c554; }
+.win .title span { margin-inline-start: 4px; }
+.doc { position: absolute; inset: 20px 0 0; padding: 11px 12px; display: grid; align-content: start; gap: 7px; overflow: hidden; }
+.doc u { display: block; height: 6px; border-radius: 3px; background: var(--tint); opacity: .42; text-decoration: none; }
+.doc u.h { height: 11px; opacity: .85; }
+.doc.side { padding-inline-start: 31%; }
+.doc.side::before { content: ""; position: absolute; inset: 0 73% 0 0; background: var(--tint); opacity: .13; }
+.doc.grid { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 44px; }
+.doc.grid u { height: auto; border-radius: 4px; opacity: .24; }
+.doc.grid u.h { grid-column: 1 / -1; height: 13px; align-self: start; opacity: .8; }
+
+.grip { position: absolute; z-index: 250; display: grid; place-items: center; touch-action: none; border: 0; background: none; padding: 0; }
+.grip::after { content: ""; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 35%); }
+.grip.x { width: 18px; cursor: ew-resize; } .grip.x::after { width: 4px; height: 38px; }
+.grip.y { height: 18px; cursor: ns-resize; } .grip.y::after { height: 4px; width: 38px; }
+
+/* Strip map */
+.under { display: grid; gap: 10px; }
+.map { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
+.map button { display: flex; gap: 2px; padding: 4px; border: 1px solid var(--n-line-2); border-radius: 6px; background: var(--n-surface); cursor: pointer; }
+.map button[aria-current] { border-color: var(--n-accent); background: var(--n-accent-soft); }
+.map button > span { min-width: 21px; padding: 1px 4px; border-radius: 3px; font: 600 10.5px/16px var(--ui); color: #fff; background: var(--tint); }
+.row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; }
+.status { margin: 0; text-align: center; color: var(--n-ink-2); min-height: 1.45em; text-wrap: pretty; }
+.status strong { color: var(--n-ink); font-weight: 600; }
+.btn { padding: 5px 10px; border: 1px solid var(--n-line-2); border-radius: 6px; background: var(--n-surface); cursor: pointer; }
+.btn:hover { background: var(--n-surface-2); }
+.btn:disabled { opacity: .45; cursor: default; }
+.kc { display: inline-block; min-width: 19px; padding: 0 5px; border-radius: 5px; text-align: center; font: 11px/17px var(--mono); border: 1px solid var(--n-line-2); border-bottom: 2px solid var(--n-key-edge); background: var(--n-win); color: var(--n-ink); }
+.keys { color: var(--n-ink-2); font-size: 12.5px; gap: 4px 14px; }
+
+/* Settings */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; align-items: start; }
+.col { display: grid; gap: 12px; min-width: 0; }
+.card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--n-line); border-radius: 10px; background: var(--n-bg); min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -.01em; }
+.card p { margin: 0; color: var(--n-ink-2); text-wrap: pretty; }
+.card p.warn { color: var(--n-warn); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; }
+.tile { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 5px 7px; align-content: start; padding: 9px; border: 1px solid var(--n-line); border-radius: 8px; background: var(--n-surface); cursor: pointer; }
+.tile:has(:checked) { border-color: var(--n-accent-edge); background: var(--n-accent-soft); }
+.tile:has(:focus-visible) { outline: 2px solid var(--n-accent); outline-offset: 2px; }
+.tile input { margin: 2px 0 0; accent-color: var(--n-accent); outline: none; }
+.tile strong { font-weight: 600; }
+.tile small { grid-column: 1 / -1; color: var(--n-ink-2); font-size: 12px; line-height: 1.35; }
+.mini { grid-column: 1 / -1; position: relative; height: 46px; border-radius: 5px; background: var(--n-sunk); overflow: hidden; }
+.mini i { position: absolute; background: var(--n-win); border: 1px solid var(--n-ink-3); border-radius: 3px; }
+.mini i.m { border-color: var(--n-accent); background: color-mix(in oklab, var(--n-win) 84%, var(--n-accent)); }
+#zones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#sides { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#sides .tile { grid-template-columns: 1fr; }
+#sides .tile input { position: absolute; opacity: 0; }
+.field { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.field > label, .field > span { color: var(--n-ink); }
+.num { display: inline-flex; align-items: center; gap: 5px; color: var(--n-ink-3); font-family: var(--mono); font-size: 12px; }
+.num input { width: 62px; padding: 4px 7px; border: 1px solid var(--n-line-2); border-radius: 6px; background: var(--n-surface); font-family: var(--mono); color: var(--n-ink); }
+.slide { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+.slide label { grid-column: 1 / -1; font-weight: 550; }
+.slide input[type=range] { width: 100%; accent-color: var(--n-accent); margin: 0; }
+.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.check input { accent-color: var(--n-accent); margin: 0; width: 15px; height: 15px; }
+.seg { display: inline-flex; flex-wrap: wrap; padding: 2px; gap: 2px; border-radius: 7px; background: var(--n-surface-2); }
+.seg label { position: relative; padding: 4px 9px; border-radius: 5px; cursor: pointer; color: var(--n-ink-2); }
+.seg label:has(:checked) { background: var(--n-seg-on); color: var(--n-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 14%); }
+.seg label:has(:focus-visible) { outline: 2px solid var(--n-accent); }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+pre { margin: 0; padding: 10px 12px; border-radius: 7px; background: var(--n-sunk); overflow-x: auto; font: 12px/1.55 var(--mono); }
+@media (prefers-reduced-motion: reduce) { .win { transition: none; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="row">
+    <fieldset class="seg" id="display" aria-label="Display"></fieldset>
+    <fieldset class="seg" id="beside" aria-label="Display beside it"></fieldset>
+  </div>
+  <div class="desk" id="desk">
+    <div class="beside" id="besideL" hidden><i></i><span>Other display</span></div>
+    <div class="display" id="stage" role="group" aria-label="Sample display"></div>
+    <div class="beside" id="besideR" hidden><i></i><span>Other display</span></div>
+  </div>
+  <div class="under">
+    <div class="map" id="map" role="group" aria-label="Windows in order"></div>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="row">
+      <button class="btn" id="prev">Previous</button>
+      <button class="btn" id="next">Next</button>
+      <button class="btn" id="open">Open a window</button>
+      <button class="btn" id="close">Close it</button>
+      <button class="btn" id="join">Stack with next</button>
+    </div>
+    <div class="row keys" aria-label="Keys in this prototype">
+      <span><kbd class="kc" data-k="0">←</kbd> <kbd class="kc" data-k="1">→</kbd> focus</span>
+      <span><kbd class="kc" data-k="0" data-s>⇧ ←</kbd> <kbd class="kc" data-k="1" data-s>⇧ →</kbd> move</span>
+      <span><kbd class="kc" data-k="2">↑</kbd> <kbd class="kc" data-k="3">↓</kbd> within the main area</span>
+      <span><kbd class="kc">−</kbd> <kbd class="kc">=</kbd> shrink or grow</span>
+      <span>Or click a side window, drag a white handle, or swipe sideways</span>
+    </div>
+  </div>
+
+  <section class="card"><h2>Default Layout</h2>
+    <fieldset class="tiles" id="layout" aria-label="Default Layout"></fieldset>
+    <div class="field"><span>Include in <kbd class="kc">⌥ T</kbd></span><button class="btn" id="cycle">Next layout</button></div>
+    <div class="row" id="included" role="group" aria-label="Layouts included when you cycle" style="justify-content: start"></div></section>
+
+  <div class="cards" id="settings">
+    <div class="col">
+      <section class="card"><h2>Side windows</h2>
+        <p>How much of the windows on each side you can see. The main window takes the rest.</p>
+        <div id="peeks" class="col"></div>
+        <label class="check"><input type="checkbox" id="linked" checked> Same on both sides</label>
+        <p id="peekNote" hidden>With different sides, the main window sits off centre.</p>
+        <fieldset class="tiles" id="sides" aria-label="How side windows sit"></fieldset>
+        <div class="field" id="sharedRow" hidden><span>With a display on the right</span><fieldset class="seg" id="shared" aria-label="With a display on the right"></fieldset></div>
+        <p class="warn" id="fitNote" hidden></p>
+      </section>
+      <section class="card"><h2>At the ends</h2>
+        <div class="field"><span>First and last window</span><fieldset class="seg" id="ends" aria-label="First and last window"></fieldset></div>
+        <div class="field"><span>Only one window</span><fieldset class="seg" id="single" aria-label="Only one window"></fieldset></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="card"><h2>Zones in the main area</h2>
+        <p>Show more than one window at a time. New windows fill the free zones first, then line up beside them.</p>
+        <fieldset class="tiles" id="zones" aria-label="Zones in the main area"></fieldset>
+      </section>
+      <section class="card"><h2>Gaps</h2>
+        <div class="field"><label for="g">Side by side</label><span class="num"><input id="g" type="number" min="0" max="80" value="8"> pt</span></div>
+        <div class="field"><label for="v">Stacked</label><span class="num"><input id="v" type="number" min="0" max="80" value="8"> pt</span></div>
+        <div class="field"><label for="o">Around the edge</label><span class="num"><input id="o" type="number" min="0" max="120" value="10"> pt</span></div>
+      </section>
+      <section class="card"><h2>Motion</h2>
+        <label class="check"><input type="checkbox" id="animate" checked> Animate scrolling</label>
+        <div class="field"><label for="ms">Duration</label><span class="num"><input id="ms" type="number" min="0" max="500" step="20" value="220"> ms</span></div>
+      </section>
+    </div>
+  </div>
+  <section class="card" id="file"><h2>What it saves</h2><pre id="toml" tabindex="0" aria-label="Configuration"></pre></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DISPLAYS = {
+  laptop: { name: "Laptop", w: 1728, h: 1117, peek: [12, 12] },
+  studio: { name: "27-inch", w: 2560, h: 1440, peek: [15, 15] },
+  ultra: { name: "Ultrawide", w: 5120, h: 1440, peek: [26, 26] },
+  portrait: { name: "Portrait", w: 1440, h: 2560, peek: [14, 14] },
+};
+const BAR = 38;
+const LEAST = 420; // A typical smallest width for an app window.
+const APPS = [
+  ["Editor", "#3d6882", "side", 13], ["Browser", "#2c7a68", "grid", 10], ["Terminal", "#4d5560", "", 9], ["Mail", "#a24537", "side", 11],
+  ["Notes", "#a9761a", "", 8], ["Chat", "#685887", "side", 9], ["Calendar", "#5f7337", "grid", 13], ["Music", "#99486f", "grid", 7],
+];
+const CAP = { one: 1, rows: 2, cols: 2, trio: 3 };
+const MINI = {
+  tiles: [[4, 5, 45, 90], [51, 5, 45, 43], [51, 52, 45, 43]],
+  accordion: [[4, 8, 70, 84], [26, 8, 70, 84], [12, 8, 76, 84, 1]],
+  scrolling: [[3, 8, 60, 84], [85, 8, 56, 84], [17, 8, 66, 84, 1]],
+  leading: [[3, 8, 60, 84], [85, 8, 56, 84], [17, 8, 66, 84, 1]],
+  narrow: [[3, 8, 60, 84], [76, 8, 21, 84], [17, 8, 57, 84, 1]],
+  zonesLayout: [[4, 8, 22, 84], [28, 8, 44, 84], [74, 8, 22, 84]],
+  edge: [[-42, 8, 56, 84], [86, 8, 56, 84], [18, 8, 64, 84, 1]],
+  tuck: [[4, 8, 60, 84], [36, 8, 60, 84], [17, 8, 66, 84, 1]],
+  fit: [[4, 8, 18, 84], [78, 8, 18, 84], [25, 8, 50, 84, 1]],
+  one: [[20, 8, 60, 84, 1]],
+  rows: [[20, 8, 60, 40, 1], [20, 52, 60, 40, 1]],
+  cols: [[14, 8, 35, 84, 1], [51, 8, 35, 84, 1]],
+  trio: [[14, 8, 44, 84, 1], [60, 8, 26, 40, 1], [60, 52, 26, 40, 1]],
+};
+const S = { display: "laptop", beside: "none", layout: "scrolling", sides: "leading", shared: "narrow", zones: "one", ends: "space", single: "centre", linked: true, g: 8, v: 8, o: 10, col: 2, row: 0 };
+let count = 0;
+const wins = new Map();
+const make = () => { const id = ++count; const app = APPS[(id - 1) % APPS.length]; wins.set(id, { id, app, d: null }); return id; };
+let strip = [[make()], [make()], [make()], [make()], [make()]];
+
+function choices(id, key, options, big) {
+  $(id).innerHTML = options.map(([value, title, text, mini]) => big
+    ? `<label class="tile"><span class="mini" aria-hidden="true">${MINI[mini || value].map(([x, y, w, h, m]) => `<i class="${m ? "m" : ""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></i>`).join("")}</span><input type="radio" name="${id}" value="${value}" ${S[key] === value ? "checked" : ""}><strong>${title}</strong><small>${text}</small></label>`
+    : `<label><input type="radio" name="${id}" value="${value}" ${S[key] === value ? "checked" : ""}>${title}</label>`).join("");
+  $(id).addEventListener("change", (e) => { S[key] = e.target.value; if (key === "zones") rechunk(); if (key === "display") peekFields(); draw(key === "display"); });
+}
+choices("display", "display", Object.entries(DISPLAYS).map(([k, d]) => [k, d.name]));
+choices("beside", "beside", [["none", "One display"], ["left", "Another on the left"], ["right", "Another on the right"]]);
+choices("layout", "layout", [
+  ["tiles", "Tiles", "Windows share the display side by side."],
+  ["accordion", "Accordion", "Windows overlap, each offset so its edge stays in reach."],
+  ["scrolling", "Scrolling", "One window in the centre. The others wait on each side."],
+  ["zones", "Zones", "Windows fill numbered areas that keep their space when empty.", "zonesLayout"],
+], true);
+choices("sides", "sides", [
+  ["leading", "Show their left side", "Tucked on the left, off the edge on the right."],
+  ["edge", "Run off the edge", "Like niri. The left window shows its right side."],
+  ["fit", "Fit the space", "Resized so you see all of them."],
+], true);
+choices("shared", "shared", [["narrow", "Narrow it"], ["tuck", "Tuck it behind"]]);
+choices("zones", "zones", [
+  ["one", "One window", "The whole main area."], ["rows", "Top and bottom", "Two, stacked."],
+  ["cols", "Halves", "Two, side by side."], ["trio", "Main and two", "One large, two small."],
+], true);
+choices("ends", "ends", [["space", "Leave space"], ["wrap", "Wrap around"]]);
+choices("single", "single", [["centre", "Keep centred"], ["fill", "Fill the display"]]);
+
+const ORDER = [["tiles", "Tiles"], ["accordion", "Accordion"], ["scrolling", "Scrolling"], ["zones", "Zones"]];
+const included = new Set(ORDER.map(([value]) => value));
+$("included").innerHTML = ORDER.map(([value, title]) => `<label class="check"><input type="checkbox" value="${value}" checked> ${title}</label>`).join("");
+$("included").addEventListener("change", (e) => {
+  e.target.checked ? included.add(e.target.value) : included.delete(e.target.value);
+  for (const box of $("included").querySelectorAll("input")) box.disabled = box.checked && included.size === 1; // One layout always stays.
+  draw();
+});
+$("cycle").onclick = () => {
+  const at = ORDER.findIndex(([value]) => value === S.layout);
+  for (let i = 1; i <= ORDER.length; i++) {
+    const [value] = ORDER[(at + i) % ORDER.length];
+    if (included.has(value)) { S.layout = value; break; }
+  }
+  document.querySelector(`#layout [value=${S.layout}]`).checked = true; draw();
+};
+const D = () => DISPLAYS[S.display];
+const upright = () => D().h > D().w;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function setPeek(side, value) {
+  value = Math.round(clamp(value || 0, 0, 40));
+  if (S.linked) D().peek = [value, value]; else D().peek[side] = value;
+}
+function peekFields() {
+  const names = S.linked ? ["Show on each side"] : upright() ? ["Show above", "Show below"] : ["Show on the left", "Show on the right"];
+  $("peeks").innerHTML = names.map((name, i) => `<div class="slide"><label for="p${i}">${name}</label><input id="p${i}" data-side="${i}" type="range" min="0" max="40" value="${D().peek[i]}"><span class="num"><input data-side="${i}" type="number" min="0" max="40" value="${D().peek[i]}" aria-label="${name}, percent"> %</span></div>`).join("");
+}
+$("peeks").addEventListener("input", (e) => { setPeek(+e.target.dataset.side, +e.target.value); for (const i of $("peeks").querySelectorAll("input")) if (i !== e.target) i.value = D().peek[+i.dataset.side]; draw(true); });
+$("linked").addEventListener("change", (e) => { S.linked = e.target.checked; if (S.linked) setPeek(0, D().peek[0]); peekFields(); draw(); });
+for (const id of ["g", "v", "o"]) $(id).addEventListener("input", (e) => { S[id] = clamp(+e.target.value || 0, 0, 120); draw(true); });
+for (const id of ["animate", "ms"]) $(id).addEventListener("input", () => { $("ms").disabled = !$("animate").checked; draw(); });
+
+function rechunk() {
+  const focus = strip[S.col]?.[S.row];
+  const flat = strip.flat(), size = CAP[S.zones];
+  strip = [];
+  for (let i = 0; i < flat.length; i += size) strip.push(flat.slice(i, i + size));
+  refocus(focus);
+}
+function refocus(id) {
+  const col = strip.findIndex((c) => c.includes(id));
+  S.col = col < 0 ? clamp(S.col, 0, Math.max(0, strip.length - 1)) : col;
+  S.row = col < 0 ? 0 : strip[col].indexOf(id);
+}
+
+// Splits one stop's area between its windows. A stop with fewer windows than zones shares out the whole area.
+function split(r, n, kind) {
+  if (n <= 1) return [r];
+  const { g, v } = S;
+  const rows = (a, k) => Array.from({ length: k }, (_, i) => { const h = (a.h - v * (k - 1)) / k; return { ...a, y: a.y + i * (h + v), h }; });
+  const cols = (a, parts) => { let x = a.x; const free = a.w - g * (parts.length - 1); return parts.map((p) => { const c = { ...a, x, w: free * p }; x += c.w + g; return c; }); };
+  if (kind === "cols") return cols(r, Array(n).fill(1 / n));
+  if (kind === "trio") { const [main, rest] = cols(r, [.64, .36]); return [main, ...rows(rest, n - 1)]; }
+  return rows(r, n);
+}
+
+// Where every window goes, in display points.
+function frames() {
+  const d = D(), work = { x: 0, y: BAR, w: d.w, h: d.h - BAR }, o = S.o;
+  const area = { x: work.x + o, y: work.y + o, w: work.w - 2 * o, h: work.h - 2 * o };
+  const out = new Map(), ids = strip.flat(), focus = strip[S.col]?.[S.row];
+  if (S.layout === "tiles") {
+    const c = (area.w - S.g * (ids.length - 1)) / ids.length;
+    ids.forEach((id, i) => out.set(id, { ...area, x: area.x + i * (c + S.g), w: c, z: 10 }));
+    return { out };
+  }
+  if (S.layout === "accordion") {
+    const at = ids.indexOf(focus), p = 60;
+    ids.forEach((id, i) => out.set(id, { ...area, x: area.x + (i === 0 ? 0 : i === at + 1 ? 2 * p : p), w: area.w - (i === 0 || i === ids.length - 1 ? p : 2 * p), z: 100 - Math.abs(i - at) }));
+    return { out };
+  }
+  if (S.layout === "zones") {
+    const q = (area.w - 2 * S.g) / 4, z = [[q + S.g, 2 * q], [0, q], [3 * q + 2 * S.g, q]];
+    ids.forEach((id, i) => { const [x, w] = z[Math.min(i, 2)]; out.set(id, { ...area, x: area.x + x, w, z: id === focus ? 100 : 50 - i }); });
+    return { out };
+  }
+  const up = upright(), from = up ? work.y : work.x, size = up ? work.h : work.w, n = strip.length;
+  const [pa, pb] = D().peek.map((p) => p / 100 * size);
+  const gap = up ? S.v : S.g, shown = (p) => p > o + 8;
+  const fill = n === 1 && S.single === "fill";
+  const start = from + (fill || !shown(pa) ? o : pa + gap), end = from + size - (fill || !shown(pb) ? o : pb + gap), len = end - start;
+  const rect = (at, l) => up ? { ...area, y: at, h: l } : { ...area, x: at, w: l };
+  const beside = { left: S.beside === "left", right: S.beside === "right" };
+  strip.forEach((ids, i) => {
+    let d = i - S.col;
+    if (S.ends === "wrap" && n > 2) { if (d > n / 2) d -= n; if (d < -(n - 1) / 2) d += n; }
+    const far = Math.abs(d), before = d < 0;
+    let at = start + d * (len + gap), l = len, gone = false;
+    const blocked = !up && beside[before ? "left" : "right"], full = S.sides !== "fit";
+    const narrow = full && d > 0 && blocked && S.shared === "narrow";
+    const tuck = full && !narrow && (blocked || (before && (up || S.sides === "leading")));
+    if (d && tuck) at = before ? Math.max(from + o, at) : Math.min(from + size - o - len, at);
+    if (d && S.sides === "fit") {
+      const room = before ? pa - o : pb - o;
+      if (far === 1 && shown(before ? pa : pb)) { at = before ? from + o : end + gap; l = room; } else { at = start; gone = true; }
+    }
+    if (narrow) {
+      // As wide as the space, or as narrow as the app allows with the rest under the main window.
+      if (far === 1) { l = Math.max(pb - o, Math.min(LEAST, len)); at = from + size - o - l; } else { at = start; gone = true; }
+    }
+    if (d && !shown(before ? pa : pb)) gone = true;
+    split(rect(at, l), ids.length, S.zones === "one" || narrow || (d && !full && !up) ? "rows" : S.zones).forEach((r, k) => out.set(ids[k], { ...r, z: 100 - far, d, gone }));
+  });
+  return { out, main: rect(start, len), start, end, pa, pb, up };
+}
+
+function draw(still) {
+  const d = D(), stage = $("stage"), both = S.beside !== "none";
+  const width = $("desk").clientWidth - (both ? 92 : 0) - 8;
+  const k = Math.min(width / d.w, 540 / d.h);
+  stage.style.width = `${d.w * k}px`; stage.style.height = `${d.h * k}px`;
+  $("besideL").hidden = S.beside !== "left"; $("besideR").hidden = S.beside !== "right";
+  document.documentElement.style.setProperty("--move", $("animate").checked ? `${clamp(+$("ms").value || 0, 0, 500)}ms` : "0ms");
+  const f = frames(), focus = strip[S.col]?.[S.row], scrolling = S.layout === "scrolling";
+  let bar = stage.querySelector(".bar");
+  if (!bar) { stage.insertAdjacentHTML("afterbegin", `<div class="bar" aria-hidden="true"><b>1</b><b class="on">2</b><b>3</b><em></em></div>`); bar = stage.querySelector(".bar"); }
+  bar.style.height = `${BAR * k}px`; bar.style.fontSize = `${Math.min(10, BAR * k * .72)}px`;
+  bar.querySelector("em").textContent = { tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones" }[S.layout];
+  for (const [id, w] of wins) {
+    if (!f.out.has(id)) { w.el?.remove(); wins.delete(id); continue; }
+    const r = f.out.get(id);
+    const put = (x, y) => { w.el.style.transform = `translate(${x * k}px, ${y * k}px)`; };
+    const fresh = !w.el;
+    if (fresh) {
+      const [name, tint, kind, lines] = w.app;
+      w.el = document.createElement("button");
+      w.el.className = "win"; w.el.type = "button"; w.el.style.setProperty("--tint", tint);
+      w.el.innerHTML = `<span class="title"><i></i><i></i><i></i><span>${name}</span></span><span class="doc ${kind}" aria-hidden="true"><u class="h" style="width:${kind === "grid" ? 100 : 46}%"></u>${Array.from({ length: lines }, (_, i) => `<u style="width:${kind === "grid" ? 100 : 40 + (i * 37 + id * 13) % 55}%"></u>`).join("")}</span>`;
+      w.el.onclick = () => { refocus(id); draw(); };
+      stage.append(w.el);
+    }
+    const jump = scrolling && w.d !== null && r.d !== undefined && Math.abs(r.d - w.d) > 1 && S.ends === "wrap";
+    if (fresh || still || jump) {
+      w.el.classList.add("still");
+      if (jump && !still) { const step = f.up ? [0, Math.sign(r.d) * r.h] : [Math.sign(r.d) * r.w, 0]; put(r.x + step[0], r.y + step[1]); w.el.offsetWidth; w.el.classList.remove("still"); }
+      else requestAnimationFrame(() => requestAnimationFrame(() => w.el?.classList.remove("still")));
+    }
+    w.d = r.d ?? null;
+    w.el.style.width = `${r.w * k}px`; w.el.style.height = `${r.h * k}px`; w.el.style.zIndex = r.z;
+    put(r.x, r.y);
+    w.el.classList.toggle("gone", !!r.gone);
+    w.el.classList.toggle("focused", id === focus);
+    w.el.tabIndex = -1;
+    w.el.setAttribute("aria-label", `${w.app[0]}${id === focus ? ", focused" : ""}`);
+  }
+  // Handles that set how much of each side shows.
+  for (const side of [0, 1]) {
+    let grip = $(`grip${side}`);
+    if (!grip) {
+      grip = document.createElement("div"); grip.id = `grip${side}`; grip.setAttribute("aria-hidden", "true"); stage.append(grip);
+      grip.onpointerdown = (e) => { grip.setPointerCapture(e.pointerId); grip.dataset.on = 1; e.preventDefault(); };
+      grip.onpointerup = grip.onpointercancel = () => { delete grip.dataset.on; };
+      grip.onpointermove = (e) => {
+        if (!grip.dataset.on) return;
+        const box = stage.getBoundingClientRect(), up = upright();
+        const top = up ? BAR / D().h : 0, at = ((up ? (e.clientY - box.top) / box.height : (e.clientX - box.left) / box.width) - top) / (1 - top);
+        setPeek(side, (side ? 1 - at : at) * 100); peekFields(); draw(true);
+      };
+    }
+    grip.hidden = !scrolling || (strip.length === 1 && S.single === "fill") || !strip.length;
+    grip.style.display = grip.hidden ? "none" : "";
+    if (!grip.hidden) {
+      grip.className = `grip ${f.up ? "y" : "x"}`;
+      const gap = (f.up ? S.v : S.g) / 2, at = (side ? f.end + gap : f.start - gap) * k - 9, m = f.main;
+      grip.style.cssText = f.up ? `top:${at}px;left:${m.x * k}px;width:${m.w * k}px` : `left:${at}px;top:${m.y * k}px;height:${m.h * k}px`;
+    }
+  }
+  $("map").innerHTML = strip.map((ids, i) => `<button type="button" data-col="${i}" ${i === S.col ? 'aria-current="true"' : ""}>${ids.map((id) => `<span style="--tint:${wins.get(id).app[1]}">${wins.get(id).app[0]}</span>`).join("")}</button>`).join("");
+  for (const kbd of document.querySelectorAll("[data-k]")) kbd.textContent = ("s" in kbd.dataset ? "⇧ " : "") + (f.up ? "↑↓←→" : "←→↑↓")[kbd.dataset.k];
+  $("settings").hidden = !scrolling; $("settings").style.display = scrolling ? "" : "none";
+  $("peekNote").hidden = S.linked || D().peek[0] === D().peek[1];
+  const wrap = S.ends === "wrap" && strip.length > 1;
+  $("prev").disabled = !strip.length || (!wrap && S.col === 0); $("next").disabled = !strip.length || (!wrap && S.col === strip.length - 1);
+  $("close").disabled = !strip.length; $("join").disabled = !scrolling || !strip.length || (strip[S.col].length === 1 && S.col === strip.length - 1);
+  $("join").textContent = strip[S.col]?.length > 1 ? "Unstack" : "Stack with next";
+  const pt = (v) => Math.round(v).toLocaleString("en-GB");
+  const shared = scrolling && S.beside === "right" && S.sides !== "fit" && !f.up;
+  const side = scrolling ? (shared ? f.pb : Math.min(f.pa, f.pb)) - S.o : 0;
+  $("sharedRow").hidden = !shared; $("sharedRow").style.display = shared ? "" : "none";
+  $("fitNote").hidden = !scrolling || f.up || side >= LEAST || !(S.sides === "fit" || (shared && S.shared === "narrow"));
+  $("fitNote").textContent = `There is room for ${pt(Math.max(0, side))} pt here. Many apps stop at about ${LEAST} pt, so part of the window would sit behind the main one. Show more on ${shared ? "the right" : "each side"} to fit all of it.`;
+  $("status").innerHTML = !strip.length ? "No windows. Open one to start."
+    : !scrolling ? `<strong>${bar.querySelector("em").textContent}</strong> as it works today, with the same windows.`
+    : f.up && S.sides !== "fit" ? "A portrait display scrolls up and down, so you see the top of both side windows."
+    : shared && S.shared === "tuck" ? "Tucked behind, the window on the right shows its right side."
+    : shared && side >= LEAST ? "The display on the right is in the way, so the next window narrows to fit and you see all of it."
+    : shared ? "The display on the right is in the way, so the next window narrows as far as its app allows."
+    : `Main area <strong>${pt(f.main.w)} × ${pt(f.main.h)} pt</strong> on a ${pt(d.w)} × ${pt(d.h)} display`;
+  const write = ([a, b]) => a === b ? a : `{ left = ${a}, right = ${b} }`;
+  $("toml").textContent = `[tiling]
+layout = "${S.layout}"
+inner = ${S.g === S.v ? S.g : `{ horizontal = ${S.g}, vertical = ${S.v} }`}
+outer = ${S.o}${included.size === ORDER.length ? "" : `
+cycleLayouts = [${ORDER.filter(([value]) => included.has(value)).map(([value]) => `"${value}"`).join(", ")}]`}
+${scrolling ? `
+[tiling.scrolling]
+${`peek = ${write(DISPLAYS.laptop.peek)}`.padEnd(36)}# percent of the display
+${`sides = "${S.sides}"`.padEnd(36)}# leading, edge or fit
+${`shared = "${S.shared}"`.padEnd(36)}# beside another display: narrow or tuck
+zones = "${{ one: "whole", rows: "top-and-bottom", cols: "halves", trio: "main-and-two" }[S.zones]}"
+${`ends = "${S.ends}"`.padEnd(36)}# space or wrap
+single = "${S.single}"
+animate = ${$("animate").checked}
+duration = ${clamp(+$("ms").value || 0, 0, 500)}${d === DISPLAYS.laptop ? "" : `
+
+# This display has its own amount
+[[tiling.displays]]
+name = "${d.name}"
+scrolling = { peek = ${write(d.peek)} }`}` : ""}`.trim();
+}
+
+function step(by) {
+  const n = strip.length; if (!n) return;
+  if (S.ends === "wrap") S.col = (S.col + by + n) % n; else S.col = clamp(S.col + by, 0, n - 1);
+  S.row = Math.min(S.row, strip[S.col].length - 1); draw();
+}
+function shift(by) { const to = S.col + by; if (to < 0 || to >= strip.length) return; [strip[S.col], strip[to]] = [strip[to], strip[S.col]]; S.col = to; draw(); }
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("open").onclick = () => {
+  const id = make(), here = strip[S.col];
+  if (here && here.length < CAP[S.zones]) here.push(id); else strip.splice(strip.length ? S.col + 1 : 0, 0, [id]);
+  refocus(id); draw();
+};
+$("close").onclick = () => {
+  const here = strip[S.col]; here.splice(S.row, 1);
+  if (!here.length) { strip.splice(S.col, 1); S.col = clamp(S.col, 0, Math.max(0, strip.length - 1)); }
+  S.row = clamp(S.row, 0, Math.max(0, (strip[S.col]?.length || 1) - 1)); draw();
+};
+$("join").onclick = () => {
+  const here = strip[S.col], id = here[S.row];
+  if (here.length > 1) { here.splice(S.row, 1); strip.splice(S.col + 1, 0, [id]); } else here.push(...strip.splice(S.col + 1, 1)[0]);
+  refocus(id); draw();
+};
+$("map").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.col = +b.dataset.col; S.row = 0; draw(); } };
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches("input, pre")) return;
+  const up = upright() && S.layout === "scrolling", ahead = up ? "ArrowDown" : "ArrowRight", back = up ? "ArrowUp" : "ArrowLeft";
+  const inner = { [up ? "ArrowRight" : "ArrowDown"]: 1, [up ? "ArrowLeft" : "ArrowUp"]: -1 }[e.key];
+  if (e.key === ahead || e.key === back) { const by = e.key === ahead ? 1 : -1; e.shiftKey ? shift(by) : step(by); }
+  else if (inner && strip[S.col]?.length > 1) { S.row = clamp(S.row + inner, 0, strip[S.col].length - 1); draw(); }
+  else if (e.key === "-" || e.key === "=") { const by = e.key === "=" ? -2 : 2; const [a, b] = D().peek; D().peek = [clamp(a + by, 0, 40), clamp(b + by, 0, 40)]; peekFields(); draw(); }
+  else return;
+  e.preventDefault();
+});
+let quiet = 0;
+$("stage").addEventListener("wheel", (e) => {
+  if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const now = performance.now(); if (now - quiet < 320 || Math.abs(e.deltaX) < 12) return;
+  quiet = now; step(Math.sign(e.deltaX));
+}, { passive: false });
+peekFields(); draw(true);
+let last = 0;
+new ResizeObserver(() => { const w = $("desk").clientWidth; if (w !== last) { last = w; draw(true); } }).observe($("desk"));
+</script>
+</body>
+</html>
