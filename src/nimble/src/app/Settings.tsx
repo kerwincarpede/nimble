@@ -336,14 +336,16 @@ function General() {
   );
 }
 
-function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionName; title: string; text: string; state: string; onOpen: (name: PermissionName) => void }) {
+function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionName; title: string; text: string; state: string | null; onOpen: (name: PermissionName) => void }) {
   return (
     <div className="set-row">
       <div>
         <b>{title}</b>
         <p>{text}</p>
       </div>
-      {state === "allowed" || state === "notNeeded" ? (
+      {state === null ? (
+        <span className="pill">Checking…</span>
+      ) : state === "allowed" || state === "notNeeded" ? (
         <span className="pill ok"><Icon name="check" />Allowed</span>
       ) : (
         <span className="row">
@@ -426,8 +428,8 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
   if (platform === "macos") {
     rows = (
       <>
-        <PermissionRow name="accessibility" title="Accessibility" text="Lets Nimble move, resize and park windows for Workspaces and Benches." state={permissions?.accessibility ?? "needed"} onOpen={open} />
-        <PermissionRow name="inputMonitoring" title="Input Monitoring" text="Needed for Tap and Hold leaders, such as Right ⌘ and Hold Tab." state={permissions?.inputMonitoring ?? "needed"} onOpen={open} />
+        <PermissionRow name="accessibility" title="Accessibility" text="Lets Nimble move, resize and park windows for Workspaces and Benches." state={permissions?.accessibility ?? null} onOpen={open} />
+        <PermissionRow name="inputMonitoring" title="Input Monitoring" text="Needed for Tap and Hold leaders, such as Right ⌘ and Hold Tab." state={permissions?.inputMonitoring ?? null} onOpen={open} />
       </>
     );
   } else if (platform === "linux" && wayland) {

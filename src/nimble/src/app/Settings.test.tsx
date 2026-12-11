@@ -376,6 +376,16 @@ describe("Settings", () => {
       expect(within(nav()).getByRole("button", { name: "Permissions" }).querySelector(".pip")).not.toBeInTheDocument();
     });
 
+    it("on macOS waits for the check instead of saying a permission is needed", async () => {
+      backend({ permissions: { accessibility: "allowed", inputMonitoring: "allowed" } });
+      settings({ platform: "macos", section: "permissions" });
+      const accessibility = screen.getByText("Accessibility").closest(".set-row") as HTMLElement;
+      expect(within(accessibility).getByText("Checking…")).toBeInTheDocument();
+      expect(within(accessibility).queryByText("Needed")).not.toBeInTheDocument();
+      expect(within(accessibility).queryByRole("button")).not.toBeInTheDocument();
+      expect(await within(accessibility).findByText("Allowed")).toBeInTheDocument();
+    });
+
     it("on macOS shows Input Monitoring as allowed when this Mac doesn't ask for it", async () => {
       backend({ permissions: { accessibility: "allowed", inputMonitoring: "notNeeded" } });
       settings({ platform: "macos", section: "permissions" });
@@ -409,7 +419,7 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+      await user.click(await within(input).findByRole("button", { name: "Open System Settings for Input Monitoring" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
     });
 
@@ -430,7 +440,7 @@ describe("Settings", () => {
       });
       settings({ platform: "macos", section: "permissions" });
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
-      await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+      await user.click(await within(input).findByRole("button", { name: "Open System Settings for Input Monitoring" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
       await user.click(within(input).getByRole("button", { name: "Open System Settings for Input Monitoring" }));
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
