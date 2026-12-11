@@ -845,12 +845,19 @@ fn begin_switch(
     Ok(progress)
 }
 
-fn bench_desks<'a, D>(profile: &'a Profile, plan: &'a LayoutPlan<'_, D>) -> Vec<&'a str> {
-    let placements = match plan {
-        LayoutPlan::Selected { placements, .. } => *placements,
-        _ => &[],
+fn bench_desks<'a, D: WindowAccess>(
+    profile: &'a Profile,
+    plan: &'a LayoutPlan<'_, D>,
+) -> Vec<(&'a str, [String; 2])> {
+    let LayoutPlan::Selected {
+        desktop,
+        placements,
+        ..
+    } = plan
+    else {
+        return Vec::new();
     };
-    let mut names = Vec::new();
+    let mut desks: Vec<(&str, [String; 2])> = Vec::new();
     for name in placements
         .iter()
         .filter_map(|placement| placement.desk.as_deref())
@@ -858,11 +865,12 @@ fn bench_desks<'a, D>(profile: &'a Profile, plan: &'a LayoutPlan<'_, D>) -> Vec<
         .map(str::trim)
         .filter(|name| !name.is_empty())
     {
-        if !names.contains(&name) {
-            names.push(name);
+        let keys = desktop.desk_keys(name);
+        if !desks.iter().any(|(_, seen)| *seen == keys) {
+            desks.push((name, keys));
         }
     }
-    names
+    desks
 }
 
 fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> bool {
@@ -889,24 +897,23 @@ fn apply_desk_layout<D: WindowAccess>(
                     .then(|| "Workspace layout is not supported on this platform.".into());
             }
             if let LayoutPlan::Unavailable(reason) = plan {
-                let landing_mode = profile
-                    .landing_desk
-                    .as_deref()
-                    .and_then(|name| profile.workspace_mode_for(name.trim()));
+                let landing_mode = profile.landing_desk.as_deref().and_then(|name| {
+                    profile.workspace_mode_for(&crate::manager::workspace_keys(name.trim()))
+                });
                 return (legacy || landing_mode.is_some())
                     .then(|| format!("Workspace layout unchanged: {reason}"));
             }
-            let names = bench_desks(profile, plan);
             let LayoutPlan::Selected { desktop, .. } = plan else {
                 return legacy.then(|| NO_LAYOUT_DESK.into());
             };
-            if names.is_empty() {
+            let desks = bench_desks(profile, plan);
+            if desks.is_empty() {
                 return legacy.then(|| NO_LAYOUT_DESK.into());
             }
-            let failed: Vec<String> = names
+            let failed: Vec<String> = desks
                 .into_iter()
-                .filter_map(|desk| {
-                    let mode = profile.workspace_mode_for(desk)?;
+                .filter_map(|(desk, keys)| {
+                    let mode = profile.workspace_mode_for(&keys)?;
                     let reason = desktop.set_desk_layout(desk, mode).err()?;
                     Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
                 })

@@ -71,6 +71,13 @@ impl WindowAccess for Scripted {
         self.log.borrow_mut().push(format!("{mode:?} {desk}"));
         Ok(())
     }
+    fn desk_keys(&self, desk: &str) -> [String; 2] {
+        if ["deep-work", "Deep work"].contains(&desk) {
+            ["deep-work".into(), "Deep work".into()]
+        } else {
+            [desk.into(), desk.into()]
+        }
+    }
     fn manages_desks(&self) -> bool {
         self.managed
     }
@@ -468,6 +475,33 @@ fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
     activations.start_switch_run(&profile).unwrap();
     assert_eq!(apply(&profile, &selected, false), None);
     assert_eq!(log(&selected).len(), 3);
+}
+
+#[test]
+fn a_workspace_keeps_its_layout_whether_the_bench_names_it_or_uses_its_id() {
+    for (key, desks) in [
+        ("Deep work", ["deep-work", "Deep work"]),
+        ("deep-work", ["Deep work", "deep-work"]),
+    ] {
+        let mut slots = desks.map(|desk| slot("code", Some(desk)));
+        slots[1].id = "second".into();
+        let selected = plan(
+            Scripted {
+                managed: true,
+                ..Default::default()
+            },
+            &slots,
+        );
+        let mut profile = bench(Some("zones"), Some(desks[1]));
+        profile.workspace_layouts = [(key.into(), "tiles".into())].into();
+        let activations = Activations::default();
+        let (run, generation) = activations.start_switch_run(&profile).unwrap();
+        assert_eq!(
+            apply_desk_layout(&activations, &profile, &selected, run.id, generation, false),
+            None
+        );
+        assert_eq!(log(&selected), [format!("Tiles {}", desks[0])]);
+    }
 }
 
 #[test]

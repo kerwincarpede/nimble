@@ -928,6 +928,9 @@ pub(super) trait WindowAccess {
     fn manages_desks(&self) -> bool {
         false
     }
+    fn desk_keys(&self, desk: &str) -> [String; 2] {
+        crate::manager::workspace_keys(desk)
+    }
     fn place_slot(
         &self,
         window: &Self::Handle,
@@ -985,6 +988,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
     fn manages_desks(&self) -> bool {
         self.desktop.manages_desks()
+    }
+    fn desk_keys(&self, desk: &str) -> [String; 2] {
+        self.desktop.desk_keys(desk)
     }
     fn app_identity(&self, app: &AppId) -> WindowIdentity {
         self.desktop.app_identity(app)

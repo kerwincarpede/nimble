@@ -28,7 +28,7 @@ import {
 import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
-import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup, workspaceControls } from "./layouts";
+import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup, savedWorkspace, withWorkspaceLayout, workspaceControls } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
 import { useBenchDrag } from "./useBenchDrag";
 import type { SaveState } from "./useWorkspaces";
@@ -237,7 +237,7 @@ export default function Inspector(props: Props) {
   const showWindow = (placementId: string) => {
     const window = layout?.placements.find(({ id }) => id === placementId);
     if (!window) return;
-    if (mapLayer !== null && (window.desk ?? "") !== mapLayer) setMapLayer(null);
+    if (mapLayer !== null && savedWorkspace(window.desk) !== mapLayer) setMapLayer(null);
     setMapFocus({ itemId: window.itemId, placementId });
     if (props.compact) {
       setSelected(null);
@@ -385,7 +385,7 @@ export default function Inspector(props: Props) {
               : available ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used where Nimble can manage Workspaces. It can't on this computer."}</p>
           </section>
           {available && <WorkspaceLayouts profile={profile} platform={platform} onChange={(name, layout) => {
-            props.onEdit((current) => ({ ...current, workspaceLayouts: { ...current.workspaceLayouts, [name]: layout } }));
+            props.onEdit((current) => withWorkspaceLayout(current, name, layout));
           }} />}
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
           {!props.compact && <section className="row">

@@ -3834,6 +3834,17 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
     manager.set_bench_layout(&resolved, mode)
 }
 
+pub(crate) fn workspace_keys(reference: &str) -> [String; 2] {
+    MANAGER
+        .get()
+        .and_then(|manager| {
+            let state = manager.state.lock().unwrap();
+            let desk = state.desks.config.find(reference)?;
+            Some([desk.id.clone(), desk.name.clone()])
+        })
+        .unwrap_or_else(|| [reference.to_owned(), reference.to_owned()])
+}
+
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();

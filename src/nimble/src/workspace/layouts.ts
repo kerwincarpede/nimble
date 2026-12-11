@@ -714,17 +714,26 @@ export function benchWorkspaces(profile: Profile, platform: Platform): string[] 
   for (const layout of profile.layouts ?? []) {
     if (layout.platform !== platform) continue;
     for (const { desk } of layout.placements) {
-      if (desk?.trim()) names.add(desk.trim());
+      if (desk?.trim()) names.add(savedWorkspace(desk));
     }
   }
-  if (profile.landingDesk?.trim()) names.add(profile.landingDesk.trim());
+  if (profile.landingDesk?.trim()) names.add(savedWorkspace(profile.landingDesk));
   return [...names];
+}
+
+export function savedWorkspace(reference: string | null | undefined): string {
+  return reference ? workspaceRef(workspaceName(reference.trim())) : "";
 }
 
 export function benchWorkspaceLayout(profile: Profile, name: string): WorkspaceLayoutChoice {
   const overrides = profile.workspaceLayouts;
   const has = (key: string) => !!overrides && Object.prototype.hasOwnProperty.call(overrides, key);
   // The override may be saved under the Workspace's ID or its name.
-  const key = [name, workspaceRef(workspaceName(name)), workspaceName(name)].find(has);
+  const key = [savedWorkspace(name), workspaceName(name)].find(has);
   return (overrides && key !== undefined ? overrides[key] : profile.workspaceLayout) ?? "unchanged";
+}
+
+export function withWorkspaceLayout(profile: Profile, name: string, layout: WorkspaceLayoutChoice): Profile {
+  const others = Object.entries(profile.workspaceLayouts ?? {}).filter(([key]) => savedWorkspace(key) !== savedWorkspace(name));
+  return { ...profile, workspaceLayouts: { ...Object.fromEntries(others), [savedWorkspace(name)]: layout } };
 }

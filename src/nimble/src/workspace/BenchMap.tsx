@@ -11,7 +11,7 @@ import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
-import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, setupGeometryLabel } from "./layouts";
+import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, savedWorkspace, setupGeometryLabel } from "./layouts";
 import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import type { DropTarget } from "./useBenchDrag";
@@ -159,9 +159,9 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
     const position = preview?.(placement);
     return [{ item, placement, issue, screenId: position?.id, preview: position?.fallback ?? false, off: isOff(profile, item.id) }];
   });
-  const layers = [...new Set(allWindows.map(({ placement }) => placement.desk ?? ""))];
+  const layers = [...new Set(allWindows.map(({ placement }) => savedWorkspace(placement.desk)))];
   const shownLayer = layer !== null && layers.includes(layer) ? layer : null;
-  const windows = shownLayer === null ? allWindows : allWindows.filter(({ placement }) => (placement.desk ?? "") === shownLayer);
+  const windows = shownLayer === null ? allWindows : allWindows.filter(({ placement }) => savedWorkspace(placement.desk) === shownLayer);
   const shownSetup = layout ?? (live.length ? connectedSetup(platform, live) : null);
   const geometry = shownSetup ? displayGeometry(shownSetup, live) : null;
   const unsaved = apps.filter((item) => !allWindows.some(({ placement }) => placement.itemId === item.id));
@@ -177,7 +177,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
 
   const pick = (selection: BenchSelection) => {
     const placement = allWindows.find((window) => window.placement.id === selection.placementId)?.placement;
-    if (placement && shownLayer !== null && (placement.desk ?? "") !== shownLayer) onLayer(null);
+    if (placement && shownLayer !== null && savedWorkspace(placement.desk) !== shownLayer) onLayer(null);
     onSelect(selection);
   };
   const choose = (window: SavedWindow) => pick({ itemId: window.item.id, placementId: window.placement.id });
