@@ -6,7 +6,7 @@ description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling s
 import LayoutDemo from '../../components/LayoutDemo.astro';
 import Shot from '../../components/Shot.astro';
 
-<p class="lead">A layout decides how the windows on a Workspace share the screen. Press <kbd>⌥ T</kbd> for the next one.</p>
+<p class="lead">A layout decides how the windows on a Workspace share the screen. Press <kbd>⌥ T</kbd>, or <kbd>Alt+T</kbd> on Windows and Linux, for the next one.</p>
 <p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
 <LayoutDemo />
@@ -44,7 +44,7 @@ In an Accordion, click an edge that's showing to bring that window forward. **Pr
 
 ## Scroll through windows
 
-In **Scrolling**, your windows sit in a strip with the focused one in the centre. Press `⌥ L` or `⌥ H`, the [suggested keys](/nimble/workspace-shortcuts/#suggested-keys) for **Focus right** and **Focus left**, to scroll the next or previous window into the centre. You can also click a side window; it moves once you let go of the mouse button. A new window opens in the centre, after the one you were using.
+In **Scrolling**, your windows sit in a strip with the focused one in the centre. Press `⌥ L` or `⌥ H` (`Alt+L` or `Alt+H` on Windows and Linux), the [suggested keys](/nimble/workspace-shortcuts/#suggested-keys) for **Focus right** and **Focus left**, to scroll the next or previous window into the centre. You can also click a side window; it moves once you let go of the mouse button. A new window opens in the centre, after the one you were using.
 
 The left window tucks behind the main one and the right one runs off the edge of the display. Both show their left side, where most apps keep their title and sidebar. They usually stay the same size as the main window, so scrolling moves windows without resizing them. Only a window beside another display, or beside windows that share the main area, gets narrower. Windows further along wait behind the main one.
 
@@ -91,7 +91,7 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
 
-Under **Include when you cycle layouts**, untick a layout to leave it out of `⌥ T`. One layout always stays in. `⌥ T` goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
+Under **Include when you cycle layouts**, untick a layout to leave it out of **Cycle Workspace layout**, `⌥ T` or `Alt+T` on Windows and Linux. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, grey numbers are the default; type one to give the display its own.
 
