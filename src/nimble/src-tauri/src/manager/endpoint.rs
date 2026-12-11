@@ -186,11 +186,11 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         let result = manager
             .events
             .get()
-            .ok_or("Manager is starting.")
+            .ok_or("Nimble is still starting. Try again in a moment.")
             .and_then(|tx| {
                 tx.send(super::Event::Command(action, response))
-                    .map_err(|_| "Manager stopped.")?;
-                rx.recv().map_err(|_| "Manager stopped.")
+                    .map_err(|_| "Nimble is quitting.")?;
+                rx.recv().map_err(|_| "Nimble is quitting.")
             });
         let result = match result {
             Ok(result) => {
@@ -271,7 +271,7 @@ fn stopped(error: io::Error) -> String {
         error.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
     ) {
-        "Nimble host is stopped. Start the desktop app.".into()
+        "Nimble isn’t running. Open the Nimble app first.".into()
     } else {
         format!("Could not reach Nimble: {error}")
     }
@@ -293,7 +293,7 @@ pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Resu
     loop {
         line.clear();
         if reader.read_line(&mut line).map_err(io_error)? == 0 {
-            return Err("Nimble host disconnected.".into());
+            return Err("Nimble stopped answering.".into());
         }
         let response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
         if response["version"] != 1 {
@@ -464,7 +464,10 @@ mod tests {
             target_request(manager.clone(), 1, "desk-switch", Some("private workspace"));
         assert_eq!(response(&mut refused)["error"], "disabled");
         let mut offline = request(manager.clone(), 1, "move left");
-        assert_eq!(response(&mut offline)["error"], "Manager is starting.");
+        assert_eq!(
+            response(&mut offline)["error"],
+            "Nimble is still starting. Try again in a moment."
+        );
         let (tx, rx) = std::sync::mpsc::channel();
         manager.events.set(tx).unwrap();
         let mut action = request(manager.clone(), 1, "move right");
@@ -503,13 +506,7 @@ mod tests {
                 json!(["cli", "enable", "ok"]),
             ]
         );
-        for private in [
-            "private",
-            "disabled",
-            "right",
-            "left",
-            "Manager is starting",
-        ] {
+        for private in ["private", "disabled", "right", "left", "still starting"] {
             assert!(!contents.contains(private), "{contents}");
         }
     }

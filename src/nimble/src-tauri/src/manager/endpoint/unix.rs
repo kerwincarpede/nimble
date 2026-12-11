@@ -94,7 +94,7 @@ mod tests {
     fn connecting_to_an_unavailable_host_reports_how_to_restart_it() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("ipc");
-        let expected = "Nimble host is stopped. Start the desktop app.";
+        let expected = "Nimble isn’t running. Open the Nimble app first.";
         assert_eq!(
             super::super::stopped(connect_in(&dir).unwrap_err()),
             expected

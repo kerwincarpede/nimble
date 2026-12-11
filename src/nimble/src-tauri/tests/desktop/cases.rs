@@ -1893,7 +1893,7 @@ fn terminal_commands() -> Result<(), String> {
             Err(format!("{what} ended with {}: {error}", output.status))
         }
     };
-    let stopped = "Nimble host is stopped.";
+    let stopped = "Nimble isn’t running.";
     expect(
         "status with Nimble closed",
         terminal.nimble(&["status"])?,
