@@ -644,6 +644,20 @@ describe("Layout", () => {
     expect(zoneEdits()[2]).toEqual({ layouts: [{ id: "focus", value: null }], levels: [] });
   });
 
+  it("confirms saved zone layout changes the way other toasts read", async () => {
+    const user = userEvent.setup();
+    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
+    backend({ tiling: { zoneLayouts: [focus] } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await open(user, /^Layout and spacing/);
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
+    expect(await screen.findByText("Deleted Focus")).toBeVisible();
+    await user.click(screen.getAllByRole("button", { name: "Undo" }).at(-1)!);
+    expect(await screen.findByText("Zone changes undone")).toBeVisible();
+  });
+
   it("saves the retile animation", async () => {
     const user = userEvent.setup();
     const { saves } = backend({});

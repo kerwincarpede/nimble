@@ -271,7 +271,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       return false;
     }
   });
-  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}.`) => queue(async () => {
+  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}`) => queue(async () => {
     const persist = (snapshot: WorkspaceSnapshot, update: ZoneCommit) => liveWorkspaces({
       kind: "edit", edit: { kind: "zones", update }, folder: snapshot.folder, basedOn: snapshot.revision,
     });
@@ -282,7 +282,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       label: "Undo",
       run: () => void queue(async () => {
         accept(await persist(next, undo));
-        toast("Zone changes undone.");
+        toast("Zone changes undone");
       }).catch((error: unknown) => toast(String(error), "warn")),
     });
   });
@@ -300,7 +300,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const base = latest.current;
     if (!base) return;
     void applyZones(base, { layouts: [{ id: layout.id, value: null }], levels: [] },
-      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}.`)
+      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}`)
       .catch((error: unknown) => toast(String(error), "warn"));
   };
   const openTiling = () => openConfigFile("tiling").catch((e: unknown) => toast(String(e), "warn"));
