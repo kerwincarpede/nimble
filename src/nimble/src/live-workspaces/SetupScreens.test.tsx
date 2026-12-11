@@ -114,6 +114,17 @@ describe("Keys", () => {
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+H": "focus left" });
   });
 
+  it("refuses a Shift key that would stop a capital letter from typing", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page();
+    await open(user, /^Keys/);
+    await user.click(key("Focus left"));
+    fireEvent.keyDown(key("Focus left"), { key: "H", code: "KeyH", shiftKey: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Keys need a modifier, such as ⌥ or Ctrl.");
+    expect(saves).toHaveLength(0);
+  });
+
   it("records, saves and reloads every Workspace's key pair", async () => {
     const user = userEvent.setup();
     const { saves, snapshot } = backend();

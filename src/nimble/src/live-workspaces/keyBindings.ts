@@ -125,8 +125,12 @@ export function shortChord(recorded: string): string {
   return [...parts, short].join("+");
 }
 
+/** Whether a chord holds a modifier that leaves typing alone: Shift with a letter, digit, punctuation or Space only types. */
 function hasModifier(chord: string): boolean {
-  return chordId(chord).includes("+");
+  const parts = chordId(chord).split("+");
+  const main = parts.pop() ?? "";
+  if (!parts.length) return false;
+  return parts.some((mod) => mod !== "shift") || !/^(?:[a-z0-9]|[,./;'\-=[\]\\`]|space)$/.test(main);
 }
 
 const RESERVED: Record<Platform, Record<string, string>> = {
