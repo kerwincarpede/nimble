@@ -3,14 +3,17 @@ import FileText from "./FileText";
 import { Icon } from "./icons";
 import { gnomeExtension, installGnomeExtension, removeGnomeExtension, type GnomeExtensionState } from "./gnomeExtension";
 
+/** The first version of the extension that can show the Workspace bar, as `BAR_VERSION` in `gnome/mod.rs`. */
+const BAR_VERSION = 3;
+
 function explain(extension: GnomeExtensionState): string {
   switch (extension.state) {
     case "unsupported":
       return `Nimble's GNOME extension supports GNOME ${extension.supported.join(" and ")}. ${extension.shell === null ? "Nimble couldn't tell which GNOME you have" : `You have GNOME ${extension.shell}`}, so Nimble works without it here.`;
     case "notInstalled":
-      return "Lets Nimble arrange windows, switch Workspaces, place the leader menu and draw the focus highlight on GNOME. It's installed for your account only.";
+      return "Lets Nimble arrange windows, switch Workspaces, show the Workspace bar, place the leader menu and draw the focus highlight on GNOME. It's installed for your account only.";
     case "updateAvailable":
-      return "This Nimble comes with a newer GNOME extension. Update it, then sign out and in again.";
+      return `This Nimble comes with a newer GNOME extension. Update it, then sign out and in again${extension.installed < BAR_VERSION ? " to show the Workspace bar" : ""}.`;
     case "signInNeeded":
       return "Sign out and in again to load the extension. GNOME loads new and updated extensions only at sign-in.";
     case "off":

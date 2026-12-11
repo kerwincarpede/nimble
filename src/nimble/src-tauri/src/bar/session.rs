@@ -7,7 +7,7 @@ use super::layout::Reservation;
 use super::overview::Overview;
 use super::panels::PanelId;
 use super::window::{LAYER_SHELL, Support, UNSUPPORTED};
-use super::{Snapshot, Workspaces, linux as layer_shell, registry, system, x11};
+use super::{Snapshot, Workspaces, gnome, linux as layer_shell, registry, system, x11};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -16,12 +16,15 @@ pub(super) use x11::Expansion;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
     X11,
+    Gnome,
     LayerShell,
 }
 
-const fn choose(x11: bool, layer_shell: bool) -> Option<Backend> {
+const fn choose(x11: bool, gnome: bool, layer_shell: bool) -> Option<Backend> {
     if x11 {
         Some(Backend::X11)
+    } else if gnome {
+        Some(Backend::Gnome)
     } else if layer_shell {
         Some(Backend::LayerShell)
     } else {
@@ -31,12 +34,22 @@ const fn choose(x11: bool, layer_shell: bool) -> Option<Backend> {
 
 fn backend() -> Option<Backend> {
     let x11 = x11::available();
-    choose(x11, !x11 && crate::layer_shell::available().is_ok())
+    let gnome = !x11 && gnome::available();
+    choose(
+        x11,
+        gnome,
+        !x11 && !gnome && crate::layer_shell::available().is_ok(),
+    )
+}
+
+pub(super) fn gnome_report() -> Option<Option<&'static str>> {
+    (backend() == Some(Backend::Gnome)).then(gnome::unavailable)
 }
 
 pub(super) fn support() -> Support {
     match backend() {
         Some(Backend::X11) => x11::SUPPORT,
+        Some(Backend::Gnome) => gnome::support(),
         Some(Backend::LayerShell) => LAYER_SHELL,
         None => Support::NONE,
     }
@@ -47,6 +60,7 @@ pub(super) fn start(app: &AppHandle) {
     system::start(app);
     match backend() {
         Some(Backend::X11) => x11::start(app),
+        Some(Backend::Gnome) => gnome::start(app),
         Some(Backend::LayerShell) => layer_shell::start(app),
         None => {}
     }
@@ -55,6 +69,8 @@ pub(super) fn start(app: &AppHandle) {
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     if x11::available() {
         x11::connected()
+    } else if gnome::available() {
+        gnome::connected(app)
     } else {
         layer_shell::connected(app)
     }
@@ -74,11 +90,13 @@ pub(super) fn reservation(id: &str) -> Option<Reservation> {
 pub(super) fn on_close(app: &AppHandle, label: &str) {
     if x11::available() {
         x11::on_close(app, label);
+    } else if gnome::available() {
+        gnome::on_close(app, label);
     }
 }
 
 pub(super) fn on_close_request(api: &tauri::CloseRequestApi) {
-    if x11::available() {
+    if x11::available() || gnome::available() {
         x11::on_close_request(api);
     }
 }
@@ -86,7 +104,7 @@ pub(super) fn on_close_request(api: &tauri::CloseRequestApi) {
 pub(super) fn on_focus_lost(app: &AppHandle, label: &str) {
     if x11::available() {
         x11::on_blur(app);
-    } else if registry::display_label_is_bar(label) {
+    } else if !gnome::available() && registry::display_label_is_bar(label) {
         layer_shell::on_focus_lost(app, label);
     }
 }
@@ -99,6 +117,9 @@ pub(super) async fn open_panel(
 ) -> Result<(), String> {
     if x11::available() {
         return x11::open_detail(app, label, id, hover);
+    }
+    if gnome::available() {
+        return gnome::open_detail(app, label, id, hover);
     }
     let (reply, mut received) = tauri::async_runtime::channel(1);
     let handle = app.clone();
@@ -121,6 +142,8 @@ pub(super) fn fit_panel(
 ) -> Result<(), String> {
     if x11::available() {
         x11::fit_detail(app, label, session, height)
+    } else if gnome::available() {
+        gnome::fit_detail(app, label, session, height)
     } else {
         Err(UNSUPPORTED.into())
     }
@@ -129,6 +152,9 @@ pub(super) fn fit_panel(
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     if x11::available() {
         return x11::close_detail_command(app, label);
+    }
+    if gnome::available() {
+        return gnome::close_detail_command(app, label);
     }
     if snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
@@ -151,6 +177,8 @@ pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
 pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     if x11::available() {
         x11::pin_detail(app, label)
+    } else if gnome::available() {
+        gnome::pin_detail(app, label)
     } else {
         Ok(())
     }
@@ -172,6 +200,8 @@ pub(super) fn expand(
 ) -> Result<(), String> {
     if x11::available() {
         x11::expand(app, label, expansion, expanded)
+    } else if gnome::available() {
+        gnome::expand(app, label, expansion, expanded)
     } else {
         Ok(())
     }
@@ -193,6 +223,8 @@ pub(super) fn place_card(
 ) -> Result<(), String> {
     if x11::available() {
         x11::place_card(app, label, session, start)
+    } else if gnome::available() {
+        gnome::place_card(app, label, session, start)
     } else {
         Ok(())
     }
@@ -207,8 +239,13 @@ pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Resul
 }
 
 pub(super) fn release_keyboard() {
-    if let Some(app) = APP.get().filter(|_| x11::available()) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    if x11::available() {
         x11::release_keyboard(app);
+    } else if gnome::available() {
+        gnome::release_keyboard(app);
     }
 }
 
@@ -219,8 +256,11 @@ pub(super) fn on_scale_change(app: &AppHandle) {
 }
 
 pub(super) fn release(app: &AppHandle, label: &str) -> bool {
-    let shown = x11::available() && snapshot(app, label).is_some();
-    if shown {
+    let on_gnome = gnome::available();
+    let shown = (x11::available() || on_gnome) && snapshot(app, label).is_some();
+    if shown && on_gnome {
+        gnome::release(app, label);
+    } else if shown {
         x11::release(app, label);
     }
     shown
@@ -240,13 +280,15 @@ pub(super) fn wing_update(
 }
 
 pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> {
-    if !x11::available() || snapshot(app, label).is_none() {
+    let on_gnome = gnome::available();
+    if !(x11::available() || on_gnome) || snapshot(app, label).is_none() {
         return None;
     }
     let handle = app.clone();
     let label = label.to_owned();
+    let close = if on_gnome { gnome::close } else { x11::close };
     Some(
-        app.run_on_main_thread(move || x11::close(&handle, &label))
+        app.run_on_main_thread(move || close(&handle, &label))
             .map_err(|error| error.to_string()),
     )
 }
@@ -301,11 +343,11 @@ pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
 }
 
 pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
-    x11::available() && x11::showing_bench_progress(app)
+    (x11::available() || gnome::available()) && x11::showing_bench_progress(app)
 }
 
 pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
-    if x11::available() {
+    if x11::available() || gnome::available() {
         x11::publish_bench(app, progress);
     }
 }
@@ -314,6 +356,8 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
 pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     if x11::available() {
         x11::probe_panels(app)
+    } else if gnome::available() {
+        gnome::probe_state(app)
     } else {
         layer_shell::probe_state(app)
     }
@@ -324,6 +368,10 @@ pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), Strin
     if x11::available() {
         let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return x11::open_detail(app, &label, id, false);
+    }
+    if gnome::available() {
+        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        return gnome::open_detail(app, &label, id, false);
     }
     let (reply, received) = std::sync::mpsc::channel();
     let handle = app.clone();
@@ -341,6 +389,10 @@ pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
     if x11::available() {
         let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return x11::close_detail_command(app, &label);
+    }
+    if gnome::available() {
+        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        return gnome::close_detail_command(app, &label);
     }
     let handle = app.clone();
     app.run_on_main_thread(move || layer_shell::probe_close_panel(&handle))
@@ -362,24 +414,28 @@ mod tests {
     #[test]
     fn an_x11_session_uses_the_dock_bar_and_never_layer_shell() {
         let x11 = x11::offered(false, true);
-        assert_eq!(choose(x11, false), Some(Backend::X11));
-        assert_eq!(choose(x11, true), Some(Backend::X11));
+        assert_eq!(choose(x11, false, false), Some(Backend::X11));
+        assert_eq!(choose(x11, false, true), Some(Backend::X11));
     }
 
     #[test]
     fn sway_hyprland_and_kde_use_layer_shell_even_with_xwayland() {
         assert_eq!(
-            choose(x11::offered(true, XWAYLAND), true),
+            choose(x11::offered(true, XWAYLAND), false, true),
             Some(Backend::LayerShell)
         );
         assert_eq!(
-            choose(x11::offered(true, false), true),
+            choose(x11::offered(true, false), false, true),
             Some(Backend::LayerShell)
         );
     }
 
     #[test]
-    fn gnome_on_wayland_shows_no_bar_even_with_xwayland() {
-        assert_eq!(choose(x11::offered(true, XWAYLAND), false), None);
+    fn gnome_on_wayland_uses_the_extension_even_with_xwayland() {
+        assert_eq!(
+            choose(x11::offered(true, XWAYLAND), true, false),
+            Some(Backend::Gnome)
+        );
+        assert_eq!(choose(x11::offered(true, XWAYLAND), false, false), None);
     }
 }

@@ -126,6 +126,7 @@ pub fn reaction(event: client::Event) -> (bool, bool) {
     use client::Event;
     match event {
         Event::FocusChanged(_) => (true, false),
+        Event::ExtensionChanged => (false, false),
         Event::WindowsChanged => (true, true),
         // The manager leaves windows alone while the screen is locked. Its next
         // pass after an unlock puts back anything that moved meanwhile.
@@ -143,7 +144,13 @@ pub fn start() {
         let Ok(shell) = client::Shell::shared() else {
             return;
         };
+        let following =
+            shell.follow_extension(|| crate::bar::gnome_changed(client::Event::ExtensionChanged));
+        if let Err(error) = following {
+            eprintln!("{error}");
+        }
         let listening = shell.listen(|event| {
+            crate::bar::gnome_changed(event);
             let (highlight, manager) = reaction(event);
             if highlight {
                 crate::highlight::gnome_changed();
@@ -273,6 +280,17 @@ pub fn state(seen: &Observation, bundled: u32) -> ExtensionState {
         // Not loaded yet, or GNOME still runs the copy from before an update.
         _ => ExtensionState::SignInNeeded,
     }
+}
+
+/// The first extension `metadata.json` version that can place a Workspace bar.
+#[cfg(any(target_os = "linux", test))]
+pub const BAR_VERSION: u32 = 3;
+
+/// Whether the running extension, by its protocol and version, can place a
+/// Workspace bar. Tiling works with older copies, which know no bar.
+#[cfg(any(target_os = "linux", test))]
+pub fn places_bars(running: Option<(u32, u32)>) -> bool {
+    running.is_some_and(|(protocol, version)| protocol == PROTOCOL && version >= BAR_VERSION)
 }
 
 /// Reads the session and the disk, then says what Settings should show.
@@ -529,6 +547,40 @@ mod tests {
             ),
             ExtensionState::SignInNeeded
         );
+    }
+
+    /// GNOME 50.1, which Ubuntu 26.04 ships, reads every child of
+    /// `top_window_group` as a window and stops reserving space when one is
+    /// not. Later versions do not, so the GNOME Shell checks cannot see this.
+    #[test]
+    fn the_extension_keeps_its_own_actors_out_of_the_top_window_group() {
+        let script = include_str!("../../gnome/nimble@kerwincarpede.github.io/extension.js");
+        assert!(!script.contains("top_window_group"));
+        assert!(script.contains("global.window_group.add_child(this._highlight)"));
+    }
+
+    #[test]
+    fn only_a_running_extension_new_enough_places_bars() {
+        assert!(!places_bars(None));
+        assert!(!places_bars(Some((PROTOCOL, BAR_VERSION - 1))));
+        assert!(!places_bars(Some((PROTOCOL + 1, BAR_VERSION))));
+        assert!(places_bars(Some((PROTOCOL, BAR_VERSION))));
+        assert!(places_bars(Some((PROTOCOL, bundled_version()))));
+    }
+
+    #[test]
+    fn displays_say_where_a_bar_goes_and_old_extensions_do_not() {
+        let displays = parse_displays(
+            r#"[{"id":"monitor-0","workArea":{"x":0,"y":72,"width":1280,"height":728},
+                 "clearArea":{"x":0,"y":32,"width":1280,"height":768},"fullscreen":true},
+                {"id":"monitor-1"}]"#,
+        )
+        .unwrap();
+        let clear = displays[0].clear_area.unwrap();
+        assert_eq!((clear.y, clear.height), (32, 768));
+        assert!(displays[0].fullscreen);
+        assert_eq!(displays[1].clear_area, None);
+        assert!(!displays[1].fullscreen);
     }
 
     #[test]

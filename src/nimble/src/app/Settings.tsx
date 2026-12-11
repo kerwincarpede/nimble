@@ -640,13 +640,13 @@ function systemSummary(host: Host): string {
     return "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.";
   }
   if (host.wayland) {
-    return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.";
+    return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland, KDE, and GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.";
   }
   if (host.compositor) {
     return `Benches, Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on ${host.compositor.name}. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.`;
   }
   if (waylandKeys(host)) {
-    return "Benches, Workspaces, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. The Workspace bar isn't available on GNOME.";
+    return "Benches, Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.";
   }
   return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight work on X11.";
 }

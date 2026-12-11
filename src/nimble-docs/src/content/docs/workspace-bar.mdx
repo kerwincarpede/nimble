@@ -6,7 +6,7 @@ description: Try the Workspace bar, switch layouts, check your Mac's readings an
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
 
 <p class="lead">Switch projects, rearrange your windows and find out which app is keeping your Mac busy, all from the edge of the screen.</p>
-<p class="only">macOS, Windows, and Linux on X11, Sway, Hyprland and KDE</p>
+<p class="only">macOS, Windows, and Linux on X11, Sway, Hyprland, KDE, and GNOME with Nimble's extension</p>
 
 ## Try it here
 
@@ -39,7 +39,16 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using.
 
-The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell (GNOME on Wayland, for example), the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail.
+The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail.
+
+### On GNOME
+
+The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/gnome/). If you installed the extension before it could show the bar, open **Settings → Permissions**, choose **Update** beside **GNOME extension**, then sign out and sign in again. The bar appears only after that.
+
+- The bar sits below GNOME's own top bar and never covers it. GNOME keeps its space clear of maximised and tiled windows.
+- A fullscreen app covers the bar, and the windows behind it stay where they are.
+- Clicking a Workspace number leaves the keyboard with your app. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to your app.
+- The bar isn't listed in `Alt+Tab` or the Activities overview.
 
 ## Switch and rearrange Workspaces
 

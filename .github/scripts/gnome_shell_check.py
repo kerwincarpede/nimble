@@ -41,14 +41,24 @@ SHELL = "org.gnome.Shell"
 PATH = "/io/github/kerwincarpede/Nimble/Shell"
 IFACE = "io.github.kerwincarpede.Nimble.Shell1"
 SIZE = (1280, 800)
+# Cairo keeps GTK off the container's missing GPU, so the windows draw and
+# answer resizes promptly.
+DRAWING = {"GSK_RENDERER": "cairo", "LIBGL_ALWAYS_SOFTWARE": "1"}
 TITLES = [f"Nimble check {n}" for n in range(1, 4)]
 
 WINDOWS_APP = """
 import sys
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk
+from gi.repository import Gio, GLib, Gtk
 app = Gtk.Application(application_id="io.github.kerwincarpede.NimbleCheck")
+def fullscreen(action, title):
+    for window in app.get_windows():
+        if window.get_title() == title.unpack():
+            window.unfullscreen() if window.is_fullscreen() else window.fullscreen()
+action = Gio.SimpleAction.new("fullscreen", GLib.VariantType("s"))
+action.connect("activate", fullscreen)
+app.add_action(action)
 def activate(app):
     for title in sys.argv[1:]:
         window = Gtk.ApplicationWindow(application=app, title=title)
@@ -58,31 +68,58 @@ app.connect("activate", activate)
 app.run([sys.argv[0]])
 """
 
-# A stand-in for Nimble: owns the bus name, then runs one request per line.
+# A stand-in for Nimble: owns the bus name, then runs one request per line. It
+# opens its own windows too, since the extension places only Nimble's.
 OWNER_APP = """
-import sys
+import sys, threading
 from gi.repository import Gio, GLib
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 signals = []
 bus.signal_subscribe(None, sys.argv[4], None, sys.argv[3], None, 0,
-    lambda *signal: signals.append(signal[4]))
+    lambda *signal: signals.append((signal[4], signal[5].unpack())))
 reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
     "RequestName", GLib.Variant("(su)", (sys.argv[1], 4)), GLib.VariantType("(u)"), 0, -1)
 assert reply.unpack()[0] == 1, "could not own the name"
-print("owned", flush=True)
-for line in sys.stdin:
+windows = {}
+
+def open_window(title, width, height):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+    Gtk.init()
+    window = Gtk.Window(title=title, decorated=False)
+    window.set_default_size(width, height)
+    window.present()
+    windows[title] = window
+
+def run(line):
     method, signature, args = line.rstrip("\\n").split("\\t")
+    args = eval(args)
     if method == "signals":
-        while GLib.MainContext.default().iteration(False):
-            pass
-        print("ok\\t" + repr(signals), flush=True)
-        continue
-    body = GLib.Variant(signature, tuple(eval(args))) if signature else None
+        return signals
+    if method == "open":
+        return open_window(*args)
+    if method == "shut":
+        return windows.pop(args[0]).destroy()
+    body = GLib.Variant(signature, tuple(args)) if signature else None
+    out = bus.call_sync(sys.argv[2], sys.argv[3], sys.argv[4], method, body, None, 0, 5000)
+    return out.unpack() if out else ()
+
+def answer(line):
     try:
-        out = bus.call_sync(sys.argv[2], sys.argv[3], sys.argv[4], method, body, None, 0, 5000)
-        print("ok\\t" + repr(out.unpack() if out else ()), flush=True)
-    except GLib.Error as error:
-        print("error\\t" + error.message.replace("\\n", " "), flush=True)
+        print("ok\\t" + repr(run(line)), flush=True)
+    except Exception as error:
+        print("error\\t" + str(error).replace("\\n", " "), flush=True)
+
+def read():
+    for line in sys.stdin:
+        GLib.idle_add(answer, line)
+    GLib.idle_add(loop.quit)
+
+loop = GLib.MainLoop()
+threading.Thread(target=read, daemon=True).start()
+print("owned", flush=True)
+loop.run()
 """
 
 
@@ -131,6 +168,7 @@ class Nimble:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            env={**os.environ, **DRAWING},
         )
         assert self.process.stdout.readline().strip() == "owned"
 
@@ -145,9 +183,9 @@ class Nimble:
     def windows(self) -> list[dict]:
         return [w for w in json.loads(self.call("Windows")[0]) if w["title"] in TITLES]
 
-    def signals(self) -> list[str]:
-        """Every signal the extension has sent this process."""
-        return self.call("signals")
+    def signals(self, name: str) -> list[tuple]:
+        """What every `name` signal sent to this process so far carried."""
+        return [values for signal, values in self.call("signals") if signal == name]
 
     def kill(self) -> None:
         self.process.send_signal(signal.SIGKILL)
@@ -184,11 +222,9 @@ def refused_without_the_name() -> None:
     assert result.returncode != 0 and "Denied" in result.stderr, result.stderr
 
 
-def main() -> int:
+def start_shell(*monitors: tuple[int, int]) -> subprocess.Popen:
+    """A headless GNOME Shell with the extension, in a home of its own."""
     global SHELL_PROCESS
-    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        print("Run this under dbus-run-session.", file=sys.stderr)
-        return 2
     home = Path(tempfile.mkdtemp(prefix="nimble-gnome-"))
     runtime = home / "run"
     runtime.mkdir(mode=0o700)
@@ -198,24 +234,39 @@ def main() -> int:
     print(gnome("gnome-shell", "--version").strip())
     shell = subprocess.Popen(
         ["gnome-shell", "--headless", "--wayland", "--no-x11",
-         "--virtual-monitor", f"{SIZE[0]}x{SIZE[1]}"],
+         *(part for width, height in monitors for part in ("--virtual-monitor", f"{width}x{height}"))],
         stdout=sys.stdout, stderr=sys.stderr,
     )
     SHELL_PROCESS = shell
+    wait("GNOME Shell's Wayland socket", lambda: list(runtime.glob("wayland-*")))
+    os.environ["WAYLAND_DISPLAY"] = sorted(p.name for p in runtime.glob("wayland-?"))[0]
+    return shell
+
+
+def stop_shell(shell: subprocess.Popen) -> None:
+    shell.terminate()
+    try:
+        shell.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        shell.kill()
+
+
+def open_apps(*titles: str) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, "-c", WINDOWS_APP, *titles], env={**os.environ, **DRAWING})
+
+
+def main() -> int:
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        print("Run this under dbus-run-session.", file=sys.stderr)
+        return 2
+    shell = start_shell(SIZE)
     apps = None
     try:
-        wait("GNOME Shell's Wayland socket", lambda: list(runtime.glob("wayland-*")))
-        os.environ["WAYLAND_DISPLAY"] = sorted(p.name for p in runtime.glob("wayland-?"))[0]
         nimble = wait("the extension", lambda: _ready())
         refused_without_the_name()
         print("ok: callers without Nimble's name are refused")
 
-        # Cairo keeps GTK off the container's missing GPU, so the windows draw
-        # and answer resizes promptly.
-        apps = subprocess.Popen(
-            [sys.executable, "-c", WINDOWS_APP, *TITLES],
-            env={**os.environ, "GSK_RENDERER": "cairo", "LIBGL_ALWAYS_SOFTWARE": "1"},
-        )
+        apps = open_apps(*TITLES)
         wait("three windows", lambda: len(nimble.windows()) == 3)
         # A new window is moved once Mutter places it and it draws its first
         # frame; wait until the frames stop changing before relying on them.
@@ -264,11 +315,9 @@ def main() -> int:
         print("ok: a window hangs off the edge, and raising one keeps the focus")
 
         assert nimble.call("ButtonHeld") == (False,)
-        press = _mouse()
-        press(True)
-        wait("the held button", lambda: nimble.call("ButtonHeld") == (True,))
-        press(False)
-        wait("the released button", lambda: nimble.call("ButtonHeld") == (False,))
+        mouse = Mouse(nimble)
+        mouse.press(True)
+        mouse.press(False)
         print("ok: Nimble knows when a mouse button is held")
 
         # Highlight: Nimble sends #rrggbbaa. The extension fails the call when
@@ -309,7 +358,7 @@ def main() -> int:
         wait("windows to settle before locking", lambda: _settled(nimble))
         before = {w["id"]: (w["frame"], w["minimised"], w["hiddenByNimble"]) for w in nimble.windows()}
         assert nimble.call("Locked") == (False,)
-        assert "Unlocked" not in nimble.signals()
+        assert not nimble.signals("Unlocked")
         screen_saver("Lock")
         wait("the lock screen", lambda: nimble.call("Locked") == (True,))
         time.sleep(1)
@@ -317,7 +366,7 @@ def main() -> int:
         assert locked == before, f"locking changed {before} to {locked}"
         screen_saver("SetActive", "false")
         wait("the unlocked desktop", lambda: nimble.call("Locked") == (False,))
-        wait("word of the unlock", lambda: "Unlocked" in nimble.signals())
+        wait("word of the unlock", lambda: nimble.signals("Unlocked"))
         after = {w["id"]: (w["frame"], w["minimised"], w["hiddenByNimble"]) for w in nimble.windows()}
         assert after == before, f"unlocking changed {before} to {after}"
         print("ok: locking the screen leaves every window alone")
@@ -348,31 +397,48 @@ def main() -> int:
     finally:
         if apps:
             apps.terminate()
-        shell.terminate()
-        try:
-            shell.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            shell.kill()
+        stop_shell(shell)
 
 
-def _mouse():
-    """Presses or releases the left button through Mutter's remote desktop."""
-    from gi.repository import Gio, GLib
+class Mouse:
+    """Moves and clicks the pointer through Mutter's remote desktop."""
 
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    name = "org.gnome.Mutter.RemoteDesktop"
+    NAME = "org.gnome.Mutter.RemoteDesktop"
+    LEFT = 0x110
 
-    def call(path: str, interface: str, method: str, body=None):
-        return bus.call_sync(name, path, interface, method, body, None, 0, 5000)
+    def __init__(self, nimble: Nimble) -> None:
+        from gi.repository import Gio
 
-    (session,) = call("/org/gnome/Mutter/RemoteDesktop", name, "CreateSession").unpack()
-    call(session, f"{name}.Session", "Start")
-    left = 0x110
+        self.nimble = nimble
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        (self.session,) = self._call("/org/gnome/Mutter/RemoteDesktop", self.NAME, "CreateSession").unpack()
+        self._notify("Start")
 
-    def press(down: bool) -> None:
-        call(session, f"{name}.Session", "NotifyPointerButton", GLib.Variant("(ib)", (left, down)))
+    def _call(self, path: str, interface: str, method: str, body=None):
+        return self.bus.call_sync(self.NAME, path, interface, method, body, None, 0, 5000)
 
-    return press
+    def _notify(self, method: str, signature: str = "", *args) -> None:
+        from gi.repository import GLib
+
+        body = GLib.Variant(signature, args) if signature else None
+        self._call(self.session, f"{self.NAME}.Session", method, body)
+
+    def press(self, down: bool) -> None:
+        self._notify("NotifyPointerButton", "(ib)", self.LEFT, down)
+        wait("the mouse button", lambda: self.nimble.call("ButtonHeld") == (down,))
+
+    def move(self, x: int, y: int) -> None:
+        def there() -> bool:
+            at = self.nimble.call("Pointer")
+            if at != (x, y):
+                self._notify("NotifyPointerMotionRelative", "(dd)", float(x - at[0]), float(y - at[1]))
+            return at == (x, y)
+        wait(f"the pointer at {x}, {y}", there)
+
+    def click(self, x: int, y: int) -> None:
+        self.move(x, y)
+        self.press(True)
+        self.press(False)
 
 
 _last_frames: dict | None = None

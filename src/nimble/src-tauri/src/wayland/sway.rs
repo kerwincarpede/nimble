@@ -234,6 +234,7 @@ fn read_tree(json: &[u8], own: i32, stash: &mut BTreeSet<WindowId>) -> Result<Tr
                 work_area: area,
                 scale: output.scale.unwrap_or(1.0),
                 primary: false,
+                ..Display::default()
             });
         }
     }

@@ -158,6 +158,7 @@ fn read_display(index: usize, monitor: &Monitor) -> Display {
         },
         scale,
         primary: index == 0,
+        ..Display::default()
     }
 }
 
