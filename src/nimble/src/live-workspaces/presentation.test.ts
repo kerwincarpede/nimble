@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayPreference, matchDisplay, type Displays } from "./presentation";
+import { displayPreference, matchDisplay, reorderHint, type Displays } from "./presentation";
 
 const main: Displays[number] = {
   id: "laptop", name: "Retina Display", primary: true, builtIn: true,
@@ -31,5 +31,13 @@ describe("Workspace display preferences", () => {
     expect(matchDisplay("twin", displays)).toBe(twin);
     const blank = { ...twin, name: " " };
     expect(displayPreference(blank, [main, blank])).toBe("twin");
+  });
+});
+
+describe("reorder hint", () => {
+  it("writes the keys the way each system writes its other keys", () => {
+    expect(reorderHint("macos")).toBe("Drag, or press ⌥ ↑ or ⌥ ↓, to reorder.");
+    expect(reorderHint("windows")).toBe("Drag, or press Alt+↑ or Alt+↓, to reorder.");
+    expect(reorderHint("linux")).toBe("Drag, or press Alt+↑ or Alt+↓, to reorder.");
   });
 });
