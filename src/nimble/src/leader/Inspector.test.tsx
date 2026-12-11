@@ -88,6 +88,7 @@ describe("LeaderSettings", () => {
     );
     expect(screen.getByText("Name this leader.")).toBeInTheDocument();
     expect(screen.getByLabelText("Leader name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Leader name")).toHaveAccessibleDescription("Name this leader.");
   });
 
   it("edits and clears the optional description", async () => {

@@ -119,8 +119,8 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     <>
       <div className="field">
         <label htmlFor={`${ids}-name`}>Leader name</label>
-        <input id={`${ids}-name`} type="text" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30} autoComplete="off" aria-invalid={!leader.name.trim()} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
-        {!leader.name.trim() && <p className="msg bad">Name this leader.</p>}
+        <input id={`${ids}-name`} type="text" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30} autoComplete="off" aria-invalid={!leader.name.trim()} aria-describedby={leader.name.trim() ? undefined : `${ids}-name-problem`} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
+        {!leader.name.trim() && <p id={`${ids}-name-problem`} className="msg bad">Name this leader.</p>}
       </div>
       <div className="field">
         <label htmlFor={`${ids}-description`}>Description</label>
