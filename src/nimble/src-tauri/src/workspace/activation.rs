@@ -1080,9 +1080,9 @@ pub(super) fn check_restore(
     if has_platform_layout || has_wayland_command {
         Ok(())
     } else if wayland {
-        Err("Configure a display layout or Wayland compositor command before restoring.".into())
+        Err("Arrange windows or add a compositor command for this Bench first.".into())
     } else {
-        Err("Add a display layout for this platform before restoring.".into())
+        Err("Arrange windows for this Bench on this system first.".into())
     }
 }
 
@@ -2294,12 +2294,15 @@ mod tests {
                 .all(|item| item.result != ItemResult::Unavailable)
         );
 
-        assert!(check_restore(&profile, Platform::Windows, false).is_err());
+        assert_eq!(
+            check_restore(&profile, Platform::Windows, false),
+            Err("Arrange windows for this Bench on this system first.".into())
+        );
         let mut no_layouts = profile.clone();
         no_layouts.layouts.clear();
-        assert!(
-            check_restore(&no_layouts, Platform::Linux, true)
-                .is_err_and(|message| message.contains("Wayland compositor command"))
+        assert_eq!(
+            check_restore(&no_layouts, Platform::Linux, true),
+            Err("Arrange windows or add a compositor command for this Bench first.".into())
         );
         let wayland = plan_layout::<FakeDesktop>(
             &profile,
