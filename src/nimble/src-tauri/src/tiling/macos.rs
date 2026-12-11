@@ -469,7 +469,6 @@ type Shared = std::sync::Arc<std::sync::Mutex<Glide>>;
 #[derive(Default)]
 struct Glide {
     machine: Animator,
-    config: AnimationConfig,
     windows: HashMap<WindowId, Flying>,
     finished: Vec<(WindowId, Rect)>,
     running: bool,
@@ -492,11 +491,12 @@ impl Glide {
         element: CFType,
         live: Rect,
         to: Rect,
+        animation: &AnimationConfig,
         now: Instant,
     ) {
         if self
             .machine
-            .retarget(id, live, to, &self.config, now)
+            .retarget(id, live, to, animation, now)
             .is_some()
         {
             self.windows.insert(
@@ -549,8 +549,7 @@ impl Glide {
             let pressed = super::watch::button_down();
             let steps = {
                 let Ok(mut now) = glide.lock() else { return };
-                let config = now.config.clone();
-                let steps = now.machine.tick(&config, started, pressed);
+                let steps = now.machine.tick(started, pressed);
                 if steps.is_empty() && now.machine.is_empty() {
                     now.running = false;
                     now.layout_change = None;
@@ -1809,6 +1808,9 @@ impl Desktop for AxDesktop {
     fn button_down(&self) -> bool {
         super::watch::button_down()
     }
+    fn reports_release(&self) -> bool {
+        true
+    }
     fn window_number(&self, id: WindowId) -> Option<u32> {
         self.known.get(&id)?.number
     }
@@ -1945,8 +1947,15 @@ impl Desktop for AxDesktop {
                 instant.push(*m);
                 continue;
             };
-            glide.config = animation.clone();
-            glide.begin(m.id, known.pid, known.element.clone(), live, m.frame, now);
+            glide.begin(
+                m.id,
+                known.pid,
+                known.element.clone(),
+                live,
+                m.frame,
+                animation,
+                now,
+            );
         }
         if !instant.is_empty() {
             self.apply(&instant);

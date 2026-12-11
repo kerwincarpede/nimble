@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::actions::Action;
 use super::scrolling::{self, Edit, MainZones, Peek, Strip};
 use super::tree::{Container, InnerGaps, Mode, Orientation, Rect, WindowId};
-use super::{Engine, FloatSlot, Move, Screen, Tiler, TilingConfig};
+use super::{Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame};
 
 #[derive(Default)]
 pub(super) struct Strips {
@@ -16,6 +16,7 @@ pub(super) struct Strips {
     joined: BTreeMap<String, WindowId>,
     waits: bool,
     pub(super) trials: BTreeSet<WindowId>,
+    left: BTreeMap<WindowId, String>,
 }
 
 impl Strips {
@@ -323,12 +324,69 @@ impl Engine {
                 });
             }
         }
-        if self.strips.centred.get(key) != Some(&centred) {
-            if self.focus.is_none_or(|focus| centred != [focus]) {
+        let before = self.strips.centred.get(key);
+        if before != Some(&centred) {
+            if before.is_none() || self.focus.is_none_or(|focus| centred != [focus]) {
                 self.strips.raise.extend(&centred);
             }
             self.strips.centred.insert(key.to_owned(), centred);
         }
+    }
+
+    fn in_a_tree(&self, id: WindowId) -> bool {
+        let tracked = self.windows.get(&id);
+        tracked.is_some_and(|tracked| tracked.tree.is_some()) || self.parked.contains(&id)
+    }
+
+    pub(super) fn leave_strip(&mut self, id: WindowId, key: &str) {
+        if self.scrolls(key) {
+            let display = self.desks.display(key).to_owned();
+            self.strips.left.insert(id, display);
+        }
+    }
+
+    pub(super) fn leave_strips(&mut self) {
+        for (key, tree) in &self.trees {
+            if tree.mode == Mode::Scrolling {
+                let display = self.desks.display(key);
+                let windows = tree.windows().into_iter();
+                self.strips
+                    .left
+                    .extend(windows.map(|id| (id, display.to_owned())));
+            }
+        }
+    }
+
+    pub(super) fn back_on_display(&self, window: &Observed, screens: &[Screen]) -> Option<Rect> {
+        let display = self.strips.left.get(&window.id)?;
+        let screen = screens.iter().find(|screen| screen.id == *display)?;
+        Some(fit_frame(window.frame, screen, screens))
+    }
+
+    pub(super) fn bring_back(
+        &mut self,
+        screens: &[Screen],
+        observed: &[Observed],
+        excluded: &BTreeSet<WindowId>,
+        moves: &mut Vec<Move>,
+    ) {
+        if self.strips.left.is_empty() {
+            return;
+        }
+        for window in observed {
+            if excluded.contains(&window.id)
+                && !self.parked.contains(&window.id)
+                && let Some(frame) = self.back_on_display(window, screens)
+                && frame != window.frame
+            {
+                moves.push(Move {
+                    id: window.id,
+                    frame,
+                });
+            }
+        }
+        let parked = &self.parked;
+        self.strips.left.retain(|id, _| parked.contains(id));
     }
 
     pub(super) fn edit_strip(
@@ -486,6 +544,8 @@ impl Tiler {
             if self.desktop.focused().ok() != Some(focus) {
                 let _ = self.desktop.focus(focus);
             }
+        } else if let Some(floating) = self.engine.focus.filter(|id| !self.engine.in_a_tree(*id)) {
+            let _ = self.desktop.raise(floating);
         }
     }
 
@@ -532,12 +592,17 @@ impl Tiler {
             .filter(|id| tree.holds(*id))
     }
 
-    pub(crate) fn waits_for_release(&self) -> bool {
+    fn waits_for_release(&self) -> bool {
         self.active && self.engine.strips.waits
     }
 
+    pub(crate) fn watches_button(&self) -> bool {
+        self.waits_for_release()
+            || self.active && self.engine.button && !self.desktop.reports_release()
+    }
+
     pub(crate) fn held_for_release(&self) -> bool {
-        self.waits_for_release() && self.desktop.button_down()
+        self.watches_button() && self.desktop.button_down()
     }
 
     pub(super) fn finish_glides(&mut self) {
@@ -579,7 +644,7 @@ mod tests {
     use super::super::isolation::{Identity, IdentityError};
     use super::super::restart::Restart;
     use super::super::tests::{desks, rect, screen, window};
-    use super::super::{Command, Desktop, Observed};
+    use super::super::{Command, Desktop};
     use super::*;
 
     #[derive(Default)]
@@ -831,6 +896,25 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_of_the_button_tiles_a_new_window_in_any_layout() {
+        use super::super::tree::Mode;
+
+        let mut stage = Stage::one(2);
+        stage.config.layout = Mode::Tiles;
+        stage.settle();
+        assert!(!stage.tiler.watches_button());
+        stage.display.lock().unwrap().button = true;
+        stage.open(9);
+        assert_eq!(stage.frame(9), rect(200, 100, 300, 200));
+        assert!(stage.tiler.watches_button() && stage.tiler.held_for_release());
+        stage.display.lock().unwrap().button = false;
+        assert!(stage.tiler.watches_button() && !stage.tiler.held_for_release());
+        stage.tick();
+        assert_ne!(stage.frame(9), rect(200, 100, 300, 200));
+        assert!(!stage.tiler.watches_button());
+    }
+
+    #[test]
     fn a_new_window_takes_the_centre_beside_the_one_you_were_using() {
         let mut stage = Stage::one(3);
         stage.act(Action::Focus(Direction::Right)).unwrap();
@@ -943,27 +1027,107 @@ mod tests {
     #[test]
     fn switching_workspaces_and_back_keeps_each_window_in_its_place() {
         let mut stage = Stage::one(4);
-        let view = |selected: &str| {
-            desks(
-                &[(1, "Code"), (2, "Code"), (3, "Code"), (4, "Mail")],
-                &[("Code", "A"), ("Mail", "A")],
-                &[("A", selected)],
-            )
-        };
-        stage.tiler.set_desks(view("Code"));
+        stage.tiler.set_desks(two_desks("Code"));
         stage.settle();
         stage.act(Action::Focus(Direction::Right)).unwrap();
         stage.act(Action::Grow).unwrap();
         let before: Vec<_> = (1..=3).map(|id| stage.frame(id)).collect();
         stage.display.lock().unwrap().focused = 4;
-        stage.tiler.set_desks(view("Mail"));
+        stage.tiler.set_desks(two_desks("Mail"));
         stage.settle();
         assert_eq!(stage.across(4), CENTRE);
         stage.display.lock().unwrap().focused = 2;
-        stage.tiler.set_desks(view("Code"));
+        stage.tiler.set_desks(two_desks("Code"));
         stage.settle();
         let after: Vec<_> = (1..=3).map(|id| stage.frame(id)).collect();
         assert_eq!(after, before);
+    }
+
+    fn two_desks(selected: &str) -> super::super::DeskView {
+        desks(
+            &[(1, "Code"), (2, "Code"), (3, "Code"), (4, "Mail")],
+            &[("Code", "A"), ("Mail", "A")],
+            &[("A", selected)],
+        )
+    }
+
+    #[test]
+    fn switching_back_brings_the_main_window_to_the_front() {
+        let mut stage = Stage::one(4);
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        stage.act(Action::Focus(Direction::Right)).unwrap();
+        stage.display.lock().unwrap().focused = 4;
+        stage.tiler.set_desks(two_desks("Mail"));
+        stage.settle();
+        {
+            let mut display = stage.display.lock().unwrap();
+            display.focused = 2;
+            display.raised.clear();
+        }
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        assert_eq!(stage.across(2), CENTRE);
+        assert_eq!(stage.display.lock().unwrap().raised, [2]);
+        stage.act(Action::Focus(Direction::Left)).unwrap();
+        assert_eq!(stage.display.lock().unwrap().raised, [2]);
+    }
+
+    #[test]
+    fn a_focused_floating_window_stays_above_the_main_one() {
+        let mut stage = Stage::one(4);
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        stage.act(Action::Focus(Direction::Right)).unwrap();
+        stage.act(Action::Float).unwrap();
+        assert_eq!(stage.across(3), CENTRE);
+        stage.display.lock().unwrap().focused = 4;
+        stage.tiler.set_desks(two_desks("Mail"));
+        stage.settle();
+        {
+            let mut display = stage.display.lock().unwrap();
+            display.focused = 2;
+            display.raised.clear();
+        }
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        assert_eq!(stage.display.lock().unwrap().raised, [3, 2]);
+        stage.display.lock().unwrap().raised.clear();
+        stage.close(3, 2);
+        assert_eq!(stage.across(1), CENTRE);
+        assert_eq!(stage.display.lock().unwrap().raised, [1, 2]);
+    }
+
+    #[test]
+    fn a_held_side_window_is_not_raised_when_the_main_one_changes() {
+        let mut stage = Stage::one(3);
+        stage.click(2);
+        stage.display.lock().unwrap().raised.clear();
+        stage.close(1, 3);
+        let raised = stage.display.lock().unwrap().raised.clone();
+        assert!(!raised.contains(&3), "{raised:?}");
+    }
+
+    #[test]
+    fn a_window_that_leaves_the_row_comes_back_onto_the_display() {
+        for rule in ["exclude", "float"] {
+            let mut stage = Stage::one(3);
+            stage.display.lock().unwrap().windows[1].bundle_id = Some("com.example.Mail".into());
+            stage.settle();
+            assert_eq!(stage.across(2), RIGHT);
+            let rules = serde_json::from_value(json!([{"bundleId": "com.example.Mail"}])).unwrap();
+            match rule {
+                "exclude" => stage.config.exclude = rules,
+                _ => stage.config.float = rules,
+            }
+            stage.settle();
+            assert_eq!(stage.frame(2), rect(256, 10, 744, 580), "{rule}");
+            assert_eq!(stage.across(1), CENTRE);
+            assert_eq!(stage.across(3), RIGHT);
+            stage.display.lock().unwrap().windows[1].frame.x = 700;
+            stage.settle();
+            assert_eq!(stage.frame(2).x, 700, "{rule}");
+        }
     }
 
     #[test]

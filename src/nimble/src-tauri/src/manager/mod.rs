@@ -2550,7 +2550,7 @@ impl Manager {
     }
 
     fn next_check(&self) -> std::time::Duration {
-        if self.tiler.lock().unwrap().waits_for_release() {
+        if self.tiler.lock().unwrap().watches_button() {
             RELEASE_CHECK
         } else {
             TICK

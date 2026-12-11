@@ -353,6 +353,7 @@ impl Engine {
             tree: Some(key), ..
         }) = self.windows.remove(&id)
         {
+            self.leave_strip(id, &key);
             self.leave(screens, id, &key);
             return Some(key);
         }
@@ -665,6 +666,7 @@ impl Engine {
                     || p.layout != config.layout
                     || p.display_layouts() != config.display_layouts()
             }) {
+                self.leave_strips();
                 self.trees.clear();
                 self.tree_layouts.clear();
                 self.areas.clear();
@@ -856,9 +858,9 @@ impl Engine {
                 if !parked {
                     let frame = destination
                         .filter(|screen| screen.id != here)
-                        .map_or(window.frame, |screen| {
-                            fit_frame(window.frame, screen, screens)
-                        });
+                        .map(|screen| fit_frame(window.frame, screen, screens))
+                        .or_else(|| self.back_on_display(window, screens))
+                        .unwrap_or(window.frame);
                     self.floating_frames.insert(id, frame);
                     if frame != window.frame {
                         self.placed.insert(id);
@@ -1256,6 +1258,7 @@ impl Engine {
                 && self.windows.get(&m.id).and_then(|t| t.target) == Some(m.frame)
         });
         moves.extend(again);
+        self.bring_back(screens, observed, &excluded, &mut moves);
         self.seen.extend(excluded);
         if let Some(window) = focus {
             let frame = moves
@@ -1627,6 +1630,9 @@ pub trait Desktop: Send {
         None
     }
     fn button_down(&self) -> bool {
+        false
+    }
+    fn reports_release(&self) -> bool {
         false
     }
     fn window_number(&self, _: WindowId) -> Option<u32> {
