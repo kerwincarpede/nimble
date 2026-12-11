@@ -1,14 +1,15 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setting } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
+import { SWAY } from "../test/compositors";
 import { mockCommands } from "../test/mockCommands";
 import type { LeaderRequest } from "./api";
 import MenuSettingsSection from "./MenuSettingsSection";
 import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
 
-function section({ platform = "macos", wayland = false, saved = DEFAULT_MENU_SETTINGS, refuse = false }: Partial<Host> & { saved?: MenuSettings; refuse?: boolean } = {}) {
+function section({ platform = "macos", wayland = false, waylandSession, compositor, saved = DEFAULT_MENU_SETTINGS, refuse = false }: Partial<Host> & { saved?: MenuSettings; refuse?: boolean } = {}) {
   const calls = mockCommands({
     runtime_request: ({ request }) => {
       if (request.kind === "setSetting") return null;
@@ -24,7 +25,7 @@ function section({ platform = "macos", wayland = false, saved = DEFAULT_MENU_SET
     },
   });
   render(
-    <HostContext.Provider value={{ platform, wayland }}>
+    <HostContext.Provider value={{ platform, wayland, waylandSession, compositor }}>
       <MenuSettingsSection />
     </HostContext.Provider>,
   );
@@ -97,6 +98,15 @@ describe("Settings › Leader menu", () => {
     section({ platform: "linux", wayland: true });
     await screen.findByRole("radiogroup", { name: "Style" });
     expect(screen.queryByRole("switch", { name: "Hide apps already in front" })).not.toBeInTheDocument();
+  });
+
+  it("offers where the menu opens on GNOME, and leaves it to the desktop on Sway", async () => {
+    section({ platform: "linux", waylandSession: true });
+    expect(await screen.findByRole("radiogroup", { name: "Where the menu opens" })).toBeInTheDocument();
+    cleanup();
+    section(SWAY);
+    expect(await screen.findByText(/Your desktop decides where the menu opens/)).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Where the menu opens" })).not.toBeInTheDocument();
   });
 
   it("picks one of four styles", async () => {

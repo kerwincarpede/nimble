@@ -10,6 +10,8 @@ if (which === "zone-overlay") {
   document.documentElement.dataset.theme = "dark";
 }
 
+if (which === "highlight") document.documentElement.classList.add("highlight-window");
+
 if (which === "bar") {
   document.documentElement.classList.add("workspace-bar-window");
   document.documentElement.dataset.theme = "dark";

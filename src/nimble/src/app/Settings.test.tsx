@@ -9,9 +9,10 @@ import type { LeaderConfig, LeaderStatus, PortalStatus } from "../leader/types";
 import { CONFIG_CHANGED_EVENT, type KeyboardHelper, type RuntimeRequest } from "../runtime/api";
 import type { ConfigSnapshot, Permissions, Platform } from "../runtime/types";
 import type { ManagementStatus } from "../live-workspaces/api";
+import { OLD_HYPRLAND, SWAY } from "../test/compositors";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import type { SettingsSection } from "./openSettings";
-import { HostContext } from "./platform";
+import { HostContext, type Host } from "./platform";
 import Settings from "./Settings";
 import { ToastProvider } from "./toasts";
 import type { Updates } from "./useUpdates";
@@ -139,6 +140,7 @@ interface Render {
   platform?: Platform;
   wayland?: boolean;
   waylandSession?: boolean;
+  host?: Host;
   value?: Leaders;
   updates?: Partial<Updates>;
   textSize?: Partial<TextSize>;
@@ -173,12 +175,12 @@ function Harness({ start, onClose, updates, textSize }: { start: SettingsSection
   return <Settings section={section} onSection={setSection} onClose={onClose} updates={updates} textSize={textSize} />;
 }
 
-function settings({ section = "general", platform = "linux", wayland = false, waylandSession, value = leaders(SAVED), updates: overrides, textSize: sizeOverrides, workspaceSave = { state: "saved" } }: Render = {}) {
+function settings({ section = "general", platform = "linux", wayland = false, waylandSession, host, value = leaders(SAVED), updates: overrides, textSize: sizeOverrides, workspaceSave = { state: "saved" } }: Render = {}) {
   const updates = updatesValue(overrides);
   const textSize = textSizeValue(sizeOverrides);
   const onClose = vi.fn();
   render(
-    <HostContext.Provider value={{ platform, wayland, waylandSession }}>
+    <HostContext.Provider value={host ?? { platform, wayland, waylandSession }}>
       <LeadersContext.Provider value={value}>
         <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} }}>
           <ToastProvider>
@@ -416,6 +418,20 @@ describe("Settings", () => {
       if (pill) expect(screen.getByText(pill)).toBeInTheDocument();
       else expect(screen.queryByText(/Approved|Not available/)).not.toBeInTheDocument();
       expect(screen.getByText("nimble --leader")).toBeInTheDocument();
+    });
+
+    it("says whether Nimble can manage windows on this compositor", () => {
+      backend();
+      settings({ host: SWAY, section: "permissions" });
+      expect(screen.getByText("Shortcuts portal")).toBeInTheDocument();
+      const ready = screen.getByText("Windows on Sway").closest(".set-row") as HTMLElement;
+      expect(within(ready).getByText("Ready")).toBeInTheDocument();
+      expect(within(ready).getByText(/Nothing to allow/)).toBeInTheDocument();
+      cleanup();
+      settings({ host: OLD_HYPRLAND, section: "permissions" });
+      const missing = screen.getByText("Windows on Hyprland").closest(".set-row") as HTMLElement;
+      expect(within(missing).getByText("Not available")).toBeInTheDocument();
+      expect(within(missing).getByText(/0\.55 or later with a Lua config\. This is Hyprland 0\.54/)).toBeInTheDocument();
     });
 
     it("on Wayland says your leaders when none has a key", () => {
@@ -905,7 +921,7 @@ describe("Settings › About", () => {
       platform: "linux",
       wayland: true,
       pill: "Linux · Wayland",
-      statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces aren't available in a Wayland session.",
+      statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.",
     },
     {
       platform: "linux",
@@ -921,6 +937,17 @@ describe("Settings › About", () => {
     expect(within(row).getByText(pill)).toBeInTheDocument();
     expect(within(row).getByText(statement)).toBeInTheDocument();
     expect(screen.queryByText(/works the same/i)).not.toBeInTheDocument();
+  });
+
+  it("says what works where Nimble manages windows on Wayland", () => {
+    backend();
+    settings({ section: "about", host: SWAY });
+    const row = screen.getByText("Running on").closest(".set-row") as HTMLElement;
+    expect(within(row).getByText("Linux · Wayland")).toBeInTheDocument();
+    expect(within(row).getByText(/Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on Sway/)).toBeInTheDocument();
+    cleanup();
+    settings({ section: "about", host: { platform: "linux", wayland: false, waylandSession: true } });
+    expect(screen.getByText(/work on GNOME with Nimble's extension/)).toBeInTheDocument();
   });
 
   it("opens the logs folder and reports when the file manager cannot open it", async () => {

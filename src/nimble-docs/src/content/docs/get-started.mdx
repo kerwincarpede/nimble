@@ -12,8 +12,8 @@ import Shot from '../../components/Shot.astro';
 1. [Install Nimble](/nimble/install/) and open it. A short setup helps you choose a leader key and make your first Bench. Every step is optional.
 2. Use the leader trigger you chose. With a Tap leader, one tap opens the menu. On Wayland, use your approved desktop shortcut.
 3. Press a key from the menu to open an app, folder or website, or to run a command or a Bench.
-4. Open **Benches** and choose **From what's open now** to save the windows you have open. If you already have a Bench, start with **New**. On Wayland, choose **Start blank** unless you use [Nimble's GNOME extension](/nimble/gnome/).
-5. On macOS, Windows or X11, or on GNOME with the extension, open **Workspaces** to group your windows and let Nimble arrange them.
+4. Open **Benches** and choose **From what's open now** to save the windows you have open. If you already have a Bench, start with **New**. On a Wayland desktop where Nimble can't see windows, choose **Start blank**.
+5. On macOS, Windows or X11, or on a [Wayland desktop Nimble manages windows on](/nimble/compositors/), open **Workspaces** to group your windows and let Nimble arrange them.
 
 <Shot name="leader-cuts" alt="Leader Cuts in Nimble: a keyboard map with a key for each app, folder, website, command and Bench" />
 
@@ -34,11 +34,11 @@ Set up how Nimble starts, looks and gets desktop access in [Settings and permiss
 | --- | --- | --- | --- | --- |
 | Leader Cuts | Yes | Yes | Yes | With a shortcut |
 | Hyper key | Yes | Yes | Yes | With the [keyboard helper](/nimble/wayland-keyboard-helper/) |
-| Benches | Yes | Yes | Yes | GNOME\*; elsewhere, launching and optional compositor commands |
-| Focus highlight | Yes | Yes | Yes | GNOME\* |
-| Live Workspaces, tiling and events | Yes | Yes | Yes | GNOME\* |
-| Workspace bar | Yes | Yes | No | Sway, Hyprland and KDE |
+| Benches | Yes | Yes | Yes | On supported desktops; elsewhere, launching and optional compositor commands |
+| Focus highlight | Yes | Yes | Yes | On supported desktops |
+| Live Workspaces, tiling and events | Yes | Yes | Yes | On supported desktops |
+| Workspace bar | Yes | Yes | No | On Sway, Hyprland and KDE Plasma |
 | Zones editor and preview | Yes | Yes | Yes | Yes |
-| Edit zones directly on a display | Yes | Yes | Yes | GNOME\* |
+| Edit zones directly on a display | Yes | Yes | Yes | On supported desktops |
 
-\* GNOME 50 and 51, with [Nimble's GNOME extension](/nimble/gnome/).
+The supported Wayland desktops are [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and [GNOME 50 and 51](/nimble/gnome/) with Nimble's extension.

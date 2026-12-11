@@ -7,6 +7,7 @@ import { OpenAppRulesContext } from "../app/openAppRules";
 import { HostContext, type Host } from "../app/platform";
 import { newShellCommand, type Action, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
+import { SWAY } from "../test/compositors";
 import { mockCommands } from "../test/mockCommands";
 import type { Displays, Profile, SavedLayout, WorkspaceDisplay } from "./api";
 import Arrange, { Canvas } from "./Arrange";
@@ -277,6 +278,20 @@ describe("Arrange", () => {
     await replaceText(user, screen.getByLabelText("Command"), "  ");
     expect(lastProfile(onChange).waylandCommand).toBeNull();
     expect(calls).toEqual([]);
+  });
+
+  it("arranges windows on a Wayland desktop Nimble can manage, unless the Bench has its own command", async () => {
+    const user = userEvent.setup();
+    mockCommands({ runtime_request: () => false });
+    const onChange = vi.fn();
+    const { unmount } = render(<Harness initial={profile({ layouts: [laptopOnly] })} displays={null} host={SWAY} onChange={onChange} />);
+    expect(screen.queryByLabelText("Command")).not.toBeInTheDocument();
+    unmount();
+    render(<Harness initial={profile({ layouts: [laptopOnly], waylandCommand: newShellCommand("swaymsg 'workspace 2'") })} displays={null} host={SWAY} onChange={onChange} />);
+    expect(screen.getByText(/Clear the command to arrange them here instead/)).toBeInTheDocument();
+    await replaceText(user, screen.getByLabelText("Command"), "  ");
+    expect(lastProfile(onChange).waylandCommand).toBeNull();
+    expect(screen.getByLabelText("Command")).toBeInTheDocument();
   });
 
   it("keeps a Wayland command in program and arguments form", async () => {

@@ -26,8 +26,19 @@ export function gnomeExtensionOff(status: ManagementStatus): boolean {
     && (status.ownership === "unsupported" || status.ownership === "permissionRequired" || status.permission === false);
 }
 
-export function stripState(status: ManagementStatus, empty: boolean): StripState {
+export function compositorSilent(status: ManagementStatus): boolean {
+  return status.access === "compositor"
+    && (status.ownership === "permissionRequired" || status.permission === false);
+}
+
+export function stripState(status: ManagementStatus, empty: boolean, desktop = "Your desktop"): StripState {
   const managing = status.ownership === "manager";
+  if (compositorSilent(status)) {
+    return {
+      shape: "attention", heading: `${desktop} isn’t answering Nimble`,
+      reason: "Nimble tries again every few seconds. Nothing moves until it answers.",
+    };
+  }
   // Turning the extension off already put every window back, so say what
   // is missing rather than wait for windows.
   if (gnomeExtensionOff(status)) {

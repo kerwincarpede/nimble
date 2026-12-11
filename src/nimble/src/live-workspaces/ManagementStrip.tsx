@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import Dialog from "../app/Dialog";
 import Menu from "../app/Menu";
 import { useOpenSettings } from "../app/openSettings";
+import { useHost } from "../app/platform";
 import type { Management, ManagementStatus } from "./api";
 import { SHAPES, stripState } from "./managementState";
 
@@ -16,6 +17,7 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   showGuide: () => void;
 }) {
   const openSettings = useOpenSettings();
+  const { compositor } = useHost();
   const [restoring, setRestoring] = useState(false);
   const reasonId = useId();
   const settingsItems = [
@@ -36,6 +38,17 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
       </section>
     );
   }
+  if (status.ownership === "unsupported" && compositor) {
+    return (
+      <section className="ws-strip" aria-label="Window management">
+        <div className="ws-strip-text">
+          <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management isn’t available on this {compositor.name}</strong>
+          <span className="ws-muted">{compositor.reason} Workspaces, keys and spacing set here are kept until then.</span>
+        </div>
+        <div className="ws-actions"><Menu label="More window management actions" align="end" items={settingsItems}>More</Menu></div>
+      </section>
+    );
+  }
   if (status.ownership === "unsupported") {
     return (
       <section className="ws-strip" aria-label="Window management">
@@ -47,7 +60,7 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
       </section>
     );
   }
-  const state = stripState(status, empty);
+  const state = stripState(status, empty, compositor?.name);
   const managing = status.ownership === "manager";
   const fallback = managing && !status.paused && status.workspaceMode !== "recoveryPending" && !!status.workspaceFallbackReason;
   const primary = (() => {

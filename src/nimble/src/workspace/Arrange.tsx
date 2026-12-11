@@ -2,7 +2,7 @@ import { useState } from "react";
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
-import { useHost } from "../app/platform";
+import { runsCompositorCommand, useHost } from "../app/platform";
 import { AppTile, CommandFields } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { Displays, Placement, Profile, SavedLayout } from "./api";
@@ -96,7 +96,9 @@ interface ArrangeProps {
 }
 
 export default function Arrange({ profile, displays, deskNames = null, initialSetup, onChange }: ArrangeProps) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
+  const [runsCommand] = useState(() => runsCompositorCommand(host, profile));
   const openAppRules = useOpenAppRules();
   const layouts = profile.layouts ?? [];
   const mine = layouts.map((layout, index) => ({ layout, index })).filter(({ layout }) => layout.platform === platform);
@@ -115,12 +117,14 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const selectedItem = placement ? profile.items.find(({ id }) => id === placement.itemId) ?? null : null;
   const selectedExcluded = !!selectedItem && isExcludedItem(excludedApps, platform, selectedItem);
 
-  if (platform === "linux" && wayland) {
+  if (platform === "linux" && (runsCommand || runsCompositorCommand(host, profile))) {
     return (
       <>
         <div>
           <h3>Arrange windows</h3>
-          <p className="sub">Wayland doesn't let apps move other apps' windows. If your desktop has a command for it, such as swaymsg or hyprctl, Nimble runs it after opening everything.</p>
+          <p className="sub">{host.wayland
+            ? "Wayland doesn't let apps move other apps' windows. If your desktop has a command for it, such as swaymsg or hyprctl, Nimble runs it after opening everything."
+            : "This Bench runs a compositor command after opening everything, so Nimble doesn't place its windows. Clear the command to arrange them here instead."}</p>
         </div>
         <div className="chip-note"><Icon name="info" /><span>Nimble can't check where windows end up on Wayland, so it reports the command as run, not as placed.</span></div>
         <div className="target-fields">

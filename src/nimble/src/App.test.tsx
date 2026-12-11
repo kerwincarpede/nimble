@@ -9,8 +9,10 @@ import type { UpdateInfo } from "./app/updates";
 import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
+import type { Host } from "./app/platform";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
+import { SWAY } from "./test/compositors";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { WorkspaceSnapshot } from "./workspace/api";
@@ -38,6 +40,7 @@ interface Backend {
   saveFails?: boolean;
   excluded?: boolean;
   bar?: BarSettingsStatus;
+  host?: () => Host;
 }
 
 function offer(version: string): UpdateInfo {
@@ -46,7 +49,7 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false, bar }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -90,7 +93,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
     workspace_request: config.benches(({ request }) => {
       switch (request.kind) {
         case "displays":
-          return { platform, displays: [], wayland: false, unavailable: null };
+          return { platform, displays: [], unavailable: null, wayland: false, ...host?.() };
         case "checkApps":
           return request.apps.map(() => true);
         case "excludedApps":
@@ -410,6 +413,20 @@ describe("App", () => {
     expect(container.querySelector(".app")).toHaveClass("dirty");
     expect(screen.getByRole("region", { name: "Unsaved changes" })).toHaveAttribute("aria-hidden", "false");
     resetSettings();
+  });
+
+  it("looks again for a compositor that was not answering when its window comes forward", async () => {
+    const user = userEvent.setup();
+    const starting = { ...SWAY, wayland: true, compositor: { code: "sway" as const, name: "Sway", ready: false, reason: "Sway is not answering." } };
+    let host: Host = starting;
+    backend({ host: () => host });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Permissions" }));
+    expect(await screen.findByText("Sway is not answering.")).toBeInTheDocument();
+    host = SWAY;
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText(/Nimble asks Sway to move and focus windows/)).toBeInTheDocument();
   });
 
   it("opens Settings from the gear and closes it", async () => {

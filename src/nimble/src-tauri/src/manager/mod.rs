@@ -215,6 +215,8 @@ pub(crate) enum Access {
     Accessibility,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     GnomeExtension,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Compositor(&'static str),
 }
 
 impl Access {
@@ -224,6 +226,10 @@ impl Access {
         if crate::gnome::in_gnome_wayland() {
             return Self::GnomeExtension;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(session) = crate::wayland::session() {
+            return Self::Compositor(session.name());
+        }
         Self::Accessibility
     }
 
@@ -231,6 +237,7 @@ impl Access {
         match self {
             Self::Accessibility => "accessibility",
             Self::GnomeExtension => "gnomeExtension",
+            Self::Compositor(_) => "compositor",
         }
     }
 
@@ -241,6 +248,9 @@ impl Access {
             Self::Accessibility => format!("{subject} needs Accessibility permission."),
             Self::GnomeExtension => format!(
                 "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app."
+            ),
+            Self::Compositor(name) => format!(
+                "{subject} needs {name}, which is not answering Nimble. Nimble tries again every few seconds."
             ),
         }
     }
@@ -2296,10 +2306,12 @@ impl Manager {
                 runner.clear_queued();
             }
             if !state.isolation.has_entries() {
+                self.tiler.lock().unwrap().desktop().release(None);
                 return Ok(());
             }
         }
         self.refresh();
+        self.tiler.lock().unwrap().desktop().release(None);
         self.state
             .lock()
             .unwrap()
@@ -2447,6 +2459,9 @@ impl Manager {
             state.pending_exclusion_releases.clone(),
         );
         let topology = Self::check_isolation(state, tiler, &screens);
+        if !state.requested && !state.recovery_pending() {
+            tiler.desktop().release(None);
+        }
         let restoring = state.tiling() && !screens.is_empty() && tiler.restart.pending.is_some();
         if restoring && let Some(saved) = &tiler.restart.pending {
             state
@@ -2882,7 +2897,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             crate::tiling::win32_watch::start();
         }
         #[cfg(target_os = "linux")]
-        if support.management {
+        if support.management && crate::tiling::x11_desktop::x11_session() {
             crate::tiling::x11_watch::start();
         }
         #[cfg(target_os = "macos")]
@@ -6485,8 +6500,8 @@ mod tests {
     #[test]
     fn a_bench_fills_and_shows_workspaces_through_the_gnome_extension() {
         use crate::{
-            gnome::fake::{Step, desktop, display, frame, window},
             tiling::WindowId,
+            wayland::fake::{Step, desktop, display, frame, window},
         };
         let dir = tempfile::tempdir().unwrap();
         let (fake, gnome) = desktop(vec![

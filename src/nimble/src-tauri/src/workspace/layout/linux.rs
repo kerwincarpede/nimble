@@ -1,40 +1,36 @@
-//! The Linux desktop for Benches and Leader app cuts: Nimble's GNOME
-//! extension on GNOME Wayland, X11 elsewhere.
-
 use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
 use crate::tiling::{WindowHandle, WindowId};
 
 use super::{
-    Display, Rect, RunningApp, Window, WindowAccess, gnome,
+    Display, Rect, RunningApp, Window, WindowAccess,
     leader::{LeaderWindow, MinimiseRequest},
-    managed, x11,
+    managed, wayland, x11,
 };
 
 pub(in crate::workspace) enum Desktop {
     X11(Box<x11::Desktop>),
-    Gnome(gnome::Desktop),
+    Wayland(wayland::Desktop),
 }
 
 macro_rules! each {
     ($self:expr, $desktop:ident => $call:expr) => {
         match $self {
             Desktop::X11($desktop) => $call,
-            Desktop::Gnome($desktop) => $call,
+            Desktop::Wayland($desktop) => $call,
         }
     };
 }
 
 impl Desktop {
-    /// A local X11 display, or GNOME with Nimble's extension running.
     pub(super) fn has_local_display() -> bool {
-        x11::Desktop::has_local_display() || super::gnome_ready()
+        x11::Desktop::has_local_display() || super::compositor_ready()
     }
 
     pub(in crate::workspace) fn open(app: &AppHandle) -> Result<Self, String> {
-        if let Some(gnome) = gnome::Desktop::open() {
-            return Ok(Self::Gnome(gnome));
+        if let Some(wayland) = wayland::Desktop::open() {
+            return Ok(Self::Wayland(wayland));
         }
         x11::Desktop::open(app).map(|desktop| Self::X11(Box::new(desktop)))
     }
@@ -190,7 +186,7 @@ impl WindowAccess for Desktop {
     fn restore(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
         match self {
             Self::X11(_) => Ok(()),
-            Self::Gnome(desktop) => desktop.restore(window, app),
+            Self::Wayland(desktop) => desktop.restore(window, app),
         }
     }
 

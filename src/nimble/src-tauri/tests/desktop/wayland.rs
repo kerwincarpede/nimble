@@ -1,0 +1,899 @@
+use std::{
+    process::Command,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+
+use crate::cases::active_workspace;
+use crate::scrolling::{self, Lift, Stage};
+use crate::session::{
+    BENCH, Frame, HIGHLIGHT_WIDTH, Image, LAUNCHED_WINDOW, Nimble, OTHER_WINDOW, title, wait_until,
+    wait_within,
+};
+
+pub const BAR_ON: &str = "\n[bar]\nenabled = true\n";
+const TOLERANCE: u32 = 3;
+const DISPLAY_WIDTH: i32 = 1280;
+
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub title: String,
+    pub frame: Frame,
+    pub hidden: bool,
+    pub focused: bool,
+}
+
+pub trait Shell {
+    fn windows(&self) -> Result<Vec<Seen>, String>;
+    fn focus(&self, title: &str) -> Result<(), String>;
+    fn hide(&self, title: &str) -> Result<(), String>;
+    fn move_to(&self, title: &str, frame: Frame) -> Result<(), String>;
+    fn send_elsewhere(&self, title: &str) -> Result<(), String>;
+    fn is_elsewhere(&self, title: &str) -> Result<bool, String>;
+
+    fn stacking(&self) -> Result<Vec<String>, String>;
+
+    fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        let windows = self.windows()?;
+        let under = |title: &String| {
+            windows
+                .iter()
+                .filter(|seen| seen.title == *title)
+                .any(|Seen { frame, .. }| {
+                    (frame.x..frame.x + frame.width).contains(&x)
+                        && (frame.y..frame.y + frame.height).contains(&y)
+                })
+        };
+        let window = self
+            .stacking()?
+            .into_iter()
+            .find(under)
+            .ok_or_else(|| format!("No window is at {x}, {y}."))?;
+        self.focus(&window)
+    }
+
+    fn float(&self, _title: &str) -> Result<(), String> {
+        Err("This desktop does not tile windows.".into())
+    }
+
+    fn floats(&self, _title: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    fn marks(&self, _title: &str) -> Result<usize, String> {
+        Ok(0)
+    }
+
+    fn find(&self, title: &str) -> Result<Option<Seen>, String> {
+        Ok(self.windows()?.into_iter().find(|seen| seen.title == title))
+    }
+
+    fn require(&self, title: &str) -> Result<Seen, String> {
+        self.find(title)?
+            .ok_or_else(|| format!("{title} is not open."))
+    }
+
+    fn focused(&self) -> Result<String, String> {
+        Ok(self
+            .windows()?
+            .into_iter()
+            .find(|seen| seen.focused)
+            .map(|seen| seen.title)
+            .unwrap_or_default())
+    }
+}
+
+pub fn capture(read: &mut Command) -> Result<Image, String> {
+    let output = read
+        .output()
+        .map_err(|error| format!("Could not take a screenshot. {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    ppm(&output.stdout)
+}
+
+pub fn ppm(bytes: &[u8]) -> Result<Image, String> {
+    let mut at = 0;
+    let mut fields = Vec::new();
+    while fields.len() < 4 {
+        let start = at;
+        while bytes
+            .get(at)
+            .ok_or("The screenshot is empty.")?
+            .is_ascii_graphic()
+        {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+        at += 1;
+    }
+    let number = |field: &String| field.parse::<u32>().map_err(|error| error.to_string());
+    Ok(Image {
+        width: number(&fields[1])?,
+        height: number(&fields[2])?,
+        scale: 1,
+        rgb: bytes[at..].to_vec(),
+    })
+}
+
+pub fn numbers(count: usize) -> Vec<String> {
+    (1..=count).map(title).collect()
+}
+
+pub fn frames(shell: &dyn Shell, titles: &[String]) -> Result<Vec<Frame>, String> {
+    titles
+        .iter()
+        .map(|title| shell.require(title).map(|seen| seen.frame))
+        .collect()
+}
+
+pub fn all_shown(shell: &dyn Shell, titles: &[String]) -> Result<bool, String> {
+    for title in titles {
+        if shell.require(title)?.hidden {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub fn all_hidden(shell: &dyn Shell, titles: &[String]) -> Result<bool, String> {
+    for title in titles {
+        if !shell.require(title)?.hidden {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn overlap(a: Frame, b: Frame) -> bool {
+    let slack = TOLERANCE as i32;
+    a.x + a.width > b.x + slack
+        && b.x + b.width > a.x + slack
+        && a.y + a.height > b.y + slack
+        && b.y + b.height > a.y + slack
+}
+
+fn apart(frames: &[Frame]) -> bool {
+    frames
+        .iter()
+        .enumerate()
+        .all(|(index, a)| frames[index + 1..].iter().all(|b| !overlap(*a, *b)))
+}
+
+pub fn explain(shell: &dyn Shell, error: &str) -> String {
+    format!("{error} Windows now: {:?}.", shell.windows())
+}
+
+pub fn settled(
+    shell: &dyn Shell,
+    titles: &[String],
+    what: &str,
+    ready: impl Fn(&[Frame]) -> bool,
+) -> Result<Vec<Frame>, String> {
+    let mut last: Option<(Vec<Frame>, Instant)> = None;
+    wait_until(what, || {
+        let now = frames(shell, titles)?;
+        if !ready(&now) || !all_shown(shell, titles)? {
+            last = None;
+            return Ok(false);
+        }
+        if let Some((before, since)) = &last
+            && *before == now
+        {
+            return Ok(since.elapsed() >= Duration::from_millis(500));
+        }
+        last = Some((now, Instant::now()));
+        Ok(false)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    last.map(|(frames, _)| frames)
+        .ok_or_else(|| format!("No settled frames for {what}."))
+}
+
+pub fn tiled(shell: &dyn Shell, nimble: &Nimble, count: usize) -> Result<Vec<Frame>, String> {
+    wait_until("Nimble manages the windows", || {
+        let status = nimble.cli(&["status"])?;
+        if status["tiledWindows"] == count {
+            Ok(true)
+        } else {
+            Err(format!("{status}"))
+        }
+    })
+    .map_err(|error| explain(shell, &error))?;
+    settled(
+        shell,
+        &numbers(count),
+        "the windows share the display",
+        apart,
+    )
+}
+
+pub fn layouts(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = numbers(3);
+    let tiles = tiled(shell, &nimble, 3)?;
+    nimble.cli(&["cycle-layout"])?;
+    settled(shell, &names, "Accordion stacks the windows", |now| {
+        overlap(now[0], now[1]) && overlap(now[1], now[2])
+    })?;
+    nimble.cli(&["cycle-layout"])?;
+    settled(shell, &names, "Scrolling centres one window", |now| {
+        let inside = now
+            .iter()
+            .all(|frame| frame.x >= 0 && frame.x + frame.width <= DISPLAY_WIDTH);
+        let centred = now.iter().any(|frame| {
+            let right = DISPLAY_WIDTH - frame.x - frame.width;
+            frame.x > 100 && frame.x.abs_diff(right) <= TOLERANCE
+        });
+        inside && centred
+    })?;
+    nimble.cli(&["cycle-layout"])?;
+    settled(shell, &names, "Zones put one window in each third", |now| {
+        apart(now)
+            && now
+                .iter()
+                .all(|frame| frame.width.abs_diff(now[0].width) <= TOLERANCE)
+    })?;
+    nimble.cli(&["cycle-layout"])?;
+    settled(shell, &names, "Tiles come back", |now| {
+        now.iter()
+            .zip(&tiles)
+            .all(|(now, before)| now.near(*before, TOLERANCE))
+    })
+    .map(drop)
+}
+
+pub fn displays_are(count: usize, now: impl Fn() -> Result<usize, String>) -> Result<(), String> {
+    wait_until(&format!("{count} displays are on"), || Ok(now()? == count))
+}
+
+struct Desk<'a> {
+    shell: &'a dyn Shell,
+    capture: fn() -> Result<Image, String>,
+}
+
+impl Stage for Desk<'_> {
+    fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
+        Ok(self.shell.find(title)?.map(|seen| seen.frame))
+    }
+
+    fn stacking(&self) -> Result<Vec<String>, String> {
+        self.shell.stacking()
+    }
+
+    fn focused(&self) -> Result<String, String> {
+        self.shell.focused()
+    }
+
+    fn focus(&self, title: &str) -> Result<(), String> {
+        self.shell.focus(title)
+    }
+
+    fn hold(&self, point: (i32, i32)) -> Result<Option<Lift<'_>>, String> {
+        self.shell.click(point)?;
+        Ok(None)
+    }
+
+    fn highlighted(&self, around: Frame) -> Result<bool, String> {
+        Ok(highlighted(&(self.capture)()?, around))
+    }
+}
+
+pub fn scrolling(
+    shell: &dyn Shell,
+    capture: fn() -> Result<Image, String>,
+    second_display: impl Fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    second_display(false)?;
+    let strip = Nimble::start_managed_scrolling().and_then(|nimble| {
+        let _windows = nimble.open_shell_windows(shell, 4)?;
+        let desk = Desk { shell, capture };
+        scrolling::four_windows(&desk, nimble, TOLERANCE, |title| {
+            Ok(shell.require(title)?.hidden)
+        })
+        .map_err(|error| explain(shell, &error))
+    });
+    strip.and(second_display(true))
+}
+
+pub fn switching(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let hidden_by_user = title(3);
+    tiled(shell, &nimble, 3)?;
+    shell.hide(&hidden_by_user)?;
+    nimble.open_other_shell_app(shell)?;
+    shell.focus(OTHER_WINDOW)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("the other app leaves Workspace 1", || {
+        Ok(shell.require(OTHER_WINDOW)?.hidden)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    let names = numbers(2);
+    let before = settled(shell, &names, "two windows stay tiled", apart)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 1 is hidden and Workspace 2 shows", || {
+        Ok(all_hidden(shell, &names)? && !shell.require(OTHER_WINDOW)?.hidden)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    settled(shell, &names, "switching back restores both tiles", |now| {
+        now.iter()
+            .zip(&before)
+            .all(|(now, before)| now.near(*before, TOLERANCE))
+    })?;
+    if !shell.require(&hidden_by_user)?.hidden {
+        return Err("Switching Workspaces showed a window you had hidden.".into());
+    }
+    Ok(())
+}
+
+pub fn elsewhere(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    tiled(shell, &nimble, 3)?;
+    let away = title(3);
+    shell.send_elsewhere(&away)?;
+    let names = numbers(2);
+    settled(shell, &names, "the other two fill the space", |now| {
+        apart(now) && now[0].height.abs_diff(now[1].height) <= TOLERANCE
+    })?;
+    let left = shell.require(&away)?.frame;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("this workspace's windows are hidden", || {
+        all_hidden(shell, &names)
+    })?;
+    if !shell.is_elsewhere(&away)? || shell.require(&away)?.frame != left {
+        return Err(explain(
+            shell,
+            "Switching Workspaces touched a window on another workspace.",
+        ));
+    }
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("the windows show again", || all_shown(shell, &names))
+}
+
+pub fn recovery(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    nimble.open_other_shell_app(shell)?;
+    let mut names = numbers(2);
+    names.push(OTHER_WINDOW.into());
+    wait_until("three windows are tiled", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 3)
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("every window is hidden", || all_hidden(shell, &names))
+        .map_err(|error| explain(shell, &error))?;
+    let home = nimble.force_quit()?;
+    let relaunched = Nimble::start_in(home)?;
+    relaunched.cli(&["enable"])?;
+    wait_until("relaunching Nimble brings every window back", || {
+        all_shown(shell, &names)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    relaunched.cli(&["workspace-switch", "2"])?;
+    wait_until("windows hide again", || all_hidden(shell, &names))?;
+    let recovered = relaunched.cli(&["bring-all-back"])?;
+    if recovered["ownership"] != "disabled" {
+        return Err(format!(
+            "bring-all-back did not stop managing windows: {recovered}"
+        ));
+    }
+    wait_until("Bring all windows back shows every window", || {
+        all_shown(shell, &names)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+fn captured(nimble: &mut Nimble) -> Result<Vec<Value>, String> {
+    let mut open = nimble.request(&json!({ "kind": "openWindows" }))?;
+    if open["available"] != true {
+        return Err(format!("Nimble could not read the open windows: {open}"));
+    }
+    let Value::Array(windows) = open["windows"].take() else {
+        return Err("Nimble sent no list of windows.".into());
+    };
+    Ok(windows)
+}
+
+pub fn bench(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let bench = nimble.save_bench()?;
+    let windows = nimble.open_shell_windows(shell, 2)?;
+    let open = captured(&mut nimble)?;
+    let names = numbers(2);
+    for name in &names {
+        if !open.iter().any(|window| window["title"] == json!(name)) {
+            return Err(format!("{name} was not captured: {open:?}"));
+        }
+    }
+    let placed = |what: &str| {
+        settled(shell, &names, what, |now| {
+            now.iter()
+                .zip(&bench.frames)
+                .all(|(now, wanted)| now.near(*wanted, TOLERANCE))
+        })
+    };
+    let run = nimble.run_bench("restore")?;
+    placed("the Bench places both windows")
+        .map_err(|error| format!("{error} Nimble reported {run}"))?;
+    shell.focus(&names[1])?;
+    nimble.run_bench("switch")?;
+    wait_until("the Bench focuses the first window", || {
+        Ok(shell.focused()? == names[0])
+    })?;
+    windows.quit()?;
+    wait_until("the app and its windows close", || {
+        Ok(shell.find(&names[0])?.is_none() && shell.find(&names[1])?.is_none())
+    })?;
+    nimble.begin_bench("activate")?;
+    wait_until("the Bench launches the app", || {
+        Ok(shell.find(LAUNCHED_WINDOW)?.is_some())
+    })
+    .map_err(|error| {
+        let run = nimble.request(&json!({ "kind": "activation" }));
+        explain(shell, &format!("{error} Nimble reported {run:?}."))
+    })?;
+    let _late = nimble.open_shell_windows(shell, 2)?;
+    placed("the Bench places windows that open late")
+        .map(drop)
+        .map_err(|error| {
+            let run = nimble.request(&json!({ "kind": "activation" }));
+            format!("{error} Nimble reported {run:?}")
+        })
+}
+
+fn showing(
+    shell: &dyn Shell,
+    nimble: &Nimble,
+    workspace: &str,
+    shown: &[&str],
+    hidden: &[&str],
+) -> Result<(), String> {
+    wait_until(
+        &format!("Workspace {workspace} shows {shown:?} and hides {hidden:?}"),
+        || {
+            let active = active_workspace(nimble)?;
+            let mut away = Vec::new();
+            for window in shown.iter().chain(hidden) {
+                if shell.require(window)?.hidden {
+                    away.push(*window);
+                }
+            }
+            Ok(active == workspace && away == hidden)
+        },
+    )
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn bench_workspaces(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let [first, second, third] = [1, 2, 3].map(title);
+    tiled(shell, &nimble, 3)?;
+    nimble.save_workspace_bench(
+        "second",
+        &[(&first, "first"), (&second, "second"), (&third, "second")],
+    )?;
+    let run = nimble.run_bench("activate")?;
+    showing(shell, &nimble, "Second", &[&second, &third], &[&first])
+        .map_err(|error| format!("{error} Nimble reported {run}"))?;
+    settled(
+        shell,
+        &[second.clone(), third.clone()],
+        "Workspace Second uses the saved Accordion",
+        |now| overlap(now[0], now[1]),
+    )?;
+    let open = captured(&mut nimble)?;
+    for (window, workspace) in [(&first, "First"), (&second, "Second"), (&third, "Second")] {
+        let found = open
+            .iter()
+            .find(|open| open["title"] == json!(window))
+            .ok_or_else(|| format!("{window} was not captured: {open:?}"))?;
+        if found["assignment"]["desk"] != workspace {
+            return Err(format!("{window} belongs to {workspace}, not {found}"));
+        }
+    }
+    shell.focus(&second)?;
+    wait_until("the second window has focus", || {
+        Ok(shell.focused()? == second)
+    })?;
+    nimble.cli(&["workspace-send-and-follow", "first"])?;
+    showing(shell, &nimble, "First", &[&first, &second], &[&third])?;
+    let run = nimble.run_bench("restore")?;
+    showing(shell, &nimble, "First", &[&first], &[&second, &third])
+        .map_err(|error| format!("{error} Nimble reported {run}"))
+}
+
+pub fn bench_late_workspace(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let late = title(1);
+    nimble.save_workspace_bench("first", &[(LAUNCHED_WINDOW, "first"), (&late, "second")])?;
+    nimble.activate_bench(BENCH)?;
+    wait_until("the Bench waits for the second window", || {
+        let run = nimble.request(&json!({ "kind": "activation" }))?;
+        Ok(run["state"] == "running"
+            && run["items"][0]["placements"]
+                .as_array()
+                .is_some_and(|placements| placements.len() == 2))
+    })?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    showing(shell, &nimble, "First", &[], &[&late])?;
+    nimble.cli(&["workspace-switch", "second"])?;
+    showing(shell, &nimble, "Second", &[&late], &[])
+}
+
+pub fn leader_workspaces(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    let app = title(1);
+    let focus = |name: &str| {
+        shell.focus(name)?;
+        wait_until("the window has focus", || Ok(shell.focused()? == name))
+    };
+    showing(shell, &nimble, "First", &[&app, OTHER_WINDOW], &[])?;
+    focus(&app)?;
+    nimble.cli(&["workspace-send", "second"])?;
+    showing(shell, &nimble, "First", &[OTHER_WINDOW], &[&app])?;
+    focus(OTHER_WINDOW)?;
+    nimble.leader(json!({ "kind": "run", "leaderId": "main", "keys": ["o"] }))?;
+    showing(shell, &nimble, "Second", &[&app], &[OTHER_WINDOW])?;
+    wait_until("the Leader Cut focuses the app", || {
+        Ok(shell.focused()? == app)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    if shell.find(LAUNCHED_WINDOW)?.is_some() {
+        return Err("Nimble launched a second copy of the app.".into());
+    }
+    windows.quit()?;
+    wait_until("the app closes", || Ok(shell.find(&app)?.is_none()))?;
+    nimble.cli(&["workspace-switch", "first"])?;
+    showing(shell, &nimble, "First", &[OTHER_WINDOW], &[])?;
+    focus(OTHER_WINDOW)?;
+    nimble.leader(json!({ "kind": "run", "leaderId": "toggle", "keys": ["c"] }))?;
+    wait_until("the app opens", || {
+        Ok(shell.find(LAUNCHED_WINDOW)?.is_some())
+    })?;
+    showing(
+        shell,
+        &nimble,
+        "Second",
+        &[LAUNCHED_WINDOW],
+        &[OTHER_WINDOW],
+    )
+}
+
+pub fn leader(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    shell.focus(OTHER_WINDOW)?;
+    wait_until("the other app has focus", || {
+        Ok(shell.focused()? == OTHER_WINDOW)
+    })?;
+    let app = title(1);
+    let spot = Frame {
+        x: 120,
+        y: 90,
+        width: 480,
+        height: 360,
+    };
+    settle_at(shell, &app, spot)?;
+    shell.focus(OTHER_WINDOW)?;
+    let cut = json!({ "kind": "run", "leaderId": "main", "keys": ["o"] });
+    nimble.leader(cut.clone())?;
+    wait_until("the Leader Cut focuses the app", || {
+        Ok(shell.focused()? == app)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    nimble.leader(cut.clone())?;
+    wait_until("the next Leader Cut hides it", || {
+        Ok(shell.require(&app)?.hidden)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    nimble.leader(cut)?;
+    wait_until("and the next shows it again where it was", || {
+        let now = shell.require(&app)?;
+        Ok(!now.hidden && now.focused && now.frame.near(spot, TOLERANCE))
+    })
+    .map_err(|error| explain(shell, &error))?;
+    if shell.find(LAUNCHED_WINDOW)?.is_some() {
+        return Err("Nimble launched a second copy of the app.".into());
+    }
+    Ok(())
+}
+
+fn settle_at(shell: &dyn Shell, title: &str, frame: Frame) -> Result<(), String> {
+    wait_until(&format!("{title} takes its new frame"), || {
+        if shell.require(title)?.frame.near(frame, TOLERANCE) {
+            return Ok(true);
+        }
+        shell.move_to(title, frame)?;
+        Ok(false)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn zone_editor(shell: &dyn Shell) -> Result<(), String> {
+    const EDITOR: &str = "Zone editor";
+    let mut nimble = Nimble::start()?;
+    let found = nimble.request(&json!({ "kind": "displays" }))?;
+    let display = found["displays"]
+        .as_array()
+        .and_then(|displays| displays.last())
+        .ok_or_else(|| format!("No display was found: {found}"))?;
+    let side = |name: &str| display["workArea"][name].as_i64().unwrap_or(0) as i32;
+    let area = Frame {
+        x: side("x"),
+        y: side("y"),
+        width: side("width"),
+        height: side("height"),
+    };
+    nimble.request(&json!({ "probe": "zoneEditor", "input": {
+        "display": display["id"], "title": "Second display", "edited": false, "saved": [],
+        "layout": { "id": "halves", "name": "Halves", "zones": [
+            { "id": "left", "x": 0, "y": 0, "width": 5000, "height": 10000 },
+            { "id": "right", "x": 5000, "y": 0, "width": 5000, "height": 10000 },
+        ] },
+        "gaps": { "top": 8, "bottom": 8, "left": 8, "right": 8, "horizontal": 8, "vertical": 8 },
+    } }))?;
+    wait_until("the zone editor covers the second display", || {
+        Ok(shell
+            .find(EDITOR)?
+            .is_some_and(|editor| editor.frame.near(area, TOLERANCE)))
+    })
+    .map_err(|error| format!("{} It should cover {area:?}.", explain(shell, &error)))?;
+    nimble.request(&json!({ "probe": "zoneEditor" }))?;
+    wait_until("the zone editor closes", || {
+        Ok(shell.find(EDITOR)?.is_none())
+    })
+}
+
+pub fn highlighted(image: &Image, around: Frame) -> bool {
+    let out = HIGHLIGHT_WIDTH / 2;
+    let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);
+    [
+        (middle, around.y - out),
+        (middle, around.y + around.height + out - 1),
+        (around.x - out, centre),
+        (around.x + around.width + out - 1, centre),
+    ]
+    .into_iter()
+    .all(|(x, y)| {
+        image
+            .pixel(x, y)
+            .is_some_and(|[red, green, blue]| red > 200 && green < 80 && blue < 80)
+    })
+}
+
+pub fn highlight(shell: &dyn Shell, capture: fn() -> Result<Image, String>) -> Result<(), String> {
+    let nimble = Nimble::start()?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    let app = title(1);
+    let spot = Frame {
+        x: 80,
+        y: 120,
+        width: 420,
+        height: 300,
+    };
+    settle_at(shell, &app, spot)?;
+    settle_at(shell, OTHER_WINDOW, Frame { x: 700, ..spot })?;
+    let only = |focused: &str, other: &str| {
+        wait_within(
+            Duration::from_secs(20),
+            &format!("only {focused} is highlighted"),
+            || {
+                let image = capture()?;
+                Ok(highlighted(&image, shell.require(focused)?.frame)
+                    && !highlighted(&image, shell.require(other)?.frame))
+            },
+        )
+        .map_err(|error| explain(shell, &error))
+    };
+    shell.focus(&app)?;
+    only(&app, OTHER_WINDOW)?;
+    shell.focus(OTHER_WINDOW)?;
+    only(OTHER_WINDOW, &app)?;
+    shell.focus(&app)?;
+    only(&app, OTHER_WINDOW)?;
+    shell.move_to(
+        &app,
+        Frame {
+            x: 60,
+            y: 200,
+            width: 520,
+            height: 380,
+        },
+    )?;
+    only(&app, OTHER_WINDOW)?;
+    shell.hide(&app)?;
+    wait_until("a hidden window loses its highlight", || {
+        Ok(!highlighted(
+            &capture()?,
+            Frame {
+                x: 60,
+                y: 200,
+                width: 520,
+                height: 380,
+            },
+        ))
+    })
+}
+
+pub fn front_app(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_settings(BAR_ON)?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    shell.focus(&title(1))?;
+    wait_within(
+        Duration::from_secs(20),
+        "the bar names the app in front",
+        || {
+            let state = nimble.request(&json!({ "probe": "barState" }))?;
+            if state["frontApp"] == "Test windows" {
+                Ok(true)
+            } else {
+                Err(format!("{state}"))
+            }
+        },
+    )
+}
+
+pub fn showcase(shell: &dyn Shell, capture: fn() -> Result<Image, String>) -> Result<(), String> {
+    let nimble = Nimble::start_managed_with(BAR_ON)?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    tiled(shell, &nimble, 3)?;
+    shell.focus(&title(1))?;
+    wait_within(
+        Duration::from_secs(20),
+        "three tiles, the bar and the highlight show together",
+        || {
+            let image = capture()?;
+            let tile = shell.require(&title(1))?.frame;
+            Ok(highlighted(&image, tile) && bar_pixels(&image, tile) > 20)
+        },
+    )
+    .map_err(|error| explain(shell, &error))?;
+    std::thread::sleep(Duration::from_secs(2));
+    Ok(())
+}
+
+fn bar_pixels(image: &Image, below: Frame) -> usize {
+    let middle = (below.y - HIGHLIGHT_WIDTH) / 2;
+    let desktop = image.pixel(2, 2);
+    (0..below.width * 3)
+        .filter(|x| image.pixel(*x, middle) != desktop)
+        .count()
+}
+
+pub fn two_displays(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    tiled(shell, &nimble, 2)?;
+    let away = Frame {
+        x: 1400,
+        y: 100,
+        width: 500,
+        height: 400,
+    };
+    shell.move_to(&title(2), away)?;
+    let names = numbers(2);
+    settled(shell, &names, "each window fills its own display", |now| {
+        now[0].x < 1280 && now[0].width > 1200 && now[1].x >= 1280 && now[1].width > 1200
+    })?;
+    shell.focus(&names[1])?;
+    nimble.cli(&["workspace-send", "2"])?;
+    wait_until("only the sent window is hidden", || {
+        Ok(!shell.require(&names[0])?.hidden && shell.require(&names[1])?.hidden)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn bar_reserves_space(
+    shell: &dyn Shell,
+    space_at_the_top: fn() -> Result<i64, String>,
+) -> Result<(), String> {
+    let nimble = Nimble::start_managed_with(BAR_ON)?;
+    wait_until("the bar reserves space at the top", || {
+        Ok((20..=80).contains(&space_at_the_top()?))
+    })?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    let bar = i32::try_from(space_at_the_top()?).unwrap_or_default();
+    settled(shell, &numbers(1), "the tile sits under the bar", |now| {
+        now[0].y >= bar && now[0].width > 1200
+    })?;
+    nimble.stop()?;
+    wait_until("the reserved space is given back", || {
+        Ok(space_at_the_top()? == 0)
+    })
+}
+
+pub fn tiles_again(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    tiled(shell, &nimble, 3)?;
+    for number in 1..=3 {
+        if !shell.floats(&title(number))? {
+            return Err(format!("{} does not float while managed.", title(number)));
+        }
+    }
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("the windows are hidden", || all_hidden(shell, &numbers(3)))?;
+    nimble.cli(&["disable"])?;
+    wait_until("turning management off tiles every window again", || {
+        Ok((1..=3).all(|number| {
+            !shell.floats(&title(number)).unwrap_or(true) && shell.marks(&title(number)) == Ok(0)
+        }) && all_shown(shell, &numbers(3))?)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    nimble.cli(&["enable"])?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    tiled(shell, &nimble, 3)?;
+    nimble.cli(&["disable"])?;
+    nimble.open_other_shell_app(shell)?;
+    shell.float(OTHER_WINDOW)?;
+    nimble.cli(&["enable"])?;
+    wait_until("the floating app joins the layout", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 4)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    nimble.stop()?;
+    wait_until("quitting gives each window back as it was", || {
+        Ok(shell.floats(OTHER_WINDOW)?
+            && (1..=3).all(|number| !shell.floats(&title(number)).unwrap_or(true))
+            && shell.marks(OTHER_WINDOW)? == 0)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn leader_menu(
+    shell: &dyn Shell,
+    capture: fn() -> Result<Image, String>,
+    escape: fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    let app = title(1);
+    shell.move_to(
+        &app,
+        Frame {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        },
+    )?;
+    shell.focus(&app)?;
+    let centre = || -> Result<Option<[u8; 3]>, String> { Ok(capture()?.pixel(640, 400)) };
+    let mut closed = None;
+    wait_until("the app is drawn and has finished fading in", || {
+        let before = std::mem::replace(&mut closed, centre()?);
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(before == closed
+            && closed.is_some_and(|[red, green, blue]| {
+                u16::from(red) + u16::from(green) + u16::from(blue) > 60
+            }))
+    })?;
+    nimble.leader(json!({ "kind": "open", "leaderId": "main" }))?;
+    wait_within(
+        Duration::from_secs(20),
+        "the menu shows in the middle of the display",
+        || Ok(centre()? != closed),
+    )?;
+    wait_until("the menu closes on Escape", || {
+        escape()?;
+        std::thread::sleep(Duration::from_millis(200));
+        let now = centre()?;
+        if now == closed {
+            Ok(true)
+        } else {
+            Err(format!("The middle is {now:?}, not {closed:?}."))
+        }
+    })?;
+    wait_until("the app has focus again", || Ok(shell.focused()? == app))
+}

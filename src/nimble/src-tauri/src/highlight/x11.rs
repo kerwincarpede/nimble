@@ -356,7 +356,7 @@ impl Drag {
         self.last.take().map(|_| false)
     }
 
-    fn due_in(&self, now: Instant) -> Option<Duration> {
+    pub(crate) fn due_in(&self, now: Instant) -> Option<Duration> {
         self.last
             .map(|last| Self::QUIET.saturating_sub(now.saturating_duration_since(last)))
     }
