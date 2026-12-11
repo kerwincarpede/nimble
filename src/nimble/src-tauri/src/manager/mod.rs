@@ -949,6 +949,10 @@ impl Manager {
                 return Err("permissionRequired".into());
             }
         }
+        if enable && state.login_management_reason.take().is_some() {
+            state.revision += 1;
+            self.notify_changed();
+        }
         if state.requested != enable || (!enable && state.paused) {
             state.requested = enable;
             state.paused &= enable;
@@ -4318,6 +4322,18 @@ mod tests {
         assert_eq!(snapshot(&manager)["workspaceMode"], "isolated");
         manager.pause(true);
         assert_eq!(snapshot(&manager)["paused"], true);
+    }
+
+    #[test]
+    fn turning_management_on_clears_why_it_stayed_off_at_login() {
+        let manager = Manager::new(observation);
+        manager.manage_at_launch(true, Ok(false), true);
+        assert_eq!(
+            snapshot(&manager)["loginManagementReason"],
+            "Start at login is off."
+        );
+        manager.management(true).unwrap();
+        assert_eq!(snapshot(&manager).get("loginManagementReason"), None);
     }
 
     #[test]
