@@ -168,7 +168,7 @@ export function NotchBenchProgress({
               <span className={`bar-bench-plate c${colour}`} aria-hidden="true">
                 <Glyph shape={glyph} />
               </span>
-              <span className="bar-bench-name">{bench.profileName}</span>
+              <span className="bar-bench-name" title={bench.profileName}>{bench.profileName}</span>
               <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>{copy.modeLabel}</span>
             </div>
             <div className="bar-bench-ear-right">
@@ -188,10 +188,10 @@ export function NotchBenchProgress({
             </div>
 
             <div className="bar-bench-copy">
-              <div className={`bar-bench-title ${tone}`}>{copy.title}</div>
+              <div className={`bar-bench-title ${tone}`} title={copy.title}>{copy.title}</div>
               <div className="bar-bench-sub">
                 <span className="bar-bench-dot" data-kind={copy.dotKind} aria-hidden="true" />
-                <span className="bar-bench-sub-text">{copy.subtitle}</span>
+                <span className="bar-bench-sub-text" title={copy.subtitle}>{copy.subtitle}</span>
               </div>
             </div>
 

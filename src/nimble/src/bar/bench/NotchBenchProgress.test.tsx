@@ -193,6 +193,8 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     const detail = "Placed 1 window. 1 went to another display because the first preference was unavailable.";
     rerender(<Harness bench={sample({ id: 25, mode: "restore", state: "finished", settled: 1, total: 1, durationMs: 120, detail })} />);
     expect(screen.getByRole("status")).toHaveTextContent(detail);
+    expect(screen.getByText(detail)).toHaveAttribute("title", detail);
+    expect(screen.getByText("Dev")).toHaveAttribute("title", "Dev");
     expect(screen.getByText("Dev arranged")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
     expect(container.firstElementChild).toHaveAttribute("data-fast", "0");
