@@ -227,7 +227,7 @@ function SaveForm({ settings, onSave, onCancel }: { settings: HighlightSettings;
     if (!problem) onSave(name);
   };
   return (
-    <form className="focus-save" onSubmit={submit} onKeyDown={(event) => event.key === "Escape" && onCancel()}>
+    <form className="focus-save" data-unfinished onSubmit={submit} onKeyDown={(event) => event.key === "Escape" && onCancel()}>
       <input
         type="text"
         aria-label="Preset name"

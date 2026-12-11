@@ -1,9 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
-import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
+import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT, type BarSettingsStatus } from "./bar/api";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PRESET, storedPreset } from "./bar/preset";
 import type { UpdateInfo } from "./app/updates";
 import App from "./App";
 import type { LeaderRequest } from "./leader/api";
@@ -36,6 +37,7 @@ interface Backend {
   textScale?: number;
   saveFails?: boolean;
   excluded?: boolean;
+  bar?: BarSettingsStatus;
 }
 
 function offer(version: string): UpdateInfo {
@@ -44,7 +46,7 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false, bar }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -52,6 +54,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
   let scale = textScale;
   const config = mockWorkspaceConfig({ benches: initialBenches });
   return mockCommands({
+    ...(bar && { bar_settings: () => bar }),
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
     text_scale: () => scale,
     set_text_scale: (args) => (scale = args.scale),
@@ -232,6 +235,100 @@ it("saves text that was still being typed when the window went away", async () =
   await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
     cmd: "runtime_request", payload: { request: expect.objectContaining({ kind: "saveNamespace", namespace: "tiling", value: { hooks: { deskChanged: "echo hi" } } }) },
   })));
+});
+
+describe("when the window comes back", () => {
+  const comeBack = () => act(() => emitTo("main", "main-window://shown"));
+  const start = async (options: Backend = {}) => {
+    localStorage.clear();
+    const calls = backend({ platform: "macos", ...options });
+    localStorage.setItem("nimble.view", "live-workspaces");
+    render(<App />);
+    await ready("⌘ ,");
+    return calls;
+  };
+  const entry = async (name: RegExp) => within(await screen.findByRole("navigation", { name: "Workspaces page" })).getByRole("button", { name });
+
+  it("keeps focus in Settings, and starts on Displays behind it", async () => {
+    const user = userEvent.setup();
+    await start();
+    await user.click(await entry(/^Events/));
+    await user.click((await screen.findAllByRole("textbox", { name: "Command" }))[0]);
+    await user.keyboard("{Meta>},{/Meta}");
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    const focused = document.activeElement;
+    expect(settings).toContainElement(focused as HTMLElement);
+    await comeBack();
+    expect(focused).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
+  });
+
+  it("keeps the caret in a field on another page", async () => {
+    const user = userEvent.setup();
+    await start({ benches: { ...WORKSPACES, config: { profiles: [{ id: "work", name: "Client work", items: [] }] } } });
+    await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+    await user.click(await screen.findByRole("button", { name: "Client work. Rename" }));
+    const field = screen.getByRole("textbox");
+    await user.type(field, " two");
+    await comeBack();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("Client work two");
+  });
+
+  it("moves focus to the title when the field you were in has gone", async () => {
+    const user = userEvent.setup();
+    await start();
+    await user.click(await entry(/^Events/));
+    await user.click((await screen.findAllByRole("textbox", { name: "Command" }))[0]);
+    await comeBack();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
+  });
+
+  it("keeps Edit look open as you left it, and starts on Displays the next time", async () => {
+    const user = userEvent.setup();
+    const values = storedPreset(DEFAULT_PRESET);
+    await start({ bar: { enabled: true, menuBarAutoHide: true, displays: [], preset: "Night", presets: [{ name: "Night", readOnly: false, values }] } });
+    await user.click(await entry(/^Workspace bar/));
+    await user.click(await screen.findByRole("button", { name: "Edit look…" }));
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const name = screen.getByRole("textbox", { name: "Preset name" });
+    await user.type(name, " two");
+    await comeBack();
+    expect(name).toHaveValue("Night two");
+    expect(name).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit look…" })).toHaveFocus();
+    await comeBack();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
+  });
+
+  it("keeps a Workspace action you haven't added yet", async () => {
+    const user = userEvent.setup();
+    await start();
+    await user.click(await screen.findByRole("button", { name: "New Workspace" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New Workspace" }));
+    await user.type(dialog.getByRole("textbox", { name: "Name" }), "Research");
+    await comeBack();
+    expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("Research");
+    expect(dialog.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await user.click(dialog.getByRole("button", { name: "Create" }));
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Research" }));
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    const command = enter.getByRole("textbox", { name: "Command" });
+    await user.type(command, "echo half");
+    await comeBack();
+    expect(command).toHaveValue("echo half");
+    expect(command).toHaveFocus();
+    await user.click(enter.getByRole("button", { name: "Cancel" }));
+    await comeBack();
+    expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeVisible();
+  });
 });
 
 it("goes from a Bench straight to App rules", async () => {

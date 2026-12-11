@@ -18,3 +18,20 @@ export function pageKey(page: Page): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+export function focusOn(id: string) {
+  const element = document.getElementById(id);
+  if (id !== TITLE_ID) element?.scrollIntoView?.({ block: "nearest" });
+  element?.focus({ preventScroll: true });
+}
+
+export function hasUnfinishedWork(): boolean {
+  return !!document.querySelector('.ws-page :is([role="dialog"], [data-unfinished])');
+}
+
+export function leaveOpenPage(): boolean {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !focused.closest(".wp-main")) return false;
+  focused.blur();
+  return true;
+}

@@ -85,7 +85,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
   const others = row.ids.length > 1;
   const label = rowName(row);
   return (
-    <div className="ar-editor" onKeyDown={(event: KeyboardEvent) => {
+    <div className="ar-editor" data-unfinished onKeyDown={(event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
         onClose();
@@ -156,7 +156,7 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
         {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => onChange("")}>Turn off</button>}
       </span>
       {choosing && !disabled && (
-        <div className="ar-overlay-pick">
+        <div className="ar-overlay-pick" data-unfinished>
           <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={() => setChoosing(false)}
             onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
           <OverlayText platform={platform} onSet={choose} />

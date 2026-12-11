@@ -74,8 +74,15 @@ export default function EditLook({ look, presets, notched, readings, workspaces,
   const scroller = useRef<HTMLDivElement>(null);
   const pending = useRef<{ timer: number; request: BarSettingsRequest } | null>(null);
   const renamed = useRef(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const backToRename = useRef(false);
   const saveNow = useRef(save);
   useEffect(() => { saveNow.current = save; });
+  useEffect(() => {
+    if (renaming !== null || !backToRename.current) return;
+    backToRename.current = false;
+    renameButton.current?.focus();
+  }, [renaming]);
   const names = presets.map((preset) => preset.name);
   const locked = look.readOnly ? `Duplicate ${look.name} to change it.` : undefined;
 
@@ -152,14 +159,14 @@ export default function EditLook({ look, presets, notched, readings, workspaces,
           : <input type="text" aria-label="Preset name" value={renaming} autoFocus maxLength={40}
             onChange={(event) => setRenaming(event.currentTarget.value)} onBlur={() => rename(true)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") rename(true);
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                rename(false);
-              }
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              backToRename.current = true;
+              rename(event.key === "Enter");
             }} />}
         <button type="button" className="btn sm" onClick={duplicate}>Duplicate</button>
-        <button type="button" className="btn sm" disabled={look.readOnly} title={locked} onClick={startRename}>Rename</button>
+        <button ref={renameButton} type="button" className="btn sm" disabled={look.readOnly} title={locked} onClick={startRename}>Rename</button>
         <button type="button" className="btn sm" disabled={look.readOnly} title={locked} onClick={remove}>Delete</button>
       </div>}
       below={<div className="wp-look-preview">

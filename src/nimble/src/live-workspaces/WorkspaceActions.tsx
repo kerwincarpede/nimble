@@ -68,7 +68,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
 
   if (kind === "app") {
     return (
-      <div className="ws-act-adder">
+      <div className="ws-act-adder" data-unfinished>
         <AppPicker
           platform={platform}
           title="Open an app"
@@ -107,6 +107,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
   return (
     <form
       className="ws-act-adder"
+      data-unfinished
       onSubmit={(event) => {
         event.preventDefault();
         submit();

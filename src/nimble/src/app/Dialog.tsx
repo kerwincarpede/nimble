@@ -29,7 +29,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
   useEffect(() => {
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? panel.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel.current)?.focus();
-    return () => before?.focus?.();
+    return () => (before?.isConnected ? before : document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
   }, [before]);
 
   const onKeyDown = (event: KeyboardEvent) => {

@@ -28,7 +28,7 @@ import DesktopMap from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
 import { mapBar, readingsOn } from "./map/readings";
 import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
-import { DISPLAY_BAR_ID, DISPLAYS, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
+import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
 import { PageHead, SaveStatus, ScopeTag, type SaveState } from "./PageParts";
 import { displayPreference, displayState } from "./presentation";
@@ -52,12 +52,6 @@ import "./setup.css";
 import "./pages.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
-
-function focusOn(id: string) {
-  const element = document.getElementById(id);
-  if (id !== TITLE_ID) element?.scrollIntoView?.({ block: "nearest" });
-  element?.focus({ preventScroll: true });
-}
 
 export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
