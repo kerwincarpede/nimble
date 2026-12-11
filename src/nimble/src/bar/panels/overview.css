@@ -131,7 +131,8 @@
   cursor: pointer;
 }
 
-.bar-overview-layout button:hover,
+.bar-overview-layout button:hover { background: var(--p-fill-2); }
+
 .bar-overview-layout button[aria-pressed="true"] {
   border-color: var(--p-accent);
   background: color-mix(in srgb, var(--p-accent) 22%, transparent);
