@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Grip, Icon, type IconName } from "../app/icons";
 import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
@@ -293,8 +293,19 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   const [adding, setAdding] = useState<ActionKind | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const dragFrom = useRef<number | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const returnFocus = useRef(false);
   const { platform } = useHost();
   const hint = actions.length > 1 ? reorderHint(platform) : undefined;
+  useEffect(() => {
+    if (adding || disabled || !returnFocus.current) return;
+    returnFocus.current = false;
+    section.current?.querySelector<HTMLButtonElement>(".wp-card-h button")?.focus();
+  }, [adding, disabled]);
+  const closeAdder = () => {
+    returnFocus.current = true;
+    setAdding(null);
+  };
 
   const reorder = (from: number, to: number) => {
     if (!disabled && from !== to && from >= 0 && to >= 0 && from < actions.length && to < actions.length) {
@@ -303,7 +314,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   };
 
   return (
-    <section className="ws-card wp-card ws-act-sec" aria-label={heading}>
+    <section ref={section} className="ws-card wp-card ws-act-sec" aria-label={heading}>
       <header className="wp-card-h">
         <h2>{heading}</h2>
         {!adding && (
@@ -355,10 +366,10 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
           kind={adding}
           benches={benches}
           disabled={disabled}
-          onClose={() => setAdding(null)}
+          onClose={closeAdder}
           onAdd={(action) => {
             edit({ kind: "addAction", name: workspace, trigger, action });
-            setAdding(null);
+            closeAdder();
           }}
         />
       )}

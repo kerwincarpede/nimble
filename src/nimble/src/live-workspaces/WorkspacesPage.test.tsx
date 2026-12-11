@@ -571,6 +571,26 @@ describe("Workspaces", () => {
     }));
   });
 
+  it("returns focus to Add action after an action is added or the adder closes", async () => {
+    const user = userEvent.setup();
+    backend([first]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    await user.keyboard("{Escape}");
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Open a URL" }));
+    await user.click(enter.getByRole("button", { name: "Cancel" }));
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    await user.keyboard("echo hi{Enter}");
+    expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
+  });
+
   it("explains why a Bench action is unavailable when there are no Benches", async () => {
     const user = userEvent.setup();
     backend([first], { benches: [] });
