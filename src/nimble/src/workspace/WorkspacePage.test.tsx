@@ -767,6 +767,15 @@ describe("WorkspacePage", () => {
     expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
   });
 
+  it("jumps from the window arrangement to the opening order", async () => {
+    const user = userEvent.setup();
+    backend();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "Opening order" }));
+    expect(screen.getByRole("heading", { name: /What opens/ })).toHaveFocus();
+  });
+
   it("re-reads the displays on focus without capturing open windows", async () => {
     const calls = backend();
     renderPage();

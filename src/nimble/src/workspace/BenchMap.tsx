@@ -228,7 +228,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} aria-busy={capturing || undefined} onClick={update}>
             {capturing ? <><span className="spin" aria-hidden="true" />Looking at what's open…</> : <><Icon name="capture" />Update from what's open…</>}
           </button>
-          <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order ↓</button>
+          <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order <span aria-hidden="true">↓</span></button>
         </div>
       </header>
       <div className="bench-map-content">
