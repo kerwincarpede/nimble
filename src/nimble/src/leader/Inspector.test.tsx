@@ -895,6 +895,15 @@ describe("ItemSettings", () => {
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
+  it("counts the items in nested menus too, as the tree does", async () => {
+    const user = userEvent.setup();
+    const { onDelete } = showItem({ item: { ...tools, items: [desk, tools] }, path: ["m"] });
+    expect(screen.getByText("Holds 3 items.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete with 3 items" }));
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+
   it("deletes an empty menu without counting", async () => {
     const user = userEvent.setup();
     const { onDelete } = showItem({ item: { ...tools, items: [] }, path: ["m"] });

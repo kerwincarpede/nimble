@@ -19,7 +19,7 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, countItems, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 
 interface LeaderProps {
@@ -326,6 +326,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const known = item.type === "workspace" && profiles.some(({ id }) => id === item.profileId);
   const bench = item.type === "workspace" ? profiles.find(({ id }) => id === item.profileId) : undefined;
   const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
+  const held = item.type === "submenu" ? countItems(item.items) : 0;
 
   const recordKey = (event: KeyboardEvent) => {
     if (!listening) return;
@@ -412,7 +413,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       )}
       {item.type === "submenu" && (
         <>
-          <p className="faint small">Holds {item.items.length} item{item.items.length === 1 ? "" : "s"}.</p>
+          <p className="faint small">Holds {held} item{held === 1 ? "" : "s"}.</p>
           <div className="row"><button type="button" className="btn sm" onClick={onOpen}>Open menu<Icon name="chev" /></button></div>
         </>
       )}
@@ -425,7 +426,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
         </span>
         {deleting ? (
           <span className="row">
-            <button type="button" className="btn sm danger" onClick={onDelete}>Delete{item.type === "submenu" && item.items.length ? ` with ${item.items.length} item${item.items.length === 1 ? "" : "s"}` : ""}</button>
+            <button type="button" className="btn sm danger" onClick={onDelete}>Delete{held ? ` with ${held} item${held === 1 ? "" : "s"}` : ""}</button>
             <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
           </span>
         ) : (
