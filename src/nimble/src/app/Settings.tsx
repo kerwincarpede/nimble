@@ -380,10 +380,10 @@ function KeyboardHelperRow() {
       {helper?.state === "on" ? (
         <span className="row">
           <span className="pill ok"><Icon name="check" />On</span>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => change(false)}>Remove</button>
+          <button type="button" className="btn sm" aria-label="Remove the keyboard helper" disabled={busy} onClick={() => change(false)}>Remove</button>
         </span>
       ) : helper?.state === "off" ? (
-        <button type="button" className="btn sm ink" disabled={busy} onClick={() => change(true)}>Turn on…</button>
+        <button type="button" className="btn sm ink" aria-label="Turn on the keyboard helper" disabled={busy} onClick={() => change(true)}>Turn on…</button>
       ) : helper?.state === "unavailable" ? (
         <span className="pill warn"><Icon name="warn" />Not available</span>
       ) : null}

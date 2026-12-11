@@ -54,8 +54,8 @@ export default function GnomeExtensionRow() {
       {extension.state === "ready" && <span className="pill ok"><Icon name="check" />On</span>}
       {extension.state === "unsupported" && <span className="pill warn"><Icon name="warn" />Not supported</span>}
       {extension.state === "signInNeeded" && <span className="pill warn"><Icon name="warn" />Sign in again</span>}
-      {install && <button type="button" className="btn sm" disabled={busy} onClick={() => run(installGnomeExtension)}>{install}</button>}
-      {installed && <button type="button" className="btn sm" disabled={busy} onClick={() => run(removeGnomeExtension)}>Remove</button>}
+      {install && <button type="button" className="btn sm" aria-label={`${install} the GNOME extension`} disabled={busy} onClick={() => run(installGnomeExtension)}>{install}</button>}
+      {installed && <button type="button" className="btn sm" aria-label="Remove the GNOME extension" disabled={busy} onClick={() => run(removeGnomeExtension)}>Remove</button>}
     </div>
   );
 }

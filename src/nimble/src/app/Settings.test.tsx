@@ -497,10 +497,10 @@ describe("Settings", () => {
       expect(screen.getByText("Keyboard helper")).toBeInTheDocument();
       expect(screen.getByText(/can read every key you type on every keyboard/)).toBeInTheDocument();
       expect(screen.getByText(/Hold both Shift keys and Escape/)).toBeInTheDocument();
-      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      await user.click(await screen.findByRole("button", { name: "Turn on the keyboard helper" }));
       expect(await screen.findByText("On")).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Remove" }));
-      expect(await screen.findByRole("button", { name: "Turn on…" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Remove the keyboard helper" }));
+      expect(await screen.findByRole("button", { name: "Turn on the keyboard helper" })).toBeInTheDocument();
       expect(changes).toEqual([true, false]);
       expect(requests(calls, "setKeyboardHelper")).toHaveLength(2);
     });
@@ -510,14 +510,14 @@ describe("Settings", () => {
       backend({ keyboardHelper: { state: "unavailable", reason: "The keyboard helper needs systemd, which this system doesn't use." } });
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
       expect(await screen.findByText("The keyboard helper needs systemd, which this system doesn't use.")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Turn on the keyboard helper" })).not.toBeInTheDocument();
       cleanup();
 
       backend({ setKeyboardHelper: () => { throw new Error("The system didn't allow the change."); } });
       settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(SAVED, statusWith({ state: "bound" })) });
-      await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+      await user.click(await screen.findByRole("button", { name: "Turn on the keyboard helper" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("The system didn't allow the change.");
-      expect(screen.getByRole("button", { name: "Turn on…" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Turn on the keyboard helper" })).toBeEnabled();
     });
 
     it("on GNOME with the extension still shows the portal and the extension", async () => {

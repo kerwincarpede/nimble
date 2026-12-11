@@ -20,7 +20,7 @@ describe("GNOME extension row", () => {
   it("installs the extension and asks for a new sign-in", async () => {
     const calls = backend({ state: "notInstalled" });
     render(<GnomeExtensionRow />);
-    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Install the GNOME extension" }));
     expect(await screen.findByText(/Sign out and in again to load the extension/)).toBeTruthy();
     expect(calls.some((call) => call.cmd === "gnome_extension_install")).toBe(true);
   });
@@ -28,7 +28,7 @@ describe("GNOME extension row", () => {
   it("offers an update when this Nimble bundles a newer copy", async () => {
     backend({ state: "updateAvailable", installed: 1, bundled: 2 });
     render(<GnomeExtensionRow />);
-    expect(await screen.findByRole("button", { name: "Update" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Update the GNOME extension" })).toBeTruthy();
     expect(screen.getByText(/newer GNOME extension/)).toBeTruthy();
   });
 
@@ -46,8 +46,8 @@ describe("GNOME extension row", () => {
     const calls = backend({ state: "ready" });
     render(<GnomeExtensionRow />);
     expect(await screen.findByText("On")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Remove the GNOME extension" }));
+    expect(await screen.findByRole("button", { name: "Install the GNOME extension" })).toBeTruthy();
     expect(calls.some((call) => call.cmd === "gnome_extension_remove")).toBe(true);
   });
 
@@ -61,7 +61,7 @@ describe("GNOME extension row", () => {
   it("asks to turn the extension on when GNOME has it off", async () => {
     backend({ state: "off" }, { state: "ready" });
     render(<GnomeExtensionRow />);
-    await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on the GNOME extension" }));
     expect(await screen.findByText("On")).toBeTruthy();
   });
 
@@ -80,7 +80,7 @@ describe("GNOME extension row", () => {
       },
     });
     render(<GnomeExtensionRow />);
-    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Install the GNOME extension" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Could not install/);
   });
 });
