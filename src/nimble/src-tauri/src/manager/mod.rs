@@ -989,7 +989,9 @@ impl Manager {
 
     fn pause(&self, pause: bool) {
         let mut state = self.state.lock().unwrap();
-        if state.paused != pause {
+        // Pausing only means something while management is on; turning it
+        // off already clears the pause.
+        if state.paused != pause && (state.requested || !pause) {
             state.paused = pause;
             if pause {
                 state.actions.deactivate();
@@ -4304,6 +4306,18 @@ mod tests {
         manager.management(true).unwrap();
         manager.exit().unwrap();
         assert_eq!(*choices.lock().unwrap(), [true, false, true]);
+    }
+
+    #[test]
+    fn pausing_while_management_is_off_does_not_keep_it_paused_after_turning_it_on() {
+        let manager = Manager::new(observation);
+        manager.pause(true);
+        assert_eq!(snapshot(&manager)["paused"], false);
+        manager.management(true).unwrap();
+        assert_eq!(snapshot(&manager)["paused"], false);
+        assert_eq!(snapshot(&manager)["workspaceMode"], "isolated");
+        manager.pause(true);
+        assert_eq!(snapshot(&manager)["paused"], true);
     }
 
     #[test]
