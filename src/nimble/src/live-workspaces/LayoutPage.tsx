@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
@@ -88,6 +88,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
 }) {
   const { platform } = useHost();
   const [editingScrolling, setEditingScrolling] = useState(false);
+  const usageId = useId();
   const { status, workspaces } = snapshot;
   if (status.ownership === "unsupported") return (
     <div className="wp-page">
@@ -169,12 +170,12 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
                 const levels = savedLayoutUsages(saved.id, snapshot, displays);
                 return <li key={saved.id}>
                   <ZoneThumbnail zones={saved.zones} />
-                  <div><strong>{saved.name}</strong><small>{levels.length ? levels.join(" · ") : "Unused"}</small></div>
+                  <div><strong>{saved.name}</strong><small id={`${usageId}-${saved.id}`}>{levels.length ? `In use by ${levels.join(", ")}` : "Unused"}</small></div>
                   <Dropdown label={`Use ${saved.name} for`} className="sm" value="" placeholder="Use for…" disabled={disabled}
                     onChange={(choice) => applyZoneLayout(saved, choice === EVERY_WORKSPACE ? null : choice)}
                     options={[{ value: EVERY_WORKSPACE, label: "Every Workspace" }, ...workspaces.map(({ name }) => ({ value: name, label: name }))]} />
-                  <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`}
-                    title={levels.length ? `In use by ${levels.join(", ")}` : "Delete"} disabled={disabled || levels.length > 0}
+                  <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`} aria-describedby={levels.length ? `${usageId}-${saved.id}` : undefined}
+                    title={levels.length ? undefined : "Delete"} disabled={disabled || levels.length > 0}
                     onClick={() => deleteZoneLayout(saved)}><Icon name="trash" /></button>
                 </li>;
               })}</ul>

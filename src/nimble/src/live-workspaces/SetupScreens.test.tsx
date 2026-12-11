@@ -636,6 +636,9 @@ describe("Layout", () => {
       return request?.kind === "edit" && request.edit?.kind === "zones" ? [request.edit.update] : [];
     });
     expect(screen.getByRole("button", { name: "Delete Desk" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Desk" })).toHaveAccessibleDescription("In use by Default");
+    expect(screen.getByText("In use by Default")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete Focus" })).not.toHaveAccessibleDescription(/In use/);
     await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
     await waitFor(() => expect(zoneEdits()).toHaveLength(1));
     expect(zoneEdits()[0]).toEqual({ layouts: [], levels: [{ workspace: "Web", display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
