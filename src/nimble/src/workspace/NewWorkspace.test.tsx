@@ -105,6 +105,20 @@ describe("NewWorkspace", () => {
     await waitFor(() => expect(command).toHaveFocus());
   });
 
+  it("returns focus to the kind button after removing the only item", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    await waitFor(() => expect(website).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove linear.app" }));
+    expect(screen.getByRole("list", { name: "Things to open" })).not.toHaveTextContent("linear.app");
+    await waitFor(() => expect(website).toHaveFocus());
+  });
+
   it("closes only the add form when Escape is pressed in it", async () => {
     const user = userEvent.setup();
     backend();

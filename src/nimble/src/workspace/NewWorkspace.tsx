@@ -286,7 +286,13 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               rerunOnSwitch={profile.rerunOnSwitch}
               onChange={(items) => setProfile({ ...profile, items })}
               onToggleRerun={(itemId, enabled) => setProfile(toggleProfileRerun(profile, itemId, enabled))}
-              onRemove={(item) => setProfile(removeProfileItem(profile, item.id))}
+              onRemove={(item) => {
+                setProfile(removeProfileItem(profile, item.id));
+                if (profile.items.length > 1) return;
+                const type = item.targets[platform].type;
+                const kind: AddKind = type === "urls" ? "url" : type === "unavailable" ? "app" : type;
+                requestAnimationFrame(() => kindButtons.current.get(kind)?.focus({ preventScroll: true }));
+              }}
             />
           </>
         )}
