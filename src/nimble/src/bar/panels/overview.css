@@ -7,7 +7,7 @@
 
 .bar-overview h3 {
   margin: 0 0 4px;
-  color: var(--bar-ink-muted);
+  color: var(--p-ink-2);
   font: 500 11px/1.2 var(--bar-mono);
 }
 
@@ -27,26 +27,26 @@
   gap: 5px;
   min-width: 0;
   padding: 7px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--p-line);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--bar-ink);
+  background: var(--p-fill);
+  color: var(--p-ink);
   font: inherit;
   scroll-snap-align: start;
 }
 
-.bar-overview-card:hover { background: var(--surface-2); }
+.bar-overview-card:hover { background: var(--p-fill-2); }
 
 .bar-overview-card[data-empty] {
   border-style: dashed;
 }
 
 .bar-overview-card[aria-current] {
-  border-color: var(--accent);
+  border-color: var(--p-accent);
 }
 
 .bar-overview-card:focus {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--p-ink);
   outline-offset: 1px;
 }
 
@@ -56,18 +56,22 @@
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border-radius: 4px;
-  background: var(--sunk);
+  background: var(--p-track);
 }
 
 .bar-overview-tile {
   position: absolute;
-  display: grid;
-  place-items: center;
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--line-2);
   border-radius: 4px;
   font-size: 10px;
+}
+
+.bar-overview-tile > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
 }
 
 .bar-overview-name {
@@ -84,15 +88,15 @@
   align-items: baseline;
   gap: 4px;
   min-height: 17px;
-  color: var(--bar-ink-muted);
+  color: var(--p-ink-2);
   font-size: 10px;
 }
 
 .bar-overview-badge {
   border-radius: 4px;
   padding: 3px 4px;
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: var(--p-fill-2);
+  color: var(--p-ink-2);
 }
 
 .bar-overview-details kbd {
@@ -101,7 +105,7 @@
   font-family: var(--bar-mono);
 }
 
-.bar-overview-status { color: var(--bar-ink-muted); }
+.bar-overview-status { color: var(--p-ink-2); }
 
 .bar-overview-layout {
   display: grid;
@@ -118,22 +122,22 @@
 }
 
 .bar-overview-layout button {
-  border: 1px solid var(--line);
+  border: 1px solid var(--p-line);
   border-radius: 6px;
   padding: 4px 10px;
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--p-fill);
+  color: var(--p-ink);
   font: inherit;
   cursor: pointer;
 }
 
 .bar-overview-layout button:hover,
 .bar-overview-layout button[aria-pressed="true"] {
-  border-color: var(--accent-edge);
-  background: var(--accent-soft);
+  border-color: var(--p-accent);
+  background: color-mix(in srgb, var(--p-accent) 22%, transparent);
 }
 
 .bar-overview-layout-detail {
-  color: var(--ink-2);
+  color: var(--p-ink-2);
   min-height: 25px;
 }

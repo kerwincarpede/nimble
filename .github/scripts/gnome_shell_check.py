@@ -12,6 +12,9 @@ It cannot prove real monitor behaviour. It checks, the way Nimble calls it:
 - callers that don't own Nimble's bus name are refused;
 - the focus highlight draws a visible border in the colour Nimble sends;
 - three windows tile into columns (a layout);
+- a window can hang off the edge, as a side window does in Scrolling, and
+  raising one brings it to the front without moving the focus;
+- Nimble can tell whether a mouse button is held;
 - hiding a Workspace minimises its windows and showing it brings them back;
 - locking the screen leaves every window alone, and Nimble hears the unlock;
 - turning the extension off puts every window back, and on again works;
@@ -241,6 +244,33 @@ def main() -> int:
             raise
         print("ok: three windows tile into columns")
 
+        # Scrolling: a side window runs off the right edge and stays there, and
+        # the window behind the others comes to the front without the focus.
+        area = displays[0]["workArea"]
+        hanging = {"x": area["x"] + area["width"] - 120, "y": area["y"],
+                   "width": area["width"] * 3 // 4, "height": area["height"]}
+        side = ordered[2]
+        nimble.call("Move", "(tiiii)", side, hanging["x"], hanging["y"], hanging["width"], hanging["height"])
+        wait("a window hanging off the edge", lambda: near(
+            next(w["frame"] for w in nimble.windows() if w["id"] == side), hanging))
+        nimble.call("Focus", "(t)", side)
+        wait("the side window's focus", lambda: nimble.call("Focused")[0] == side)
+        # The extension lists windows from the back to the front.
+        back = nimble.windows()[0]["id"]
+        assert back != side
+        nimble.call("Raise", "(t)", back)
+        wait("the raised window", lambda: nimble.windows()[-1]["id"] == back)
+        assert nimble.call("Focused")[0] == side, "raising a window moved the focus"
+        print("ok: a window hangs off the edge, and raising one keeps the focus")
+
+        assert nimble.call("ButtonHeld") == (False,)
+        press = _mouse()
+        press(True)
+        wait("the held button", lambda: nimble.call("ButtonHeld") == (True,))
+        press(False)
+        wait("the released button", lambda: nimble.call("ButtonHeld") == (False,))
+        print("ok: Nimble knows when a mouse button is held")
+
         # Highlight: Nimble sends #rrggbbaa. The extension fails the call when
         # St's theme node reads the border as transparent, so success means
         # the border is drawn.
@@ -323,6 +353,26 @@ def main() -> int:
             shell.wait(timeout=10)
         except subprocess.TimeoutExpired:
             shell.kill()
+
+
+def _mouse():
+    """Presses or releases the left button through Mutter's remote desktop."""
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    name = "org.gnome.Mutter.RemoteDesktop"
+
+    def call(path: str, interface: str, method: str, body=None):
+        return bus.call_sync(name, path, interface, method, body, None, 0, 5000)
+
+    (session,) = call("/org/gnome/Mutter/RemoteDesktop", name, "CreateSession").unpack()
+    call(session, f"{name}.Session", "Start")
+    left = 0x110
+
+    def press(down: bool) -> None:
+        call(session, f"{name}.Session", "NotifyPointerButton", GLib.Variant("(ib)", (left, down)))
+
+    return press
 
 
 _last_frames: dict | None = None

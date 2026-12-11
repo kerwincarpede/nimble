@@ -10,6 +10,8 @@ mod cases;
 #[path = "macos_cases.rs"]
 mod cases;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+mod scrolling;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod session;
 #[cfg(target_os = "linux")]
 mod sway;

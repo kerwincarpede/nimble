@@ -1,5 +1,6 @@
 import type { WorkspaceLayout } from "../api";
 import type { Displays } from "../presentation";
+import { groupsFor, stripWindows, WINDOWS_IN_MAIN, type Scrolling } from "../scrolling";
 import { DEFAULT_ACCORDION, effectiveGaps, ruleFor, type DisplayInfo, type Gaps, type TilingSettings } from "../tiling";
 import { isPortrait, transpose, zoneFrame, zoneGeometry } from "../zones/geometry";
 import type { ZoneLayout } from "../zones/presets";
@@ -45,7 +46,7 @@ export function fitDisplays(sizes: Size[], board: number, page: number): { gap: 
   return { gap, widths: sizes.map((size) => Math.floor(size.width * scale)), room: Math.floor(width / sizes.length) };
 }
 
-export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "zones">, gaps: Gaps, offset: number, windows: number): Rect[] {
+export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "scrolling" | "zones">, gaps: Gaps, offset: number, windows: number): Rect[] {
   const count = Math.max(0, Math.min(windows, MAX_DRAWN));
   if (!count) return [];
   const inner = {
@@ -73,6 +74,40 @@ export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "zones
   return [{ ...inner, width: half }, ...Array.from({ length: rest }, (_, index) => ({
     x: inner.x + half + gaps.horizontal, y: inner.y + index * (each + gaps.vertical), width: half, height: each,
   }))].map(percent);
+}
+
+export function besideDisplay(display: DisplayInfo | undefined, displays: DisplayInfo[]): { before: boolean; after: boolean } {
+  const area = display?.workArea;
+  if (!area) return { before: false, after: false };
+  const portrait = isPortrait(display);
+  const neighbour = (direction: 1 | -1) => {
+    const next = portrait ? { ...area, y: area.y + direction * area.height } : { ...area, x: area.x + direction * area.width };
+    return displays.some(({ id, workArea: other }) => id !== display.id && !!other
+      && other.x < next.x + next.width && next.x < other.x + other.width && other.y < next.y + next.height && next.y < other.y + other.height);
+  };
+  return { before: neighbour(-1), after: neighbour(1) };
+}
+
+export interface StripFrame { window: number; main: boolean; frame: Rect }
+
+export function scrollingFrames({ area, scrolling, gaps, windows, centred, ...beside }: {
+  area: Size;
+  scrolling: Scrolling;
+  gaps: Gaps;
+  windows: number;
+  centred?: number;
+  before: boolean;
+  after: boolean;
+}): StripFrame[] {
+  const each = WINDOWS_IN_MAIN[scrolling.zones];
+  const groups = groupsFor(windows, scrolling.zones);
+  const centre = centred === undefined ? Number(groups > 2) : Math.min(Math.floor(centred / each), groups - 1);
+  const shown = stripWindows({ area, gaps, scrolling, windows, centre, ...beside }).filter(({ hidden }) => !hidden);
+  return [...shown.filter(({ distance }) => distance !== 0), ...shown.filter(({ distance }) => distance === 0)].map(({ window, x, y, width, height }) => ({
+    window,
+    main: window === (centred ?? centre * each),
+    frame: { x: x * 100 / area.width, y: y * 100 / area.height, width: width * 100 / area.width, height: height * 100 / area.height },
+  }));
 }
 
 export function accordionOffset(tiling: TilingSettings | null): number {

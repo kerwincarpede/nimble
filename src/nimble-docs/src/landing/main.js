@@ -1,4 +1,4 @@
-import { $, $$, APPS, appWindow, showRun, showPanel, PANELS, leaderMenu, MENU_SIZE, tiles, accordion, Spring, loop, reduced, wait, clamp } from './kit.js';
+import { $, $$, APPS, appWindow, showRun, showPanel, PANELS, leaderMenu, MENU_SIZE, tiles, accordion, scrolling, Spring, loop, reduced, wait, clamp } from './kit.js';
 import { play } from './intro.js';
 import { linkFiles, RELEASE_PAGE } from './release.js';
 
@@ -14,7 +14,7 @@ const scenes = [
   { ids: ['home', 'benches', 'clock', 'leaders'], split: .48, layout: 'tiles' },
   { ids: ['leader', 'browser'], split: .4, layout: 'tiles', steps: 6 },
   { ids: ['bench', 'run', ...BENCH.shop], split: .38, layout: 'tiles', steps: 3 },
-  { ids: ['spaces', 'workspaces', 'editor', 'chat'], split: .36, layout: 'tiles', steps: 4 },
+  { ids: ['spaces', 'workspaces', 'editor', 'chat'], split: .36, layout: 'tiles', steps: 5 },
   { ids: ['bar', 'panels'], split: .4, layout: 'tiles', steps: 6 },
   { ids: ['glow', 'focus', 'editor', 'notes'], split: .4, layout: 'tiles', steps: 4 },
   { ids: ['get', 'leaders', 'calendar'], split: .6, layout: 'tiles' },
@@ -27,16 +27,17 @@ const narrow = () => innerWidth <= 820;
 const area = () => ({ x: 12, y: 54, w: innerWidth - 24, h: innerHeight - 54 - (narrow() ? 58 : 60) });
 
 function rects(sc) {
-  const a = area(), n = sc.ids.length;
+  const a = area(), n = sc.ids.length, centre = focus ? focus - 1 : Math.min(1, n - 2);
   if (narrow()) {
     const top = Math.round(a.h * (ws === 0 ? .66 : ws === 4 ? .5 : ws === 6 ? .74 : .56)), rest = { x: a.x, y: a.y + top + 10, w: a.w, h: a.h - top - 10 };
-    const low = ws === 3 && sc.layout === 'tiles' ? tiles(rest, n - 1, 8, .56) : sc.layout === 'zones' ? tiles(rest, Math.min(2, n - 1), 8, .5) : accordion(rest, n - 1, Math.max(0, focus - 1), 22);
+    const low = ws === 3 && sc.layout === 'tiles' ? tiles(rest, n - 1, 8, .56) : sc.layout === 'zones' ? tiles(rest, Math.min(2, n - 1), 8, .5) : sc.layout === 'scrolling' ? scrolling(rest, n - 1, centre, 8) : accordion(rest, n - 1, Math.max(0, focus - 1), 22);
     return [{ ...a, h: top, z: 9 }, ...Array.from({ length: n - 1 }, (_, i) => low[i] ?? { ...low[low.length - 1], z: 0 })];
   }
   const r = tiles(a, n, 12, sc.split);
   if (n > 2 && sc.layout !== 'tiles') { // the words keep their place; the layout changes beside them
     const rest = { x: r[1].x, y: a.y, w: r[1].w, h: a.h };
     if (sc.layout === 'accordion') return [r[0], ...accordion(rest, n - 1, Math.max(0, focus - 1))];
+    if (sc.layout === 'scrolling') return [r[0], ...scrolling(rest, n - 1, centre)];
     const side = (rest.w - 24) * .25, mid = rest.w - 24 - side * 2, half = (rest.h - 12) / 2, right = rest.x + side + mid + 24;
     return [r[0], { ...rest, x: rest.x + side + 12, w: mid, z: 1 }, { ...rest, w: side, z: 1 }, { ...rest, x: right, w: side, h: n > 4 ? half : rest.h, z: 1 }, { ...rest, x: right, y: rest.y + half + 12, w: side, h: half, z: 1 }].slice(0, n);
   }
@@ -100,9 +101,9 @@ const SHOW = {
   },
   2: (step, t) => launch(['shop', 'photo', 'week'][step], t),
   3(step, t, dir) {
-    scenes[3].ids = step < 3 ? ['spaces', 'workspaces', 'editor', 'chat'] : ['spaces', 'design', 'notes', 'music'];
-    const m = ['tiles', 'accordion', 'zones', 'tiles'][step]; scenes[3].layout = m; focus = 1; place(dir);
-    notice(step < 3 ? m[0].toUpperCase() + m.slice(1) : 'Workspace 2', m);
+    scenes[3].ids = step < 4 ? ['spaces', 'workspaces', 'editor', 'chat'] : ['spaces', 'design', 'notes', 'music'];
+    const m = ['tiles', 'accordion', 'scrolling', 'zones', 'tiles'][step]; scenes[3].layout = m; focus = m === 'scrolling' ? 2 : 1; place(dir);
+    notice(step < 4 ? m[0].toUpperCase() + m.slice(1) : 'Workspace 2', m);
   },
   4(step, t, dir) { showPanel(wins.panels.el, PANELS[step]); focus = 1; place(dir); },
   5(step, t, dir) {
@@ -113,7 +114,7 @@ const SHOW = {
 
 // The notch: layout changes and Bench progress
 let noticeTimer;
-const MINI = { tiles: [[0, 0, 22, 26], [24, 0, 16, 12], [24, 14, 16, 12]], accordion: [[0, 0, 32, 26], [4, 0, 32, 26], [8, 0, 32, 26]], zones: [[11, 0, 18, 26], [0, 0, 9, 26], [31, 0, 9, 26]], run: [[0, 0, 19, 26], [21, 0, 19, 12], [21, 14, 19, 12]] };
+const MINI = { tiles: [[0, 0, 22, 26], [24, 0, 16, 12], [24, 14, 16, 12]], accordion: [[0, 0, 32, 26], [4, 0, 32, 26], [8, 0, 32, 26]], scrolling: [[0, 0, 26, 26], [35, 0, 5, 26], [7, 0, 26, 26]], zones: [[11, 0, 18, 26], [0, 0, 9, 26], [31, 0, 9, 26]], run: [[0, 0, 19, 26], [21, 0, 19, 12], [21, 14, 19, 12]] };
 function notice(text, shape = 'run', stay = 1700) {
   clearTimeout(noticeTimer);
   $('.drop').classList.toggle('on', !!text);
@@ -123,7 +124,7 @@ function notice(text, shape = 'run', stay = 1700) {
   noticeTimer = setTimeout(() => $('.drop').classList.remove('on'), stay);
 }
 
-const cycle = () => { const s = scenes[ws]; s.layout = { tiles: 'accordion', accordion: 'zones', zones: 'tiles' }[s.layout]; notice(s.layout[0].toUpperCase() + s.layout.slice(1), s.layout); place(); };
+const cycle = () => { const s = scenes[ws]; s.layout = { tiles: 'accordion', accordion: 'scrolling', scrolling: 'zones', zones: 'tiles' }[s.layout]; notice(s.layout[0].toUpperCase() + s.layout.slice(1), s.layout); place(); };
 
 // Home: a mess, then one key
 function scatter() {
@@ -197,7 +198,7 @@ async function launch(name, t = ++token) {
 desk.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.w'); if (!el) return;
   const w = wins[el.dataset.id], i = scenes[ws].ids.indexOf(w.id);
-  if (i >= 0 && !messy && i !== focus) { focus = i; scenes[ws].layout === 'accordion' || narrow() ? place() : markFocus(); }
+  if (i >= 0 && !messy && i !== focus) { focus = i; ['accordion', 'scrolling'].includes(scenes[ws].layout) || narrow() ? place() : markFocus(); }
   if (!e.target.closest('.w-bar') || i < 0) return;
   token++; drag = { w, dx: e.clientX - w.s.v.x, dy: e.clientY - w.s.v.y, over: null, lx: e.clientX };
   el.classList.add('drag'); el.setPointerCapture(e.pointerId); menu(false);
@@ -206,7 +207,7 @@ desk.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const tilt = clamp((e.clientX - drag.lx) * .9, -11, 11); drag.lx = e.clientX;
   drag.w.s.to({ x: e.clientX - drag.dx, y: e.clientY - drag.dy, r: tilt });
-  const hit = scenes[ws].ids.map((id) => wins[id]).filter((w) => w !== drag.w).find((w) => e.clientX > w.s.t.x && e.clientX < w.s.t.x + w.s.t.w && e.clientY > w.s.t.y && e.clientY < w.s.t.y + w.s.t.h);
+  const hit = scenes[ws].ids.map((id) => wins[id]).filter((w) => w !== drag.w).sort((a, b) => b.z - a.z).find((w) => e.clientX > w.s.t.x && e.clientX < w.s.t.x + w.s.t.w && e.clientY > w.s.t.y && e.clientY < w.s.t.y + w.s.t.h);
   if (hit !== drag.over) { drag.over?.el.classList.remove('over'); if (!messy) hit?.el.classList.add('over'); drag.over = hit; }
 });
 const drop = () => {

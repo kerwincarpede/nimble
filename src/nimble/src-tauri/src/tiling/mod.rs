@@ -7,6 +7,8 @@ pub(crate) mod placement;
 pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
+pub mod scrolling;
+mod strip;
 pub mod tree;
 pub(crate) mod zone_overlay;
 pub mod zones;
@@ -55,6 +57,14 @@ pub struct Screen {
     /// The display's DPI on Windows, where gaps follow each display's scale.
     #[serde(default)]
     pub dpi: Option<u32>,
+    #[serde(default)]
+    pub bounds: Option<Rect>,
+}
+
+impl Screen {
+    fn bounds(&self) -> Rect {
+        self.bounds.unwrap_or(self.work_area)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +160,8 @@ struct Tracked {
     retries: u8,
     float_moved: bool,
     learned: bool,
+    waiting: bool,
+    smallest: (i32, i32),
 }
 
 impl Tracked {
@@ -163,6 +175,8 @@ impl Tracked {
             retries: 0,
             float_moved: false,
             learned: false,
+            waiting: false,
+            smallest: (frame.width, frame.height),
         }
     }
 }
@@ -228,6 +242,7 @@ pub struct Engine {
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
+    strips: strip::Strips,
 }
 
 struct Drop {
@@ -243,6 +258,7 @@ struct FloatSlot {
     tree: String,
     anchor: WindowId,
     after: bool,
+    group: strip::Return,
 }
 
 fn join(
@@ -337,6 +353,7 @@ impl Engine {
             tree: Some(key), ..
         }) = self.windows.remove(&id)
         {
+            self.leave_strip(id, &key);
             self.leave(screens, id, &key);
             return Some(key);
         }
@@ -449,6 +466,7 @@ impl Engine {
     }
 
     fn update_tree_mode(&mut self, key: &str, mode: tree::Mode) {
+        self.regroup_strip(key, mode);
         if let Some(tree) = self.trees.get_mut(key) {
             if tree.mode == tree::Mode::Zones
                 && mode != tree::Mode::Zones
@@ -470,7 +488,9 @@ impl Engine {
     fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
         let base = self.layout_for(screens, config, key);
         let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
-        join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
+        if !self.join_strip(key, &[id]) {
+            join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
+        }
         match self.tree_layouts.get_mut(key) {
             Some(layout) => *layout = base,
             None => {
@@ -489,7 +509,9 @@ impl Engine {
         for (key, ids) in joins.drain(..) {
             let base = self.layout_for(screens, config, &key);
             let mode = self.workspace_modes.get(&key).copied().unwrap_or(base);
+            let joined = self.join_strip(&key, &ids);
             match self.trees.get_mut(&key) {
+                Some(_) if joined => {}
                 Some(tree) => tree.insert_all(&ids),
                 None => {
                     self.tree_layouts.entry(key.clone()).or_insert(mode);
@@ -498,6 +520,9 @@ impl Engine {
                         ..Container::default()
                     };
                     tree.insert_all(&ids);
+                    if mode == tree::Mode::Scrolling {
+                        scrolling::regroup(&mut tree, config.scrolling.zones);
+                    }
                     self.trees.insert(key.clone(), tree);
                 }
             }
@@ -563,6 +588,7 @@ impl Engine {
             assigned.remove(&id);
         }
         let orientation = self.orientation(screens, key);
+        self.pass_centre_on(id, key);
         if let Some(tree) = self.trees.get_mut(key) {
             tree.remove(id, orientation);
         }
@@ -617,8 +643,12 @@ impl Engine {
                 .or_else(|| screens.iter().find(|screen| screen.id == previous))
         });
         let mut dirty = BTreeSet::new();
+        self.strips.start_step();
         if self.config.as_ref() != Some(config) {
             let previous = self.config.replace(config.clone());
+            if let Some(previous) = &previous {
+                self.change_scrolling(screens, previous, config);
+            }
             if let Some(prev) = &previous
                 && (prev.float != config.float || prev.exclude != config.exclude)
             {
@@ -636,6 +666,7 @@ impl Engine {
                     || p.layout != config.layout
                     || p.display_layouts() != config.display_layouts()
             }) {
+                self.leave_strips();
                 self.trees.clear();
                 self.tree_layouts.clear();
                 self.areas.clear();
@@ -692,6 +723,7 @@ impl Engine {
             self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
         });
         dirty.extend(self.relayout(screens, config));
+        self.notice_displays(screens);
         self.release_zone_floats_left_behind(screens, config);
 
         if !self.born_held.is_empty() {
@@ -826,9 +858,9 @@ impl Engine {
                 if !parked {
                     let frame = destination
                         .filter(|screen| screen.id != here)
-                        .map_or(window.frame, |screen| {
-                            fit_frame(window.frame, screen, screens)
-                        });
+                        .map(|screen| fit_frame(window.frame, screen, screens))
+                        .or_else(|| self.back_on_display(window, screens))
+                        .unwrap_or(window.frame);
                     self.floating_frames.insert(id, frame);
                     if frame != window.frame {
                         self.placed.insert(id);
@@ -880,7 +912,7 @@ impl Engine {
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&key)
-                        .is_some_and(|tree| tree.insert_beside(slot.anchor, id, slot.after))
+                        .is_some_and(|tree| slot.put_back(tree, id))
                 });
                 let member = self.enrol(id, &key, member.as_ref(), false);
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
@@ -962,6 +994,8 @@ impl Engine {
                 least.1 = least.1.min(window.frame.height);
             }
             let tracked = self.windows.get_mut(&id).expect("tracked above");
+            tracked.smallest.0 = tracked.smallest.0.min(window.frame.width);
+            tracked.smallest.1 = tracked.smallest.1.min(window.frame.height);
             let Some(target) = tracked.target else {
                 dirty.insert(key);
                 continue;
@@ -978,6 +1012,9 @@ impl Engine {
             }
             if window.frame.near(target, TOLERANCE) {
                 tracked.settled = true;
+                if self.strips.trials.remove(&id) {
+                    dirty.insert(key);
+                }
             } else if self.button
                 || !still
                 || (tracked.settled
@@ -991,6 +1028,11 @@ impl Engine {
                 let drop = self.take_drop(id);
                 let resized = drop.is_none() && resized(window.frame, target);
                 if resized && zoned && self.desks.display(&key) == here {
+                    dirty.insert(key);
+                    continue;
+                }
+                if resized && self.scrolls(&key) && self.desks.display(&key) == here {
+                    self.resize_in_strip(&key, id, target, window.frame, screens, config);
                     dirty.insert(key);
                     continue;
                 }
@@ -1051,8 +1093,11 @@ impl Engine {
                 if window.frame.height > target.height {
                     least.1 = least.1.max(window.frame.height);
                 }
+                let trial = self.strips.trials.remove(&id);
                 if least != before {
                     self.minimums.insert(id, least);
+                }
+                if trial || least != before {
                     dirty.insert(key);
                 }
             }
@@ -1064,9 +1109,10 @@ impl Engine {
         }
         let previous_focus = if let Some(focus) = self.focus
             && let Some(key) = self.windows.get(&focus).and_then(|t| t.tree.clone())
+            && !self.centre_waits_for_release(&key, focus)
         {
             let before = self.tree_focus.insert(key.clone(), focus);
-            if before != Some(focus) && self.trees.get(&key).is_some_and(Container::has_accordion) {
+            if before != Some(focus) && self.trees.get(&key).is_some_and(Container::follows_focus) {
                 dirty.insert(key.clone());
             }
             Some((key, before))
@@ -1111,6 +1157,7 @@ impl Engine {
                 }
                 None => {
                     self.areas.remove(&key);
+                    self.strips.hide(&key);
                     dirty.remove(&key);
                     for id in self.trees[&key].windows() {
                         if let Some(tracked) = self.windows.get_mut(&id) {
@@ -1123,6 +1170,10 @@ impl Engine {
         }
 
         for key in dirty {
+            if self.scrolls(&key) {
+                self.lay_out_strip(&key, screens, config, &mut moves);
+                continue;
+            }
             let Some((_, area, inner)) = self.areas.get(&key) else {
                 continue;
             };
@@ -1187,6 +1238,7 @@ impl Engine {
                 } else {
                     zones::fit_minimum(frame, *area, least(id))
                 };
+                tracked.waiting = false;
                 if tracked.target != Some(frame) {
                     tracked.target = Some(frame);
                     tracked.settled = false;
@@ -1206,6 +1258,7 @@ impl Engine {
                 && self.windows.get(&m.id).and_then(|t| t.target) == Some(m.frame)
         });
         moves.extend(again);
+        self.bring_back(screens, observed, &excluded, &mut moves);
         self.seen.extend(excluded);
         if let Some(window) = focus {
             let frame = moves
@@ -1224,6 +1277,7 @@ impl Engine {
             .retain(|key, assignments| !assignments.is_empty() && self.trees.contains_key(key));
         self.tree_focus
             .retain(|key, _| self.trees.contains_key(key));
+        self.forget_strips(screens);
         moves.sort_by_key(|m| m.id);
         moves
     }
@@ -1237,6 +1291,7 @@ impl Engine {
                     let tracked = self.windows.get(&id)?;
                     let tile = tracked.target?;
                     (!self.parked.contains(&id)
+                        && !tracked.waiting
                         && tracked.tree.as_deref() == Some(key.as_str())
                         && self.fullscreen.get(key) != Some(&id))
                     .then_some((id, tile))
@@ -1418,11 +1473,23 @@ impl Engine {
     }
 }
 
-pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
+pub(crate) fn display_of(screens: &[Screen], frame: Rect) -> Option<&Screen> {
     let (x, y) = frame.centre();
     screens
         .iter()
         .find(|s| s.work_area.contains(x, y))
+        .or_else(|| {
+            screens
+                .iter()
+                .map(|s| (s.work_area.overlap(frame), s))
+                .filter(|(shared, _)| *shared > 0)
+                .max_by_key(|(shared, _)| *shared)
+                .map(|(_, s)| s)
+        })
+}
+
+pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
+    display_of(screens, frame)
         .or_else(|| screens.iter().find(|s| s.primary))
         .unwrap_or(&screens[0])
 }
@@ -1563,6 +1630,9 @@ pub trait Desktop: Send {
         None
     }
     fn button_down(&self) -> bool {
+        false
+    }
+    fn reports_release(&self) -> bool {
         false
     }
     fn window_number(&self, _: WindowId) -> Option<u32> {
@@ -1853,18 +1923,17 @@ impl Tiler {
         config: &TilingConfig,
         current: &str,
     ) -> Result<(), String> {
-        use tree::Mode;
         let key = self
             .focused()
             .and_then(|id| self.engine.desks.members.get(&id))
             .filter(|key| self.engine.desks.shown(key))
             .map_or(current, String::as_str)
             .to_owned();
-        let next = match self.engine.current_mode(screens, config, &key) {
-            Mode::Zones => Mode::Tiles,
-            Mode::Tiles => Mode::Accordion,
-            Mode::Accordion => Mode::Zones,
-        };
+        let current = self.engine.current_mode(screens, config, &key);
+        let next = config.next_layout(current);
+        if next == current {
+            return Ok(());
+        }
         self.change_workspace_mode(screens, config, &key, Some(next))
     }
 
@@ -1927,6 +1996,9 @@ impl Tiler {
         let Some(tree) = engine.trees.get(desk) else {
             return Vec::new();
         };
+        if tree.mode == tree::Mode::Scrolling {
+            return engine.strip_tiles(desk, screen, config);
+        }
         let zones = (tree.mode == tree::Mode::Zones).then(|| {
             engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
                 engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
@@ -2114,6 +2186,7 @@ impl Tiler {
         if let Some(window) = engine.fullscreen.remove(old) {
             engine.fullscreen.insert(new.into(), window);
         }
+        engine.strips.rename(old, new);
         for tracked in engine.windows.values_mut() {
             for field in [&mut tracked.tree, &mut tracked.member] {
                 if field.as_deref() == Some(old) {
@@ -2245,6 +2318,7 @@ impl Tiler {
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, &windows, config);
         self.desktop.apply(&moves);
+        self.raise_centre();
         let in_place = moves.iter().all(|movement| {
             windows
                 .iter()
@@ -2298,6 +2372,7 @@ impl Tiler {
     }
 
     pub(crate) fn sample_every_app(&mut self) -> Result<(), String> {
+        self.finish_glides();
         let windows = self.desktop.complete_windows()?;
         self.observed = self.logical_windows(windows)?;
         Ok(())
@@ -2586,12 +2661,22 @@ impl Tiler {
         }
     }
 
-    fn apply_moves(&mut self, moves: &[Move], animation: &animation::AnimationConfig) {
-        if self.desktop.support().animation {
-            self.desktop.apply_animated(moves, animation);
-        } else {
+    fn apply_moves(&mut self, moves: &[Move], config: &TilingConfig) {
+        if !self.desktop.support().animation {
             self.desktop.apply(moves);
+        } else if self.engine.strips.moved.is_empty() {
+            self.desktop.apply_animated(moves, &config.animation);
+        } else {
+            let (scrolled, others): (Vec<Move>, Vec<Move>) = moves
+                .iter()
+                .partition(|movement| self.engine.strips.moved.contains(&movement.id));
+            self.desktop.apply_animated(&others, &config.animation);
+            self.desktop.apply_animated(
+                &scrolled,
+                &config.scrolling.animation(config.animation.easing),
+            );
         }
+        self.raise_centre();
     }
 
     pub(crate) fn restored_by_user(&self) -> Option<WindowId> {
@@ -2615,7 +2700,7 @@ impl Tiler {
         self.engine.covering = self.desktop.covering();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, observed, config);
-        self.apply_moves(&moves, &config.animation);
+        self.apply_moves(&moves, config);
         moves
     }
 
@@ -2680,6 +2765,9 @@ impl Tiler {
             if tree.mode == tree::Mode::Zones {
                 return Err("Change the layout in the zone editor.".into());
             }
+            if tree.mode == tree::Mode::Scrolling {
+                return Err(actions::LEAVES_SCROLLING.into());
+            }
             tree.toggle_mode();
             key
         } else {
@@ -2728,11 +2816,8 @@ impl Tiler {
                 return Err("Focus a tiled window first.".into());
             };
             let desk = self.engine.desks.is_desk(&own);
-            let focused = self.desktop.live_frame(id)?.centre();
-            let area = screens
-                .iter()
-                .map(|s| s.work_area)
-                .find(|r| r.contains(focused.0, focused.1))
+            let home = |frame| display_of(screens, frame).map(|screen| screen.id.as_str());
+            let display = home(self.desktop.live_frame(id)?)
                 .ok_or("Focused window is outside the connected displays.")?;
             for candidate in &observed {
                 if self.engine.is_excluded(candidate, config) {
@@ -2751,12 +2836,10 @@ impl Tiler {
                 if self.desktop.focused()? != id {
                     return Err("Focus changed while closing windows.".into());
                 }
-                let (x, y) = self.desktop.live_frame(id)?.centre();
-                if !area.contains(x, y) {
+                if home(self.desktop.live_frame(id)?) != Some(display) {
                     return Err("Focused window changed display.".into());
                 }
-                let (x, y) = self.desktop.live_frame(candidate.id)?.centre();
-                if area.contains(x, y) {
+                if home(self.desktop.live_frame(candidate.id)?) == Some(display) {
                     self.desktop.close(candidate.id)?;
                 }
             }
@@ -2781,23 +2864,8 @@ impl Tiler {
                 if self.engine.fullscreen.get(&tree) == Some(&id) {
                     self.engine.fullscreen.remove(&tree);
                 }
-                if let Some(order) = self.engine.trees.get(&tree).map(Container::windows)
-                    && let Some(index) = order.iter().position(|w| *w == id)
-                {
-                    let slot = match index {
-                        0 => order.get(1).map(|&anchor| (anchor, false)),
-                        _ => Some((order[index - 1], true)),
-                    };
-                    if let Some((anchor, after)) = slot {
-                        self.engine.float_slots.insert(
-                            id,
-                            FloatSlot {
-                                tree: tree.clone(),
-                                anchor,
-                                after,
-                            },
-                        );
-                    }
+                if let Some(slot) = self.engine.float_slot(&tree, id) {
+                    self.engine.float_slots.insert(id, slot);
                 }
                 let display = self.engine.desks.display(&tree).to_owned();
                 if let Some(&frame) = self
@@ -2838,6 +2906,19 @@ impl Tiler {
                 && self.engine.active_zones.contains_key(&key)
             {
                 self.move_between_zones(&key, id, direction, screens)?;
+                self.finish_action(screens, observed, config);
+                return Ok(());
+            }
+            if action != Fullscreen && self.engine.scrolls(&key) {
+                if let Some(target) = self.engine.edit_strip(action, &key, id, screens, config)? {
+                    #[cfg(target_os = "macos")]
+                    {
+                        _accordion_focus_change = self.desktop.layout_change();
+                    }
+                    self.desktop.focus(target)?;
+                    self.engine.focus = Some(target);
+                    self.engine.centre(&key, target);
+                }
                 self.finish_action(screens, observed, config);
                 return Ok(());
             }
@@ -2945,6 +3026,9 @@ impl Tiler {
         let (_, area, gap) = *self.engine.areas.get(&key)?;
         let tree = self.engine.trees.get_mut(&key)?;
         let zoned = tree.mode == tree::Mode::Zones;
+        if tree.mode == tree::Mode::Scrolling {
+            return self.scroll_from_layout(action, &key, id, screens, config);
+        }
         let target = match action {
             actions::Action::Focus(direction) if zoned => {
                 let frames = tree
@@ -3118,7 +3202,7 @@ impl Tiler {
                 self.engine.covering = self.desktop.covering();
                 self.engine.finished = self.desktop.finished_glides();
                 let moves = self.engine.step(screens, &windows, config);
-                self.apply_moves(&moves, &config.animation);
+                self.apply_moves(&moves, config);
                 self.tiled_now = moves.iter().map(|m| m.id).collect();
                 self.observed = windows;
                 Ok(self.engine.tiled())
@@ -3137,7 +3221,7 @@ mod tests {
     use proptest::prelude::*;
     use std::sync::{Arc, Mutex};
 
-    fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    pub(super) fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect {
             x,
             y,
@@ -3146,7 +3230,7 @@ mod tests {
         }
     }
 
-    fn screen(id: &str, name: &str, area: Rect, primary: bool) -> Screen {
+    pub(super) fn screen(id: &str, name: &str, area: Rect, primary: bool) -> Screen {
         Screen {
             id: id.into(),
             name: name.into(),
@@ -3155,10 +3239,11 @@ mod tests {
             built_in: false,
             app_kit_screen_index: None,
             dpi: None,
+            bounds: None,
         }
     }
 
-    fn window(id: WindowId, app: &str, frame: Rect) -> Observed {
+    pub(super) fn window(id: WindowId, app: &str, frame: Rect) -> Observed {
         Observed {
             app_ids: Vec::new(),
             id,
@@ -3172,7 +3257,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap()
     }
 
-    fn settle(windows: &mut [Observed], moves: &[Move]) {
+    pub(super) fn settle(windows: &mut [Observed], moves: &[Move]) {
         for m in moves {
             if let Some(w) = windows.iter_mut().find(|w| w.id == m.id) {
                 w.frame = m.frame;
@@ -4098,7 +4183,7 @@ mod tests {
             (initial.width, initial.height)
         );
     }
-    fn desks(
+    pub(super) fn desks(
         members: &[(WindowId, &str)],
         displays: &[(&str, &str)],
         selected: &[(&str, &str)],
@@ -4149,7 +4234,13 @@ mod tests {
             .run(Command::Tick { active: true }, &screens, &config)
             .unwrap();
         let mut previous = Mode::Zones;
-        for expected in [Mode::Tiles, Mode::Accordion, Mode::Zones, Mode::Tiles] {
+        for expected in [
+            Mode::Tiles,
+            Mode::Accordion,
+            Mode::Scrolling,
+            Mode::Zones,
+            Mode::Tiles,
+        ] {
             tiler
                 .cycle_workspace_mode(&screens, &config, "Code")
                 .unwrap();

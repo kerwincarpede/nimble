@@ -34,6 +34,7 @@ use windows::{
             },
         },
         UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
@@ -431,6 +432,12 @@ impl Desktop for Win32Desktop {
         Some((point.x, point.y))
     }
 
+    fn button_down(&self) -> bool {
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .into_iter()
+            .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
+    }
+
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         self.frame(self.handle(id)?)
             .ok_or_else(|| "Window frame is unavailable.".into())
@@ -444,6 +451,9 @@ impl Desktop for Win32Desktop {
         // Windows may refuse focus while another app holds the foreground
         // lock; `activate` uses the documented ways around it and reports
         // whether the window came to the front.
+        if crate::foreground::is_front(window) {
+            return self.raise(id);
+        }
         if crate::foreground::activate(window) {
             Ok(())
         } else {

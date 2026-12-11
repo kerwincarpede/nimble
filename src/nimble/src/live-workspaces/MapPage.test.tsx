@@ -5,6 +5,7 @@ import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
 import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
+import { replaceText } from "../test/replaceText";
 import WorkspacesPage from "./WorkspacesPage";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import type { TilingSettings } from "./tiling";
@@ -187,6 +188,65 @@ describe("the Workspaces map", () => {
     expect(own.getAllByRole("button").map((button) => button.textContent)).toEqual(["Built-in Accordion", "HISENSE Not connected · own layout"]);
     await user.click(own.getByRole("button", { name: /^Built-in/ }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus());
+  });
+
+  it("gives a display its own side windows in Scrolling, and goes back to the default when they are cleared", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ scrolling: { peek: 14 } });
+    page();
+    const layout = within(await screen.findByRole("radiogroup", { name: "Layout on Built-in" }));
+    expect(screen.queryByRole("group", { name: /^Side windows/ })).toBeNull();
+    await user.click(layout.getByRole("radio", { name: "Scrolling" }));
+    const sides = within(await screen.findByRole("group", { name: "Side windows" }));
+    const left = sides.getByRole("spinbutton", { name: "Shown left on Built-in, percent" });
+    expect(left).toHaveValue(null);
+    expect(left).toHaveAttribute("placeholder", "14");
+    await replaceText(user, left, "41");
+    await user.tab();
+    expect(sides.getByRole("alert")).toHaveTextContent("Enter a whole number from 0 to 40.");
+    await replaceText(user, left, "18");
+    await user.tab();
+    await waitFor(() => expect(saves[saves.length - 1].displays).toEqual([{ name: "Built-in", layout: "scrolling", scrolling: { peek: { left: 18 } } }]));
+    await replaceText(user, sides.getByRole("spinbutton", { name: "Shown right on Built-in, percent" }), "18");
+    await user.tab();
+    await waitFor(() => expect(saves[saves.length - 1].displays).toEqual([{ name: "Built-in", layout: "scrolling", scrolling: { peek: 18 } }]));
+    await user.click(layout.getByRole("radio", { name: /^Use the default/ }));
+    expect(await screen.findByRole("group", { name: "Side windows in Scrolling" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Layout and spacing/ }));
+    await user.click(within(screen.getByRole("region", { name: "Displays and Workspaces with their own" })).getByRole("button", { name: "Built-in own side windows" }));
+    for (const side of ["left", "right"]) {
+      await replaceText(user, await screen.findByRole("spinbutton", { name: `Shown ${side} on Built-in, percent` }), "");
+      await user.tab();
+    }
+    await waitFor(() => expect(saves[saves.length - 1].displays).toBeUndefined());
+    expect(screen.queryByRole("group", { name: /^Side windows/ })).toBeNull();
+  });
+
+  it("names the side windows Above and Below on a portrait display", async () => {
+    const { plug } = backend({ layout: "scrolling" });
+    plug([{ ...builtIn, workArea: { x: 0, y: 0, width: 1080, height: 1920 } }], []);
+    page();
+    const sides = within(await screen.findByRole("group", { name: "Side windows" }));
+    expect(sides.getByText("Above")).toBeVisible();
+    expect(sides.getByRole("spinbutton", { name: "Shown below on Built-in, percent" })).toHaveAttribute("placeholder", "12");
+  });
+
+  it("keeps a disconnected display's side windows until they are removed, with Undo", async () => {
+    const user = userEvent.setup();
+    const displays = [{ id: "H", scrolling: { peek: { left: 10, right: 25 } } }];
+    const { saves } = backend({ displays });
+    page();
+    await user.click(await screen.findByRole("button", { name: /^Layout and spacing/ }));
+    await user.click(within(screen.getByRole("region", { name: "Displays and Workspaces with their own" })).getByRole("button", { name: "HISENSE Not connected · own side windows" }));
+    const kept = within(await screen.findByRole("region", { name: "Kept until you plug it in" }));
+    expect(kept.getByText("In Scrolling, 10% on the left, 25% on the right")).toBeVisible();
+    await user.click(kept.getByRole("button", { name: "Forget HISENSE…" }));
+    expect(screen.getByRole("dialog", { name: "Forget HISENSE?" })).toHaveTextContent("Nimble forgets its own side windows and its bar layout and readings.");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(kept.getByRole("button", { name: "Remove the side windows for HISENSE" }));
+    await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(saves[saves.length - 1]).toEqual({ displays }));
   });
 
   it("reopens the setup checklist from More after it was hidden", async () => {

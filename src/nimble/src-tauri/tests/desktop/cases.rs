@@ -1,13 +1,14 @@
 use std::time::Duration;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(target_os = "linux")]
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
 use crate::{
+    scrolling::{self, Strip},
     session::{
         BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble,
-        OTHER_WINDOW, SavedBench, TestWindows, title, wait_until, wait_within,
+        OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
     },
     system::System,
 };
@@ -98,6 +99,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("terminal commands", terminal_commands),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("Workspace layouts", workspace_layouts),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Scrolling keeps four windows in their places",
+        scrolling_four_windows,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Workspace switching leaves your minimised windows alone",
@@ -220,35 +226,6 @@ fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> Str
     format!("{error} Windows now: {now:?}. Tiles baseline: {tiles:?}.")
 }
 
-/// Reads frames until they match for half a second in a row, so a layout is
-/// measured once it has settled, not while Nimble is still placing windows.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn settled(
-    what: &str,
-    mut read: impl FnMut() -> Result<Option<[Frame; 2]>, String>,
-) -> Result<[Frame; 2], String> {
-    const STEADY: Duration = Duration::from_millis(500);
-    let mut last: Option<([Frame; 2], Instant)> = None;
-    let mut result = None;
-    wait_until(what, || {
-        let Some(now) = read()? else {
-            last = None;
-            return Ok(false);
-        };
-        match last {
-            Some((before, since)) if before == now => {
-                if since.elapsed() >= STEADY {
-                    result = Some(now);
-                    return Ok(true);
-                }
-            }
-            _ => last = Some((now, Instant::now())),
-        }
-        Ok(false)
-    })?;
-    result.ok_or_else(|| format!("No settled frames for {what}."))
-}
-
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_layouts() -> Result<(), String> {
     let system = System::open()?;
@@ -258,7 +235,8 @@ fn workspace_layouts() -> Result<(), String> {
     wait_until("windows from earlier cases close", || {
         Ok(system.window_count() == 0)
     })?;
-    let nimble = Nimble::start_managed()?;
+    let mut nimble = Nimble::start_managed()?;
+    let area = nimble.work_area()?;
     let _windows = nimble.open_windows(&system, 2)?;
     // The test app opens its windows side by side too, so the tiles are only
     // measured once Nimble has tiled them and they have settled.
@@ -280,6 +258,28 @@ fn workspace_layouts() -> Result<(), String> {
     })
     .map_err(|error| frames_note(&system, error, Some(tiles)))?;
     nimble.cli(&["cycle-layout"])?;
+    let wide = settled("Scrolling centres one window beside the other", || {
+        for (order, centre) in [([1, 2], 0), ([1, 2], 1), ([2, 1], 0), ([2, 1], 1)] {
+            let strip = Strip {
+                system: &system,
+                area,
+                order: order.into(),
+                amount: 12,
+                tolerance: TOLERANCE,
+            };
+            if let Ok(frames) = strip.around(centre) {
+                return Ok(Some(frames));
+            }
+        }
+        Ok(None)
+    })
+    .map_err(|error| frames_note(&system, error, Some(tiles)))?;
+    if wide.iter().any(|frame| frame.width <= tiles[0].width) {
+        return Err(format!(
+            "Scrolling made the windows no wider than Tiles: {wide:?} and {tiles:?}."
+        ));
+    }
+    nimble.cli(&["cycle-layout"])?;
     wait_until("Zones put the windows in the first two thirds", || {
         Ok(side_by_side(&system)?.is_some_and(|zones| {
             zones
@@ -298,6 +298,18 @@ fn workspace_layouts() -> Result<(), String> {
         }))
     })
     .map_err(|error| frames_note(&system, error, Some(tiles)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn scrolling_four_windows() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let nimble = Nimble::start_managed_scrolling()?;
+    let _windows = nimble.open_windows(&system, 4)?;
+    scrolling::four_windows(&system, nimble, TOLERANCE, |name| system.minimised(name))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1360,7 +1372,7 @@ fn bench_placement() -> Result<(), String> {
     focused
 }
 
-fn highlighted(system: &System, around: Frame) -> Result<bool, String> {
+pub fn highlighted(system: &System, around: Frame) -> Result<bool, String> {
     let image = system.capture()?;
     let out = HIGHLIGHT_WIDTH / 2;
     let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);

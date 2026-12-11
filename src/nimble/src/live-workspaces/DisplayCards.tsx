@@ -13,6 +13,9 @@ import { displayLayout } from "./map/layout";
 import { DISPLAY_BAR_ID, plural, type Page } from "./page";
 import { Card } from "./PageParts";
 import { displayState } from "./presentation";
+import { ownPeek, scrollingSettings, setDisplayPeek, MOST_SHOWN } from "./scrolling";
+import { PEEK_SIDES, sideName } from "./scrollingText";
+import { NumberField } from "./SetupControls";
 import {
   clearDisplayGaps, effectiveGaps, gapsText, hasOwnGaps, ownValues, ruleFor, setDisplayGap, setDisplayLayout, type DisplayInfo, type TilingSettings,
 } from "./tiling";
@@ -36,6 +39,8 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
   const { wayland } = useHost();
   const resolved = displayLayout(tiling, display, known);
   const { zones, zoneSource } = resolveZones({ workspace: null, display: display.id }, tiling, rows, known);
+  const peek = ownPeek(tiling, display, known);
+  const shared = scrollingSettings(tiling).peek;
   const overriding = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
     displayState(row, status).display?.id === display.id && (row.layout || row.displayLayouts?.[display.id]?.layout));
   return (
@@ -50,6 +55,18 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
         <button type="button" className="btn sm" disabled={!save || wayland} aria-describedby={wayland ? "ws-edit-on-display" : undefined}
           onClick={() => openZones(true)}>Edit on {display.name}</button>
         {wayland && <small id="ws-edit-on-display" className="ws-muted">Editing on the display isn’t available on Wayland.</small>}
+      </div>}
+      {(resolved.layout === "scrolling" || peek) && <div className="wp-field" role="group" aria-labelledby="ws-display-sides">
+        <span id="ws-display-sides">{resolved.layout === "scrolling" ? "Side windows" : "Side windows in Scrolling"}</span>
+        <div className="ws-gap-row">
+          {PEEK_SIDES.map((side) => {
+            const name = sideName(side, isPortrait(display));
+            return <NumberField key={side} label={name} accessibleName={`Shown ${name.toLowerCase()} on ${display.name}, percent`} unit="%" max={MOST_SHOWN} optional
+              bold={peek?.[side] !== undefined} value={peek?.[side]} placeholder={shared[side]} disabled={!save}
+              onCommit={(value) => save?.((settings) => setDisplayPeek(settings, display, known, side, value))} />;
+          })}
+        </div>
+        <small className="ws-muted">How much of each shows. Grey numbers are the default.</small>
       </div>}
       {overriding.length > 0 && <p className="wp-inherit"><Icon name="info" /><span>
         {overriding.map(({ row, index }, at) => {

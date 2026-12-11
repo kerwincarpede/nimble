@@ -30,8 +30,8 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
 
 export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   previous: "In layout order", next: "In layout order", "resize shrink": "By 50 points", "resize grow": "By 50 points",
-  "choose-layout": "Opens Tiles, Accordion and Zones on the Workspace bar",
-  "cycle-layout": "Switches the whole Workspace through Tiles, Accordion and Zones",
+  "choose-layout": "Opens the layouts on the Workspace bar",
+  "cycle-layout": "Switches the whole Workspace to the next layout",
   "toggle-layout": "For the focused window’s group", "toggle-float": "Takes it out of the layout, or puts it back",
   "toggle-fullscreen": "Inside the edge gaps; press again to go back", flatten: "Puts every window back in one row",
   "bar-focus": "Arrows move, Return switches, Esc leaves",
@@ -235,7 +235,7 @@ const WINDOW_WORDS: Record<string, string> = {
   next: "focuses the next window", previous: "focuses the previous window", "resize grow": "makes the window bigger",
   "resize shrink": "makes the window smaller", balance: "evens out window sizes", flatten: "flattens the layout",
   "choose-layout": "opens the Workspace layout picker",
-  "cycle-layout": "cycles through Tiles, Accordion and Zones",
+  "cycle-layout": "switches the Workspace to the next layout",
   "toggle-layout": "switches between Tiles and Accordion", "toggle-float": "floats or tiles the window",
   "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
   reload: "reloads the tiling rules", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",

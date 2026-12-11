@@ -83,6 +83,10 @@ export function tiles(a, n, gap = 12, split = .56) {
 export function accordion(a, n, front = 0, off = 46) {
   return Array.from({ length: n }, (_, i) => ({ x: a.x + i * off, y: a.y, w: a.w - (n - 1) * off, h: a.h, z: n - Math.abs(i - front) }));
 }
+export function scrolling(a, n, front = 0, gap = 12, show = .12) {
+  const w = a.w * (1 - show * 2) - gap * 2, mid = a.x + a.w * show + gap;
+  return Array.from({ length: n }, (_, i) => ({ x: i === front - 1 ? a.x : i === front + 1 ? mid + w + gap : mid, y: a.y, w, h: a.h, z: n - Math.abs(i - front) }));
+}
 export function zones(a, n, gap = 12) {
   const side = (a.w - gap * 2) * .27, mid = a.w - gap * 2 - side * 2, half = (a.h - gap) / 2;
   const all = [{ x: a.x + side + gap, y: a.y, w: mid, h: a.h }, { x: a.x, y: a.y, w: side, h: a.h }, { x: a.x + side + mid + gap * 2, y: a.y, w: side, h: half }, { x: a.x + side + mid + gap * 2, y: a.y + half + gap, w: side, h: half }];

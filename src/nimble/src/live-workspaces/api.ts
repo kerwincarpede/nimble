@@ -19,7 +19,7 @@ export interface ActionResult {
   atMs: number;
 }
 
-export type WorkspaceLayout = "tiles" | "accordion" | "zones";
+export type WorkspaceLayout = "tiles" | "accordion" | "scrolling" | "zones";
 
 export interface KnownDisplay {
   id: string;
@@ -52,6 +52,7 @@ export interface WorkspaceState {
   members: number;
   parked: number;
   apps?: string[];
+  centredApp?: number;
   activeLayout?: WorkspaceLayout;
   zoneWindows?: { zone: string; app: string }[];
 }

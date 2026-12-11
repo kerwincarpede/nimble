@@ -112,6 +112,25 @@ describe("DesktopMap with live windows", () => {
     expect(screen.getByText("No windows on Design")).toBeInTheDocument();
   });
 
+  it("draws Scrolling with the focused window between its neighbours, and still selects the display", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const scrolling = (centredApp?: number) => map({ onOpen, tiling: { inner: 0, outer: 0, scrolling: { peek: 10 }, displays: [{ id: "1", scrolling: { peek: 25 } }] }, status: live([
+      { name: "Mail", displayId: "1", fallback: false, active: true, focused: true, members: 4, parked: 0, apps: ["Safari", "Notes", "Code", "Music"], activeLayout: "scrolling", centredApp },
+    ]) });
+    const { rerender } = render(scrolling(2));
+    const window = (app: string) => screen.getByText(app).closest(".dd-win");
+    expect(window("Code")).toHaveClass("focus");
+    expect(window("Code")).toHaveStyle({ left: "25%", width: "50%" });
+    expect(window("Notes")).toHaveStyle({ left: "0%" });
+    expect(window("Music")).toHaveStyle({ left: "75%", width: "25%" });
+    expect(screen.queryByText("Safari")).toBeNull();
+    rerender(scrolling());
+    expect(window("Notes")).toHaveClass("focus");
+    await user.click(screen.getByRole("button", { name: "Built-in, main display" }));
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "displays", display: "1" });
+  });
+
   it("draws a Workspace that isn't showing without giving it live focus", () => {
     const { container } = render(map({ workspace: "Docs", rows: [rows[0], row("Docs", "Built-in")], status: live([
       { name: "Mail", displayId: "1", fallback: false, active: true, focused: true, members: 1, parked: 0, apps: ["Safari"] },

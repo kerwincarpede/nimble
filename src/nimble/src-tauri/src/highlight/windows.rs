@@ -244,7 +244,8 @@ unsafe extern "system" fn on_event(
         _ => {}
     }
     match event {
-        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZEEND => refresh(hwnd),
+        EVENT_SYSTEM_FOREGROUND => refresh(hwnd),
+        EVENT_SYSTEM_MINIMIZEEND => refresh(unsafe { GetForegroundWindow() }),
         EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND if ours => {
             let dragging = event == EVENT_SYSTEM_MOVESIZESTART;
             SINK.with_borrow(|sink| {

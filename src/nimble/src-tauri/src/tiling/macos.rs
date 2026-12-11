@@ -469,7 +469,6 @@ type Shared = std::sync::Arc<std::sync::Mutex<Glide>>;
 #[derive(Default)]
 struct Glide {
     machine: Animator,
-    config: AnimationConfig,
     windows: HashMap<WindowId, Flying>,
     finished: Vec<(WindowId, Rect)>,
     running: bool,
@@ -479,6 +478,7 @@ struct Glide {
 struct Flying {
     pid: i32,
     element: CFType,
+    last: Rect,
 }
 
 unsafe impl Send for Glide {}
@@ -487,18 +487,17 @@ impl Glide {
     fn begin(
         &mut self,
         id: WindowId,
-        pid: i32,
-        element: CFType,
-        live: Rect,
+        flying: Flying,
         to: Rect,
+        animation: &AnimationConfig,
         now: Instant,
     ) {
         if self
             .machine
-            .retarget(id, live, to, &self.config, now)
+            .retarget(id, flying.last, to, animation, now)
             .is_some()
         {
-            self.windows.insert(id, Flying { pid, element });
+            self.windows.insert(id, flying);
         } else {
             self.windows.remove(&id);
         }
@@ -541,8 +540,7 @@ impl Glide {
             let pressed = super::watch::button_down();
             let steps = {
                 let Ok(mut now) = glide.lock() else { return };
-                let config = now.config.clone();
-                let steps = now.machine.tick(&config, started, pressed);
+                let steps = now.machine.tick(started, pressed);
                 if steps.is_empty() && now.machine.is_empty() {
                     now.running = false;
                     now.layout_change = None;
@@ -565,7 +563,10 @@ impl Glide {
                 match step.action {
                     Action::Write(frame) => {
                         let wrote = Instant::now();
-                        write_frame(&element, frame);
+                        if let Some(flying) = now.windows.get_mut(&step.id) {
+                            let last = std::mem::replace(&mut flying.last, frame);
+                            write_frame(&element, last, frame);
+                        }
                         if wrote.elapsed() > SLOW_WRITE {
                             now.machine.jump(step.id, step.generation);
                         }
@@ -586,12 +587,20 @@ impl Glide {
     }
 }
 
-fn write_frame(element: &CFType, frame: Rect) {
+fn write_frame(element: &CFType, last: Rect, frame: Rect) {
     let position = CGPoint::new(f64::from(frame.x), f64::from(frame.y));
     let size = CGSize::new(f64::from(frame.width), f64::from(frame.height));
-    set_geometry(element, "AXPosition", POSITION, &position);
-    if settable(element, "AXSize") {
-        set_geometry(element, "AXSize", SIZE, &size);
+    let resize = || {
+        if settable(element, "AXSize") {
+            set_geometry(element, "AXSize", SIZE, &size);
+        }
+    };
+    if frame.width < last.width || frame.height < last.height {
+        resize();
+        set_geometry(element, "AXPosition", POSITION, &position);
+    } else {
+        set_geometry(element, "AXPosition", POSITION, &position);
+        resize();
     }
 }
 
@@ -1790,6 +1799,9 @@ impl Desktop for AxDesktop {
     fn button_down(&self) -> bool {
         super::watch::button_down()
     }
+    fn reports_release(&self) -> bool {
+        true
+    }
     fn window_number(&self, id: WindowId) -> Option<u32> {
         self.known.get(&id)?.number
     }
@@ -1926,8 +1938,12 @@ impl Desktop for AxDesktop {
                 instant.push(*m);
                 continue;
             };
-            glide.config = animation.clone();
-            glide.begin(m.id, known.pid, known.element.clone(), live, m.frame, now);
+            let flying = Flying {
+                pid: known.pid,
+                element: known.element.clone(),
+                last: live,
+            };
+            glide.begin(m.id, flying, m.frame, animation, now);
         }
         if !instant.is_empty() {
             self.apply(&instant);
@@ -1989,8 +2005,10 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
     let current = || geometry::<CGSize>(element, "AXSize", SIZE).ok().flatten();
     let mut resized = 0;
     let mut reposition = 0;
-    let sized = resizable && current().is_some_and(|now| same_size(now, &size));
-    if sized {
+    let now = resizable.then(current).flatten();
+    let sized = now.is_some_and(|now| same_size(now, &size));
+    let grows = now.is_some_and(|now| now.width < size.width || now.height < size.height);
+    if sized || grows {
         reposition = set_geometry(element, "AXPosition", POSITION, &position);
     }
     if !sized || !current().is_some_and(|now| same_size(now, &size)) {

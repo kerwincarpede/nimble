@@ -21,15 +21,18 @@ type Box = readonly [x: number, y: number, width: number, height: number];
 
 export const MINI = { width: 32, height: 21 } as const;
 
+const OVERLAPS: readonly WorkspaceLayout[] = ["accordion", "scrolling"];
+
 const MINI_WINDOWS: Record<WorkspaceLayout, readonly [Box, Box, Box]> = {
   tiles: [[0, 0, 15, 21], [17, 0, 15, 9.5], [17, 11.5, 15, 9.5]],
   accordion: [[10, 0, 22, 21], [5, 0, 22, 21], [0, 0, 22, 21]],
+  scrolling: [[5, 0, 22, 21], [28.5, 0, 22, 21], [0, 0, 22, 21]],
   zones: [[2, 2, 5.6, 17], [13.2, 2, 5.6, 17], [24.4, 2, 5.6, 17]],
 };
 
 export function miniClip(layout: WorkspaceLayout, index: number, edge = false): string {
   const [x, y, width, height] = MINI_WINDOWS[layout][index];
-  const grow = edge && layout === "accordion" ? 1.5 : 0;
+  const grow = edge && OVERLAPS.includes(layout) ? 1.5 : 0;
   const radius = (layout === "zones" ? 1.2 : 2.5) + grow;
   const inset = [y, MINI.width - x - width, MINI.height - y - height, x].map((side) => `${+(side - grow).toFixed(2)}px`);
   return `inset(${inset.join(" ")} round ${radius}px)`;

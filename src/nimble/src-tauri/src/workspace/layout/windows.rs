@@ -507,6 +507,7 @@ unsafe extern "system" fn collect_display(
                 screen: super::Screen {
                     built_in: false,
                     resolution: Some((bounds.width, bounds.height)),
+                    bounds: Some(bounds),
                 },
             });
         }

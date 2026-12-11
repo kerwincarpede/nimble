@@ -19,9 +19,9 @@ use windows::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
-                MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D,
-                VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
+                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
+                MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput,
+                VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -52,6 +52,18 @@ fn send(event: INPUT) -> Result<(), String> {
             windows::core::Error::from_thread()
         ))
     }
+}
+
+fn button(flags: MOUSE_EVENT_FLAGS) -> Result<(), String> {
+    send(INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..MOUSEINPUT::default()
+            },
+        },
+    })
 }
 
 fn claim_last_input() -> Result<(), String> {
@@ -244,6 +256,11 @@ impl System {
             .is_some_and(|window| unsafe { IsWindowVisible(window) }.as_bool()))
     }
 
+    /// The titles of the visible windows, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        visible_titles()
+    }
+
     pub fn focused(&self) -> Result<String, String> {
         let mut title = [0u16; 512];
         let length = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
@@ -369,20 +386,21 @@ impl System {
         unsafe { SetCursorPos(x, y) }.map_err(text)
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
-        unsafe { SetCursorPos(x, y) }.map_err(text)?;
-        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
-            send(INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        dwFlags: flags,
-                        ..MOUSEINPUT::default()
-                    },
-                },
-            })?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        std::thread::sleep(Duration::from_millis(30));
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)?;
+        button(MOUSEEVENTF_LEFTDOWN)
+    }
+
+    pub fn lift(&self, _point: (i32, i32)) -> Result<(), String> {
+        button(MOUSEEVENTF_LEFTUP)?;
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
     }
 

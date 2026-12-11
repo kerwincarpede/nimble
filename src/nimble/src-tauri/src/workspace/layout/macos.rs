@@ -275,6 +275,15 @@ fn display_work_area(
     (area, (screen_bottom - bottom).max(0))
 }
 
+fn full_bounds(desktop_top: f64, full: NSRect) -> Rect {
+    Rect::from_edges(
+        full.origin.x.floor() as i32,
+        (desktop_top - full.origin.y - full.size.height).floor() as i32,
+        (full.origin.x + full.size.width).ceil() as i32,
+        (desktop_top - full.origin.y).ceil() as i32,
+    )
+}
+
 fn displays_on_main(reclaim_bottom_dock: bool) -> Result<Vec<Display>, String> {
     let marker = MainThreadMarker::new().ok_or("Display work areas need the macOS main thread.")?;
     let screens = NSScreen::screens(marker);
@@ -311,6 +320,7 @@ fn displays_on_main(reclaim_bottom_dock: bool) -> Result<Vec<Display>, String> {
                         screen.frame().size.width as i32,
                         screen.frame().size.height as i32,
                     )),
+                    bounds: Some(full_bounds(desktop_top, screen.frame())),
                 },
                 app_kit: Some(AppKitDisplay {
                     index,

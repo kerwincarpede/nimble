@@ -403,6 +403,7 @@ impl Display {
             built_in: false,
             app_kit_screen_index: None,
             dpi: None,
+            bounds: Some(self.frame.into()),
         }
     }
 }
@@ -736,6 +737,7 @@ mod tests {
         assert_eq!(screen.id, "monitor-0");
         assert!(screen.primary);
         assert_eq!(screen.work_area.y, 32);
+        assert_eq!(screen.bounds.map(|whole| whole.height), Some(1080));
         assert!(parse_windows("nope").is_err());
         assert!(parse_displays("{}").is_err());
     }

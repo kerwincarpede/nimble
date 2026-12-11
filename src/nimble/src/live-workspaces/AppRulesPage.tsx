@@ -99,7 +99,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
               ref={row.kind === option ? currentRule : undefined}
               onChange={() => setChoice(option)} />
             <Icon name={option === "layout" ? "tiles" : option} />
-            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Tiles or Accordion, like any app." : ruleHint(option, platform)}</small></span>
+            <span><strong>{RULE_NAMES[option]}</strong><small>{option === "layout" ? "Removes the rule. Placed by the layout, like any app." : ruleHint(option, platform)}</small></span>
           </label>
         ))}
       </fieldset>

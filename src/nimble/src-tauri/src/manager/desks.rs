@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::tiling::{
-    DeskView, Move, Observed, Rect, Screen, WindowId, rules::named_display, screen_for,
+    DeskView, Move, Observed, Rect, Screen, WindowId, display_of, rules::named_display, screen_for,
 };
 use serde_json::{Value, json};
 
@@ -72,6 +72,7 @@ pub(super) struct Desks {
     last: BTreeMap<String, Vec<WindowId>>,
     observed_focus: Option<WindowId>,
     excluded: BTreeSet<WindowId>,
+    laid_out: BTreeSet<WindowId>,
     excluded_frames: BTreeMap<WindowId, Rect>,
     pending: BTreeMap<WindowId, u8>,
 }
@@ -533,7 +534,13 @@ impl Desks {
             .collect()
     }
 
-    pub fn describe(&self, row: &mut Value, screens: &[Screen], apps: &[(WindowId, String)]) {
+    pub fn describe(
+        &self,
+        row: &mut Value,
+        screens: &[Screen],
+        apps: &[(WindowId, String)],
+        centred: Option<WindowId>,
+    ) {
         let Some(name) = row["name"].as_str() else {
             return;
         };
@@ -551,6 +558,9 @@ impl Desks {
             windows.sort_unstable();
             let members = windows.len();
             row["apps"] = json!(windows.iter().map(|(_, _, app)| *app).collect::<Vec<_>>());
+            if let Some(at) = windows.iter().position(|(_, id, _)| Some(*id) == centred) {
+                row["centredApp"] = json!(at);
+            }
             row["fallback"] = json!(
                 !desk.display.is_empty()
                     && desk.preferred_screen(screens).is_none()
@@ -701,6 +711,8 @@ impl Desks {
                 }
             }
             if (transfer || (!stay && self.overlay(w)))
+                && !(self.laid_out.contains(&w.id)
+                    && display_of(screens, w.frame).is_some_and(|here| here.id == screen.id))
                 && let Some(m) = move_to(w, screen, screens)
             {
                 if transfer && self.is_excluded(w.id) {
@@ -808,6 +820,10 @@ impl Desks {
         self.observed_focus = focused;
     }
 
+    pub fn set_laid_out(&mut self, windows: BTreeSet<WindowId>) {
+        self.laid_out = windows;
+    }
+
     pub fn follow(&mut self, screens: &[Screen], windows: &[Observed]) -> Vec<Move> {
         if screens != self.previous_screens {
             for (id, name) in &self.members {
@@ -829,6 +845,7 @@ impl Desks {
             }
             self.previous_screens = screens.to_vec();
         }
+        self.pending.retain(|id, _| !self.laid_out.contains(id));
         let mut moves = Vec::new();
         for w in windows {
             let overlay = self.overlay(w);
@@ -1083,6 +1100,64 @@ mod tests {
     }
 
     #[test]
+    fn a_scrolling_side_window_past_the_edge_keeps_its_workspace() {
+        let mut screens = screens();
+        screens.swap_remove(0);
+        screens[0].primary = true;
+        let mut aside = window(2, "Editor", 1750);
+        aside.frame.width = 700;
+        let windows = [window(1, "Editor", 1100), aside];
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(1), &screens);
+        assert_eq!(desks.members[&2], desks.members[&1]);
+        desks.set_laid_out([1, 2].into());
+        for _ in 0..3 {
+            assert!(desks.follow(&screens, &windows).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_floating_window_sent_on_the_same_display_comes_fully_into_view() {
+        let screens = screens();
+        let mut config = Config::legacy();
+        config.named[0].display.clone_from(&screens[0].id);
+        config.named[1].display.clone_from(&screens[0].id);
+        let (first, second) = (config.named[0].name.clone(), config.named[1].name.clone());
+        let area = screens[0].work_area;
+        let mut floating = window(1, "Editor", area.x - 400);
+        floating.frame.width = 600;
+        let windows = [floating];
+        for in_strip in [false, true] {
+            let mut desks = Desks {
+                config: config.clone(),
+                ..Desks::default()
+            };
+            desks.observe(&windows, Some(1), &screens);
+            desks.members.insert(1, first.clone());
+            if in_strip {
+                desks.set_laid_out([1].into());
+            }
+            let switch = desks
+                .switch(
+                    "desk-send",
+                    Some(&second),
+                    false,
+                    &windows,
+                    Some(1),
+                    &screens,
+                )
+                .unwrap()
+                .unwrap();
+            let moved = switch.moves.iter().find(|m| m.id == 1);
+            assert_eq!(moved.is_none(), in_strip);
+            assert!(moved.is_none_or(|m| m.frame.x >= area.x));
+        }
+    }
+
+    #[test]
     fn unplug_keeps_the_surviving_active_desk_and_recovers_visible_frames() {
         let screens = screens();
         let windows = [window(1, "Editor", 23), window(2, "Editor", 1090)];
@@ -1322,12 +1397,14 @@ mod tests {
             (4, "Notes".to_owned()),
         ];
         let mut row = json!({"name": "1"});
-        desks.describe(&mut row, &screens, &apps);
+        desks.describe(&mut row, &screens, &apps, Some(1));
         assert_eq!(row["members"], 3);
         assert_eq!(row["apps"], json!(["Mail", "Safari", ""]));
+        assert_eq!(row["centredApp"], 1);
         let mut row = json!({"name": "3"});
-        desks.describe(&mut row, &screens, &[]);
+        desks.describe(&mut row, &screens, &[], None);
         assert_eq!(row["apps"], json!([]));
+        assert!(row["centredApp"].is_null());
         let view = desks.view(&screens);
         assert_eq!(
             view.layouts,

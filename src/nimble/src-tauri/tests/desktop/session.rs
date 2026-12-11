@@ -117,6 +117,37 @@ pub fn wait_within(
     }
 }
 
+/// Reads frames until they match for half a second in a row, so a layout is
+/// measured once it has settled, not while Nimble is still placing windows.
+pub fn settled<T: Clone + PartialEq>(
+    what: &str,
+    mut read: impl FnMut() -> Result<Option<T>, String>,
+) -> Result<T, String> {
+    const STEADY: Duration = Duration::from_millis(500);
+    let mut last: Option<(T, Instant)> = None;
+    let mut result = None;
+    wait_until(what, || {
+        let now = match read() {
+            Ok(Some(now)) => now,
+            unsettled => {
+                last = None;
+                return unsettled.map(|_| false);
+            }
+        };
+        match &last {
+            Some((before, since)) if *before == now => {
+                if since.elapsed() >= STEADY {
+                    result = Some(now);
+                    return Ok(true);
+                }
+            }
+            _ => last = Some((now, Instant::now())),
+        }
+        Ok(false)
+    })?;
+    result.ok_or_else(|| format!("No settled frames for {what}."))
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn opened_folder() -> PathBuf {
     std::env::temp_dir().join(OPENED_FOLDER)
@@ -560,13 +591,21 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed(false)
+        Self::managed(false, WORKSPACES)
+    }
+
+    /// Starts Nimble managing two Workspaces in Scrolling.
+    pub fn start_managed_scrolling() -> Result<Self, String> {
+        Self::managed(
+            false,
+            &WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\""),
+        )
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed(true)
+        Self::managed(true, WORKSPACES)
     }
 
     pub fn start_with_workspaces(second: &str) -> Result<Self, String> {
@@ -585,7 +624,7 @@ impl Nimble {
         })
     }
 
-    fn managed(bar: bool) -> Result<Self, String> {
+    fn managed(bar: bool, workspaces: &str) -> Result<Self, String> {
         let home = new_home()?;
         if bar {
             let settings = home.join(".config").join("nimble").join("settings.toml");
@@ -593,7 +632,7 @@ impl Nimble {
             fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
                 .map_err(|error| error.to_string())?;
         }
-        write_workspaces(&home, WORKSPACES)?;
+        write_workspaces(&home, workspaces)?;
         Self::manage(home)
     }
 
@@ -701,7 +740,6 @@ fn new_home() -> Result<PathBuf, String> {
 impl Nimble {
     /// Quits this Nimble the way the suite does at the end, by closing its
     /// input, and kills it if it has not quit within the usual wait.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn stop(self) -> Result<(), String> {
         let taken = {
             let mut open = lock(&OPEN);
@@ -839,6 +877,9 @@ impl Nimble {
         let (pid, output) = start("The test app", command)?;
         for number in 1..=count {
             wait_until(&format!("{} is open", title(number)), || {
+                #[cfg(target_os = "macos")]
+                return Ok(system.identified(&title(number)));
+                #[cfg(not(target_os = "macos"))]
                 system.frame(&title(number)).map(|frame| frame.is_some())
             })?;
         }
@@ -926,7 +967,35 @@ impl Nimble {
         Ok(run)
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// Edits the configuration file, as a person would, to change how much
+    /// of the side windows Scrolling shows.
+    pub fn save_scrolling_amount(&self, percent: i64) -> Result<(), String> {
+        use toml_edit::{DocumentMut, Item, Table, value};
+
+        let path = self.home.join(".config").join("nimble").join("tiling.toml");
+        let current = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let mut document: DocumentMut = current.parse().map_err(|error| format!("{error}"))?;
+        let tiling = if document.contains_key("tiling") {
+            document["tiling"]
+                .as_table_mut()
+                .ok_or("tiling is not a table.")?
+        } else {
+            document.as_table_mut()
+        };
+        let scrolling = tiling
+            .entry("scrolling")
+            .or_insert_with(|| Item::Table(Table::new()));
+        scrolling["peek"] = value(percent);
+        // Replaced in one go, so Nimble never reads half a file.
+        let next = path.with_extension("next");
+        fs::write(&next, document.to_string()).map_err(|error| error.to_string())?;
+        fs::rename(&next, &path).map_err(|error| error.to_string())
+    }
+
     fn main_display(&mut self) -> Result<Value, String> {
         let mut displays = self.request(&json!({ "kind": "displays" }))?;
         displays["displays"]
@@ -938,6 +1007,11 @@ impl Nimble {
                     .map(Value::take)
             })
             .ok_or_else(|| format!("Nimble found no main display: {displays}"))
+    }
+
+    /// The part of the main display that windows can use.
+    pub fn work_area(&mut self) -> Result<Frame, String> {
+        Ok(work_area(&self.main_display()?))
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -979,13 +1053,7 @@ impl Nimble {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn save_bench(&mut self) -> Result<SavedBench, String> {
         let display = self.main_display()?;
-        let side = |name: &str| display["workArea"][name].as_i64().unwrap_or_default() as i32;
-        let area = Frame {
-            x: side("x"),
-            y: side("y"),
-            width: side("width"),
-            height: side("height"),
-        };
+        let area = work_area(&display);
         let targets = test_app_targets();
         let placement = |number: usize, x: u8, height: u8| {
             json!({
@@ -1089,7 +1157,7 @@ impl Nimble {
         for number in 1..=count {
             let expected = format!("{prefix} {number}");
             wait_until(&format!("{expected} is open"), || {
-                system.frame(&expected).map(|frame| frame.is_some())
+                Ok(system.identified(&expected))
             })?;
         }
         Ok(TestWindows {
@@ -1117,6 +1185,16 @@ impl Nimble {
 pub struct SavedBench {
     pub revision: Value,
     pub frames: [Frame; 2],
+}
+
+fn work_area(display: &Value) -> Frame {
+    let side = |name: &str| display["workArea"][name].as_i64().unwrap_or_default() as i32;
+    Frame {
+        x: side("x"),
+        y: side("y"),
+        width: side("width"),
+        height: side("height"),
+    }
 }
 
 pub fn title(number: usize) -> String {
