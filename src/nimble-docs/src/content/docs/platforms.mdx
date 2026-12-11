@@ -1,0 +1,52 @@
+---
+title: What works on each system
+description: Which parts of Nimble work on macOS, Windows, Linux with X11, GNOME, Sway, KDE Plasma and Hyprland, and the limits on each.
+---
+
+<p class="lead">Nimble does most things everywhere. The table shows where a part is missing or needs a step from you.</p>
+
+| | macOS | Windows | Linux X11 | GNOME Wayland | Sway | KDE Plasma Wayland | Hyprland |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [Window management](/nimble/layouts/): Tiles, Accordion and Zones | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Scrolling](/nimble/layouts/#scroll-through-windows) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Workspaces](/nimble/workspaces/) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Workspace bar](/nimble/workspace-bar/) | Yes | Yes | Yes | Top edge only | Top edge only | Top edge only | Top edge only |
+| [Benches](/nimble/benches/) that place windows and send them to Workspaces | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Leader Cuts](/nimble/leader-cuts/) | Yes | Yes | Yes | With a shortcut | With a shortcut | With a shortcut | With a shortcut |
+| Tap, Hold and [Hyper](/nimble/hyper-key/) keys | Yes | Yes | Yes | With the helper | With the helper | With the helper | With the helper |
+| [Focus highlight](/nimble/focus-highlight/) | Yes | Yes | Yes | Plain border | Yes | Yes | Yes |
+| [Dragging windows](/nimble/layouts/#move-a-window) to swap, insert or drop in a zone | Yes | Yes | Yes | No | No | No | No |
+| [Animation](/nimble/layouts/#animation) | Yes | Yes | Yes | No | No | No | No |
+
+GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KDE Plasma and Hyprland](/nimble/compositors/) have minimum versions too. **The helper** is the optional [keyboard helper](/nimble/wayland-keyboard-helper/).
+
+## Windows
+
+- Nimble can't move windows that run as administrator.
+- The bar has no **AI usage** reading.
+- You can't move the keyboard to the bar with a shortcut.
+- A window you let go at a screen edge goes back to its tile instead of staying snapped by Windows.
+- **Animate retiling** starts off, as on every system. Nothing animates while **Animation effects** is off in Windows.
+
+## Linux with X11
+
+- Your window manager needs to follow the EWMH standard, as those of KDE, Xfce and Cinnamon do. See [Workspaces](/nimble/workspaces/#make-a-workspace) for the tiling window managers Nimble steps aside for.
+- The bar sits beside your desktop's own panels. On an edge between two displays, only Nimble's own tiling leaves room for it. See [the bar on X11](/nimble/workspace-bar/#on-linux-with-x11).
+- While you drag a window, the preview can cover it on GNOME and KDE. Without a compositor, the preview is an outline.
+
+## Linux with Wayland
+
+- Dragging a tiled window doesn't rearrange the others, and windows move without animation.
+- Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
+- Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys).
+- The bar runs along the top edge, without rails. It doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
+
+### GNOME
+
+- Install the extension in **Settings → Permissions**, then sign out and in again. When Nimble has a newer copy, choose **Update** there and sign in again. If you had the extension before it could show the Workspace bar, the bar appears only after that.
+- The highlight is a plain border, without glow, dimming, the other marks or motion.
+- A left or right rail shows as capsules along the top. The bar's overview and the panels that open on hover haven't been tested on GNOME.
+
+### Other Wayland desktops
+
+On any other Wayland desktop, or without the GNOME extension, Nimble can't move windows. Leader Cuts and Benches still open apps, and a Bench can run your own [compositor command](/nimble/place-windows/#use-a-compositor-command) to arrange them.

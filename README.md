@@ -49,7 +49,7 @@ Then follow [your first five minutes](https://kerwincarpede.github.io/nimble/get
 
 ### Leader Cuts: tap one key, then one more
 
-Tap your leader key and a menu opens while the app you're in keeps focus. Press a key to open an app, folder or website, run a command, or start a whole Bench. Nothing to memorise: the menu shows you. Pick a list, a key grid, a dock or a ring, and turn `Caps Lock` into a [Hyper key](https://kerwincarpede.github.io/nimble/hyper-key/) while you're at it.
+Tap your leader key and a menu opens while the app you're in keeps focus. Press a key to open an app, folder or website, run a command, or start a whole Bench. Nothing to memorise: the menu shows you. Pick a list, a key grid, a dock or a ring, and turn `Caps Lock` into a [Hyper key](https://kerwincarpede.github.io/nimble/hyper-key/) while you're at it. On Wayland, a shortcut opens the menu.
 
 <p align="center">
 <picture>
@@ -75,7 +75,7 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows and Linux, group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone. The Zones editor works on Linux with Wayland too.
+On macOS, Windows and [most Linux desktops](#where-each-part-works), group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on. Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>
@@ -88,7 +88,7 @@ On macOS, Windows and Linux, group live windows into Workspaces and switch betwe
 
 ### Workspace bar: your computer at a glance
 
-A bar above your windows switches Workspaces and changes layouts. On Linux it runs on X11, on Sway, Hyprland and KDE, and on GNOME 50 and 51 with Nimble's extension. Open a reading for CPU, memory, battery, sound, the calendar, or how much Claude, Codex, Copilot and Antigravity you have left.
+A bar above your windows switches Workspaces and changes layouts. On Linux it runs on X11, on Sway, Hyprland and KDE, and on GNOME 50 and 51 with Nimble's extension. Open a reading for CPU, memory, battery, sound, the calendar, or, on macOS and Linux, how much Claude, Codex, Copilot and Antigravity you have left.
 
 <p align="center">
   <img src="src/nimble-docs/src/shots/panel-cpu.webp" width="260" alt="The CPU panel, showing every core and the busiest apps">
@@ -106,19 +106,16 @@ A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you'
 
 ## Where each part works
 
-| | macOS | Windows | Linux (X11) | Linux (Wayland) |
-| --- | :---: | :---: | :---: | :---: |
-| Leader Cuts | ✓ | ✓ | ✓ | With a shortcut |
-| Hyper key | ✓ | ✓ | ✓ | — |
-| Benches | ✓ | ✓ | ✓ | ✓ \* |
-| Focus highlight | ✓ | ✓ | ✓ | ✓ \* |
-| Live Workspaces, tiling and events | ✓ | ✓ | ✓ | ✓ \* |
-| Drag windows to swap, insert or drop in a zone, and animate them | ✓ | ✓ | ✓ | — |
-| Workspace bar | ✓ | ✓ | ✓ | Sway, Hyprland and KDE, with `gtk-layer-shell`; GNOME 50 and 51, with Nimble's extension |
-| Zones editor and preview | ✓ | ✓ | ✓ | ✓ |
-| Edit zones directly on a display | ✓ | ✓ | ✓ | ✓ \* |
+Nimble runs on Windows, macOS and Linux. What it can do on Linux depends on your desktop:
 
-\* On [Sway, KDE Plasma 6 and Hyprland](https://kerwincarpede.github.io/nimble/compositors/), and on [GNOME 50 and 51](https://kerwincarpede.github.io/nimble/gnome/) with Nimble's extension. On other Wayland desktops, Benches launch apps and can run your compositor's command.
+- **X11:** window managers that follow the EWMH standard, such as those of KDE, Xfce and Cinnamon.
+- **GNOME on Wayland:** GNOME 50 and 51, with [Nimble's extension](https://kerwincarpede.github.io/nimble/gnome/). You sign out and in again after installing or updating it.
+- **Sway, KDE Plasma 6 and Hyprland:** Hyprland needs version 0.55 or later with a Lua config. See [what each one needs](https://kerwincarpede.github.io/nimble/compositors/).
+- **Other Wayland desktops:** Leader Cuts and Benches open apps, but Nimble can't move windows.
+
+On Wayland, leaders use a shortcut unless you turn on the [keyboard helper](https://kerwincarpede.github.io/nimble/wayland-keyboard-helper/). Dragging windows to rearrange them, and animation, work everywhere except Wayland.
+
+[See what works on each system →](https://kerwincarpede.github.io/nimble/platforms/)
 
 ## Updates and privacy
 
