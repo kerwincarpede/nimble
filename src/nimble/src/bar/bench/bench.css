@@ -19,18 +19,6 @@
 }
 
 .bar-bench-shell {
-  --accent: #8297ff;
-  --signal: #f6b032;
-  --ok: #3fcf8e;
-  --ok-soft: rgb(63 207 142 / 12%);
-  --warn: #e29a50;
-  --warn-soft: rgb(226 154 80 / 12%);
-  --bad: #ec7a80;
-  --bad-soft: rgb(236 122 128 / 11%);
-  --ty-app: #7fb0d0;
-  --ty-folder: #e0b25c;
-  --ty-url: #6cc4ad;
-  --ty-cmd: #e48c7c;
   --bench-w: max(var(--bench-notch-w), var(--bench-from-w, 0px));
   position: absolute;
   top: var(--bench-top, 0px);
