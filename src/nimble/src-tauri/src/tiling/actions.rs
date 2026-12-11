@@ -156,6 +156,10 @@ impl DeskCommand {
     }
 }
 
+pub(super) const RESIZE_STEP: f64 = 50.0;
+pub(super) const LEAVES_SCROLLING: &str =
+    "This shortcut switches between Tiles and Accordion. Choose one of them first.";
+
 pub(super) fn neighbour(
     frames: &[(WindowId, Rect)],
     id: WindowId,
@@ -241,7 +245,7 @@ impl Container {
         }
     }
 
-    fn balance(&mut self) {
+    pub(super) fn balance(&mut self) {
         for child in &mut self.children {
             child.weight = 1.0;
             if let Node::Container(c) = &mut child.node {
@@ -249,10 +253,25 @@ impl Container {
             }
         }
     }
+    pub(super) fn join(&mut self, id: WindowId, other: WindowId, orientation: Orientation) {
+        self.remove(id, orientation);
+        let Some((parent, pos, axis)) = self.parent_of(other, orientation) else {
+            return;
+        };
+        let mut group = Container {
+            orientation: Some(axis.opposite()),
+            ..Default::default()
+        };
+        group.insert(other);
+        group.insert(id);
+        parent.children[pos].node = Node::Container(group);
+    }
+
     pub(super) fn toggle_mode(&mut self) {
         self.mode = match self.mode {
             Mode::Tiles => Mode::Accordion,
             Mode::Accordion => Mode::Tiles,
+            Mode::Scrolling => Mode::Scrolling,
             Mode::Zones => Mode::Zones,
         };
     }
@@ -268,6 +287,9 @@ impl Container {
         use Action::*;
         if self.mode == Mode::Zones && !matches!(action, Next | Previous) {
             return Err("Change this layout in the zone editor.".into());
+        }
+        if self.mode == Mode::Scrolling && action == Layout {
+            return Err(LEAVES_SCROLLING.into());
         }
         let orientation = Orientation::automatic(area);
         let frames = self.frames(area, gap, padding, Some(id));
@@ -305,15 +327,7 @@ impl Container {
                         swap(self, id, other);
                     }
                     _ => {
-                        self.remove(id, orientation);
-                        let (parent, pos, axis) = self.parent_of(other, orientation).unwrap();
-                        let mut group = Container {
-                            orientation: Some(axis.opposite()),
-                            ..Default::default()
-                        };
-                        group.insert(other);
-                        group.insert(id);
-                        parent.children[pos].node = Node::Container(group);
+                        self.join(id, other, orientation);
                     }
                 }
             }
@@ -353,7 +367,8 @@ impl Container {
                 } else {
                     (other, pos)
                 };
-                let delta = (50.0 * units).min((parent.children[from].weight - units).max(0.0));
+                let delta =
+                    (RESIZE_STEP * units).min((parent.children[from].weight - units).max(0.0));
                 parent.children[from].weight -= delta;
                 parent.children[to].weight += delta;
             }

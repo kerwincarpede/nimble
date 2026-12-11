@@ -59,10 +59,10 @@ Nimble records each display's work area under `displayWorkAreas` in the setup's 
 In a `[[benches.profiles]]` entry under `[benches]`:
 
 ```toml
-workspaceLayouts = { Code = "tiles", Mail = "accordion", Review = "unchanged" }
+workspaceLayouts = { Code = "tiles", Mail = "accordion", Write = "scrolling", Review = "unchanged" }
 ```
 
-An existing `workspaceLayout` still applies to Workspaces without their own entry. `"unchanged"` is **Leave as it is**, and overrides it.
+Use `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"` or `"unchanged"`. An existing `workspaceLayout` still applies to Workspaces without their own entry. `"unchanged"` is **Leave as it is**, and overrides it.
 
 ## Workspaces
 
@@ -75,15 +75,71 @@ name = "Mail"
 layout = "accordion"
 ```
 
+`layout` is `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. Leave it out to follow the display.
+
 Nimble adds an `id` to each Workspace that lacks one, keeping your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. A Workspace without an `id` uses its name in lowercase, with hyphens for spaces. Keep IDs unique and use lowercase letters, digits and hyphens. An older Nimble ignores the IDs until it updates.
+
+## Default layout and layout cycle
+
+Under `[tiling]`:
+
+```toml
+[tiling]
+layout = "tiles"
+cycleLayouts = ["tiles", "scrolling", "zones"]
+```
+
+`layout` is the layout for every display and Workspace without its own. It takes the same names as a Workspace, and starts as `"tiles"`.
+
+`cycleLayouts` lists the layouts that `⌥ T` includes. The order in the list doesn't matter: `⌥ T` always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
+
+## Scrolling
+
+[Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with, so add only the ones you want to change:
+
+```toml
+[tiling.scrolling]
+peek = 12
+sides = "leading"
+shared = "narrow"
+zones = "whole"
+ends = "space"
+single = "centre"
+animate = true
+duration = 220
+```
+
+| Key | Values | In **Edit scrolling** |
+| --- | --- | --- |
+| `peek` | 0 to 40, as a percentage of the display, or `{ left = 12, right = 25 }` | **Show on each side** |
+| `sides` | `"leading"`, `"edge"` or `"fit"` | **How they sit**: **Show their left side**, **Run off the edge** or **Fit the space** |
+| `shared` | `"narrow"` or `"tuck"` | **With a display on the right**: **Narrow it** or **Tuck it behind** |
+| `zones` | `"whole"`, `"top-and-bottom"`, `"halves"` or `"main-and-two"` | **Zones**: **One window**, **Top and bottom**, **Halves** or **Main and two** |
+| `ends` | `"space"` or `"wrap"` | **First and last window**: **Leave space** or **Wrap around** |
+| `single` | `"centre"` or `"fill"` | **Only one window**: **Keep centred** or **Fill the display** |
+
+`animate` and `duration`, from 0 to 500 milliseconds, are **Animate scrolling** on **Layout and spacing**. They work on macOS only and share `easing` with `[tiling.animation]`.
+
+On a portrait display, `left` is above and `right` is below.
+
+Give one display its own layout or amount in its `[[tiling.displays]]` entry:
+
+```toml
+[[tiling.displays]]
+name = "LG UltraFine"
+layout = "scrolling"
+scrolling = { peek = 18 }
+```
+
+`peek` is the only Scrolling key a display can set. If you give only `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
 
 ## Layout commands
 
 Use these in key bindings under `[tiling.shortcuts]`:
 
 - `choose-layout` opens the layout picker.
-- `toggle-layout` switches the focused group between Tiles and Accordion.
-- `cycle-layout` cycles the current Workspace through Tiles, Accordion and Zones.
+- `toggle-layout` switches the focused group between Tiles and Accordion. It leaves Scrolling and Zones alone.
+- `cycle-layout` moves the current Workspace to the next layout in `cycleLayouts`.
 
 ## Layout changes in the bar
 
@@ -94,7 +150,7 @@ Under `[settings]`:
 layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 ```
 
-`style` is `"drop"`, `"bar"` or `"all"`. `stayMs` is 500 to 5000.
+`style` is `"drop"`, `"bar"` or `"all"`, which shows all four layouts. `stayMs` is 500 to 5000.
 
 ## Known displays
 

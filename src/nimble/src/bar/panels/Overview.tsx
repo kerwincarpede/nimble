@@ -1,10 +1,25 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
-import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
 import { initials, tileTone } from "../../workspace/apps";
-import type { BarOverview, BarOverviewWorkspace } from "../api";
+import type { BarOverview, BarOverviewTile, BarOverviewWorkspace } from "../api";
+import { labelSpace } from "./overviewLabels";
 import "./overview.css";
+
+type Box = Pick<BarOverviewTile, "x" | "y" | "width" | "height">;
+
+const percent = (part: number, whole: number) => `${+(part / whole * 100).toFixed(2)}%`;
+
+function place(box: Box, within: Box): CSSProperties {
+  return {
+    left: percent(box.x - within.x, within.width),
+    top: percent(box.y - within.y, within.height),
+    width: percent(box.width, within.width),
+    height: percent(box.height, within.height),
+  };
+}
 
 function OverviewCard({ workspace, current, onSwitch }: {
   workspace: BarOverviewWorkspace;
@@ -29,21 +44,15 @@ function OverviewCard({ workspace, current, onSwitch }: {
       onClick={() => onSwitch(name)}
     >
       <span className="bar-overview-thumbnail" aria-hidden="true">
-        {tiles.map((tile) => (
-          <span
-            key={tile.id}
-            className={`bar-overview-tile t${tileTone(tile.app)}`}
-            title={tile.app}
-            style={{
-              left: `${tile.x * 100}%`,
-              top: `${tile.y * 100}%`,
-              width: `${tile.width * 100}%`,
-              height: `${tile.height * 100}%`,
-            }}
-          >
-            {initials(tile.app)}
-          </span>
-        ))}
+        {tiles.map((tile, index) => {
+          const label = labelSpace(tiles, index);
+          return (
+            <span key={tile.id} className={`bar-overview-tile t${tileTone(tile.app)}`} title={tile.app}
+              style={place(tile, { x: 0, y: 0, width: 1, height: 1 })}>
+              <span style={place(label, tile)}>{initials(tile.app)}</span>
+            </span>
+          );
+        })}
       </span>
       <span className="bar-overview-name" title={name}>{name}</span>
       <span id={description} hidden>{[count, position, empty ? "Empty" : null, key].filter(Boolean).join(", ")}</span>
@@ -65,7 +74,7 @@ function reveal(card: HTMLButtonElement | null | undefined) {
 function navigate(event: KeyboardEvent<HTMLDivElement>) {
   const card = event.target;
   if (!(card instanceof HTMLButtonElement)) return;
-  const rows = Array.from(event.currentTarget.querySelectorAll(".bar-overview-row")).map(
+  const rows = Array.from(event.currentTarget.querySelectorAll(".bar-overview-layout-options, .bar-overview-row")).map(
     (row) => Array.from(row.querySelectorAll("button")),
   );
   const rowIndex = rows.findIndex((row) => row.includes(card));
@@ -79,11 +88,11 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
   } else if (rowStep || colStep) {
     event.preventDefault();
     const row = rows[rowIndex + rowStep];
-    if (row) reveal(row[Math.min(column + colStep, row.length - 1)]);
+    const chosen = rowStep && row?.find((button) => button.matches("[aria-pressed='true'], [aria-current]"));
+    const layouts = [card, row?.[0]].some((button) => button?.hasAttribute("aria-pressed"));
+    if (row) reveal(layouts && chosen ? chosen : row[Math.min(column + colStep, row.length - 1)]);
   }
 }
-
-const workspaceLayouts: WorkspaceLayout[] = ["tiles", "accordion", "zones"];
 
 function CurrentLayout({ workspace, onLayout }: {
   workspace: BarOverviewWorkspace;
@@ -92,7 +101,7 @@ function CurrentLayout({ workspace, onLayout }: {
   return (
     <div className="bar-overview-layout">
       <div role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
-        {workspaceLayouts.map((layout) => (
+        {LAYOUT_ORDER.map((layout) => (
           <button key={layout} type="button" aria-pressed={workspace.layout === layout}
             onClick={() => onLayout(workspace.name, layout)}>{layoutTitle(layout)}</button>
         ))}

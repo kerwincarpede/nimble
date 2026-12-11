@@ -25,6 +25,7 @@ x11rb::atom_manager! {
     Atoms: AtomCookies {
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_CLIENT_LIST_STACKING,
         _NET_CLOSE_WINDOW,
         _NET_CURRENT_DESKTOP,
         _NET_NUMBER_OF_DESKTOPS,
@@ -127,6 +128,21 @@ impl System {
         self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
             .into_iter()
             .find(|window| self.title(*window) == title)
+    }
+
+    /// The titles of the windows on screen, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .values(
+                self.root,
+                self.atoms._NET_CLIENT_LIST_STACKING,
+                AtomEnum::WINDOW,
+            )
+            .into_iter()
+            .rev()
+            .map(|window| self.title(window))
+            .filter(|title| self.shown(title) == Ok(true))
+            .collect())
     }
 
     /// How many windows the window manager lists.
@@ -277,7 +293,14 @@ impl System {
         )
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        std::thread::sleep(Duration::from_millis(30));
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(
                 MOTION_NOTIFY_EVENT,
@@ -291,15 +314,21 @@ impl System {
             .map_err(text)?
             .check()
             .map_err(text)?;
-        for kind in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
-            self.conn
-                .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
-                .map_err(text)?
-                .check()
-                .map_err(text)?;
-            std::thread::sleep(Duration::from_millis(30));
-        }
+        self.button(BUTTON_PRESS_EVENT)
+    }
+
+    pub fn lift(&self, _point: (i32, i32)) -> Result<(), String> {
+        self.button(BUTTON_RELEASE_EVENT)?;
+        std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    fn button(&self, kind: u8) -> Result<(), String> {
+        self.conn
+            .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
+            .map_err(text)?
+            .check()
+            .map_err(text)
     }
 
     pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {

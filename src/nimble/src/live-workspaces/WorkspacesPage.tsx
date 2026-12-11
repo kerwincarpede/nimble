@@ -14,7 +14,7 @@ import { savingSettings, subscribeSettings } from "../runtime/settingStore";
 import { useInstalledApps } from "../workspace/apps";
 import { liveWorkspaces, saveTiling, type Management, type NamedWorkspace, type WorkspaceEdit, type WorkspaceSnapshot } from "./api";
 import AppRulesPage from "./AppRulesPage";
-import AwayDisplay from "./AwayDisplay";
+import AwayDisplay, { type KeptPart } from "./AwayDisplay";
 import BarPage from "./BarPage";
 import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCards";
 import EventsPage from "./EventsPage";
@@ -33,6 +33,7 @@ import { usePageFit } from "./pageFit";
 import { PageHead, SaveStatus, ScopeTag, type SaveState } from "./PageParts";
 import { displayPreference, displayState } from "./presentation";
 import { ruleRows } from "./ruleModel";
+import { clearDisplayPeek } from "./scrolling";
 import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
 import { allDisplays, clearDisplayGaps, restoreRule, ruleFor, setDisplayLayout } from "./tiling";
@@ -50,8 +51,10 @@ import "./workspaces.css";
 import "./map/map.css";
 import "./setup.css";
 import "./pages.css";
+import "./scrolling.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
+const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
 export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
@@ -346,7 +349,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
 
   const forgetDisplay = (display: NotConnected) => {
     if (known.some((entry) => entry.id === display.id)) void manage({ forgetDisplay: display.id });
-    if (display.layout || display.gaps || display.zones) void saveSettings((settings) => forgetRule(settings, display, known));
+    if (display.layout || display.gaps || display.zones || display.scrolling) void saveSettings((settings) => forgetRule(settings, display, known));
     if (display.bar) void bar.save({ forget: display.id });
     const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
     void saveSteps([
@@ -356,16 +359,17 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     if (page.kind === "displays") goTo(DISPLAYS);
     toast(`Forgot ${display.name}`);
   };
-  const removeKept = (display: NotConnected, part: "layout" | "gaps") => {
+  const removeKept = (display: NotConnected, part: KeptPart) => {
     const info = awayInfo(display);
     const displays = ruleDisplays(display);
     const rules = latest.current?.tiling?.displays ?? [];
     const rule = rules[ruleFor(rules, info, displays)];
     if (!rule) return;
-    void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
+    void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, info, displays)
+      : part === "side windows" ? clearDisplayPeek(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
       .then((saved) => {
         if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", {
-          label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, part === "gaps" ? ["inner", "outer"] : ["layout"])),
+          label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, KEPT_FIELDS[part])),
         });
       });
   };

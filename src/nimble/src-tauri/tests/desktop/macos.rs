@@ -396,6 +396,12 @@ impl System {
         })
     }
 
+    /// Whether the window server has listed this window by its title. Until it
+    /// has, the suite can't tell the window from others of the same app.
+    pub fn identified(&self, title: &str) -> bool {
+        self.server_frame(title).is_some()
+    }
+
     pub fn fullscreen(&self, title: &str) -> Result<bool, String> {
         let (_, window) = find_ax_window(title, self.server_frame(title))
             .ok_or_else(|| format!("macOS did not expose {title} through Accessibility."))?;
@@ -535,6 +541,12 @@ impl System {
         let ax = focused_ax();
         let visible = window_info(kCGWindowListOptionOnScreenOnly);
         let windows = self.windows.borrow();
+        let name_of = |id| {
+            windows
+                .iter()
+                .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+                .unwrap_or_default()
+        };
         if let Some((pid, Some(window))) = &ax {
             if let Some(title) = ax_string(window, "AXTitle")
                 && windows.get(&title).is_some_and(|id| id.0 == *pid)
@@ -542,16 +554,12 @@ impl System {
                 return Ok(title);
             }
             if let Some(frame) = ax_frame(window)
-                && let Some(title) = visible.iter().find_map(|info| {
+                && let Some(id) = visible.iter().find_map(|info| {
                     let id = window_identity(info)?;
-                    (id.0 == *pid && window_frame(info)?.near(frame, 3)).then(|| {
-                        windows
-                            .iter()
-                            .find_map(|(name, &known)| (known == id).then(|| name.clone()))
-                    })?
+                    (id.0 == *pid && window_frame(info)?.near(frame, 3)).then_some(id)
                 })
             {
-                return Ok(title);
+                return Ok(name_of(id));
             }
         }
         Ok(visible
@@ -565,9 +573,7 @@ impl System {
                 {
                     return None;
                 }
-                windows
-                    .iter()
-                    .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+                Some(name_of(id))
             })
             .unwrap_or_default())
     }
@@ -632,13 +638,35 @@ impl System {
         out.join("; ")
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        std::thread::sleep(Duration::from_millis(40));
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, (x, y): (i32, i32)) -> Result<(), String> {
         post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
         std::thread::sleep(Duration::from_millis(150));
-        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;
-        std::thread::sleep(Duration::from_millis(40));
-        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())?;
-        Ok(())
+        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())
+    }
+
+    pub fn lift(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())
+    }
+
+    /// The titles of the test windows on screen, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        let known = self.windows.borrow();
+        Ok(window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .filter_map(window_identity)
+            .filter_map(|id| {
+                known
+                    .iter()
+                    .find_map(|(title, window)| (*window == id).then(|| title.clone()))
+            })
+            .collect())
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {

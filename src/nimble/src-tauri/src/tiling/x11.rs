@@ -1,7 +1,9 @@
 //! Rules for X11 windows that do not need a display connection, so they are
 //! tested on every system.
 
-use super::tree::Rect;
+use std::time::{Duration, Instant};
+
+use super::tree::{Rect, WindowId};
 
 /// `_NET_WM_DESKTOP` for a window shown on every virtual desktop.
 pub(crate) const ALL_DESKTOPS: u32 = u32::MAX;
@@ -234,9 +236,35 @@ pub(crate) fn wm_class(raw: &[u8]) -> String {
     String::from_utf8_lossy(class).into_owned()
 }
 
+/// How long a window Nimble asked to focus counts as focused without the
+/// window manager making it active.
+const FOCUS_ANSWER: Duration = Duration::from_secs(1);
+
+/// The request for focus the window manager has yet to act on. Until it does,
+/// the active window it reports is out of date.
+pub(crate) fn waits_for_focus(
+    asked: Option<(WindowId, Instant)>,
+    active: Option<WindowId>,
+    now: Instant,
+) -> Option<(WindowId, Instant)> {
+    asked.filter(|&(id, at)| active != Some(id) && now.duration_since(at) < FOCUS_ANSWER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_asked_for_focus_counts_until_the_window_manager_answers() {
+        let start = Instant::now();
+        let asked = Some((2, start));
+        let soon = start + Duration::from_millis(400);
+        assert_eq!(waits_for_focus(asked, Some(4), soon), asked);
+        assert_eq!(waits_for_focus(asked, None, soon), asked);
+        assert_eq!(waits_for_focus(asked, Some(2), soon), None);
+        assert_eq!(waits_for_focus(asked, Some(4), start + FOCUS_ANSWER), None);
+        assert_eq!(waits_for_focus(None, Some(4), soon), None);
+    }
 
     fn normal() -> Candidate {
         Candidate {

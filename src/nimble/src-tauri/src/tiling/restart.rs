@@ -1,4 +1,5 @@
 use super::isolation::Identity;
+use super::scrolling::Peek;
 use super::tree::{Container, Mode, Node};
 use super::{DeskView, Engine, Observed, Screen, Tiler, TilingConfig, Tracked, WindowId};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub(crate) struct Snapshot {
     zone_assignments: BTreeMap<String, super::zones::Assignments>,
     #[serde(default)]
     workspace_modes: BTreeMap<String, Mode>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    scrolling_amounts: BTreeMap<String, Peek>,
     pub(crate) selected: BTreeMap<String, String>,
     pub(crate) current: String,
 }
@@ -160,6 +163,7 @@ impl Tiler {
             focus: engine.tree_focus.clone(),
             zone_assignments: engine.zone_assignments.clone(),
             workspace_modes: engine.workspace_modes.clone(),
+            scrolling_amounts: engine.strips.peeks.clone(),
             selected: desks.selected,
             current: current.into(),
         };
@@ -274,6 +278,7 @@ impl Snapshot {
                         .any(|screen| screen.id == *key && !engine.desks.selected.contains_key(key))
             })
             .collect();
+        engine.strips.peeks = self.scrolling_amounts;
         engine.release_zone_floats_left_behind(screens, config);
         for (key, mut tree) in self.trees {
             let desk = engine.desks.is_desk(&key);
@@ -417,6 +422,7 @@ mod tests {
             built_in: true,
             app_kit_screen_index: None,
             dpi: None,
+            bounds: None,
             work_area: Rect {
                 x: 0,
                 y: 0,

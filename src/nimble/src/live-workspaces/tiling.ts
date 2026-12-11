@@ -1,6 +1,7 @@
 import type { WorkspaceLayout } from "./api";
 import type { ZoneLayout, ZoneSettings } from "./zones/presets";
 import { displayLabel } from "./presentation";
+import type { Peek, ScrollingSettings } from "./scrolling";
 import type { MenuItem } from "../leader/types";
 
 export type InnerGap = number | { horizontal?: number; vertical?: number };
@@ -25,6 +26,7 @@ export interface DisplayRule extends ZoneSettings {
   name?: string;
   inner?: InnerGap;
   outer?: Partial<Record<Side, number>>;
+  scrolling?: { peek?: Peek; [field: string]: unknown };
   [field: string]: unknown;
 }
 
@@ -37,6 +39,8 @@ export interface TilingSettings extends ZoneSettings {
   inner?: InnerGap;
   outer?: OuterGap;
   accordionPadding?: number;
+  cycleLayouts?: WorkspaceLayout[];
+  scrolling?: ScrollingSettings;
   animation?: { retile?: boolean; duration?: number; easing?: Easing; [field: string]: unknown };
   displays?: DisplayRule[];
   float?: unknown[];
@@ -246,7 +250,7 @@ export function clearDisplayGapsAt(settings: TilingSettings, index: number): Til
   return others;
 }
 
-export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer")[]): TilingSettings {
+export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer" | "scrolling")[]): TilingSettings {
   const rules = [...(settings.displays ?? [])];
   const index = findRule(rules, rule, -1);
   const next: DisplayRule = index >= 0 ? { ...rules[index] } : { ...(rule.id !== undefined && { id: rule.id }), ...(rule.name !== undefined && { name: rule.name }) };
@@ -274,5 +278,6 @@ export function gapsText(gaps: Gaps): string {
 export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: string }[] = [
   { value: "tiles", title: "Tiles", text: "Windows share the display side by side, splitting again as more open." },
   { value: "accordion", title: "Accordion", text: "Windows overlap, each offset so its edge stays in reach." },
+  { value: "scrolling", title: "Scrolling", text: "One window in the centre. The others wait on each side." },
   { value: "zones", title: "Zones", text: "Windows fill numbered areas that keep their space when empty." },
 ];

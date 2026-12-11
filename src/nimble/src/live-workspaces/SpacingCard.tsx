@@ -9,23 +9,27 @@ import { spacedGaps } from "./zones/spacing";
 import type { ZoneLayout } from "./zones/presets";
 import { layoutTitle, resolveZones } from "./zones/settings";
 import type { WorkspaceLayout } from "./api";
-import { displayLayout } from "./map/layout";
+import { besideDisplay, displayLayout } from "./map/layout";
+import { scrollingFor, scrollingSettings, stripWindows, WINDOWS_IN_MAIN, type Scrolling, type StripWindow } from "./scrolling";
+import { peekText } from "./scrollingText";
 import { Card } from "./PageParts";
 import { NumberField, type SetupProps } from "./SetupControls";
 import {
-  allDisplays, DEFAULT_ACCORDION, SIDES, bounded, effectiveGaps, hasOwnGaps, innerAxes, linkInner, linkOuter, linked, outerSides, setGap,
+  allDisplays, DEFAULT_ACCORDION, LAYOUT_CHOICES, SIDES, bounded, effectiveGaps, hasOwnGaps, innerAxes, linkInner, linkOuter, linked, outerSides, setGap,
   type DisplayInfo, type Gaps, type TilingSettings,
 } from "./tiling";
 
 const SIDE_NAMES = { top: "Top", bottom: "Bottom", left: "Left", right: "Right" } as const;
 
-function SpacingPreview({ display, gaps, layout, offset, front, zones, platform }: {
+function SpacingPreview({ display, gaps, layout, offset, front, zones, scrolling, beside, platform }: {
   display: DisplayInfo | undefined;
   gaps: Gaps;
   layout: WorkspaceLayout;
   offset: number;
   front: SampleWindow;
   zones: ZoneLayout;
+  scrolling: Scrolling;
+  beside: ReturnType<typeof besideDisplay>;
   platform: Platform;
 }) {
   const work = display?.workArea;
@@ -48,8 +52,13 @@ function SpacingPreview({ display, gaps, layout, offset, front, zones, platform 
     <text x={x} y={y} className="ws-gap-label" textAnchor="middle" dominantBaseline="middle" fontSize={Math.max(width, height) / 32}>{text}</text>
   );
   const edges = { top, bottom, left, right };
+  const strip = stripWindows({ area: free, gaps: { ...gaps, ...edges }, scrolling, windows: 3 * WINDOWS_IN_MAIN[scrolling.zones], centre: 1, ...beside });
+  const stripTile = ({ window, distance, x, y, width, height }: StripWindow) => (
+    <rect key={window} className={`ws-preview-tile ${distance ? "back" : "front"}`} x={free.x + x} y={free.y + y} width={width} height={height} rx={radius} />
+  );
   const described = layout === "accordion"
     ? `${display?.name ?? "Display"} with gaps: Accordion, ${offset} offset, ${top} top, ${bottom} bottom, ${left} left, ${right} right. Window ${front} in front.`
+    : layout === "scrolling" ? `${display?.name ?? "Display"} with gaps: Scrolling, ${peekText(scrolling.peek, isPortrait(display))}, ${gaps.horizontal} side by side, ${gaps.vertical} stacked, ${top} top, ${bottom} bottom, ${left} left, ${right} right`
     : layout === "zones" ? `${display?.name ?? "Display"} with ${zones.name} zones and ${gaps.horizontal} side by side, ${gaps.vertical} stacked`
     : `${display?.name ?? "Display"} with gaps: ${gaps.horizontal} side by side, ${gaps.vertical} stacked, ${top} top, ${bottom} bottom, ${left} left, ${right} right`;
   const barDescription = available ? ". Workspace bar space reserved." : "";
@@ -62,7 +71,7 @@ function SpacingPreview({ display, gaps, layout, offset, front, zones, platform 
         {showReservations && <rect className="ws-preview-screen" {...free} rx={width / 80} />}
         {layout === "accordion" ? accordionPreview(area, offset, front).map(({ window, frame }) => (
           <rect key={window} className={`ws-preview-tile ${window === front ? "front" : "back"}`} {...frame} rx={radius} />
-        )) : layout === "zones" ? zones.zones.map((zone) => {
+        )) : layout === "scrolling" ? <>{strip.filter(({ distance }) => distance !== 0).map(stripTile)}{strip.filter(({ distance }) => distance === 0).map(stripTile)}</> : layout === "zones" ? zones.zones.map((zone) => {
           const frame = zoneFrame(isPortrait(display) ? transpose(zone) : zone, zoneGeometry(display, spacedGaps(gaps, zones.spacing)));
           return <rect key={zone.id} className="ws-preview-tile" x={frame.x - (work?.x ?? 0)} y={frame.y - (work?.y ?? 0)}
             width={frame.width} height={frame.height} rx={radius} />;
@@ -104,15 +113,14 @@ export default function SpacingCard({ snapshot, disabled, save }: Omit<SetupProp
             <Dropdown label="Preview display" className="sm" value={shown?.id ?? ""} onChange={setChosen} disabled={!displays.length} placeholder="No displays reported"
               options={displays.map((display) => ({ value: display.id, label: display.name, detail: display.primary ? "Main" : undefined }))} />
             <Dropdown label="Preview layout" className="sm" value={previewMode} onChange={(value) => {
-              setPreviewMode(value === "tiles" || value === "accordion" || value === "zones" ? value : "default");
+              setPreviewMode(LAYOUT_CHOICES.find((choice) => choice.value === value)?.value ?? "default");
             }} options={[
               { value: "default", label: "Display default", detail: layoutTitle(defaultLayout) },
-              { value: "tiles", label: "Tiles" },
-              { value: "accordion", label: "Accordion" },
-              { value: "zones", label: "Zones" },
+              ...LAYOUT_CHOICES.map(({ value, title }) => ({ value, label: title })),
             ]} />
           </div>
           <SpacingPreview display={shown} gaps={effectiveGaps(tiling, shown, known)} layout={layout} offset={offset} front={front} platform={platform}
+            scrolling={shown ? scrollingFor(tiling, shown, known) : scrollingSettings(tiling)} beside={besideDisplay(shown, displays)}
             zones={resolveZones({ workspace: null, display: shown?.id ?? null }, tiling, snapshot.workspaces, known).zones} />
           {layout === "accordion" && <div className="wp-field">
             <span>Bring a sample window to the front</span>

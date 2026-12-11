@@ -126,7 +126,7 @@ Benchmarks cover what people do many times a minute. Run them from the repositor
 
 | Area | Benchmarks |
 | --- | --- |
-| Window management | Tiling 10, 50 and 200 windows; checking 10, 50 and 200 windows that are already in place, as every tick does; moving focus and moving a window right and back among 10 and 50 tiled windows; switching between two Workspaces of 10 and 50 windows each and back |
+| Window management | Tiling 10, 50 and 200 windows; checking 10, 50 and 200 windows that are already in place, as every tick does; moving focus and moving a window right and back among 10 and 50 tiled windows; moving focus along a Scrolling strip of 10 and 50 windows and back; switching between two Workspaces of 10 and 50 windows each and back |
 | Focus highlight | The highlight window following 12 focus changes |
 | Workspace bar | Opening the bar with 200 windows; the bar showing a Workspace switch and back |
 | Desktop map | Drawing the map with 200 windows |
@@ -183,7 +183,7 @@ The command builds the app, gives Nimble a throwaway home folder and closes ever
 
 On Windows and X11 the leader cases use native text fields to check that the menu leaves focus in the current app and that text still reaches it after dismissal. The Windows case simulates the session lock notification so the desktop stays signed in. The X11 cases press keys on the virtual display's own keyboard, because Nimble replays keys on the separate XTEST keyboard.
 
-The Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `reset <n>`, `fullscreen <n> on|off` or `quit`.
+The Linux and Windows cases are in `src-tauri/tests/desktop/cases.rs`; the macOS regression cases are in `src-tauri/tests/desktop/macos_cases.rs`. The Scrolling case in `scrolling.rs` runs on all three. `x11.rs`, `windows.rs` and `macos.rs` beside them read windows, press keys and take screenshots without using Nimble's code. The test windows come from `src-tauri/examples/test-windows.rs`, which also runs on its own: `cargo run --manifest-path src-tauri/Cargo.toml --example test-windows -- 3` opens three windows (set `NIMBLE_TEST_WINDOW_PREFIX` to change the window title prefix). Type `open`, `close <n>`, `minimise <n>`, `restore <n>`, `reset <n>`, `fullscreen <n> on|off` or `quit`.
 
 Two Cargo features make the test build:
 

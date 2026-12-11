@@ -251,6 +251,8 @@ pub(super) fn real_display_name(name: &str) -> Option<&str> {
 pub(super) struct Screen {
     pub(super) built_in: bool,
     pub(super) resolution: Option<(i32, i32)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) bounds: Option<Rect>,
 }
 
 #[cfg(target_os = "macos")]

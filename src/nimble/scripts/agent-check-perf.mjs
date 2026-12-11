@@ -17,7 +17,7 @@ export const DEFAULT_THRESHOLD = 10;
 
 /** Sections of the report, in order. The first matching area wins. */
 const AREAS = [
-  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|window-move|workspace-switch)\// },
+  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|scrolling-focus-move|window-move|workspace-switch)\// },
   { title: 'Focus highlight', match: /^frontend\/highlight\// },
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
@@ -29,6 +29,7 @@ const LABELS = [
   [/^rust\/tiling-step\/(\d+)$/, (n) => `Tile ${n} windows`],
   [/^rust\/tiling-settled\/(\d+)$/, (n) => `Check ${n} windows already in place`],
   [/^rust\/focus-move\/(\d+)$/, (n) => `Move focus right and back, ${n} windows`],
+  [/^rust\/scrolling-focus-move\/(\d+)$/, (n) => `Scroll focus right and back, ${n} windows`],
   [/^rust\/window-move\/(\d+)$/, (n) => `Move a window right and back, ${n} windows`],
   [/^rust\/workspace-switch\/(\d+)$/, (n) => `Switch Workspace and back, ${n} windows each`],
   [/^rust\/config-load$/, () => 'Load the configuration'],

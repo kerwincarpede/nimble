@@ -78,11 +78,12 @@ describe("layout notice", () => {
     expect(bar.expansions()).toEqual([{ expanded: true }]);
   });
 
-  it.each(["capsules", "full", "centre-wing", "notch-tab"] as const)("marks the new layout among all three on the %s bar", async (layout) => {
+  it.each(["capsules", "full", "centre-wing", "notch-tab"] as const)("marks the new layout among all four on the %s bar", async (layout) => {
     await openBar(layout);
-    await change({ style: "all" });
-    expect(notice()).toHaveTextContent("TilesAccordionZones");
-    expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Accordion");
+    await change({ previous: "accordion", layout: "scrolling", style: "all" });
+    expect(notice()).toHaveAccessibleName("Layout: Scrolling");
+    expect(notice()).toHaveTextContent("TilesAccordionScrollingZones");
+    expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Scrolling");
   });
 
   it("waits for an open panel to close and skips a change that was undone in it", async () => {
