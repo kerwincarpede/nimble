@@ -1321,6 +1321,17 @@ describe("WorkspacePage", () => {
     expect(await within(inspector()).findByText("Saved")).toBeInTheDocument();
   });
 
+  it("removes an app from its details, like any other item", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Figma"));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from Client work" }));
+    await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Slack"]));
+    expect(screen.getByText("Removed Figma")).toBeInTheDocument();
+  });
+
   it("shows why a change is not saved yet", async () => {
     const user = userEvent.setup();
     const calls = backend();
