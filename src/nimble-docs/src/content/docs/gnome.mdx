@@ -1,0 +1,44 @@
+---
+title: GNOME on Wayland
+description: Turn on Nimble's GNOME extension so Benches, Workspaces, Leader Cuts and the focus highlight work on GNOME 50 and 51.
+---
+
+<p class="lead">GNOME doesn't let apps move other windows on Wayland. Nimble's small GNOME extension does it for Nimble.</p>
+
+With the extension on, Nimble captures and arranges Bench windows, runs Workspaces and their layouts, switches Workspaces, brings apps forward or hides them from Leader Cuts, places the leader menu and zone editor, and draws the focus highlight on GNOME. Benches and Leader Cuts work as they do on X11. Without it, Nimble works as it does on other Wayland desktops.
+
+## Supported versions
+
+The extension supports the two newest GNOME versions: **GNOME 50 and 51**. On another version, **Settings** says which version you have, and Nimble works without the extension. Check your version with `gnome-shell --version`.
+
+## Turn it on
+
+1. Open **Settings → Permissions** and find **GNOME extension**.
+2. Choose **Install**. Nimble copies the extension into `~/.local/share/gnome-shell/extensions/` for your account only and turns it on.
+3. Sign out and sign in again. GNOME loads a new extension only at sign-in.
+4. Turn on window management in Nimble. It stays off until you do.
+
+An existing Bench [compositor command](/nimble/place-windows/#arrange-windows-on-wayland) still runs instead of Nimble placing the windows.
+
+## Updates
+
+Each Nimble release bundles its copy of the extension. When it's newer than the one you have, **Settings** offers **Update**. GNOME keeps running the old copy until you sign in again, so Nimble asks you to sign in again and leaves GNOME's windows alone until you do.
+
+## How it behaves
+
+- Nimble Workspaces live within the GNOME workspace you're on. Windows on other GNOME workspaces are left alone.
+- Hidden Workspace windows are minimised, so you can still reach them from the dock or the Activities overview if Nimble stops. Windows you minimised yourself stay minimised.
+- While the screen is locked, Nimble leaves your windows alone. When you unlock, each window keeps its Workspace and its place in the layout.
+- If Nimble quits or crashes, it restores every window the next time it starts.
+- Turning the extension off, or choosing **Remove**, puts every window back where it was before Nimble moved it.
+- The highlight is a plain border: its colour, opacity, width, roundness, placement and skipped apps apply, but glow, dimming, the other marks and motion don't.
+- Tap, Hold and Hyper leaders need the [keyboard helper](/nimble/wayland-keyboard-helper/), as on other Wayland desktops.
+- The Workspace bar, dragging tiled windows and retiling animation aren't available on GNOME.
+
+## Remove it
+
+Open **Settings → Permissions**, find **GNOME extension** and choose **Remove**. Nimble turns the extension off and deletes its folder. You can also turn it off in GNOME's **Extensions** app.
+
+## Privacy
+
+The extension talks only to Nimble, over your session's private message bus, and never uses the network. It answers only the program that holds Nimble's name on that bus, which stops stray and sandboxed apps. It can't stop every program you run yourself from claiming that name first, so run only software you trust.

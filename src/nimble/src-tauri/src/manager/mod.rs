@@ -150,6 +150,44 @@ use crate::tiling::{
 use serde_json::{Value, json};
 use std::sync::{Condvar, Mutex};
 
+/// What Nimble needs before it can see and move windows here: GNOME Wayland
+/// needs Nimble's extension; elsewhere it is the system's permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Access {
+    Accessibility,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    GnomeExtension,
+}
+
+impl Access {
+    #[cfg_attr(not(target_os = "linux"), allow(clippy::missing_const_for_fn))]
+    pub(crate) fn current() -> Self {
+        #[cfg(target_os = "linux")]
+        if crate::gnome::in_gnome_wayland() {
+            return Self::GnomeExtension;
+        }
+        Self::Accessibility
+    }
+
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Accessibility => "accessibility",
+            Self::GnomeExtension => "gnomeExtension",
+        }
+    }
+
+    /// "<subject> needs …", such as "Workspace recovery needs Nimble's GNOME
+    /// extension. Turn it on …".
+    fn needed_by(self, subject: &str) -> String {
+        match self {
+            Self::Accessibility => format!("{subject} needs Accessibility permission."),
+            Self::GnomeExtension => format!(
+                "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app."
+            ),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct Observation {
     pub supported: bool,
@@ -297,7 +335,7 @@ impl State {
             "capabilities":{"management":env.supported,"tiling":env.supported,"desks":env.supported,"workspaces":env.supported,
                 "layout":env.supported && support.layout,"drag":env.supported && support.drag,
                 "animation":env.supported && support.animation,"automation":env.supported && support.automation},
-            "permission":if env.supported {Some(env.permission)} else {None},
+            "permission":if env.supported {Some(env.permission)} else {None},"access":Access::current().code(),
             "enabled":self.requested,"ownership":self.ownership(),"conflict":self.conflict,
             "shortcutError":self.shortcut_error,"keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
             "recoveryError":self.isolation_recovery_error.as_ref().or(self.recovery_error.as_ref()),
@@ -920,14 +958,14 @@ impl Manager {
                 .unwrap_or_else(|| "Some excluded windows are still parked.".into()));
         }
         if !state.observation.permission {
-            let reason = "Workspace recovery needs Accessibility permission.";
+            let reason = Access::current().needed_by("Workspace recovery");
             state.pending_exclusion_releases = state.isolation.pending_for_excluded(
                 |app| state.tiling_config.excludes(app),
                 ReleaseState::Blocked,
-                Some(reason),
+                Some(&reason),
             );
-            state.isolation_recovery_error = Some(reason.into());
-            return Err(reason.into());
+            state.isolation_recovery_error = Some(reason.clone());
+            return Err(reason);
         }
         if state.conflict.is_some() || state.recipes > 0 {
             let reason = "Workspace recovery is waiting for exclusive placement access.";
@@ -980,7 +1018,7 @@ impl Manager {
         let result = if !state.isolation.has_entries() {
             Ok(())
         } else if !state.observation.permission {
-            Err("Workspace recovery needs Accessibility permission.".into())
+            Err(Access::current().needed_by("Workspace recovery"))
         } else if state.conflict.is_some() || state.recipes > 0 {
             Err("Workspace recovery is waiting for exclusive placement access.".into())
         } else {
@@ -1253,7 +1291,7 @@ impl Manager {
                 }
                 _ if state.recovery_pending() => Some("Workspace recovery was pending.".into()),
                 _ if !state.observation.supported || !state.observation.permission => {
-                    Some("Window management needs Accessibility permission.".into())
+                    Some(Access::current().needed_by("Window management"))
                 }
                 _ => {
                     if let Some(app) = &state.conflict {
@@ -2077,7 +2115,7 @@ impl Manager {
             state.isolation.require_recovery();
             Self::recover_isolation(&mut state, &mut tiler, &screens)?;
             if !state.observation.permission {
-                return Err("Recovery needs Accessibility permission.".to_owned());
+                return Err(Access::current().needed_by("Recovery"));
             }
             if state.recipes > 0 {
                 return Err("A Bench is running.".into());

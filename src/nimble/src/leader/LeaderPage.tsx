@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../app/icons";
 import HyperMark from "../app/HyperMark";
 import { keycapLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
@@ -45,10 +45,11 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
 ];
 
 export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
-  const { platform, wayland: waylandSession } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const { config, saved, status, edit, recoveredFrom } = useLeaders();
   // With the keyboard helper running, Wayland captures keys like X11 does.
-  const wayland = waylandSession && !status?.nativeInput;
+  const wayland = waylandKeys(host) && !status?.nativeInput;
   const { profiles } = useWorkspaces();
   const toast = useToast();
   const [autosave] = useAutosave();
@@ -271,7 +272,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   };
   const fill = (idea: IdeaName) => {
     if (!leader) return;
-    const items = ideaItems(idea, profiles, platform, wayland);
+    const items = ideaItems(idea, profiles, platform, host.wayland);
     const title = IDEAS.find(({ name }) => name === idea)?.title ?? leader.name;
     const generic = /^(Untitled|Leader \d+)$/.test(leader.name);
     setLeader({ ...leader, items, name: generic ? title : leader.name });
@@ -482,7 +483,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                     <button key={idea.name} type="button" className="idea" disabled={idea.name === "workspaces" && !profiles.length} onClick={() => fill(idea.name)}>
                       <span className="ihd"><span className={`tyb ty-${idea.icon === "launch" ? "launch" : idea.icon === "folder" ? "folder" : "url"}`}><Icon name={idea.icon} /></span><b>{idea.title}</b></span>
                       <small>{idea.name === "workspaces" && !profiles.length ? "Make a Bench first, then give each one a key here." : idea.text}</small>
-                      <span className="ikeys">{ideaKeys(idea.name, profiles, platform, wayland).map((key, i) => <kbd key={i} className="kc xs">{key}</kbd>)}</span>
+                      <span className="ikeys">{ideaKeys(idea.name, profiles, platform, host.wayland).map((key, i) => <kbd key={i} className="kc xs">{key}</kbd>)}</span>
                     </button>
                   ))}
                 </div>}

@@ -71,6 +71,8 @@ export interface ManagementStatus {
   enabled?: boolean;
   paused?: boolean;
   permission?: boolean | null;
+  /** What Nimble needs to see and move windows: GNOME Wayland needs Nimble's extension. */
+  access?: "accessibility" | "gnomeExtension";
   conflict?: string | null;
   recoveryError?: string | null;
   tiledWindows?: number;

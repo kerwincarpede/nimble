@@ -5,7 +5,7 @@ import NimbleLogo from "../app/NimbleLogo";
 import NimbleMark from "../app/NimbleMark";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import type { View } from "../app/Toolbar";
 import { leader as request } from "../leader/api";
 import { nativeKeyHelp, recordedKey, suggestedTriggers, triggerPhrase, triggerProblem } from "../leader/triggers";
@@ -26,7 +26,9 @@ interface Props {
 }
 
 export default function FirstRun({ existing, onDone }: Props) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
+  const wayland = waylandKeys(host);
   const { config, status, save } = useLeaders();
   const { profiles, change } = useWorkspaces();
   const [displays, setDisplays] = useState<Displays | null>(null);

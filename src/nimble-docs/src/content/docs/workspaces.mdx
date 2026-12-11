@@ -25,7 +25,7 @@ Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Ta
 
 On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
 
-On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. Workspaces aren't available in a Wayland session.
+On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. On Wayland, Workspaces work on GNOME 50 and 51 with [Nimble's GNOME extension](/nimble/gnome/), and not yet on other desktops.
 
 ## Workspace IDs
 
@@ -67,7 +67,7 @@ When you quit Nimble, visible windows stay where they are and hidden ones come b
 
 ## Lock the screen or let the display sleep
 
-On macOS, Nimble leaves your windows alone while the screen is locked or the display is asleep. When you come back, each window keeps its Workspace and its place in the layout. Window and Workspace shortcuts start working again once your windows are back, usually within a moment. Signing out closes your apps, so the windows you open after signing in again start a new layout.
+On macOS, Nimble leaves your windows alone while the screen is locked or the display is asleep. On GNOME it does the same while the screen is locked. When you come back, each window keeps its Workspace and its place in the layout. Window and Workspace shortcuts start working again once your windows are back, usually within a moment. Signing out closes your apps, so the windows you open after signing in again start a new layout.
 
 ## Unplug a display
 

@@ -68,12 +68,19 @@ export function needsRunPanel(activation: Activation): boolean {
   return !activation.inBar || (!isRunning(activation) && hasProblem(activation));
 }
 
+// Names keep their capital letter when a reason follows a colon.
+const PROPER_START = /^(?:[A-Z][A-Z0-9]|(?:Accessibility|Nimble|Wayland|Windows)\b)/;
+
+function lowerStart(reason: string): string {
+  return PROPER_START.test(reason) ? reason : `${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
+}
+
 function unplaced(activation: Activation): string | null {
   const reasons = activation.items.flatMap((item) => {
     const skipped = item.placements?.find((placement) => placement.state === "skipped");
     if (!skipped || item.result.state === "failed" || item.result.state === "cancelled") return [];
     const reason = skipped.message === EXCLUDED_LABEL ? "excluded." : skipped.message.startsWith("No window is titled") ? skipped.message : skipped.message.replace(/([.!?])\s.*$/s, "$1");
-    return [`${item.label} wasn't placed: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`];
+    return [`${item.label} wasn't placed: ${lowerStart(reason)}`];
   });
   if (!reasons.length) return null;
   return reasons.length > 2 ? `${reasons.slice(0, 2).join(" ")} ${reasons.length - 2} more in Step results.` : reasons.join(" ");

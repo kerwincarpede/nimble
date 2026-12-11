@@ -3,7 +3,7 @@ import Dialog from "../app/Dialog";
 import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import { recordedKey } from "../leader/triggers";
 import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
@@ -138,7 +138,8 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 const RECORD_FOR_MS = 14_000;
 
 export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
   const [recording, setRecording] = useState<string | null>(null);
@@ -262,7 +263,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
         </>} />
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
-      {works && wayland && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
+      {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
       {works && !workspaceLayer(tiling).enabled && <p className="notice info" role="note"><Icon name="info" /><span>The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</span></p>}
       {snapshot.status.shortcutError && <p className="notice warn" role="alert"><Icon name="warn" /><span>{snapshot.status.shortcutError}</span></p>}
       {plan && <Dialog title={plan.scope === "window" ? "Suggested window keys" : "Suggested keys"} className="ws-plan-dialog" onClose={() => setPlan(null)}

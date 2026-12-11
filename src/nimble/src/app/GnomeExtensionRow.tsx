@@ -1,0 +1,58 @@
+import { useEffect, useState } from "react";
+import FileText from "./FileText";
+import { Icon } from "./icons";
+import { gnomeExtension, installGnomeExtension, removeGnomeExtension, type GnomeExtensionState } from "./gnomeExtension";
+
+function explain(extension: GnomeExtensionState): string {
+  switch (extension.state) {
+    case "unsupported":
+      return `Nimble's GNOME extension supports GNOME ${extension.supported.join(" and ")}. ${extension.shell === null ? "Nimble couldn't tell which GNOME you have" : `You have GNOME ${extension.shell}`}, so Nimble works without it here.`;
+    case "notInstalled":
+      return "Lets Nimble arrange windows, switch Workspaces, place the leader menu and draw the focus highlight on GNOME. It's installed for your account only.";
+    case "updateAvailable":
+      return "This Nimble comes with a newer GNOME extension. Update it, then sign out and in again.";
+    case "signInNeeded":
+      return "Sign out and in again to load the extension. GNOME loads new and updated extensions only at sign-in.";
+    case "off":
+      return "The extension is installed but turned off. Turn it on here or in GNOME's Extensions app.";
+    case "ready":
+      return "The extension is on. Turning it off puts every window back where it was.";
+    default:
+      return "";
+  }
+}
+
+export default function GnomeExtensionRow() {
+  const [extension, setExtension] = useState<GnomeExtensionState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    gnomeExtension().then(setExtension).catch(() => setExtension(null));
+  }, []);
+  if (!extension || extension.state === "notNeeded") return null;
+  const run = (action: () => Promise<GnomeExtensionState>) => {
+    setBusy(true);
+    setMessage(null);
+    action()
+      .then(setExtension)
+      .catch((e: unknown) => setMessage(String(e)))
+      .finally(() => setBusy(false));
+  };
+  const installed = extension.state !== "notInstalled" && extension.state !== "unsupported";
+  const install =
+    extension.state === "notInstalled" ? "Install" : extension.state === "updateAvailable" ? "Update" : extension.state === "off" ? "Turn on" : null;
+  return (
+    <div className="set-row">
+      <div>
+        <b>GNOME extension</b>
+        <p>{explain(extension)}</p>
+        {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+      </div>
+      {extension.state === "ready" && <span className="pill ok"><Icon name="check" />On</span>}
+      {extension.state === "unsupported" && <span className="pill warn"><Icon name="warn" />Not supported</span>}
+      {extension.state === "signInNeeded" && <span className="pill warn"><Icon name="warn" />Sign in again</span>}
+      {install && <button type="button" className="btn sm" disabled={busy} onClick={() => run(installGnomeExtension)}>{install}</button>}
+      {installed && <button type="button" className="btn sm" disabled={busy} onClick={() => run(removeGnomeExtension)}>Remove</button>}
+    </div>
+  );
+}

@@ -52,6 +52,8 @@ export interface Displays {
   platform: Platform;
   displays: WorkspaceDisplay[];
   wayland: boolean;
+  /** A Wayland session, even where Nimble's GNOME extension places windows. */
+  waylandSession?: boolean;
   unavailable: string | null;
   managesWorkspaces?: boolean;
 }

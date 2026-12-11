@@ -443,7 +443,11 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
     let settings = settings(app);
     let zoom = crate::appearance::zoom(app);
     let (width, height) = overlay_size(settings.style, zoom);
-    if wayland() {
+    #[cfg(target_os = "linux")]
+    let placed_by_gnome = crate::gnome::ready();
+    #[cfg(not(target_os = "linux"))]
+    let placed_by_gnome = false;
+    if wayland() && !placed_by_gnome {
         let _ = overlay.set_size(LogicalSize::new(width, height));
         // A layer surface with no anchors is centred on the active display by
         // the compositor; an ordinary window is centred as best GTK can.
@@ -508,6 +512,24 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
         Space::Physical => overlay.set_position(PhysicalPosition::new(x as i32, y as i32)),
         Space::Logical => overlay.set_position(LogicalPosition::new(x, y)),
     };
+    #[cfg(target_os = "linux")]
+    {
+        let scale = match space {
+            Space::Physical => overlay.scale_factor().unwrap_or(1.0),
+            Space::Logical => 1.0,
+        };
+        crate::gnome::place_window(
+            overlay,
+            crate::tiling::Rect {
+                x: (x / scale).round() as i32,
+                y: (y / scale).round() as i32,
+                width: points.0.round() as i32,
+                height: points.1.round() as i32,
+            },
+            false,
+            true,
+        );
+    }
     #[cfg(target_os = "windows")]
     clip(overlay, settings.style.corner(settings.roundness), zoom);
 }

@@ -50,7 +50,7 @@ export interface HighlightState {
   serial: number;
 }
 
-export type Backend = "macos" | "windows" | "x11" | "wayland" | "none";
+export type Backend = "macos" | "windows" | "x11" | "gnome" | "wayland" | "none";
 export type Compositor = "hyprland" | "sway" | "niri" | "other";
 
 export interface HighlightSupport {

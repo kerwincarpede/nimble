@@ -10,6 +10,8 @@ describe("the management strip", () => {
     const cases: [Partial<ManagementStatus>, string, string | undefined][] = [
       [{ ownership: "disabled", enabled: false }, "Window management is off", "enable"],
       [{ ownership: "permissionRequired", permission: false }, "Needs Accessibility access", "permissions"],
+      [{ ownership: "permissionRequired", permission: false, access: "gnomeExtension", workspaceMode: "recoveryPending" }, "Nimble’s GNOME extension is off", "permissions"],
+      [{ ownership: "permissionRequired", permission: false, access: "accessibility" }, "Needs Accessibility access", "permissions"],
       [{ ownership: "disabled", enabled: false, conflict: "AeroSpace" }, "AeroSpace is running", "enable"],
       [{ ownership: "disabled", enabled: false, conflict: "Cannot determine whether yabai is running" }, "Another window manager may be running", "enable"],
       [{ ownership: "workspaceRecipe" }, "A Bench is placing windows", undefined],

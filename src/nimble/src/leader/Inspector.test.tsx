@@ -347,6 +347,19 @@ describe("LeaderSettings", () => {
     expect(screen.getByText(/Your desktop could not register the shortcuts/)).toBeInTheDocument();
   });
 
+  it("on GNOME with the extension still needs the keyboard helper to tap or hold", () => {
+    backend();
+    const gnome: Host = { platform: "linux", wayland: false, waylandSession: true };
+    const { unmount } = showLeader({ leader: code, leaders: [code], status: { ...status, nativeInput: false } }, gnome);
+    expect(screen.getByRole("radio", { name: "Tap" })).toHaveAttribute("title", "Wayland can't watch for a tapped or held key");
+    expect(screen.getByText(/Tap and Hold need X11/)).toBeInTheDocument();
+    unmount();
+
+    showLeader({ leader: code, leaders: [code], status: { ...status, nativeInput: true } }, gnome);
+    expect(screen.getByRole("radio", { name: "Tap" })).toBeEnabled();
+    expect(screen.queryByText(/Tap and Hold need X11/)).not.toBeInTheDocument();
+  });
+
   it("records Tab while listening and leaves it to move focus otherwise", async () => {
     const user = userEvent.setup();
     backend();

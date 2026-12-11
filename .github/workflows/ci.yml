@@ -256,6 +256,48 @@ jobs:
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
+  # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
+  # distributions that ship the two supported GNOME versions.
+  gnome-shell:
+    if: inputs.release_id == ''
+    name: GNOME Shell ${{ matrix.gnome }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gnome: 50
+            image: registry.fedoraproject.org/fedora:44
+          - gnome: 51
+            image: registry.fedoraproject.org/fedora:45
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install GNOME Shell
+        run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject python3-dbusmock gtk4 glib2 mesa-dri-drivers
+
+      # GNOME Shell needs a system bus with logind or it crashes at startup;
+      # containers have neither. The stand-in must outlive this step, so the
+      # check runs in the same step.
+      - name: Check the extension in headless GNOME Shell
+        run: |
+          # /run/systemd/seats and a GDM version are how GNOME Shell decides
+          # that the screen can be locked.
+          mkdir -p /run/dbus /run/systemd/seats
+          echo '<busconfig><policy user="root"><allow own="org.gnome.DisplayManager"/></policy><policy context="default"><allow send_destination="org.gnome.DisplayManager"/></policy></busconfig>' > /etc/dbus-1/system.d/stand-in-gdm.conf
+          dbus-daemon --system --fork
+          # A stand-in logind, so GNOME Shell does not try to start the real
+          # one, which cannot run without systemd.
+          python3 -m dbusmock --system --template logind &
+          gdbus wait --system --timeout 20 org.freedesktop.login1
+          python3 -m dbusmock --system org.gnome.DisplayManager /org/gnome/DisplayManager/Manager org.gnome.DisplayManager.Manager &
+          gdbus wait --system --timeout 20 org.gnome.DisplayManager
+          gdbus call --system --dest org.gnome.DisplayManager --object-path /org/gnome/DisplayManager/Manager \
+            --method org.freedesktop.DBus.Mock.AddProperty org.gnome.DisplayManager.Manager Version "<'${{ matrix.gnome }}'>"
+          dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
+
   # GitHub runs at most five macOS jobs at a time per account. Tests and the
   # comparison with main each take one, so neither waits for the other.
   macos:

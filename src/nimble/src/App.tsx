@@ -59,7 +59,7 @@ function App() {
   useEffect(() => {
     runtime({ kind: "platform" }).then((platform) => setHost((current) => ({ ...current, platform }))).catch(() => {});
     runtime({ kind: "barSupport" }).then((bar) => setHost((current) => ({ ...current, bar }))).catch(() => {});
-    workspace({ kind: "displays" }).then((displays) => setHost((current) => ({ ...current, wayland: displays.wayland }))).catch(() => {});
+    workspace({ kind: "displays" }).then((displays) => setHost((current) => ({ ...current, wayland: displays.wayland, waylandSession: displays.waylandSession ?? displays.wayland }))).catch(() => {});
   }, []);
 
   const stepText = textSize.step;

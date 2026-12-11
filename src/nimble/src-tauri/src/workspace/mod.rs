@@ -542,7 +542,7 @@ fn begin_activate(
     (hooks.started)();
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
-        let wayland = layout::wayland();
+        let wayland = layout::wayland_for(profile.wayland_command.is_some());
         let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
         let plan = plan_layout(&profile, platform, wayland, tiling, || {
             let desktop = Desktop::open(&app)?;
@@ -751,7 +751,7 @@ fn begin_switch(
     (hooks.started)();
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
-        let wayland = layout::wayland();
+        let wayland = layout::wayland_for(profile.wayland_command.is_some());
         let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
         let plan = plan_layout(&profile, platform, wayland, tiling, || {
             let desktop = Desktop::open(&app)?;
@@ -985,7 +985,7 @@ async fn begin_restore(
     reapply: bool,
 ) -> Result<activation::Activation, String> {
     let platform = Platform::current();
-    let wayland = layout::wayland();
+    let wayland = layout::wayland_for(profile.wayland_command.is_some());
     let profile = profile.enabled()?;
     check_restore(&profile, platform, wayland)?;
     let (reserved, mut started) = tauri::async_runtime::channel(1);
