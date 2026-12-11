@@ -275,7 +275,8 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       {typeof value !== "string" && (
         <div className="field">
           <label htmlFor={`${ids}-run`}>Command</label>
-          <input id={`${ids}-run`} type="text" className="mono" value={value.run} autoComplete="off" spellCheck={false} aria-invalid={!value.run.trim()} onChange={(event) => editor.setShortcut(chord, { run: event.target.value })} />
+          <input id={`${ids}-run`} type="text" className="mono" value={value.run} autoComplete="off" spellCheck={false} aria-invalid={!value.run.trim()} aria-describedby={value.run.trim() ? undefined : `${ids}-run-problem`} onChange={(event) => editor.setShortcut(chord, { run: event.target.value })} />
+          {!value.run.trim() && <p id={`${ids}-run-problem`} className="msg bad">Enter a command to run.</p>}
         </div>
       )}
       <div className="insp-foot">

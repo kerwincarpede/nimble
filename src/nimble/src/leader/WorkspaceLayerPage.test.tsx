@@ -206,7 +206,9 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await menuItem(user, "Workspace or window action");
     await does(user, "Open or run", "Run shell command");
     expect(button("Save Workspace shortcuts")).toBeDisabled();
+    expect(inspector().getByLabelText("Command")).toHaveAccessibleDescription("Enter a command to run.");
     await replaceText(user, inspector().getByLabelText("Command"), "date");
+    expect(inspector().getByLabelText("Command")).not.toHaveAccessibleDescription();
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toMatchObject({ "Alt+J": "workspace-switch Mail", "Alt+Shift+K": { run: "date" } }));
   });
