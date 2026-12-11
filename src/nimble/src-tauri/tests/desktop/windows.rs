@@ -453,6 +453,13 @@ impl System {
         self.key(key, false)
     }
 
+    pub fn alt_tab(&self) -> Result<(), String> {
+        self.key("Alt", true)?;
+        let switched = self.tap("Tab");
+        self.key("Alt", false)?;
+        switched
+    }
+
     pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
         let key = VIRTUAL_KEY(match key {
             "F2" => 0x71,

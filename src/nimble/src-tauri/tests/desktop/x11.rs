@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use x11rb::{
-    CURRENT_TIME, NONE,
+    COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE,
     connection::{Connection, RequestConnection as _},
     protocol::{
         xinput::{
@@ -10,8 +10,8 @@ use x11rb::{
         },
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConfigureWindowAux, ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat,
-            MOTION_NOTIFY_EVENT, MapState, Window,
+            ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, GrabMode,
+            GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, Window, WindowClass,
         },
         xtest::ConnectionExt as _,
     },
@@ -31,6 +31,7 @@ x11rb::atom_manager! {
         _NET_NUMBER_OF_DESKTOPS,
         _NET_WM_DESKTOP,
         _NET_FRAME_EXTENTS,
+        _NET_REQUEST_FRAME_EXTENTS,
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_NAME,
         _NET_WM_STATE,
@@ -363,6 +364,107 @@ impl System {
         self.key(key, false)
     }
 
+    pub fn alt_tab(&self) -> Result<(), String> {
+        let before = self.openbox_windows()?;
+        self.key("Alt", true)?;
+        let opened = self
+            .wait_for_openbox_to_handle_earlier_events()
+            .and_then(|()| self.tap("Tab"))
+            .and_then(|()| {
+                wait_until("the desktop's window switcher opens", || {
+                    Ok(self
+                        .openbox_windows()?
+                        .iter()
+                        .any(|window| !before.contains(window)))
+                })
+            });
+        self.key("Alt", false)?;
+        opened
+    }
+
+    pub fn alt_tab_before_nimble_reads_it(&self) -> Result<(), String> {
+        let (alt, tab) = (self.key_code("Alt")?, self.key_code("Tab")?);
+        self.send_key(alt, true)?;
+        let ready = self.wait_for_openbox_to_handle_earlier_events();
+        self.conn
+            .grab_server()
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        let sent = [(tab, true), (tab, false), (alt, false)]
+            .into_iter()
+            .try_for_each(|(code, down)| self.send_key(code, down));
+        self.conn
+            .ungrab_server()
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        ready.and(sent)
+    }
+
+    fn openbox_windows(&self) -> Result<Vec<Window>, String> {
+        let check = self.atoms._NET_SUPPORTING_WM_CHECK;
+        let manager = self
+            .values(self.root, check, AtomEnum::WINDOW)
+            .first()
+            .copied()
+            .ok_or("No window manager is running.")?;
+        let client = !self.conn.setup().resource_id_mask;
+        let windows = self
+            .conn
+            .query_tree(self.root)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?
+            .children;
+        Ok(windows
+            .into_iter()
+            .filter(|window| window & client == manager & client)
+            .filter(|window| {
+                self.conn
+                    .get_window_attributes(*window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some_and(|reply| reply.map_state == MapState::VIEWABLE)
+            })
+            .collect())
+    }
+
+    fn wait_for_openbox_to_handle_earlier_events(&self) -> Result<(), String> {
+        let window = self.conn.generate_id().map_err(text)?;
+        self.conn
+            .create_window(
+                COPY_DEPTH_FROM_PARENT,
+                window,
+                self.root,
+                0,
+                0,
+                1,
+                1,
+                0,
+                WindowClass::COPY_FROM_PARENT,
+                COPY_FROM_PARENT,
+                &CreateWindowAux::new(),
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        let answered = self
+            .message(window, self.atoms._NET_REQUEST_FRAME_EXTENTS, [0; 5])
+            .and_then(|()| {
+                wait_until("the desktop handles earlier events", || {
+                    let extents = self.atoms._NET_FRAME_EXTENTS;
+                    Ok(!self.values(window, extents, AtomEnum::CARDINAL).is_empty())
+                })
+            });
+        self.conn
+            .destroy_window(window)
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+        answered
+    }
+
     /// The keys still down on the XTEST keyboard, where Nimble replays keys.
     pub fn replayed_keys_down(&self) -> Result<Vec<usize>, String> {
         let device = self.xtest_keyboard;
@@ -388,10 +490,13 @@ impl System {
             .collect())
     }
 
-    /// Presses the key on the display's own keyboard, as a person would. Nimble
-    /// replays keys on the XTEST keyboard, so using that one would hide keys it
-    /// leaves down.
     pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
+        self.send_key(self.key_code(key)?, down)?;
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(())
+    }
+
+    fn key_code(&self, key: &str) -> Result<u8, String> {
         let symbol = match key {
             "F2" => 0xffbf,
             "F8" => 0xffc5,
@@ -417,12 +522,18 @@ impl System {
             .map_err(text)?
             .reply()
             .map_err(text)?;
-        let code = mapping
+        mapping
             .keysyms
             .chunks(usize::from(mapping.keysyms_per_keycode.max(1)))
             .zip(first..=setup.max_keycode)
             .find_map(|(symbols, code)| symbols.contains(&symbol).then_some(code))
-            .ok_or_else(|| format!("The keyboard has no {key} key."))?;
+            .ok_or_else(|| format!("The keyboard has no {key} key."))
+    }
+
+    /// Presses the key on the display's own keyboard, as a person would. Nimble
+    /// replays keys on the XTEST keyboard, so using that one would hide keys it
+    /// leaves down.
+    fn send_key(&self, code: u8, down: bool) -> Result<(), String> {
         let kind = if down {
             DEVICE_KEY_PRESS_EVENT
         } else {
@@ -440,9 +551,7 @@ impl System {
             )
             .map_err(text)?
             .check()
-            .map_err(text)?;
-        std::thread::sleep(Duration::from_millis(30));
-        Ok(())
+            .map_err(text)
     }
 
     pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {

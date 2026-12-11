@@ -24,7 +24,7 @@ use tauri::{AppHandle, Runtime, WebviewWindow};
 
 use super::{
     Focused, Rect,
-    observers::{self, LastWatched, OBSERVER_LIMIT, PidCache, Watch},
+    observers::{self, LastWatched, OBSERVER_LIMIT, PidCache, Registration, Watch},
     skylight,
     wake::{self, Activations, RunLoopWake},
 };
@@ -74,7 +74,6 @@ const POSITION: u32 = 1;
 const SIZE: u32 = 2;
 const AX_ERROR_VALUE: u32 = 5;
 const IDLE_WAIT: Duration = Duration::from_millis(250);
-const REGISTERED: [i32; 4] = [0, -25207, -25208, -25209];
 const DOCK_CHECK: Duration = Duration::from_secs(2);
 const DRAG_QUIET: Duration = Duration::from_millis(150);
 const TIMEOUT: f32 = 0.25;
@@ -209,12 +208,12 @@ struct Observer {
     source: CFTypeRef,
     run_loop: CFTypeRef,
     attached: bool,
-    complete: bool,
+    registration: Registration,
     watched: std::cell::RefCell<LastWatched<CFType>>,
 }
 
 impl Observer {
-    fn new(pid: i32, notifications: &[&str]) -> Option<Self> {
+    fn new(pid: i32, notifications: &[&'static str]) -> Option<Self> {
         let mut observer: CFTypeRef = ptr::null();
         let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
         if created != 0 || observer.is_null() {
@@ -222,19 +221,8 @@ impl Observer {
         }
         let observer = unsafe { CFType::wrap_under_create_rule(observer) };
         let element = app_element(pid)?;
-        let mut complete = true;
-        for name in notifications {
-            let name = CFString::new(name);
-            let added = unsafe {
-                AXObserverAddNotification(
-                    observer.as_CFTypeRef(),
-                    element.as_CFTypeRef(),
-                    name.as_concrete_TypeRef(),
-                    ptr::null_mut(),
-                )
-            };
-            complete &= REGISTERED.contains(&added);
-        }
+        let registration =
+            Registration::new(notifications, |name| register(&observer, &element, name));
         let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
         let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
         Some(Self {
@@ -243,12 +231,12 @@ impl Observer {
             source,
             run_loop,
             attached: false,
-            complete,
+            registration,
             watched: std::cell::RefCell::default(),
         })
     }
 
-    fn attached(pid: i32, notifications: &[&str]) -> Option<Self> {
+    fn attached(pid: i32, notifications: &[&'static str]) -> Option<Self> {
         let mut observer = Self::new(pid, notifications)?;
         observer.attach();
         Some(observer)
@@ -258,15 +246,7 @@ impl Observer {
         if !self.watched.borrow_mut().replace(window.clone()) {
             return;
         }
-        let name = CFString::new("AXUIElementDestroyed");
-        unsafe {
-            AXObserverAddNotification(
-                self.observer.as_CFTypeRef(),
-                window.as_CFTypeRef(),
-                name.as_concrete_TypeRef(),
-                ptr::null_mut(),
-            );
-        }
+        register(&self.observer, window, "AXUIElementDestroyed");
     }
 }
 
@@ -286,7 +266,26 @@ impl Watch for Observer {
     }
 
     fn complete(&self) -> bool {
-        self.complete
+        self.registration.complete()
+    }
+
+    fn retry(&mut self) {
+        if let Some(element) = app_element(self.pid) {
+            self.registration
+                .retry(|name| register(&self.observer, &element, name));
+        }
+    }
+}
+
+fn register(observer: &CFType, element: &CFType, name: &str) -> i32 {
+    let name = CFString::new(name);
+    unsafe {
+        AXObserverAddNotification(
+            observer.as_CFTypeRef(),
+            element.as_CFTypeRef(),
+            name.as_concrete_TypeRef(),
+            ptr::null_mut(),
+        )
     }
 }
 
@@ -341,7 +340,16 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
                     .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
             }
         }
-        wake::run_until_woken(drag.wait(Instant::now()));
+        let now = Instant::now();
+        let wait = if observers.retry(now) {
+            changed = true;
+            Duration::ZERO
+        } else {
+            observers
+                .retry_wait(now)
+                .map_or(drag.wait(now), |retry| retry.min(drag.wait(now)))
+        };
+        wake::run_until_woken(wait);
         let mut events = EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
         if let Some(open) = events.overview
             && open != overview

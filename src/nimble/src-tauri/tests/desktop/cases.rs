@@ -1718,10 +1718,7 @@ fn leader_dismissal_releases_keyboard() -> Result<(), String> {
 
     focus_field(&system, &mut windows, 2)?;
     open_leader_menu(&system, &mut nimble)?;
-    system.key("Alt", true)?;
-    let switched = system.tap("Tab");
-    system.key("Alt", false)?;
-    switched?;
+    system.alt_tab()?;
     closed_or_state(&system, &mut nimble)?;
     wait_until("Alt+Tab reaches the desktop", || {
         Ok(system.focused()? == title(1))
@@ -1737,9 +1734,7 @@ fn leader_held_shortcut() -> Result<(), String> {
     let mut nimble = Nimble::start()?;
     let mut windows = nimble.open_windows(&system, 2)?;
     leaders_ready(&mut nimble)?;
-    let t0 = Instant::now();
     focus_field(&system, &mut windows, 2)?;
-    eprintln!("CTL focus_field {:?}", t0.elapsed());
     let steady = |time: Duration, menu: bool| {
         let end = Instant::now() + time;
         while Instant::now() < end {
@@ -1762,11 +1757,9 @@ fn leader_held_shortcut() -> Result<(), String> {
         system.key(key, false)?;
     }
     held?;
-    let t0 = Instant::now();
     wait_until("the menu opens when the shortcut is released", || {
         system.shown(LEADER_MENU)
     })?;
-    eprintln!("CTL opened {:?}", t0.elapsed());
     steady(Duration::from_millis(700), true)?;
     expect_choices(&system, &mut nimble, "More choices")?;
     system.tap("P")?;
@@ -1792,40 +1785,12 @@ fn leader_desktop_shortcuts() -> Result<(), String> {
             }
         })
     };
-    let pause: u64 = std::env::var("HOLDMS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    for menu in [
-        false, true, false, true, false, true, false, true, false, true, false, true,
-    ] {
-        focus_field(&system, &mut windows, 1)?;
-        focus_field(&system, &mut windows, 2)?;
-        if menu {
-            open_leader_menu(&system, &mut nimble)?;
-        }
-        system.key("Alt", true)?;
-        system.tap("Tab")?;
-        std::thread::sleep(Duration::from_millis(pause));
-        system.key("Alt", false)?;
-        let ok = wait_within(Duration::from_millis(1500), "x", || {
-            Ok(system.focused()? == title(1))
-        });
-        eprintln!("CTL menu={menu} ok={}", ok.is_ok());
-        if ok.is_err() {
-            system.tap("Escape")?;
-            std::thread::sleep(Duration::from_millis(300));
-        }
-    }
     focus_field(&system, &mut windows, 1)?;
     focus_field(&system, &mut windows, 2)?;
     open_leader_menu(&system, &mut nimble)?;
-    system.key("Alt", true)?;
-    let switched = system.tap("Tab");
-    system.key("Alt", false)?;
-    switched?;
+    system.alt_tab_before_nimble_reads_it()?;
     closed_or_state(&system, &mut nimble)?;
-    wait_until("Alt+Tab reaches the desktop", || {
+    wait_until("a fast Alt+Tab reaches the desktop", || {
         Ok(system.focused()? == title(1))
     })?;
     no_key_down("Alt+Tab")?;

@@ -117,7 +117,7 @@ mod native {
     use super::super::Event;
     use super::{Front, Overview, event_wait};
     use crate::highlight::{
-        observers::{self, OBSERVER_LIMIT, PidCache, Watch},
+        observers::{self, OBSERVER_LIMIT, PidCache, Registration, Watch},
         wake::{self, Activations, RunLoopWake},
     };
     use core_foundation::{
@@ -141,6 +141,7 @@ mod native {
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
         fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
         fn AXObserverCreate(
             pid: i32,
             callback: AxObserverCallback,
@@ -173,7 +174,7 @@ mod native {
     ];
     const IDLE: Duration = Duration::from_millis(250);
     const NOTIFICATIONS: [&str; 2] = ["AXFocusedWindowChanged", "AXMainWindowChanged"];
-    const REGISTERED: [i32; 4] = [0, -25207, -25208, -25209];
+    const TIMEOUT: f32 = 0.25;
 
     static WAKE: RunLoopWake = RunLoopWake::new();
 
@@ -184,52 +185,37 @@ mod native {
 
     struct Observer {
         pid: i32,
-        _observer: CFType,
+        observer: CFType,
         source: CFTypeRef,
         run_loop: CFTypeRef,
         attached: bool,
-        complete: bool,
+        registration: Registration,
     }
 
     impl Observer {
-        fn new(pid: i32, notifications: &[&str]) -> Option<Self> {
+        fn new(pid: i32, notifications: &[&'static str]) -> Option<Self> {
             let mut observer: CFTypeRef = ptr::null();
             let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
             if created != 0 || observer.is_null() {
                 return None;
             }
             let observer = unsafe { CFType::wrap_under_create_rule(observer) };
-            let element = unsafe { AXUIElementCreateApplication(pid) };
-            if element.is_null() {
-                return None;
-            }
-            let element = unsafe { CFType::wrap_under_create_rule(element) };
-            let mut complete = true;
-            for name in notifications {
-                let name = CFString::new(name);
-                let added = unsafe {
-                    AXObserverAddNotification(
-                        observer.as_CFTypeRef(),
-                        element.as_CFTypeRef(),
-                        name.as_concrete_TypeRef(),
-                        ptr::null_mut(),
-                    )
-                };
-                complete &= REGISTERED.contains(&added);
-            }
+            let element = app_element(pid)?;
+            let registration =
+                Registration::new(notifications, |name| register(&observer, &element, name));
             let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
             let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
             Some(Self {
                 pid,
-                _observer: observer,
+                observer,
                 source,
                 run_loop,
                 attached: false,
-                complete,
+                registration,
             })
         }
 
-        fn attached(pid: i32, notifications: &[&str]) -> Option<Self> {
+        fn attached(pid: i32, notifications: &[&'static str]) -> Option<Self> {
             let mut observer = Self::new(pid, notifications)?;
             observer.attach();
             Some(observer)
@@ -252,7 +238,36 @@ mod native {
         }
 
         fn complete(&self) -> bool {
-            self.complete
+            self.registration.complete()
+        }
+
+        fn retry(&mut self) {
+            if let Some(element) = app_element(self.pid) {
+                self.registration
+                    .retry(|name| register(&self.observer, &element, name));
+            }
+        }
+    }
+
+    fn app_element(pid: i32) -> Option<CFType> {
+        let element = unsafe { AXUIElementCreateApplication(pid) };
+        if element.is_null() {
+            return None;
+        }
+        let element = unsafe { CFType::wrap_under_create_rule(element) };
+        unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), TIMEOUT) };
+        Some(element)
+    }
+
+    fn register(observer: &CFType, element: &CFType, name: &str) -> i32 {
+        let name = CFString::new(name);
+        unsafe {
+            AXObserverAddNotification(
+                observer.as_CFTypeRef(),
+                element.as_CFTypeRef(),
+                name.as_concrete_TypeRef(),
+                ptr::null_mut(),
+            )
         }
     }
 
@@ -346,15 +361,21 @@ mod native {
                             overview = Overview::default();
                         }
                     }
-                    wake::run_until_woken(event_wait(
-                        overview.in_use(Instant::now()),
-                        choosing.is_some(),
-                    ));
+                    let now = Instant::now();
+                    let retried = observers.retry(now);
+                    let wait = event_wait(overview.in_use(now), choosing.is_some());
+                    wake::run_until_woken(if retried {
+                        Duration::ZERO
+                    } else {
+                        observers
+                            .retry_wait(now)
+                            .map_or(wait, |retry| retry.min(wait))
+                    });
                     let now = Instant::now();
                     if let Some(open) = OVERVIEW.with(Cell::take) {
                         overview.hear(open, now);
                     }
-                    let notified = NOTIFIED.with(|notified| notified.replace(false));
+                    let notified = NOTIFIED.with(|notified| notified.replace(false)) || retried;
                     let mut wake = front.sample(pid, notified);
                     if wake && overview.in_use(now) {
                         choosing.get_or_insert(now + CHOICE_TIME);
