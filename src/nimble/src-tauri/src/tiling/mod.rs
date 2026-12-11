@@ -1646,6 +1646,23 @@ impl Engine {
     }
 }
 
+/// The window in front of the zone `target` shares with others, so a focus key
+/// lands on the window you can see rather than one stacked behind it.
+fn front_of_zone(frames: &[(WindowId, Rect)], target: WindowId, desktop: &dyn Desktop) -> WindowId {
+    let Some(&(_, zone)) = frames.iter().find(|(id, _)| *id == target) else {
+        return target;
+    };
+    let stack: Vec<WindowId> = frames
+        .iter()
+        .filter(|(_, frame)| *frame == zone)
+        .map(|(id, _)| *id)
+        .collect();
+    if stack.len() < 2 {
+        return target;
+    }
+    desktop.frontmost(&stack).unwrap_or(target)
+}
+
 pub(crate) fn display_of(screens: &[Screen], frame: Rect) -> Option<&Screen> {
     let (x, y) = frame.centre();
     screens
@@ -3153,6 +3170,7 @@ impl Tiler {
                         })
                         .collect::<Vec<_>>();
                     let target = actions::neighbour(&frames, id, direction)
+                        .map(|target| front_of_zone(&frames, target, &*self.desktop))
                         .ok_or("No tiled window in that direction.")?;
                     self.desktop.focus(target)?;
                     self.engine.focus = Some(target);
@@ -3243,7 +3261,11 @@ impl Tiler {
                             .flatten()
                     })
                     .collect::<Vec<_>>();
-                actions::neighbour(&frames, id, direction)?
+                front_of_zone(
+                    &frames,
+                    actions::neighbour(&frames, id, direction)?,
+                    &*self.desktop,
+                )
             }
             _ => tree
                 .edit(action, id, area, gap, config.accordion_padding)
@@ -4836,6 +4858,81 @@ mod tests {
             "No zone in that direction."
         );
         assert_eq!(tiler.engine.trees["A"].mode, Mode::Zones);
+    }
+
+    #[test]
+    fn focusing_into_a_stacked_zone_picks_the_window_in_front() {
+        use actions::{Action, Direction};
+        use tree::Mode;
+
+        #[derive(Default)]
+        struct Stack {
+            windows: Vec<Observed>,
+            focused: WindowId,
+            front: Vec<WindowId>,
+        }
+        struct ZoneDesktop(Arc<Mutex<Stack>>);
+        impl Desktop for ZoneDesktop {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(self.0.lock().unwrap().windows.clone())
+            }
+            fn apply(&mut self, moves: &[Move]) {
+                settle(&mut self.0.lock().unwrap().windows, moves);
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(self.0.lock().unwrap().focused)
+            }
+            fn focus(&self, id: WindowId) -> Result<(), String> {
+                let mut state = self.0.lock().unwrap();
+                state.focused = id;
+                state.front.retain(|window| *window != id);
+                state.front.insert(0, id);
+                Ok(())
+            }
+            fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+                let state = self.0.lock().unwrap();
+                state
+                    .front
+                    .iter()
+                    .copied()
+                    .find(|window| candidates.contains(window))
+            }
+        }
+
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            zone_layout: Some("thirds".into()),
+            ..no_gaps()
+        };
+        let screens = [screen("A", "Display", rect(0, 0, 1200, 800), true)];
+        let state = Arc::new(Mutex::new(Stack {
+            windows: vec![
+                window(1, "Editor", rect(20, 20, 100, 100)),
+                window(2, "Mail", rect(30, 30, 100, 100)),
+                window(3, "Notes", rect(40, 40, 100, 100)),
+            ],
+            focused: 1,
+            front: vec![1, 3, 2],
+        }));
+        let mut tiler = Tiler::new(Box::new(ZoneDesktop(state.clone())));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let assignments = tiler.engine.zone_assignments.get_mut("A").unwrap();
+        assignments.insert(1, "thirds-1".into());
+        assignments.insert(2, "thirds-2".into());
+        assignments.insert(3, "thirds-2".into());
+        tiler.engine.areas.remove("A");
+        for _ in 0..2 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+        }
+
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focused, 3);
     }
 
     #[test]
