@@ -1,5 +1,6 @@
 import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, workspaceRef, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer, WorkspaceModifier } from "../live-workspaces/tiling";
+import type { Platform } from "../runtime/types";
 import { MENU_KEY_NAMES, isReservedKey } from "./menuKeys";
 import type { MenuItem } from "./types";
 
@@ -115,31 +116,31 @@ export function workspaceChord(modifier: WorkspaceModifier, key: string, shifted
   return `${modifier}+${shifted ? "Shift+" : ""}${key}`;
 }
 
-function chordProblem(settings: TilingSettings, chord: string, leaderKeys: LeaderKeys, ignoreIfDirect?: string): string | null {
+function chordProblem(settings: TilingSettings, chord: string, leaderKeys: LeaderKeys, platform: Platform, ignoreIfDirect?: string): string | null {
   const id = chordId(chord);
   const otherLeader = leaderKeys.find(({ key }) => chordId(key) === id);
   if (otherLeader) return `${otherLeader.name} in Leader Cuts already uses this key.`;
   if (Object.keys(settings.shortcuts?.direct ?? {}).some((key) => key !== ignoreIfDirect && chordId(key) === id)) return "Another direct shortcut already uses this key.";
-  if (defaultToggleActive(settings, "macos") && id === chordId(DEFAULT_TOGGLE_NIMBLE)) return "Nimble uses this key to show or hide its window.";
-  return reservedBy(chord, "macos");
+  if (defaultToggleActive(settings, platform) && id === chordId(DEFAULT_TOGGLE_NIMBLE)) return "Nimble uses this key to show or hide its window.";
+  return reservedBy(chord, platform);
 }
 
-export function itemKeyProblem(settings: TilingSettings, key: string, leaderKeys: LeaderKeys, items: MenuItem[]): string | null {
+export function itemKeyProblem(settings: TilingSettings, key: string, leaderKeys: LeaderKeys, items: MenuItem[], platform: Platform): string | null {
   const chord = workspaceChord(workspaceLayer(settings).modifier, key);
   if (physicalMenuKey(key) !== key) return "Choose an unshifted letter, digit or key on the keyboard map.";
   if (items.some((item) => chordId(workspaceChord(workspaceLayer(settings).modifier, item.key)) === chordId(chord))) return "Another action already uses this key.";
-  return chordProblem(settings, chord, leaderKeys);
+  return chordProblem(settings, chord, leaderKeys, platform);
 }
 
-export function rebindWorkspaceShortcut(settings: TilingSettings, original: string, chord: string | null, leaderKeys: LeaderKeys): Result {
+export function rebindWorkspaceShortcut(settings: TilingSettings, original: string, chord: string | null, leaderKeys: LeaderKeys, platform: Platform): Result {
   const direct = { ...settings.shortcuts?.direct };
   const command = direct[original];
   if (command === undefined) return { problem: "That shortcut has changed. Choose it again." };
   if (chord) {
-    if (!chordId(chord).includes("+")) return { problem: "Hold a modifier, such as Option, while pressing the key." };
+    if (!chordId(chord).includes("+")) return { problem: `Hold a modifier, such as ${platform === "macos" ? "Option" : "Alt"}, while pressing the key.` };
     const layer = workspaceLayer(settings);
     if (layer.items.some(({ key }) => chordId(workspaceChord(layer.modifier, key)) === chordId(chord))) return { problem: "A Workspace shortcut action already uses this key." };
-    const problem = chordProblem(settings, chord, leaderKeys, original);
+    const problem = chordProblem(settings, chord, leaderKeys, platform, original);
     if (problem) return { problem };
   }
   delete direct[original];
@@ -147,11 +148,11 @@ export function rebindWorkspaceShortcut(settings: TilingSettings, original: stri
   return { settings: { ...settings, shortcuts: { ...settings.shortcuts, direct } } };
 }
 
-export function freeKeyProblem(settings: TilingSettings, key: string, shifted: boolean, leaderKeys: LeaderKeys): string | null {
+export function freeKeyProblem(settings: TilingSettings, key: string, shifted: boolean, leaderKeys: LeaderKeys, platform: Platform): string | null {
   const layer = workspaceLayer(settings);
-  if (!shifted) return itemKeyProblem(settings, key, leaderKeys, layer.items);
+  if (!shifted) return itemKeyProblem(settings, key, leaderKeys, layer.items, platform);
   if (physicalMenuKey(key) !== key) return "Choose an unshifted letter, digit or key on the keyboard map.";
-  return chordProblem(settings, directChord(layer.modifier, key, true), leaderKeys);
+  return chordProblem(settings, directChord(layer.modifier, key, true), leaderKeys, platform);
 }
 
 export function setShortcut(settings: TilingSettings, chord: string, value: ShortcutValue | null): TilingSettings {
@@ -161,12 +162,12 @@ export function setShortcut(settings: TilingSettings, chord: string, value: Shor
   return { ...settings, shortcuts: { ...settings.shortcuts, direct } };
 }
 
-export function moveWorkspaceKey(settings: TilingSettings, from: string, to: string, shifted: boolean, leaderKeys: LeaderKeys): Result {
+export function moveWorkspaceKey(settings: TilingSettings, from: string, to: string, shifted: boolean, leaderKeys: LeaderKeys, platform: Platform): Result {
   const layer = workspaceLayer(settings);
   const [source, target] = [from, to].map((key) => directChord(layer.modifier, key, shifted));
   const direct = settings.shortcuts?.direct ?? {};
   const taken = Object.keys(direct).some((chord) => chordId(chord) === chordId(target)) || (!shifted && layer.items.some(({ key }) => key === to));
-  const problem = taken ? null : freeKeyProblem(settings, to, shifted, leaderKeys);
+  const problem = taken ? null : freeKeyProblem(settings, to, shifted, leaderKeys, platform);
   if (problem) return { problem };
   const swap = (chord: string) => (chordId(chord) === chordId(source) ? target : chordId(chord) === chordId(target) ? source : chord);
   const items = shifted ? layer.items : layer.items.map((item) => (item.key === from ? { ...item, key: to } : item.key === to ? { ...item, key: from } : item));
@@ -179,7 +180,7 @@ function withoutBindings(settings: TilingSettings, bindings: WorkspaceBinding[])
   return direct;
 }
 
-export function changeWorkspaceModifier(settings: TilingSettings, modifier: WorkspaceModifier, leaderKeys: LeaderKeys): Result {
+export function changeWorkspaceModifier(settings: TilingSettings, modifier: WorkspaceModifier, leaderKeys: LeaderKeys, platform: Platform): Result {
   const layer = workspaceLayer(settings);
   const moving = workspaceBindings(settings).filter(({ grouped, workspace }) => grouped && workspace);
   const original = settings.shortcuts?.direct ?? {};
@@ -187,12 +188,12 @@ export function changeWorkspaceModifier(settings: TilingSettings, modifier: Work
   const next = withWorkspaceLayer(settings, { ...layer, modifier }, direct);
   for (const { key } of layer.items) {
     const chord = workspaceChord(modifier, key);
-    const problem = chordProblem(next, chord, leaderKeys);
+    const problem = chordProblem(next, chord, leaderKeys, platform);
     if (problem) return { problem: `${chord}: ${problem}` };
   }
   for (const { chord, shifted } of moving) {
     const moved = workspaceChord(modifier, chord.split("+").pop() ?? "", shifted);
-    const problem = chordProblem(next, moved, leaderKeys);
+    const problem = chordProblem(next, moved, leaderKeys, platform);
     if (problem) return { problem: `${moved}: ${problem}` };
     if (!shifted && layer.items.some(({ key }) => chordId(workspaceChord(modifier, key)) === chordId(moved))) {
       return { problem: `${moved}: A Workspace shortcut action already uses this key.` };
@@ -202,18 +203,18 @@ export function changeWorkspaceModifier(settings: TilingSettings, modifier: Work
   return { settings: next };
 }
 
-export function restoreWorkspaceDefaults(settings: TilingSettings, names: string[], leaderKeys: LeaderKeys): Result {
+export function restoreWorkspaceDefaults(settings: TilingSettings, names: string[], leaderKeys: LeaderKeys, platform: Platform): Result {
   const current = workspaceLayer(settings);
   const layer: WorkspaceLayer = { ...current, modifier: "Alt", enabled: true };
   if (current.modifier !== layer.modifier) {
     for (const { key } of layer.items) {
       const chord = workspaceChord(layer.modifier, key);
-      const problem = chordProblem(settings, chord, leaderKeys);
+      const problem = chordProblem(settings, chord, leaderKeys, platform);
       if (problem) return { problem: `${chord}: ${problem}` };
     }
   }
   const original = settings.shortcuts?.direct ?? {};
-  const plan = suggestions({}, names, [], "macos").flatMap((step) => {
+  const plan = suggestions({}, names, [], platform).flatMap((step) => {
     const saved = chordsFor(settings, step.cell);
     if (saved.some((chord) => chordId(chord) === chordId(step.chord))) return [];
     return [{ ...step, previous: saved.find((chord) => inWorkspaceLayer(chord, current.modifier)) }];
@@ -227,7 +228,7 @@ export function restoreWorkspaceDefaults(settings: TilingSettings, names: string
     }
     const free = withWorkspaceLayer(settings, layer, direct);
     const keep = proposed.filter(({ cell, chord }) => {
-      const verdict = assess(free, cell, chord, leaderKeys, "macos");
+      const verdict = assess(free, cell, chord, leaderKeys, platform);
       if (verdict.kind === "refused") skipped.push(`${chord}: ${verdict.message}`);
       if (verdict.kind === "clash") skipped.push(`${chord}: Already ${verdict.does}.`);
       return verdict.kind === "ok";

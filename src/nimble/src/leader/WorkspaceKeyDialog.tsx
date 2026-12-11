@@ -22,7 +22,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
   const [restoring, setRestoring] = useState(false);
   const enabled = choice !== "disabled";
   const modifier = enabled ? choice : layer.modifier;
-  const moved = modifier === layer.modifier ? { settings } : changeWorkspaceModifier(settings, modifier, leaderKeys);
+  const moved = modifier === layer.modifier ? { settings } : changeWorkspaceModifier(settings, modifier, leaderKeys, platform);
   const problem = editor.problem ?? ("problem" in moved ? moved.problem : null);
   const cap = modifierLabel(modifier, platform);
   const defaultName = platform === "macos" ? "Option" : modifierLabel("Alt", platform);
@@ -38,7 +38,7 @@ export default function WorkspaceKeyDialog({ editor, onApplied, onClose }: { edi
   };
 
   if (restoring) {
-    const result = restoreWorkspaceDefaults(settings, snapshot?.workspaces.map(({ name }) => name) ?? [], leaderKeys);
+    const result = restoreWorkspaceDefaults(settings, snapshot?.workspaces.map(({ name }) => name) ?? [], leaderKeys, platform);
     return (
       <Dialog key="restore" title="Restore Workspace defaults?" onClose={() => setRestoring(false)} footer={
         <>

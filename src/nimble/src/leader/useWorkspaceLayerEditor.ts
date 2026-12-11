@@ -173,7 +173,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (binding) return setShortcut(settings, binding.chord, null);
     return withWorkspaceLayer(settings, { ...layer, items: removeAt(layer.items, [...path, key])[0] });
   };
-  const keyProblem = (key: string) => (path.length ? null : freeKeyProblem(settings, key, shifted, leaderKeys));
+  const keyProblem = (key: string) => (path.length ? null : freeKeyProblem(settings, key, shifted, leaderKeys, platform));
   const refuse = (reason: string | null) => {
     if (!reason) return false;
     setAdding(null);
@@ -233,7 +233,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       const next = rekey(layer.items, path, from, to);
       if (!next) return;
       changeItems(next.items);
-    } else if (!apply(moveWorkspaceKey(settings, from, to, shifted, leaderKeys))) return;
+    } else if (!apply(moveWorkspaceKey(settings, from, to, shifted, leaderKeys, platform))) return;
     setSelected(moved.binding ? { chord: directChord(layer.modifier, to, shifted) } : { path: [...path, to] });
     toast(target ? `Swapped ${moved.name} and ${target}.` : `Moved ${moved.name} to ${keyText(to, platform)}.`, "info");
   };
@@ -241,7 +241,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     const moved = moveTo(layer.items, from, drop.menu, drop.index);
     if (!moved) return;
     if (!drop.menu.length && from.length > 1) {
-      const reason = itemKeyProblem(settings, moved.path[0], leaderKeys, layer.items);
+      const reason = itemKeyProblem(settings, moved.path[0], leaderKeys, layer.items, platform);
       if (refuse(reason)) return;
     }
     changeItems(moved.items);
@@ -263,7 +263,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (next.key !== item.key) {
       const siblings = (itemsAt(layer.items, at.slice(0, -1)) ?? []).filter((other) => other !== item);
       const reason = at.length === 1
-        ? itemKeyProblem(settings, next.key, leaderKeys, siblings)
+        ? itemKeyProblem(settings, next.key, leaderKeys, siblings, platform)
         : siblings.some(({ key }) => key === next.key) ? "Another item in this menu already uses this key." : null;
       if (refuse(reason)) return;
     }
@@ -275,14 +275,14 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     reset();
   };
   const rebind = (chord: string, next: string) => {
-    if (!apply(rebindWorkspaceShortcut(settings, chord, next, leaderKeys))) return;
+    if (!apply(rebindWorkspaceShortcut(settings, chord, next, leaderKeys, platform))) return;
     const binding = workspaceBindings(setShortcut({ shortcuts: { workspaceLayer: layer } }, next, "back")).find((entry) => entry.chord === next);
     if (binding?.grouped && binding.shifted !== shifted) show(binding.shifted);
     setSelected({ chord: next });
   };
   const convert = (chord: string, key: string, kind: Kind) => {
     const base = setShortcut(settings, chord, null);
-    const reason = itemKeyProblem(base, key, leaderKeys, layer.items);
+    const reason = itemKeyProblem(base, key, leaderKeys, layer.items, platform);
     if (!refuse(reason)) place(base, key, newItem(kind, key, platform));
   };
   const replaceItem = (key: string, value: ShortcutValue) => place(without(key), key, value);
