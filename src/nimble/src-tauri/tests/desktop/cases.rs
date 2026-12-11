@@ -205,6 +205,29 @@ fn bar_panel(nimble: &mut Nimble) -> Result<Value, String> {
 }
 
 #[cfg(target_os = "linux")]
+fn bar_painted(system: &System, nimble: &mut Nimble, layout: &str) -> Result<(), String> {
+    const PAINTED: usize = 200;
+    let mut window = None;
+    wait_until("the bar has a window", || {
+        window = bar_panels(nimble)?
+            .iter()
+            .filter(|panel| panel["layout"] == layout && panel["shown"] == json!(true))
+            .find_map(|panel| panel["hits"].get(0).and_then(rect_of));
+        Ok(window.is_some() && system.viewable(BAR))
+    })?;
+    let [left, top, right, bottom] = window.ok_or("The bar has no window.")?;
+    wait_until("the bar paints its widgets", || {
+        let image = system.capture()?;
+        let width = image.width as usize;
+        let painted = (top as usize..bottom as usize)
+            .flat_map(|y| (left as usize..right as usize).map(move |x| (y * width + x) * 3))
+            .filter(|at| image.rgb[*at..at + 3].iter().any(|channel| *channel > 40))
+            .count();
+        Ok(painted >= PAINTED)
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn x11_bar() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_bar(&[])?;
@@ -220,6 +243,7 @@ fn x11_bar() -> Result<(), String> {
     wait_until("showing the bar leaves the app in front", || {
         Ok(system.focused()? == title(1))
     })?;
+    bar_painted(&system, &mut nimble, "capsules")?;
     wait_until("clicks pass through the room under the capsule row", || {
         Ok(system
             .input_heights(BAR)
@@ -2405,33 +2429,46 @@ fn bar_like(nimble: &mut Nimble, layout: &str) -> Result<Value, String> {
 
 #[cfg(target_os = "linux")]
 fn bar_part(nimble: &mut Nimble, layout: &str, selector: &str) -> Result<(i32, i32), String> {
+    const STEADY: Duration = Duration::from_millis(500);
+    let mut last: Option<((i32, i32), Instant)> = None;
     let mut point = None;
-    wait_until(&format!("the {layout} bar draws {selector}"), || {
-        let bar = bar_like(nimble, layout)?;
-        let at = nimble.request(&json!({
-            "probe": "barPoint",
-            "label": bar["label"],
-            "selector": selector,
-        }))?;
-        let (Some([left, top, right, bottom]), Some(x), Some(y)) =
-            (rect_of(&bar["window"]), at["x"].as_f64(), at["y"].as_f64())
-        else {
-            return Err(format!("{selector} is at {at} in {bar}"));
-        };
-        let found = (
-            left + (x * f64::from(right - left)) as i32,
-            top + (y * f64::from(bottom - top)) as i32,
-        );
-        let inside = bar["hits"]
-            .as_array()
-            .is_some_and(|hits| hits.iter().filter_map(rect_of).any(|hit| holds(hit, found)));
-        if inside {
-            point = Some(found);
-            Ok(true)
-        } else {
-            Err(format!("{selector} at {found:?} takes no clicks in {bar}"))
-        }
-    })?;
+    wait_until(
+        &format!("the {layout} bar rests with {selector} in place"),
+        || {
+            let bar = bar_like(nimble, layout)?;
+            let at = nimble.request(&json!({
+                "probe": "barPoint",
+                "label": bar["label"],
+                "selector": selector,
+            }))?;
+            let (Some([left, top, right, bottom]), Some(x), Some(y)) =
+                (rect_of(&bar["window"]), at["x"].as_f64(), at["y"].as_f64())
+            else {
+                last = None;
+                return Err(format!("{selector} is at {at} in {bar}"));
+            };
+            let found = (
+                left + (x * f64::from(right - left)) as i32,
+                top + (y * f64::from(bottom - top)) as i32,
+            );
+            let inside = bar["hits"]
+                .as_array()
+                .is_some_and(|hits| hits.iter().filter_map(rect_of).any(|hit| holds(hit, found)));
+            if !inside {
+                last = None;
+                return Err(format!("{selector} at {found:?} takes no clicks in {bar}"));
+            }
+            match last {
+                Some((before, since)) if before == found => {
+                    if since.elapsed() >= STEADY {
+                        point = Some(found);
+                    }
+                }
+                _ => last = Some((found, Instant::now())),
+            }
+            Ok(point.is_some())
+        },
+    )?;
     point.ok_or_else(|| format!("The bar shows no {selector}."))
 }
 
@@ -2441,9 +2478,30 @@ fn holds([left, top, right, bottom]: [i32; 4], (x, y): (i32, i32)) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-const FIRST_WORKSPACE: &str = "[aria-label='Workspace 1']";
+fn click_workspace(
+    system: &System,
+    nimble: &mut Nimble,
+    layout: &str,
+    selector: &str,
+    what: &str,
+    done: impl Fn() -> Result<bool, String>,
+) -> Result<(), String> {
+    let point = bar_part(nimble, layout, selector)?;
+    system.click(point)?;
+    wait_until(what, done).map_err(|error| {
+        let _ = std::process::Command::new("import").status();
+        format!(
+            "{error} {selector} was clicked at {point:?}. {:?} has focus. The bar state is {:?}.",
+            system.focused(),
+            nimble.request(&json!({ "probe": "barState" }))
+        )
+    })
+}
+
 #[cfg(target_os = "linux")]
-const SECOND_WORKSPACE: &str = "[aria-label='Workspace 2']";
+const FIRST_WORKSPACE: &str = "[aria-label='Workspace 1']:not([aria-current])";
+#[cfg(target_os = "linux")]
+const SECOND_WORKSPACE: &str = "[aria-label='Workspace 2']:not([aria-current])";
 
 #[cfg(target_os = "linux")]
 fn x11_bar_workspaces() -> Result<(), String> {
@@ -2454,17 +2512,23 @@ fn x11_bar_workspaces() -> Result<(), String> {
         Ok(tiled(&system)?.is_some())
     })?;
 
-    let second = bar_part(&mut nimble, "capsules", SECOND_WORKSPACE)?;
-    system.click(second)?;
-    wait_until(
+    bar_painted(&system, &mut nimble, "capsules")?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "capsules",
+        SECOND_WORKSPACE,
         "clicking Workspace 2 hides the windows in Workspace 1",
         || Ok(!shown(&system, 1)? && !shown(&system, 2)?),
     )?;
-    let first = bar_part(&mut nimble, "capsules", FIRST_WORKSPACE)?;
-    system.click(first)?;
-    wait_until("clicking Workspace 1 brings its windows back", || {
-        Ok(shown(&system, 1)? && shown(&system, 2)?)
-    })?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "capsules",
+        FIRST_WORKSPACE,
+        "clicking Workspace 1 brings its windows back",
+        || Ok(shown(&system, 1)? && shown(&system, 2)?),
+    )?;
 
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
     let mut state = Value::Null;
@@ -2535,14 +2599,21 @@ fn x11_rail_workspace_tab() -> Result<(), String> {
     let next = nimble_lib::test_build::bar_layout_settings(&current, &display, "rail-left")?;
     std::fs::write(&settings, next).map_err(|error| error.to_string())?;
     bar_like(&mut nimble, "rail-left")?;
-    let second = bar_part(&mut nimble, "notch-tab", SECOND_WORKSPACE)?;
-    system.click(second)?;
-    wait_until("clicking Workspace 2 in the tab hides Workspace 1", || {
-        Ok(!shown(&system, 1)?)
-    })?;
-    let first = bar_part(&mut nimble, "notch-tab", FIRST_WORKSPACE)?;
-    system.click(first)?;
-    wait_until("clicking Workspace 1 in the tab brings it back", || {
-        shown(&system, 1)
-    })
+    bar_painted(&system, &mut nimble, "notch-tab")?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "notch-tab",
+        SECOND_WORKSPACE,
+        "clicking Workspace 2 in the tab hides Workspace 1",
+        || Ok(!shown(&system, 1)?),
+    )?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "notch-tab",
+        FIRST_WORKSPACE,
+        "clicking Workspace 1 in the tab brings it back",
+        || shown(&system, 1),
+    )
 }

@@ -286,7 +286,8 @@ mod probe {
     }
 
     /// Where a bar draws the part a selector names, as fractions of the bar
-    /// window, so a case can point at it and click it as a person does.
+    /// window, so a case can point at it and click it as a person does. There
+    /// is no point while another part covers it, as when one slides past.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn bar_point(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
@@ -299,10 +300,10 @@ mod probe {
                 const part = document.querySelector({});
                 if (!part) return null;
                 const rect = part.getBoundingClientRect();
-                return {{
-                    x: (rect.left + rect.width / 2) / innerWidth,
-                    y: (rect.top + rect.height / 2) / innerHeight,
-                }};
+                const x = rect.left + rect.width / 2;
+                const y = rect.top + rect.height / 2;
+                if (!part.contains(document.elementFromPoint(x, y))) return null;
+                return {{ x: x / innerWidth, y: y / innerHeight }};
             }})()"#,
                 json!(selector)
             ),
