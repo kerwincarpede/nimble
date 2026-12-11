@@ -8,7 +8,7 @@ function explain(extension: GnomeExtensionState): string {
     case "unsupported":
       return `Nimble's GNOME extension supports GNOME ${extension.supported.join(" and ")}. ${extension.shell === null ? "Nimble couldn't tell which GNOME you have" : `You have GNOME ${extension.shell}`}, so Nimble works without it here.`;
     case "notInstalled":
-      return "Lets Nimble arrange windows, switch Workspaces, place the bar and draw the focus highlight on GNOME. It's installed for your account only.";
+      return "Lets Nimble arrange windows, switch Workspaces, place the leader menu and draw the focus highlight on GNOME. It's installed for your account only.";
     case "updateAvailable":
       return "This Nimble comes with a newer GNOME extension. Update it, then sign out and in again.";
     case "signInNeeded":

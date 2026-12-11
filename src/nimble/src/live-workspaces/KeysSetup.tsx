@@ -3,7 +3,7 @@ import Dialog from "../app/Dialog";
 import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import { recordedKey } from "../leader/triggers";
 import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
@@ -135,7 +135,8 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 const RECORD_FOR_MS = 14_000;
 
 export default function KeysSetup({ snapshot, disabled, save, saveStatus }: SetupProps) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform } = host;
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
   const [recording, setRecording] = useState<string | null>(null);
@@ -255,7 +256,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
       </header>
       <p className="ws-muted">{works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."}{" "}
         Choose a key, then press the keys you want. Esc cancels; Backspace clears.</p>
-      {works && wayland && <p className="ws-muted">On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</p>}
+      {works && waylandKeys(host) && <p className="ws-muted">On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</p>}
       {works && !workspaceLayer(tiling).enabled && <p className="ws-muted">The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</p>}
       <div className="ws-actions ws-wrap">
         <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>

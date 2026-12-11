@@ -13,6 +13,7 @@ It cannot prove real monitor behaviour. It checks, the way Nimble calls it:
 - the focus highlight draws a visible border in the colour Nimble sends;
 - three windows tile into columns (a layout);
 - hiding a Workspace minimises its windows and showing it brings them back;
+- locking the screen leaves every window alone, and Nimble hears the unlock;
 - turning the extension off puts every window back, and on again works;
 - a killed Nimble leaves windows reachable, and the next Nimble restores them.
 """
@@ -59,12 +60,20 @@ OWNER_APP = """
 import sys
 from gi.repository import Gio, GLib
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+signals = []
+bus.signal_subscribe(None, sys.argv[4], None, sys.argv[3], None, 0,
+    lambda *signal: signals.append(signal[4]))
 reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
     "RequestName", GLib.Variant("(su)", (sys.argv[1], 4)), GLib.VariantType("(u)"), 0, -1)
 assert reply.unpack()[0] == 1, "could not own the name"
 print("owned", flush=True)
 for line in sys.stdin:
     method, signature, args = line.rstrip("\\n").split("\\t")
+    if method == "signals":
+        while GLib.MainContext.default().iteration(False):
+            pass
+        print("ok\\t" + repr(signals), flush=True)
+        continue
     body = GLib.Variant(signature, tuple(eval(args))) if signature else None
     try:
         out = bus.call_sync(sys.argv[2], sys.argv[3], sys.argv[4], method, body, None, 0, 5000)
@@ -133,6 +142,10 @@ class Nimble:
     def windows(self) -> list[dict]:
         return [w for w in json.loads(self.call("Windows")[0]) if w["title"] in TITLES]
 
+    def signals(self) -> list[str]:
+        """Every signal the extension has sent this process."""
+        return self.call("signals")
+
     def kill(self) -> None:
         self.process.send_signal(signal.SIGKILL)
         self.process.wait()
@@ -152,6 +165,11 @@ def install(home: Path) -> None:
     shutil.copytree(SOURCE, target)
     gnome("gsettings", "set", "org.gnome.shell", "enabled-extensions", f"['{UUID}']")
     gnome("gsettings", "set", "org.gnome.shell", "disable-extension-version-validation", "false")
+
+
+def screen_saver(method: str, *args: str) -> None:
+    gnome("gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
+          "--object-path", "/org/gnome/ScreenSaver", "--method", f"org.gnome.ScreenSaver.{method}", *args)
 
 
 def refused_without_the_name() -> None:
@@ -254,8 +272,27 @@ def main() -> int:
         wait("the focused window", lambda: nimble.call("Focused")[0] == windows[1]["id"])
         print("ok: Workspace switching minimises and restores windows")
 
-        # Extension off puts everything back; on again answers again.
+        # GNOME turns extensions off on the lock screen unless they ask to
+        # stay; if this one went off, its hidden windows would all come back.
         nimble.call("SetMinimised", "(tb)", hidden[0], True)
+        wait("a hidden window", lambda: any(w["minimised"] for w in nimble.windows()))
+        wait("windows to settle before locking", lambda: _settled(nimble))
+        before = {w["id"]: (w["frame"], w["minimised"], w["hiddenByNimble"]) for w in nimble.windows()}
+        assert nimble.call("Locked") == (False,)
+        assert "Unlocked" not in nimble.signals()
+        screen_saver("Lock")
+        wait("the lock screen", lambda: nimble.call("Locked") == (True,))
+        time.sleep(1)
+        locked = {w["id"]: (w["frame"], w["minimised"], w["hiddenByNimble"]) for w in nimble.windows()}
+        assert locked == before, f"locking changed {before} to {locked}"
+        screen_saver("SetActive", "false")
+        wait("the unlocked desktop", lambda: nimble.call("Locked") == (False,))
+        wait("word of the unlock", lambda: "Unlocked" in nimble.signals())
+        after = {w["id"]: (w["frame"], w["minimised"], w["hiddenByNimble"]) for w in nimble.windows()}
+        assert after == before, f"unlocking changed {before} to {after}"
+        print("ok: locking the screen leaves every window alone")
+
+        # Extension off puts everything back; on again answers again.
         gnome("gnome-extensions", "disable", UUID)
         nimble.close()
         gnome("gnome-extensions", "enable", UUID)

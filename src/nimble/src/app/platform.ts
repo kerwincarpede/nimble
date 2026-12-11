@@ -11,6 +11,12 @@ export interface Host {
   bar?: BarSupport;
 }
 
+/** Whether Wayland decides which keys Nimble hears: true on GNOME too, where
+ * Nimble's extension places windows but doesn't watch keys. */
+export function waylandKeys(host: Host): boolean {
+  return host.waylandSession ?? host.wayland;
+}
+
 /** Whether the bar can sit over a system menu bar that hides itself. Until
  * the backend answers, only macOS has one. */
 export function hasMenuBar(host: Host): boolean {

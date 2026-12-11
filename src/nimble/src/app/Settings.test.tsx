@@ -138,6 +138,7 @@ interface Render {
   section?: SettingsSection;
   platform?: Platform;
   wayland?: boolean;
+  waylandSession?: boolean;
   value?: Leaders;
   updates?: Partial<Updates>;
   textSize?: Partial<TextSize>;
@@ -172,12 +173,12 @@ function Harness({ start, onClose, updates, textSize }: { start: SettingsSection
   return <Settings section={section} onSection={setSection} onClose={onClose} updates={updates} textSize={textSize} />;
 }
 
-function settings({ section = "general", platform = "linux", wayland = false, value = leaders(SAVED), updates: overrides, textSize: sizeOverrides, workspaceSave = { state: "saved" } }: Render = {}) {
+function settings({ section = "general", platform = "linux", wayland = false, waylandSession, value = leaders(SAVED), updates: overrides, textSize: sizeOverrides, workspaceSave = { state: "saved" } }: Render = {}) {
   const updates = updatesValue(overrides);
   const textSize = textSizeValue(sizeOverrides);
   const onClose = vi.fn();
   render(
-    <HostContext.Provider value={{ platform, wayland }}>
+    <HostContext.Provider value={{ platform, wayland, waylandSession }}>
       <LeadersContext.Provider value={value}>
         <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} }}>
           <ToastProvider>
@@ -881,7 +882,7 @@ describe("Settings › About", () => {
     expect(screen.getByText("Windows")).toBeInTheDocument();
   });
 
-  it.each<{ platform: Platform; wayland: boolean; pill: string; statement: string }>([
+  it.each<{ platform: Platform; wayland: boolean; waylandSession?: boolean; pill: string; statement: string }>([
     {
       platform: "macos",
       wayland: false,
@@ -906,9 +907,16 @@ describe("Settings › About", () => {
       pill: "Linux · Wayland",
       statement: "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland and KDE. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces aren't available in a Wayland session.",
     },
-  ])("says what works on $pill without claiming parity", ({ platform, wayland, pill, statement }) => {
+    {
+      platform: "linux",
+      wayland: false,
+      waylandSession: true,
+      pill: "Linux · Wayland",
+      statement: "Benches, Workspaces, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. The Workspace bar isn't available on GNOME.",
+    },
+  ])("says what works on $pill without claiming parity", ({ platform, wayland, waylandSession, pill, statement }) => {
     backend();
-    settings({ section: "about", platform, wayland });
+    settings({ section: "about", platform, wayland, waylandSession });
     const row = screen.getByText("Running on").closest(".set-row") as HTMLElement;
     expect(within(row).getByText(pill)).toBeInTheDocument();
     expect(within(row).getByText(statement)).toBeInTheDocument();
