@@ -79,6 +79,7 @@ function App() {
   }, [waiting, readDisplays]);
 
   const stepText = textSize.step;
+  const updateDialog = updates.dialog;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -86,7 +87,7 @@ function App() {
       const modifier = macos ? event.metaKey : event.ctrlKey;
       if (modifier && event.key === ",") {
         event.preventDefault();
-        setSettings((current) => current ?? "general");
+        if (!updateDialog) setSettings((current) => current ?? "general");
         return;
       }
       const step = textSizeStep(event, macos);
@@ -97,7 +98,7 @@ function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [host.platform, stepText]);
+  }, [host.platform, stepText, updateDialog]);
 
   const go = useCallback((next: View) => {
     setFocusBench(null);

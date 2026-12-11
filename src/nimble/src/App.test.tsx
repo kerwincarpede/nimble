@@ -613,6 +613,17 @@ describe("App", () => {
     expect(screen.getByRole("dialog", { name: "Updates" })).toBeInTheDocument();
   });
 
+  it("keeps focus in the update dialog instead of opening Settings behind it with Ctrl+,", async () => {
+    const user = userEvent.setup();
+    backend({ update: "0.5.0" });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Update available: Nimble 0.5.0" }));
+    const dialog = screen.getByRole("dialog", { name: "Updates" });
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("opens the Updates dialog for Check now in Settings", async () => {
     const user = userEvent.setup();
     backend({ update: null });
