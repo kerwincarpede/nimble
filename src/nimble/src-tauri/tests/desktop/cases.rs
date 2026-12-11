@@ -213,6 +213,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("windows glide to their tiles", crate::drag_cases::animated),
     #[cfg(target_os = "linux")]
     (
+        "a Workspace change during a glide leaves every window on its tile",
+        crate::drag_cases::workspace_change_mid_glide,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "windows jump to their tiles with animations off in the desktop",
         crate::drag_cases::reduced_motion,
     ),

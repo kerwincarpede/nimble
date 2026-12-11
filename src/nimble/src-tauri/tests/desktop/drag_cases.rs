@@ -459,3 +459,60 @@ pub fn reduced_motion() -> Result<(), String> {
     }
     Ok(())
 }
+
+const SLOWEST: &str = "animation = { retile = true, duration = 500, easing = \"linear\" }\n";
+
+/// Starts the glide from Zones back to Tiles and returns while the windows
+/// are still on their way. A machine too slow to be caught in the middle
+/// checks the same end.
+fn glide_back_to_tiles(desk: &Desk) -> Result<(), String> {
+    let zones = columns(desk.area(), 3);
+    desk.nimble.cli(&["cycle-layout"])?;
+    desk.nimble.cli(&["cycle-layout"])?;
+    desk.expect(
+        "the windows take the first two zones",
+        [(&desk.on_left, zones[0]), (&desk.on_right, zones[1])],
+    )?;
+    desk.nimble.cli(&["cycle-layout"])?;
+    wait_until("the windows leave their zones", || {
+        Ok(!desk.frame(&desk.on_right)?.near(zones[1], TOLERANCE))
+    })
+}
+
+fn expect_hidden(desk: &Desk, windows: &[(&str, bool)]) -> Result<(), String> {
+    wait_until(&format!("the windows are hidden as {windows:?}"), || {
+        for (name, hidden) in windows {
+            if desk.system.minimised(name)? != *hidden {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
+}
+
+pub fn workspace_change_mid_glide() -> Result<(), String> {
+    let desk = Desk::open(SLOWEST, false)?;
+    let (left, right) = (desk.on_left.as_str(), desk.on_right.as_str());
+    glide_back_to_tiles(&desk)?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    expect_hidden(&desk, &[(left, true), (right, true)])?;
+    desk.nimble.cli(&["workspace-switch", "1"])?;
+    expect_hidden(&desk, &[(left, false), (right, false)])?;
+    desk.expect(
+        "both windows come back on their tiles",
+        [(left, desk.left), (right, desk.right)],
+    )?;
+
+    desk.system.focus(right)?;
+    glide_back_to_tiles(&desk)?;
+    desk.nimble.cli(&["workspace-send", "2"])?;
+    expect_hidden(&desk, &[(left, false), (right, true)])?;
+    wait_until("the window that stays takes the whole display", || {
+        Ok(desk.frame(left)?.near(desk.area(), TOLERANCE))
+    })?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    expect_hidden(&desk, &[(left, true), (right, false)])?;
+    wait_until("the sent window takes the whole of its Workspace", || {
+        Ok(desk.frame(right)?.near(desk.area(), TOLERANCE))
+    })
+}
