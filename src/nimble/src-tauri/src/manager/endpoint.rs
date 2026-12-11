@@ -326,10 +326,14 @@ pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Resu
             return Err("Incompatible Nimble protocol version.".into());
         }
         let mut output = io::stdout().lock();
-        output
+        match output
             .write_all(line.as_bytes())
             .and_then(|()| output.flush())
-            .map_err(io_error)?;
+        {
+            // The reader, such as `head`, has what it wanted.
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+            result => result.map_err(io_error)?,
+        }
         if let Some(error) = response["error"].as_str() {
             return Err(explain(error, &response));
         }

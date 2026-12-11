@@ -206,3 +206,62 @@ fn an_unknown_command_is_refused_instead_of_opening_the_app() {
         );
     }
 }
+
+#[test]
+fn subscribe_stops_quietly_when_its_reader_closes() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::{fs::DirBuilderExt, net::UnixListener},
+        process::Stdio,
+    };
+
+    let home = tempfile::tempdir().unwrap();
+    let private = home.path().join(".nimble-ipc");
+    fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
+    let listener = UnixListener::bind(private.join("v1.sock")).unwrap();
+    let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
+    let host = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        writeln!(
+            stream,
+            "{}",
+            serde_json::json!({"version": 1, "revision": 1})
+        )
+        .unwrap();
+        closed_rx.recv().unwrap();
+        for revision in 2..50 {
+            if writeln!(
+                stream,
+                "{}",
+                serde_json::json!({"version": 1, "revision": revision})
+            )
+            .is_err()
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+
+    let binary = Path::new(env!("CARGO_BIN_EXE_nimble"));
+    let mut child = Command::new(binary)
+        .arg("subscribe")
+        .env("HOME", home.path())
+        .env_remove("APPIMAGE")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    assert!(first.contains("\"revision\":1"), "{first}");
+    closed_tx.send(()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    host.join().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
