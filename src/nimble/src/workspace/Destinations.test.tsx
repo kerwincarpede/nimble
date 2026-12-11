@@ -67,6 +67,18 @@ describe("workspace destinations", () => {
     expect(within(preferences).getByText("Wherever the app opens it")).toBeInTheDocument();
   });
 
+  it("says why a display name already in the list can't be added", async () => {
+    const user = userEvent.setup();
+    const listed: Placement = { ...placement, preferredDisplays: [{ name: "HISENSE" }] };
+    render(<DisplayPreferences layout={layout} displays={null} placement={listed} onChange={() => {}} />);
+    await choose(user, screen.getByLabelText("Add preferred display"), "Enter a display name…");
+    const name = screen.getByRole("textbox", { name: "Display name" });
+    await replaceText(user, name, "hisense");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(name).toHaveAccessibleDescription("HISENSE is already a preferred display.");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("returns focus to Add preferred display after adding or cancelling a display name", async () => {
     const user = userEvent.setup();
     function Harness() {

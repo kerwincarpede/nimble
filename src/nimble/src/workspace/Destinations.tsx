@@ -84,7 +84,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
   live.forEach(({ id, name }) => addCandidate(displayPreference(id, name)));
   layout.displays.forEach((id) => addCandidate(displayPreference(id, savedDisplayName(layout, id) ?? live.find((display) => display.id === id)?.name)));
   const offlineName = realDisplayName(draft);
-  const duplicate = offlineName && preferences.some((other) => sameDisplayPreference(other, { name: offlineName }));
+  const duplicate = offlineName ? preferences.find((other) => sameDisplayPreference(other, { name: offlineName })) : undefined;
   const canAdd = !!offlineName && !duplicate;
   const cancel = () => {
     setEntering(false);
@@ -149,7 +149,8 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
       ) : (
         <div className="field">
           <label htmlFor={id}>Display name</label>
-          <input id={id} type="text" autoComplete="off" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)}
+          <input id={id} type="text" autoComplete="off" autoFocus value={draft} aria-invalid={!!duplicate}
+            aria-describedby={duplicate ? `${id}-duplicate` : undefined} onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
@@ -160,6 +161,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
                 cancel();
               }
             }} />
+          {duplicate && <p className="msg bad" id={`${id}-duplicate`}>{label(duplicate)} is already a preferred display.</p>}
           <div className="row">
             <button type="button" className="btn sm" disabled={!canAdd} onClick={addOffline}>Add</button>
             <button type="button" className="btn sm ghost" onClick={cancel}>Cancel</button>
