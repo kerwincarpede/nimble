@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { Icon } from "../app/icons";
@@ -17,8 +17,9 @@ import { FrontAppWidget } from "./front-app/FrontAppWidget";
 import { moveFocus, stepsOut } from "./keyboard";
 import { AiUsageReadings, AiUsageWidget } from "./ai-usage/AiUsageWidget";
 import { SystemReadings, SystemWidget } from "./system/SystemWidget";
-import { ManagementOff, WorkspaceButton } from "./WorkspaceButtons";
-import { limitSlots, splitSlots, workspaceSlots } from "./workspaces";
+import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
+import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
+import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
@@ -53,6 +54,48 @@ function DeviceProvider({ enabled = true, children }: { enabled?: boolean; child
   const [readings] = useState(() => new DeviceReadings());
   useDeviceSubscription(readings, enabled);
   return <DeviceReadingsContext.Provider value={readings}>{children}</DeviceReadingsContext.Provider>;
+}
+
+const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: WorkspaceButtonProps) {
+  return <WorkspaceButton {...props} />;
+}, (previous, next) => sameSlot(previous.slot, next.slot)
+  && previous.overviewOpen === next.overviewOpen
+  && previous.onSwitch === next.onSwitch
+  && previous.onOverview === next.onOverview);
+
+function settled(current: BarState | null, snapshot: BarState): BarState {
+  if (!current) return snapshot;
+  return {
+    ...snapshot,
+    display: keepUnchanged(current.display, snapshot.display),
+    workspaces: keepUnchanged(current.workspaces, snapshot.workspaces),
+    frontApp: keepUnchanged(current.frontApp, snapshot.frontApp),
+  };
+}
+
+interface BarActions {
+  togglePanel: (id: BarPanelId, trigger: HTMLButtonElement) => void;
+  toggleOverview: (trigger: HTMLButtonElement) => void;
+  switchTo: (name: string) => void;
+  stopAwake: () => void;
+}
+
+function useSteadyActions(latest: BarActions) {
+  const actions = useRef(latest);
+  useLayoutEffect(() => {
+    actions.current = latest;
+  });
+  return useMemo(() => ({
+    cpu: (event: React.MouseEvent<HTMLButtonElement>) => actions.current.togglePanel("cpu", event.currentTarget),
+    memory: (event: React.MouseEvent<HTMLButtonElement>) => actions.current.togglePanel("memory", event.currentTarget),
+    aiUsage: (event: React.MouseEvent<HTMLButtonElement>) => actions.current.togglePanel("aiUsage", event.currentTarget),
+    battery: (trigger: HTMLButtonElement) => actions.current.togglePanel("battery", trigger),
+    volume: (trigger: HTMLButtonElement) => actions.current.togglePanel("volume", trigger),
+    clock: (trigger: HTMLButtonElement) => actions.current.togglePanel("clock", trigger),
+    toggleOverview: (trigger: HTMLButtonElement) => actions.current.toggleOverview(trigger),
+    switchTo: (name: string) => actions.current.switchTo(name),
+    stopAwake: () => actions.current.stopAwake(),
+  }), []);
 }
 
 function Bar() {
@@ -194,6 +237,7 @@ function Bar() {
     togglePanel("overview", trigger);
   };
   const switchTo = (name: string) => run(barSwitchWorkspace(name));
+  const steady = useSteadyActions({ togglePanel, toggleOverview, switchTo, stopAwake: () => run(stopDisplayAwake()) });
 
   const switchFromOverview = (name: string) => changePanel(async () => {
     await barPanelClose();
@@ -313,7 +357,7 @@ function Bar() {
     const update = (snapshot: BarState) => {
       if (!disposed) {
         setParked(false);
-        setState((current) => !current || snapshot.revision > current.revision ? snapshot : current);
+        setState((current) => !current || snapshot.revision > current.revision ? settled(current, snapshot) : current);
       }
     };
     const subscription = getCurrentWindow().listen<BarState>(BAR_STATE_EVENT, ({ payload }) => update(payload));
@@ -416,11 +460,11 @@ function Bar() {
     const visible = limitSlots(slots);
     const overflow = slots.length - visible.length;
     const buttons = visible.map((slot) => (
-      <WorkspaceButton
+      <SteadyWorkspaceButton
         key={`workspace:${slot.workspace.name}`}
         slot={slot}
-        onSwitch={switchTo}
-        onOverview={toggleOverview}
+        onSwitch={steady.switchTo}
+        onOverview={steady.toggleOverview}
         overviewOpen={panel?.id === "overview"}
       />
     ));
@@ -453,18 +497,18 @@ function Bar() {
         return (
           <SystemWidget key={id} kind={id}
             iconOnly={id === "memory" && display.narrow} expanded={panel?.id === id}
-            onClick={(event) => togglePanel(id, event.currentTarget)} />
+            onClick={steady[id]} />
         );
       }
       if (id === "ai") {
         return (
           <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
-            onClick={(event) => togglePanel("aiUsage", event.currentTarget)} />
+            onClick={steady.aiUsage} />
         );
       }
       if (id === "battery" || id === "volume" || id === "clock") {
         return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail}
-          expanded={panel?.id === id} onOpen={(trigger) => togglePanel(id, trigger)} />;
+          expanded={panel?.id === id} onOpen={steady[id]} />;
       }
       if (id === "frontApp") {
         return activeState.frontApp && <FrontAppWidget key={id} app={activeState.frontApp} iconOnly={display.narrow || rail} />;
@@ -500,7 +544,7 @@ function Bar() {
         </nav>
       );
     };
-    const cup = <DisplayAwakeCup key="display-awake" onStop={() => run(stopDisplayAwake())} />;
+    const cup = <DisplayAwakeCup key="display-awake" onStop={steady.stopAwake} />;
     const cupBefore = groups.right.includes("battery") ? "battery"
       : groups.right.find((id) => id === "volume" || id === "clock");
     const rightWidgets = cupBefore

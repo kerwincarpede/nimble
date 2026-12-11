@@ -3,12 +3,14 @@ import { Icon } from "../app/icons";
 import { barTooltip } from "./api";
 import type { WorkspaceSlot } from "./workspaces";
 
-export function WorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: {
+export interface WorkspaceButtonProps {
   slot: WorkspaceSlot;
   onSwitch: (name: string) => void;
   onOverview: (trigger: HTMLButtonElement) => void;
   overviewOpen: boolean;
-}) {
+}
+
+export function WorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: WorkspaceButtonProps) {
   const descriptionId = useId();
   const { current, showingElsewhere, workspace, number } = slot;
   const label = `Workspace ${workspace.name}`;

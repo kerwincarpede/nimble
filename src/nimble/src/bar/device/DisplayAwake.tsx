@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useDeviceReading } from "./useDeviceReading";
 import "./device.css";
 
@@ -9,7 +10,7 @@ export function CupIcon() {
   );
 }
 
-export function DisplayAwakeCup({ onStop }: { onStop: () => void }) {
+export const DisplayAwakeCup = memo(function DisplayAwakeCup({ onStop }: { onStop: () => void }) {
   const reading = useDeviceReading();
   if (!reading?.displayAwake) return null;
   return (
@@ -18,4 +19,4 @@ export function DisplayAwakeCup({ onStop }: { onStop: () => void }) {
       <CupIcon />
     </button>
   );
-}
+});

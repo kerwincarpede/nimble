@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { Icon } from "../../app/icons";
 import type { BarFrontApp } from "../api";
 import "./front-app.css";
 
-export function FrontAppWidget({ app, iconOnly }: { app: BarFrontApp; iconOnly: boolean }) {
+export const FrontAppWidget = memo(function FrontAppWidget({ app, iconOnly }: { app: BarFrontApp; iconOnly: boolean }) {
   return (
     <div className="bar-front-app" role="group" aria-label="Front app" title={app.name}>
       {app.icon
@@ -11,4 +12,4 @@ export function FrontAppWidget({ app, iconOnly }: { app: BarFrontApp; iconOnly: 
       <span className={iconOnly ? "bar-front-app-name visually-hidden" : "bar-front-app-name"}>{app.name}</span>
     </div>
   );
-}
+});

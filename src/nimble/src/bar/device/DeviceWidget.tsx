@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useHost } from "../../app/platform";
 import { batteryPower } from "./batteryPower";
 import { batteryStatus, clockDate } from "./format";
@@ -26,7 +27,7 @@ export function SpeakerIcon({ muted }: { muted: boolean }) {
   );
 }
 
-export function DeviceWidget({ kind, showDate, expanded, onOpen }: {
+export const DeviceWidget = memo(function DeviceWidget({ kind, showDate, expanded, onOpen }: {
   kind: DeviceWidgetId;
   showDate: boolean;
   expanded: boolean;
@@ -68,4 +69,4 @@ export function DeviceWidget({ kind, showDate, expanded, onOpen }: {
       {content}
     </button>
   );
-}
+});

@@ -477,6 +477,29 @@ describe("Workspace bar system readings", () => {
     }
   });
 
+  it("re-renders only the Workspace buttons a switch changes", async () => {
+    const renderWorkspace = vi.spyOn(workspaceButtons, "WorkspaceButton");
+    try {
+      const state = displayState(7);
+      mockCommands({ bar_state: () => state, system_reading: () => systemReading });
+      render(<BarWindow />);
+      await screen.findByRole("button", { name: "Workspace Code" });
+      renderWorkspace.mockClear();
+
+      const rows = state.workspaces.rows.map((row) => ({
+        ...row,
+        focused: row.name === "5",
+        showing: row.name === "2" || row.name === "5",
+      }));
+      await act(() => emit(BAR_STATE_EVENT, structuredClone({ ...state, revision: 2, workspaces: { managing: true, rows } })));
+      expect(screen.getAllByRole("button", { current: true })).toEqual([screen.getByRole("button", { name: "Workspace 5" })]);
+      const rendered = new Set(renderWorkspace.mock.calls.map(([props]) => props.slot.workspace.name));
+      expect([...rendered].sort()).toEqual(["5", "Code"]);
+    } finally {
+      renderWorkspace.mockRestore();
+    }
+  });
+
   it("honours saved widget visibility", async () => {
     mockCommands({
       bar_state: () => displayState(3, true, "capsules", [{ id: "cpu", enabled: false }]),
