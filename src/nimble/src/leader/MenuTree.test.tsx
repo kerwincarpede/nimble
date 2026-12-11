@@ -209,7 +209,7 @@ describe("MenuTree", () => {
       expect(onMove).toHaveBeenLastCalledWith(["m", "x"], { menu: ["m"], index: 2 });
     });
 
-    it("drops nothing outside the rows, on cancel or with another button", () => {
+    it("drops nothing outside the rows, on cancel, after Escape or with another button", () => {
       const { onMove } = show();
       layout();
       fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
@@ -219,6 +219,14 @@ describe("MenuTree", () => {
       fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
       fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
       fireEvent.pointerCancel(grip("Slack"));
+      fireEvent.pointerUp(grip("Slack"));
+
+      fireEvent.pointerDown(grip("Slack"), { button: 0, pointerId: 1 });
+      fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(row("Slack").closest("li")).not.toHaveClass("dragging");
+      expect(row("Paint")).not.toHaveClass("drop-before");
+      fireEvent.pointerMove(grip("Slack"), { clientY: 25 });
       fireEvent.pointerUp(grip("Slack"));
 
       fireEvent.pointerDown(grip("Slack"), { button: 2, pointerId: 1 });

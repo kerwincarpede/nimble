@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Grip, Icon } from "../app/icons";
 import { useFlip } from "../app/motion";
 import { useHost } from "../app/platform";
@@ -43,6 +43,18 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
   const { platform } = useHost();
   const root = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string[]; drop: Drop | null } | null>(null);
+  const dragging = drag !== null;
+
+  useEffect(() => {
+    if (!dragging) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setDrag(null);
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [dragging]);
 
   const dropAt = (event: PointerEvent): Drop | null => {
     const rows = [...(root.current?.querySelectorAll<HTMLElement>(".node[data-path]") ?? [])];
