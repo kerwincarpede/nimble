@@ -133,6 +133,19 @@ describe("KeyboardMap", () => {
     expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
   });
 
+  it("closes a key's menus when Tab leaves them, going on from the key", async () => {
+    const user = userEvent.setup();
+    const { onFree } = show({ adding: "b", onCopy: vi.fn() });
+    await user.tab();
+    expect(onFree).toHaveBeenLastCalledWith(null);
+    expect(screen.getByRole("button", { name: "N, free" })).toHaveFocus();
+    const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.tab();
+    expect(screen.queryByRole("menu", { name: "Key a" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "S, free" })).toHaveFocus();
+  });
+
   it("moves through a free key's menu with the arrow keys", async () => {
     const user = userEvent.setup();
     show({ adding: "b" });

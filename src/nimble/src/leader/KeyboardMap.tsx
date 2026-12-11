@@ -428,7 +428,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           document.body,
         )}
         {context && createPortal(
-          <div className="kpop kctx" ref={contextMenu} role="menu" onKeyDown={moveInMenu} aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
+          <div className="kpop kctx" ref={contextMenu} role="menu" onKeyDown={(event) => (event.key === "Tab" ? fromContext() : moveInMenu(event))} aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
             {level.find((item) => item.key === context.key)?.type === "submenu" && (
               <>
                 <button type="button" role="menuitem" className="kt" onClick={() => { setContext(null); onOpen(context.key); }}>
@@ -454,7 +454,11 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           document.body,
         )}
         {adding && createPortal(
-          <div className="kpop" ref={popover} role="menu" onKeyDown={moveInMenu} aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
+          <div className="kpop" ref={popover} role="menu" onKeyDown={(event) => {
+            if (event.key !== "Tab") return moveInMenu(event);
+            onFree(null);
+            focusKey(adding);
+          }} aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
             <div className="kp-h"><kbd className="kc sm">{keyText(adding, platform)}</kbd><span>What should <b>{keyText(adding, platform)}</b> do?</span></div>
             {held && onPaste && (
               <button type="button" role="menuitem" className="kt" onClick={() => onPaste(adding)}>
