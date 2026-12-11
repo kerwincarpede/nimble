@@ -7785,7 +7785,8 @@ mod tests {
         assert_eq!(placed(), ("2".into(), [2, 3].into()));
 
         desktop.lock().unwrap().refuse_parking = Some((3, &[1, 2]));
-        assert_eq!(manager.send_bench("7", |_| Ok(3)), refused);
+        let stranded = Err("A window did not reach its requested frame. Nimble could not put the window back in Workspace '2'. A window did not reach its requested frame.".into());
+        assert_eq!(manager.send_bench("7", |_| Ok(3)), stranded);
         assert!(frame_in(&desktop, 3).x < 999, "left in view");
 
         desktop.lock().unwrap().refuse_parking = None;
