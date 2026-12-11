@@ -148,7 +148,7 @@ interface Render {
 }
 
 function textSizeValue(overrides: Partial<TextSize> = {}): TextSize {
-  return { scale: 110, set: vi.fn(async () => null), step: vi.fn(async () => true), ...overrides };
+  return { scale: 110, set: vi.fn(async () => null), step: vi.fn(async () => null), ...overrides };
 }
 
 function updatesValue(overrides: Partial<Updates> = {}): Updates {
