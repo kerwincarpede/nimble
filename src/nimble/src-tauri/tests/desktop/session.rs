@@ -643,6 +643,7 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const BAR_ON: &str = "\n[bar]\nenabled = true\n";
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
