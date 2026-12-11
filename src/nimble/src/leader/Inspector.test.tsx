@@ -10,6 +10,7 @@ import { choose } from "../test/choose";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
+import { resetSettings } from "../runtime/settingStore";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
 
@@ -256,6 +257,7 @@ describe("LeaderSettings", () => {
 
   it("tries the saved leader, and says why it cannot try one with edits", async () => {
     const user = userEvent.setup();
+    resetSettings({ autosave: false });
     const calls = backend();
     const { rerender } = showLeader();
     expect(screen.queryByText("Save Leader Cuts to try your changes.")).not.toBeInTheDocument();
@@ -270,6 +272,17 @@ describe("LeaderSettings", () => {
     expect(screen.getByRole("button", { name: "Try it" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Try it" })).toHaveAttribute("title", "Save Leader Cuts to try this leader.");
     expect(screen.getByText("Save Leader Cuts to try your changes.")).toBeInTheDocument();
+    resetSettings();
+  });
+
+  it("says to finish the dialog, not to save, when changes save automatically", () => {
+    resetSettings({ autosave: true });
+    backend();
+    showLeader({ saved: false, confirmLabel: "Add leader" });
+    expect(screen.getByRole("button", { name: "Try it" })).toHaveAttribute("title", "Choose Add leader to save this leader, then try it.");
+    expect(screen.getByText("Choose Add leader to save your changes, then try them.")).toBeInTheDocument();
+    expect(screen.queryByText("Save Leader Cuts to try your changes.")).not.toBeInTheDocument();
+    resetSettings();
   });
 
   it("shows a toast when Try it fails", async () => {

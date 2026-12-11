@@ -21,6 +21,7 @@ import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
 import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, countItems, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
+import { useAutosave } from "./useAutosave";
 
 interface LeaderProps {
   leader: Leader;
@@ -30,15 +31,17 @@ interface LeaderProps {
   onChange: (leader: Leader) => void;
   onRemove?: () => void;
   autoFocus?: "name" | "key";
+  confirmLabel?: string;
 }
 
-export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus }: LeaderProps) {
+export function LeaderSettings({ leader, leaders, status, saved, onChange, onRemove, autoFocus, confirmLabel = "Done" }: LeaderProps) {
   const host = useHost();
   const { platform } = host;
   // With the keyboard helper running, Wayland captures keys like X11 does.
   const wayland = waylandKeys(host) && !status?.nativeInput;
   const openSettings = useOpenSettings();
   const toast = useToast();
+  const [autosave] = useAutosave();
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -202,11 +205,11 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       )}
       <div className="row">
         <button type="button" className="btn" onClick={start} disabled={listening}>{trigger.mode === "shortcut" ? "Change shortcut" : "Change key"}</button>
-        <button type="button" className="btn ink" disabled={!saved || !trigger.key} title={saved ? undefined : "Save Leader Cuts to try this leader."} onClick={() => request({ kind: "open", leaderId: leader.id }).catch((e: unknown) => toast(String(e), "warn"))}>
+        <button type="button" className="btn ink" disabled={!saved || !trigger.key} title={saved ? undefined : autosave ? `Choose ${confirmLabel} to save this leader, then try it.` : "Save Leader Cuts to try this leader."} onClick={() => request({ kind: "open", leaderId: leader.id }).catch((e: unknown) => toast(String(e), "warn"))}>
           Try it
         </button>
       </div>
-      {!saved && <p className="msg">Save Leader Cuts to try your changes.</p>}
+      {!saved && <p className="msg">{autosave ? `Choose ${confirmLabel} to save your changes, then try them.` : "Save Leader Cuts to try your changes."}</p>}
       {platform === "macos" && trigger.mode !== "shortcut" && permissions?.inputMonitoring === "needed" && (
         <div className="chip-note warn"><Icon name="warn" /><span>Tap and Hold need Input Monitoring. <button type="button" className="link-btn" onClick={() => openSettings("permissions")}>Allow it in Settings</button></span></div>
       )}
