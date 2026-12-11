@@ -15,7 +15,7 @@ import { layoutsInCycle, ownPeek, saveScrolling, scrollingFor, scrollingSettings
 import { MAIN_AREAS, peekText, SIDE_PLACEMENTS } from "./scrollingText";
 import { NumberField, type SetupProps } from "./SetupControls";
 import SpacingCard from "./SpacingCard";
-import { allDisplays, DEFAULT_ANIMATION_MS, effectiveGaps, hasOwnGaps, LAYOUT_CHOICES, MAX_ANIMATION_MS, ruleFor, type Easing, type TilingSettings } from "./tiling";
+import { allDisplays, DEFAULT_ANIMATION_MS, hasOwnGaps, LAYOUT_CHOICES, MAX_ANIMATION_MS, ruleFor, type Easing, type TilingSettings } from "./tiling";
 import { savedLayoutUsages } from "./zones/commit";
 import { isPortrait } from "./zones/geometry";
 import { HALVES, PRESETS, type ZoneLayout } from "./zones/presets";
@@ -211,7 +211,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
           </Card>
         </div>
       </div>
-      {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} display={mainDisplay} gaps={effectiveGaps(tiling, mainDisplay, displays)} own={ownAmounts}
+      {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} displays={status.displays} known={displays} own={ownAmounts}
         animated={animates} disabled={disabled} save={save} onClose={() => setEditingScrolling(false)}
         onOpenDisplay={(display) => { setEditingScrolling(false); onOpen({ kind: "displays", display }); }} />}
     </div>
