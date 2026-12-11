@@ -676,7 +676,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
     <>
       <div className="about-hero">
         <NimbleLogo size={44} />
-        <p>Benches and leader keys for Windows, macOS and Linux. Put every window where it belongs, and reach anything in a key or two.</p>
+        <p>Workspaces, Benches and Leader Cuts for Windows, macOS and Linux. Put every window where it belongs, and reach anything in a key or two.</p>
       </div>
       <section className="set-group">
         <div className="set-row">

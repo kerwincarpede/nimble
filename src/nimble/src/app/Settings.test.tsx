@@ -935,6 +935,7 @@ describe("Settings › About", () => {
     expect(sections[sections.length - 1]).toBe("About");
     await user.click(within(nav()).getByRole("button", { name: "About" }));
     expect(screen.getByRole("img", { name: "Nimble" })).toBeInTheDocument();
+    expect(screen.getByText(/^Workspaces, Benches and Leader Cuts for Windows, macOS and Linux\./)).toBeInTheDocument();
     expect(await screen.findByText("0.4.0", { selector: ".about-ver" })).toBeInTheDocument();
     expect(screen.getByText("Linux · Wayland")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Updates…" }));
