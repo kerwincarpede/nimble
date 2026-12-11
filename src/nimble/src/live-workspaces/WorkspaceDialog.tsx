@@ -6,10 +6,9 @@ import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import { useHost } from "../app/platform";
 import { displayPreference } from "./presentation";
 import { DIGITS, freeDigits } from "./keyBindings";
-import { ColourPicker, DisplayPicker, WorkspaceLinks } from "./WorkspaceInspector";
+import { ColourPicker, DisplayPicker, WorkspaceLinks } from "./WorkspaceDetail";
 
-/** A New Workspace dialog can open with a display (the + on a shelf) or a free key filled in. */
-export type WorkspaceDialogue = { kind: "create"; display?: string; digit?: string } | { kind: "rename" | "remove"; row: NamedWorkspace };
+export type WorkspaceDialogue = { kind: "create" } | { kind: "rename" | "remove"; row: NamedWorkspace };
 
 const SUGGESTIONS = ["Code", "Web", "Chat", "Mail", "Design", "Docs", "Notes", "Music"];
 
@@ -32,18 +31,14 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
   const { platform } = useHost();
   const keysShown = (platform === "macos" || !!snapshot.status.capabilities?.automation) && !!onKeys;
   const free = freeDigits(snapshot.tiling, snapshot.leaderKeys, platform);
-  const prefill = dialogue.kind === "create" ? dialogue : undefined;
-  const [digit, setDigit] = useState<string | null>(() => prefill?.digit && free.includes(prefill.digit) ? prefill.digit : free[0] ?? null);
+  const [digit, setDigit] = useState<string | null>(free[0] ?? null);
   const [step, setStep] = useState<number | null>(null);
   const row = "row" in dialogue ? dialogue.row : undefined;
   const names = snapshot.workspaces.map((workspace) => workspace.name);
   const index = row ? names.indexOf(row.name) : -1;
   const [name, setName] = useState(row?.name ?? "");
   const [color, setColor] = useState<string | null>(null);
-  const [display, setDisplay] = useState(() => {
-    const screen = snapshot.status.displays.find((entry) => entry.id === prefill?.display);
-    return screen ? displayPreference(screen, snapshot.status.displays) : prefill?.display ?? "";
-  });
+  const [display, setDisplay] = useState("");
   const [position, setPosition] = useState(names.length);
   const [target, setTarget] = useState(names[index > 0 ? index - 1 : 1] ?? "");
   const [confirm, setConfirm] = useState(false);

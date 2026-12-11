@@ -63,7 +63,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
     );
   });
   const thumbEl = (
-    <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left - 3}px)` } : undefined} />
+    <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left}px)` } : undefined} />
   );
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;

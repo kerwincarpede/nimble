@@ -246,10 +246,29 @@ export function clearDisplayGapsAt(settings: TilingSettings, index: number): Til
   return others;
 }
 
+export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer")[]): TilingSettings {
+  const rules = [...(settings.displays ?? [])];
+  const index = findRule(rules, rule, -1);
+  const next: DisplayRule = index >= 0 ? { ...rules[index] } : { ...(rule.id !== undefined && { id: rule.id }), ...(rule.name !== undefined && { name: rule.name }) };
+  for (const field of fields) {
+    if (rule[field] === undefined) delete next[field];
+    else Object.assign(next, { [field]: rule[field] });
+  }
+  if (index >= 0) rules[index] = next;
+  else rules.push(next);
+  return { ...settings, displays: rules };
+}
+
 export function hasOwnGaps(settings: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): boolean {
   const rules = settings?.displays ?? [];
   const index = ruleFor(rules, display, displays);
   return index >= 0 && Object.keys(ownValues(rules[index])).length > 0;
+}
+
+export function gapsText(gaps: Gaps): string {
+  const between = gaps.horizontal === gaps.vertical ? `${gaps.horizontal}` : `${gaps.horizontal} side by side and ${gaps.vertical} stacked`;
+  const edges = SIDES.every((side) => gaps[side] === gaps.top) ? `${gaps.top} around the edge` : SIDES.map((side) => `${gaps[side]} ${side}`).join(", ");
+  return `${between} between · ${edges}`;
 }
 
 export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: string }[] = [

@@ -189,18 +189,14 @@
   .zone-overlay-toolbar .zone-history { margin-left: 0; }
 }
 
-.zone-entry-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .zone-overlay-snap { position: absolute; top: 54px; left: 50%; z-index: 4; margin: 0; transform: translateX(-50%); padding: 5px 9px; border-radius: 8px; background: var(--bg); color: var(--ink); box-shadow: var(--pop); }
 .zone-overlay-snap.bottom { top: auto; bottom: 54px; }
 @media (max-width: 720px) {
   .zone-from-windows > span { display: none; }
 }
 
-.zone-layout-list { display: grid; gap: 8px; }
-.zone-layout-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.zone-layout-summary > div, .zone-layout-saved li > div { display: grid; gap: 2px; min-width: 0; }
-.zone-layout-list small { color: var(--ink-3); overflow-wrap: anywhere; }
-.zone-layout-saved h4 { margin: 4px 0 6px; font-size: 12px; }
+.zone-layout-saved li > div { display: grid; gap: 2px; min-width: 0; }
+.zone-layout-saved small { color: var(--ink-3); overflow-wrap: anywhere; }
 .zone-layout-saved ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .zone-layout-saved li { display: flex; align-items: center; gap: 7px; padding: 6px; border-radius: 7px; background: var(--surface); }
 .zone-layout-saved li > div { flex: 1; }

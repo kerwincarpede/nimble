@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import Guide from "./Guide";
-import { guideHidden, guideSteps, setGuideHidden } from "./guideSteps";
+import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
+import SetupChecklist from "./SetupChecklist";
 
 const row = { name: "Mail", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
 
@@ -21,16 +21,18 @@ describe("setup guide", () => {
     const onOpen = vi.fn();
     const onCreate = vi.fn();
     const onHide = vi.fn();
-    render(<Guide steps={guideSteps([row], null, true, false)} onOpen={onOpen} onCreate={onCreate} onHide={onHide} />);
-    expect(screen.getByText("Setup 1 of 5")).toBeVisible();
+    render(<SetupChecklist canCreate steps={guideSteps([row], null, true, false)} onOpen={onOpen} onCreate={onCreate} onHide={onHide} />);
+    expect(screen.getByText("1 of 5 done")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Show the bar" }));
-    expect(onOpen).toHaveBeenLastCalledWith({ kind: "bar", display: null });
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "bar" });
     await user.click(screen.getByRole("button", { name: "Pick a focus highlight" }));
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "focus" });
+    expect(guideSteps([row], null, true, false)[4].done).toBe(false);
+    noteFocusSeen();
     expect(guideSteps([row], null, true, false)[4].done).toBe(true);
     await user.click(screen.getByRole("button", { name: /Make a Workspace/ }));
     expect(onCreate).toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Not now" }));
+    await user.click(screen.getByRole("button", { name: "Hide" }));
     expect(onHide).toHaveBeenCalled();
     setGuideHidden(true);
     expect(guideHidden()).toBe(true);

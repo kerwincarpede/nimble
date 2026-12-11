@@ -1,12 +1,20 @@
 use crate::tiling::Rect;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager as _, Runtime, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter as _, LogicalPosition, LogicalSize, Manager as _, Runtime, WebviewWindow,
+};
 
 pub const MANAGE_SETTING: &str = "manageNimble";
 
+/// Tells the page that the main window is coming back after it was hidden.
+pub const SHOWN_EVENT: &str = "main-window://shown";
+
 static MANAGED: AtomicBool = AtomicBool::new(false);
 static HANDLE: AtomicU64 = AtomicU64::new(0);
+/// Set while the main window is closed or hidden. The zone editor hides the
+/// window itself and never sets this, so editing on a display keeps the page.
+static AWAY: AtomicBool = AtomicBool::new(false);
 
 pub fn managed() -> bool {
     MANAGED.load(Ordering::Relaxed)
@@ -322,8 +330,55 @@ fn mouse_down() -> bool {
     false
 }
 
+pub fn went_away() {
+    AWAY.store(true, Ordering::Relaxed);
+}
+
+fn came_back<R: Runtime>(app: &AppHandle<R>) {
+    if AWAY.swap(false, Ordering::Relaxed) {
+        let _ = app.emit_to(crate::background::MAIN, SHOWN_EVENT, ());
+    }
+}
+
+/// Follows ⌘H, the Hide menu item and anything else that hides all of Nimble.
+#[cfg(target_os = "macos")]
+pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSApplicationDidUnhideNotification, NSApplicationWillHideNotification};
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+    use std::ptr::NonNull;
+
+    let hiding = app.clone();
+    let on_hide = RcBlock::new(move |_: NonNull<NSNotification>| {
+        let visible = hiding
+            .get_webview_window(crate::background::MAIN)
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+        if visible {
+            went_away();
+        }
+    });
+    let showing = app.clone();
+    let on_unhide = RcBlock::new(move |_: NonNull<NSNotification>| came_back(&showing));
+    let center = NSNotificationCenter::defaultCenter();
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationWillHideNotification),
+            None,
+            None,
+            &on_hide,
+        );
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationDidUnhideNotification),
+            None,
+            None,
+            &on_unhide,
+        );
+    }
+}
+
 pub fn show<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(crate::background::MAIN) {
+        came_back(app);
         let _ = window.unminimize();
         let _ = window.show();
         place(app);
@@ -337,6 +392,7 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .ok_or("Nimble's window is not available.")?;
     if focused(app) {
         window.hide().map_err(|error| error.to_string())?;
+        went_away();
         activate_previous_app();
     } else {
         show(app);
@@ -406,6 +462,39 @@ fn activate_previous_app() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, atomic::AtomicUsize};
+    use tauri::Listener as _;
+
+    #[test]
+    fn the_page_hears_the_window_come_back_only_after_it_went_away() {
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        let heard = Arc::new(AtomicUsize::new(0));
+        let count = heard.clone();
+        main.listen(SHOWN_EVENT, move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
+
+        came_back(app.handle());
+        assert_eq!(heard.load(Ordering::Relaxed), 0);
+        went_away();
+        came_back(app.handle());
+        came_back(app.handle());
+        assert_eq!(heard.load(Ordering::Relaxed), 1);
+
+        // The zone editor hides the window directly, so nothing is heard.
+        main.hide().unwrap();
+        came_back(app.handle());
+        assert_eq!(heard.load(Ordering::Relaxed), 1);
+    }
 
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect {

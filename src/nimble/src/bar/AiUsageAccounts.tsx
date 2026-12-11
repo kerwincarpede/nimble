@@ -4,6 +4,8 @@ import Disclosure from "../app/Disclosure";
 import Dropdown from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
+import { useToast } from "../app/toast";
+import { Card, RowSplit } from "../live-workspaces/PageParts";
 import { runtime } from "../runtime/api";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import {
@@ -150,7 +152,7 @@ export function AiUsageChoices() {
   const { accounts, intervalMinutes, display } = stored;
   const [problem, setProblem] = useState<string | null>(null);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
-  const [removed, setRemoved] = useState<{ account: AiAccount; at: number } | null>(null);
+  const toast = useToast();
   const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
     setProblem(null);
@@ -164,57 +166,47 @@ export function AiUsageChoices() {
     return save({ accounts: at < 0 ? [...accounts, account] : accounts.map((item, index) => index === at ? account : item) });
   };
   const remove = (account: AiAccount) => {
+    const at = accounts.findIndex(({ id }) => id === account.id);
     setDialogue(null);
-    setRemoved({ account, at: accounts.findIndex(({ id }) => id === account.id) });
-    save({ accounts: accounts.filter(({ id }) => id !== account.id) });
+    void save({ accounts: accounts.filter(({ id }) => id !== account.id) }).then((saved) => {
+      if (saved) toast(`Stopped tracking ${accountName(account)}. Its sign-in and profile folder are kept.`, "ok", { label: "Undo", run: () => undo(account, at) });
+    });
   };
-  const undo = () => {
-    if (!removed) return;
-    setRemoved(null);
-    if (accounts.some(({ id }) => id === removed.account.id)) return;
-    const next = [...accounts];
-    next.splice(Math.max(0, Math.min(removed.at, next.length)), 0, removed.account);
-    save({ accounts: next });
+  const undo = (account: AiAccount, at: number) => {
+    const current = aiUsageSettings(setting("aiUsage"));
+    if (current.accounts.some(({ id }) => id === account.id)) return;
+    const next = [...current.accounts];
+    next.splice(Math.min(at, next.length), 0, account);
+    saveSetting("aiUsage", { ...current, accounts: next }).catch((error: unknown) => setProblem(String(error)));
   };
   const addable = AI_PROVIDERS.filter(({ id }) => id === "codex" || !accounts.some((account) => account.provider === id));
   const open = dialogue?.kind === "account" ? accounts.find(({ id }) => id === dialogue.id) : undefined;
   return (
-    <section className="set-group" aria-label="AI usage">
-      <div className="set-row">
-        <div>
-          <b>AI usage display</b>
-          <p>{display === "byProvider" ? "Each account's mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}</p>
-        </div>
+    <Card id="ws-ai-usage" title="AI usage">
+      <RowSplit title="AI usage display" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
         <Segmented<AiDisplay> label="AI usage display" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
-      </div>
-      <div className="set-row">
-        <div>
-          <b><label htmlFor="ai-usage-interval">Check interval</label></b>
-          <p>Nimble checks the accounts you add while the AI usage widget is visible.</p>
-        </div>
-        <Dropdown id="ai-usage-interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
+      </RowSplit>
+      <RowSplit title="Check interval" hint="Only while the AI usage reading is visible.">
+        <Dropdown label="Check interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
           options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
-      </div>
+      </RowSplit>
       <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);
-          const state = attention.has(account.id) ? "Needs sign-in" : account.paused ? "Paused" : providerOf(account.provider).name;
+          const expired = attention.has(account.id);
+          const state = expired ? <span className="ws-warn">Needs sign-in</span> : account.paused ? "Paused" : providerOf(account.provider).name;
           return (
-            <li className="set-row" key={account.id} data-paused={account.paused || undefined}>
-              <div><b>{name}</b><p>{state}</p></div>
-              <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={() => setDialogue({ kind: "account", id: account.id })}>Configure</button>
-            </li>
+            <RowSplit key={account.id} as="li" title={name} hint={state}>
+              <span className="ws-actions">
+                {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={() => setDialogue({ kind: "codex", reconnect: account })}>Reconnect</button>}
+                <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={() => setDialogue({ kind: "account", id: account.id })}>Configure</button>
+              </span>
+            </RowSplit>
           );
         })}
       </ul>
-      {removed && (
-        <div className="set-row" role="status">
-          <div><p>Stopped tracking {accountName(removed.account)}. Its sign-in and profile folder are kept.</p></div>
-          <button type="button" className="btn sm" onClick={undo}>Undo</button>
-        </div>
-      )}
-      <div className="set-row">
-        <div><p>{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</p></div>
+      <div className="wp-row-split">
+        <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
         <button type="button" className="btn sm" onClick={() => setDialogue({ kind: "add" })}>Add account</button>
       </div>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
@@ -253,6 +245,6 @@ export function AiUsageChoices() {
           onRemove={() => remove(open)} onReconnect={() => setDialogue({ kind: "codex", reconnect: open })}
           onClose={() => setDialogue(null)} />
       )}
-    </section>
+    </Card>
   );
 }

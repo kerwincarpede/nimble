@@ -1,4 +1,5 @@
 import type { Channel, InvokeArgs } from "@tauri-apps/api/core";
+import { watchListeners } from "./emitTo";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { TextSizeStep } from "../app/textSize";
@@ -108,5 +109,6 @@ export function mockCommands(handlers: CommandHandlers): CommandCall[] {
     if (handler) return handler(payload);
     throw new Error(`No mock for the "${cmd}" command`);
   }, { shouldMockEvents: true });
+  watchListeners();
   return calls;
 }

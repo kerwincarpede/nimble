@@ -80,7 +80,7 @@ On macOS, Windows and Linux with X11, group live windows into Workspaces and swi
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/layouts-light.webp">
-  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Workspaces page, with four Workspaces across two displays and the choice of Tiles, Accordion or Zones">
+  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Layout and spacing page, with the choice of Tiles, Accordion or Zones, a spacing preview and four Workspaces in the menu">
 </picture>
 </p>
 

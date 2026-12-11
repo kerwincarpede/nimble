@@ -132,6 +132,7 @@ describe("App rules", () => {
     expect(ruleButton("Rider")).toHaveTextContent("Floats");
     expect(ruleButton("Grab-it")).toHaveTextContent("Excluded");
     expect(screen.getByText(/1 rule here is for another computer/)).toBeInTheDocument();
+    await user.click(ruleButton("Rider"));
     expect(screen.getByText("Skips automatic placement. On macOS, you can still send its windows to another Workspace.")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "All 3" })).toBeChecked();
     expect(screen.getByRole("button", { name: /App rules.*3 rules/ })).toBeInTheDocument();
@@ -346,7 +347,7 @@ describe("App rules", () => {
     await user.click(screen.getByRole("radio", { name: /Exclude from management/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/changed outside Nimble/)).toBeInTheDocument();
-    expect(within(screen.getByRole("heading", { name: "App rules" }).parentElement!).getByText("Changes not saved.")).toBeVisible();
+    expect(within(screen.getByRole("heading", { name: "App rules" }).closest("header")!).getByText("Changes not saved.")).toBeVisible();
     expect(screen.getByRole("radio", { name: /Exclude from management/ })).toBeChecked();
   });
 
@@ -355,7 +356,7 @@ describe("App rules", () => {
     backend({ loadError: "Cannot read app rules" });
     await openRules(user);
     expect(await screen.findByText("Cannot read app rules")).toBeVisible();
-    expect(within(screen.getByRole("heading", { name: "App rules" }).parentElement!).getByText("Changes save as you go.")).toBeVisible();
+    expect(within(screen.getByRole("heading", { name: "App rules" }).closest("header")!).getByText("Saved")).toBeVisible();
     expect(screen.queryByText("Changes not saved.")).not.toBeInTheDocument();
   });
 
@@ -409,7 +410,7 @@ describe("App rules", () => {
     expect(screen.getByText("[[exclude]] rule 2: Each app rule needs an app identity.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add rule" })).toBeDisabled();
     expect(ruleButton("Rider")).toBeDisabled();
-    expect(within(screen.getByRole("heading", { name: "App rules" }).parentElement!).getByText("Saving unavailable.")).toBeVisible();
+    expect(within(screen.getByRole("heading", { name: "App rules" }).closest("header")!).getByText("Saving unavailable.")).toBeVisible();
   });
 
   it("changes or turns off the overlay app", async () => {
@@ -427,10 +428,11 @@ describe("App rules", () => {
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
   });
 
-  it.each(["windows", "linux"] as const)("keeps macOS-only notes out of the rule legend on %s", async (platform) => {
+  it.each(["windows", "linux"] as const)("keeps macOS-only notes out of the rule choices on %s", async (platform) => {
     const user = userEvent.setup();
-    backend({ platform });
+    backend({ platform, ...(platform === "windows" ? { float: [{ exe: "grab.exe" }] } : { float: [{ desktopId: "org.grab.Grab" }] }) });
     await openRules(user, platform);
+    await user.click(await screen.findByRole("button", { name: /Change rule$/ }));
     expect(await screen.findByText("Skips automatic placement.")).toBeInTheDocument();
     expect(screen.queryByText(/On macOS, you can still send/)).toBeNull();
   });

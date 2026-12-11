@@ -1,0 +1,37 @@
+export type SharedPage = "layout" | "bar" | "focus" | "keys" | "rules" | "events";
+
+export type Page =
+  | { kind: "displays"; display: string | null; part?: "bar" }
+  | { kind: "workspace"; workspace: string; index: number }
+  | { kind: SharedPage };
+
+export const DISPLAYS: Page = { kind: "displays", display: null };
+
+export const TITLE_ID = "ws-page-title";
+export const DISPLAY_BAR_ID = "ws-display-bar";
+export const GUIDE_ID = "ws-guide-title";
+
+export function pageKey(page: Page): string {
+  return page.kind === "workspace" ? `workspace ${page.workspace}` : page.kind;
+}
+
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function focusOn(id: string) {
+  const element = document.getElementById(id);
+  if (id !== TITLE_ID) element?.scrollIntoView?.({ block: "nearest" });
+  element?.focus({ preventScroll: true });
+}
+
+export function hasUnfinishedWork(): boolean {
+  return !!document.querySelector('.ws-page :is([role="dialog"], [data-unfinished])');
+}
+
+export function leaveOpenPage(): boolean {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !focused.closest(".wp-main")) return false;
+  focused.blur();
+  return true;
+}

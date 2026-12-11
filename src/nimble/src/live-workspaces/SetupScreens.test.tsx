@@ -78,9 +78,10 @@ function page(platform: Platform = "macos", wayland = false) {
   return render(<HostContext.Provider value={{ platform, wayland }}><WorkspacesPage /></HostContext.Provider>);
 }
 
+const menu = async () => within(await screen.findByRole("navigation", { name: "Workspaces page" }));
+
 async function open(user: UserEvent, setup: RegExp) {
-  const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section");
-  await user.click(within(list as HTMLElement).getByRole("button", { name: setup }));
+  await user.click((await menu()).getByRole("button", { name: setup }));
 }
 
 const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}:`) });
@@ -215,7 +216,7 @@ describe("Keys", () => {
     const wrap = screen.getByRole("radio", { name: "Wrap around" });
     expect(wrap).toBeDisabled();
     expect(screen.getByRole("radio", { name: "Stop" })).toBeDisabled();
-    expect(screen.getByText("Set a Previous or Next key first.")).toBeVisible();
+    expect(screen.getByText("Set a Previous or Next key first. Leader Cuts keep their own setting.")).toBeVisible();
     await user.click(wrap);
     expect(saves).toHaveLength(0);
 
@@ -235,11 +236,11 @@ describe("Keys", () => {
     page();
     await open(user, /^Keys/);
     expect(screen.getByText("Another app holds this key")).toBeVisible();
-    expect(screen.getByText("Stop · ⌥. on Mail does nothing")).toBeVisible();
+    expect(screen.getByText(/^Stop · ⌥\. on Mail does nothing/)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Wrap around" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct?.["Alt+Period"]).toBe("workspace-next");
-    expect(await screen.findByText("Wrap around · ⌥. on Mail goes to Code")).toBeVisible();
+    expect(await screen.findByText(/^Wrap around · ⌥\. on Mail goes to Code/)).toBeVisible();
   });
 
   it("renumbers digit keys to the list order", async () => {
@@ -282,19 +283,16 @@ describe("Keys", () => {
 });
 
 describe("Spacing", () => {
-  it("links and splits gaps, previews a display and keeps per-display rows", async () => {
+  it("links and splits gaps and previews a display", async () => {
     const user = userEvent.setup();
-    const { saves } = backend({ tiling: { inner: 8, outer: 10, displays: [{ name: "SAMSUNG", outer: { top: 680 } }] } });
+    const { saves } = backend({ tiling: { inner: 8, outer: 10 } });
     page();
     await open(user, /^Layout and spacing/);
     const preview = screen.getByRole("img", { name: /HISENSE with gaps: 8 side by side, 8 stacked, 10 top/ });
     for (const edge of ["top", "bottom", "left", "right"]) {
       expect(within(preview).getByText(`10 ${edge}`)).toBeVisible();
     }
-    expect(screen.getByText("Not connected · kept for when it is")).toBeVisible();
-    expect(screen.getByText("680 top")).toBeVisible();
-    expect(screen.getAllByText("8 between · 10 around the edge")).toHaveLength(2);
-
+    expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
     await user.click(screen.getByRole("switch", { name: "Same both ways" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].inner).toEqual({ horizontal: 8, vertical: 8 });
@@ -303,29 +301,33 @@ describe("Spacing", () => {
     await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].inner).toEqual({ horizontal: 8, vertical: 12 });
+  });
 
-    await user.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
-    const top = await screen.findByLabelText("HISENSE Top");
-    expect(saves).toHaveLength(2);
+  it("gives a display its own gaps and takes them away without touching its layout", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { inner: 11, displays: [{ id: hisense.id, layout: "accordion" }] } });
+    page();
+    expect(await screen.findByRole("heading", { name: "HISENSE", level: 2 })).toBeVisible();
+    const toggle = screen.getByRole("switch", { name: "Own gaps for HISENSE" });
+    expect(toggle).not.toBeChecked();
+    const top = screen.getByRole("spinbutton", { name: "HISENSE Top" });
     expect(top).toHaveAttribute("placeholder", "10");
     await replaceText(user, top, "50");
     await user.tab();
-    await waitFor(() => expect(saves).toHaveLength(3));
-    expect(saves[2].displays?.[1]).toEqual({ name: "HISENSE", outer: { top: 50 } });
-    expect(await screen.findByRole("img", { name: /HISENSE with gaps: 8 side by side, 12 stacked, 50 top/ })).toBeVisible();
-
-    const cleared = screen.getByLabelText("HISENSE Top");
-    await replaceText(user, cleared, "");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].displays).toEqual([{ id: hisense.id, layout: "accordion", outer: { top: 50 } }]);
+    expect(toggle).toBeChecked();
+    expect(screen.getByText("In points. The default is 11 between · 10 around the edge.")).toBeVisible();
+    await replaceText(user, top, "");
     await user.tab();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].displays).toEqual([{ id: hisense.id, layout: "accordion" }]);
+    await user.click(toggle);
+    await waitFor(() => expect(saves).toHaveLength(3));
+    expect(saves[2].displays).toEqual([{ id: hisense.id, layout: "accordion", inner: { horizontal: 11 } }]);
+    await user.click(toggle);
     await waitFor(() => expect(saves).toHaveLength(4));
-    expect(saves[3].displays).toEqual([{ name: "SAMSUNG", outer: { top: 680 } }]);
-    expect(screen.getByLabelText("HISENSE Top")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
-    await waitFor(() => expect(saves).toHaveLength(5));
-    expect(saves[4].displays).toBeUndefined();
-    await user.click(screen.getByRole("switch", { name: "Own spacing for HISENSE" }));
-    await waitFor(() => expect(screen.queryByLabelText("HISENSE Top")).not.toBeInTheDocument());
-    expect(saves).toHaveLength(5);
+    expect(saves[3].displays).toEqual([{ id: hisense.id, layout: "accordion" }]);
   });
 
   it("shows the bar reservation on the chosen display without adding it to the gaps", async () => {
@@ -386,30 +388,6 @@ describe("Spacing", () => {
     expect(saves[0].outer).toEqual({ top: 40, bottom: 16, left: 18, right: 16 });
     fireEvent.blur(screen.getByLabelText("Left"));
     expect(saves).toHaveLength(1);
-  });
-
-  it("turns display spacing on and off without deleting Accordion overrides", async () => {
-    const user = userEvent.setup();
-    const { saves } = backend({ tiling: { inner: 11, displays: [{ id: hisense.id, layout: "accordion" }, { name: "SAMSUNG", layout: "tiles", outer: { top: 40 } }] } });
-    page();
-    await open(user, /^Layout and spacing/);
-    const toggle = screen.getByRole("switch", { name: "Own spacing for HISENSE" });
-    expect(toggle).not.toBeChecked();
-    await user.click(toggle);
-    expect(toggle).toBeChecked();
-    const top = screen.getByLabelText("HISENSE Top");
-    expect(saves).toHaveLength(0);
-    await replaceText(user, top, "40");
-    await user.tab();
-    await waitFor(() => expect(saves).toHaveLength(1));
-    expect(saves[0].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion", outer: { top: 40 } });
-    await user.click(toggle);
-    await waitFor(() => expect(toggle).not.toBeChecked());
-    expect(saves[1].displays?.[0]).toEqual({ id: hisense.id, layout: "accordion" });
-    expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Remove SAMSUNG spacing" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove SAMSUNG spacing" })).not.toBeInTheDocument());
-    expect(saves[2].displays?.[1]).toEqual({ name: "SAMSUNG", layout: "tiles" });
   });
 
   it("previews a display override and lets you compare layouts and bring sample windows forward without saving", async () => {
@@ -507,6 +485,7 @@ describe("Events", () => {
     const command = workspace.getByRole("textbox", { name: "Command" });
     await replaceText(user, command, "sketchybar --trigger nimble FOCUSED=");
     await user.click(workspace.getByRole("button", { name: "Insert $NIMBLE_FOCUSED_WORKSPACE" }));
+    await act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); }));
     expect(command).toHaveValue("sketchybar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"");
     command.focus();
     await user.keyboard("{Enter}");
@@ -529,10 +508,7 @@ describe("Events", () => {
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].hooks).toEqual({ focusChanged: "sketchybar --trigger front_app_switched" });
 
-    const actions = within(screen.getByRole("region", { name: "Workspace actions" }));
-    expect(actions.getAllByText("· No actions")).toHaveLength(3);
-    await user.click(actions.getByRole("button", { name: "Mail" }));
-    expect(await screen.findByRole("button", { name: "Rename Mail" })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
   });
 
   it("runs only where Nimble manages windows", async () => {
@@ -580,45 +556,30 @@ describe("Events", () => {
 });
 
 describe("Layout", () => {
-  it("saves the layout and has no switching choice", async () => {
+  it("saves the default layout and the accordion offset", async () => {
     const user = userEvent.setup();
-    const { saves } = backend({
-      tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout", "Alt+X": "toggle-float" } }, float: [{ appName: "Rider" }] },
-    });
+    const { saves } = backend();
     page();
     await open(user, /^Layout/);
-    expect(screen.getByText(/Switch the active Workspace from Tiles to Accordion to Zones/)).toHaveTextContent("⌥T");
-    expect(screen.getByText("Floats · 1")).toBeVisible();
-    expect(screen.getByText("OpenWhispr follows focus instead")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Switching" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: /Isolated/ })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Default Layout" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Default layout" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Using layouts" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Floating windows" })).toBeNull();
     expect(screen.getByRole("radio", { name: "Zones" })).toBeEnabled();
     await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("accordion");
-    // Spacing sits below Layout on the same page, so the offset is already there.
-    expect(screen.getByRole("spinbutton", { name: "Accordion offset" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Edit in Spacing" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Accordion offset" })).toHaveFocus());
-    const offset = await screen.findByRole("spinbutton", { name: "Accordion offset" });
+    const offset = screen.getByRole("spinbutton", { name: "Accordion offset" });
     await replaceText(user, offset, "40");
     await user.tab();
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toMatchObject({ layout: "accordion", accordionPadding: 40 });
-    await open(user, /^Layout/);
-    expect(screen.getByText(/Accordion offset · 40 pt/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Floats · 1" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "App rules" })).toHaveFocus());
   });
 
-  it("opens window keys from Layout and adds only the suggested window shortcuts", async () => {
+  it("adds only the suggested window shortcuts", async () => {
     const user = userEvent.setup();
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
     page();
-    await open(user, /^Layout/);
-    await user.click(screen.getByRole("button", { name: "Set window keys" }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Windows" })).toHaveFocus());
+    await open(user, /^Keys/);
     await user.click(screen.getByRole("button", { name: "Use suggested window keys…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Suggested window keys" }));
     expect(dialog.queryByRole("region", { name: "Workspaces" })).not.toBeInTheDocument();
@@ -680,7 +641,6 @@ describe("Layout", () => {
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].animation).toEqual({ retile: true, duration: 300, easing: "linear" });
     expect(screen.getByLabelText("Hold while dragging")).toBeVisible();
-    expect(screen.getByText(/drag a tiled window onto another window’s centre/)).toBeVisible();
     expect(screen.getByText(/while macOS is set to Reduce motion/)).toBeVisible();
   });
 
@@ -692,15 +652,14 @@ describe("Layout", () => {
     const user = userEvent.setup();
     backend({ tiling: { layout: "accordion", animation: { retile: true } }, status: { ownership: "unsupported" } });
     page(platform, wayland);
-    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
-    const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
+    const entry = (await menu()).getByRole("button", { name: /^Layout and spacing/ });
     expect(entry).toHaveTextContent("Available with window management");
     expect(entry).not.toHaveTextContent("Animated");
     await user.click(entry);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
     expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for your Mac\./)).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Default Layout" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Default layout" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Spacing" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
@@ -719,18 +678,15 @@ describe("Layout", () => {
       status: { ownership: "manager", displays: [hisense, { ...builtIn, systemBottomInset: 63 }] },
     });
     page(platform);
-    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
-    const entry = within(list).getByRole("button", { name: /^Layout and spacing/ });
+    const entry = (await menu()).getByRole("button", { name: /^Layout and spacing/ });
     expect(entry).toHaveTextContent("Tiles");
     expect(entry).not.toHaveTextContent("Animated");
     await user.click(entry);
-    expect(screen.getByRole("heading", { name: "Default Layout" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Default layout" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
     expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation don’t work on this desktop\. Layout settings are kept for computers where they do\./)).toBeVisible();
-    expect(screen.getByText("In Accordion, click a window’s exposed edge to bring it forward.")).toBeVisible();
-    expect(screen.queryByText(/drag a tiled window/)).toBeNull();
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
@@ -752,12 +708,10 @@ describe("Layout", () => {
       status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true, animation: true } },
     });
     page(platform);
-    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
-    expect(within(list).getByRole("button", { name: /^Layout and spacing/ })).toHaveTextContent("Animated");
+    expect((await menu()).getByRole("button", { name: /^Layout and spacing/ })).toHaveTextContent("Animated");
     await open(user, /^Layout and spacing/);
     const key = screen.getByRole("combobox", { name: "Hold while dragging" });
     expect(key).toHaveTextContent("Ctrl");
-    expect(screen.getByText(/drag a tiled window onto another window’s centre/)).toBeVisible();
     expect(screen.getByText(still)).toBeVisible();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Dragging and animation" })).toBeNull();
@@ -808,9 +762,9 @@ describe("Layout", () => {
     const reorderWait = new Promise<void>((resolve) => { finishReorder = resolve; });
     const { calls, snapshot } = backend({ reorderWait });
     page();
-    const list = await screen.findByRole("listbox", { name: "Workspaces" });
+    const code = (await menu()).getByRole("button", { name: /^Code, Workspace/ });
     const edits = () => calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"edit"'));
-    list.focus();
+    code.focus();
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await waitFor(() => expect(edits()).toHaveLength(1));
 
@@ -822,7 +776,7 @@ describe("Layout", () => {
     finishReorder();
     expect(await screen.findByText("No overlay app")).toBeInTheDocument();
     expect(snapshot()).toMatchObject({ overlay: "", revision: "r3" });
-    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect((await menu()).getByRole("button", { name: /^App rules/ })).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -831,7 +785,7 @@ describe("Management strip", () => {
     const user = userEvent.setup();
     backend({ manageError: "Window action failed" });
     page();
-    await user.click(await screen.findByRole("option", { name: /Code/ }));
+    await open(user, /^Code, Workspace/);
     await screen.findByRole("button", { name: "Switch to" });
     if (action === "recover") {
       await user.click(screen.getByRole("button", { name: "More window management actions" }));
@@ -840,7 +794,7 @@ describe("Management strip", () => {
       await user.click(screen.getByRole("button", { name: action === "switch" ? "Switch to" : "Pause" }));
     }
     expect(await screen.findByText("Window action failed")).toBeVisible();
-    expect(screen.getByText("Changes save as you go.")).toBeVisible();
+    expect(screen.getByText("Saved")).toBeVisible();
     expect(screen.queryByText("Changes not saved.")).not.toBeInTheDocument();
   });
 
@@ -900,7 +854,7 @@ describe("Management strip", () => {
     backend({ status: { shortcutError: "Cannot register alt+Digit7: taken" } });
     page();
     expect(await screen.findByText(/Another app holds some keys. Nimble’s other keys still work./)).toBeVisible();
-    await user.click(screen.getAllByRole("button", { name: "Keys" })[0]);
+    await user.click(screen.getByRole("button", { name: "Keys" }));
     expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
   });
 

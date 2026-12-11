@@ -59,7 +59,7 @@ describe("Segmented", () => {
     const { container, unmount } = render(<Segmented label="Count" options={[...options]} value="two" onChange={() => {}} />);
     const thumb = container.querySelector<HTMLElement>(".seg-thumb");
     expect(thumb?.style.width).toBe("40px");
-    expect(thumb?.style.transform).toBe("translateX(47px)");
+    expect(thumb?.style.transform).toBe("translateX(50px)");
     expect(observe).toHaveBeenCalled();
     width.mockReturnValue(0);
     resize();
