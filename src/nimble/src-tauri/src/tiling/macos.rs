@@ -487,26 +487,17 @@ impl Glide {
     fn begin(
         &mut self,
         id: WindowId,
-        pid: i32,
-        element: CFType,
-        live: Rect,
+        flying: Flying,
         to: Rect,
         animation: &AnimationConfig,
         now: Instant,
     ) {
         if self
             .machine
-            .retarget(id, live, to, animation, now)
+            .retarget(id, flying.last, to, animation, now)
             .is_some()
         {
-            self.windows.insert(
-                id,
-                Flying {
-                    pid,
-                    element,
-                    last: live,
-                },
-            );
+            self.windows.insert(id, flying);
         } else {
             self.windows.remove(&id);
         }
@@ -1947,15 +1938,12 @@ impl Desktop for AxDesktop {
                 instant.push(*m);
                 continue;
             };
-            glide.begin(
-                m.id,
-                known.pid,
-                known.element.clone(),
-                live,
-                m.frame,
-                animation,
-                now,
-            );
+            let flying = Flying {
+                pid: known.pid,
+                element: known.element.clone(),
+                last: live,
+            };
+            glide.begin(m.id, flying, m.frame, animation, now);
         }
         if !instant.is_empty() {
             self.apply(&instant);

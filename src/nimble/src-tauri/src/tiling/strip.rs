@@ -535,17 +535,23 @@ impl Tiler {
         if raise.is_empty() {
             return;
         }
-        let focus = self.engine.focus.filter(|focus| raise.contains(focus));
-        for id in raise.into_iter().filter(|id| Some(*id) != focus) {
+        let current = self.desktop.focused().ok();
+        let focus = self.engine.focus;
+        let centred = focus.filter(|focus| raise.contains(focus));
+        for id in raise.into_iter().filter(|id| Some(*id) != centred) {
             let _ = self.desktop.raise(id);
         }
-        if let Some(focus) = focus {
-            let _ = self.desktop.raise(focus);
-            if self.desktop.focused().ok() != Some(focus) {
-                let _ = self.desktop.focus(focus);
-            }
-        } else if let Some(floating) = self.engine.focus.filter(|id| !self.engine.in_a_tree(*id)) {
-            let _ = self.desktop.raise(floating);
+        if let Some(centred) = centred {
+            let _ = self.desktop.raise(centred);
+        }
+        let in_front = current.filter(|id| Some(*id) != focus || !self.engine.in_a_tree(*id));
+        if let Some(in_front) = in_front {
+            let _ = self.desktop.raise(in_front);
+        }
+        if let Some(current) = current
+            && self.desktop.focused().ok() != Some(current)
+        {
+            let _ = self.desktop.focus(current);
         }
     }
 
@@ -657,6 +663,7 @@ mod tests {
         seen: Vec<(WindowId, Rect)>,
         gliding: BTreeSet<WindowId>,
         step: Option<(i32, i32)>,
+        focus_next: Option<WindowId>,
     }
 
     struct StripDesktop(Arc<Mutex<Display>>);
@@ -698,6 +705,9 @@ mod tests {
         }
         fn apply(&mut self, moves: &[Move]) {
             let mut display = self.0.lock().unwrap();
+            if let Some(next) = display.focus_next.take() {
+                display.focused = next;
+            }
             for moved in moves {
                 let least = display.minimums.get(&moved.id).copied().unwrap_or_default();
                 let step = display.step.unwrap_or((1, 1));
@@ -1071,6 +1081,29 @@ mod tests {
         assert_eq!(stage.display.lock().unwrap().raised, [2]);
         stage.act(Action::Focus(Direction::Left)).unwrap();
         assert_eq!(stage.display.lock().unwrap().raised, [2]);
+    }
+
+    #[test]
+    fn a_switch_keeps_the_focus_that_arrives_while_it_lays_out() {
+        let mut stage = Stage::one(4);
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        stage.display.lock().unwrap().focused = 4;
+        stage.tiler.set_desks(two_desks("Mail"));
+        stage.settle();
+        {
+            let mut display = stage.display.lock().unwrap();
+            display.focused = 3;
+            display.focus_next = Some(1);
+            display.raised.clear();
+        }
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        let display = stage.display.lock().unwrap();
+        assert_eq!(display.focused, 1);
+        assert_eq!(display.raised, [3, 1]);
+        drop(display);
+        assert_eq!(stage.across(1), CENTRE);
     }
 
     #[test]
