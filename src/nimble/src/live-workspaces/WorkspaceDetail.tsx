@@ -80,7 +80,7 @@ export function WorkspaceLinks({ row, state, includeActionCount = false }: { row
   return (
     <ul className="ws-links">
       {row.keys.map((key) => <li key={`${key.scope} ${key.chord}`}><kbd className="kc xs">{keyLabel(key.chord, platform)}</kbd> {keyMeaning(key)}</li>)}
-      {row.benches.map((bench, index) => <li key={index}>Bench <strong>{bench.name}</strong>{bench.landing ? " · Lands here" : ""}{bench.placements ? ` · ${bench.placements} placements` : ""}</li>)}
+      {row.benches.map((bench, index) => <li key={index}>Bench <strong>{bench.name}</strong>{bench.landing ? " · Lands here" : ""}{bench.placements ? ` · ${plural(bench.placements, "placement")}` : ""}</li>)}
       {includeActionCount && actionsCount > 0 && <li>{actionsCount} {actionsCount === 1 ? "Workspace action" : "Workspace actions"}</li>}
       {!!state?.members && <li>{state.members} {state.members === 1 ? "window" : "windows"}{state.parked > 0 ? ` · ${state.parked} parked` : ""}</li>}
     </ul>

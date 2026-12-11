@@ -5,6 +5,7 @@ import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import type { WorkspaceSnapshot } from "./api";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
+import { WorkspaceLinks } from "./WorkspaceDetail";
 import { bindDigit, chordsFor, freeDigits } from "./keyBindings";
 
 const snapshot: WorkspaceSnapshot = {
@@ -122,6 +123,13 @@ describe("New Workspace keys", () => {
   it("names the keys the way a Mac labels them", () => {
     open();
     expect(screen.getByText("⌥2 switches to it; ⌥⇧2 sends the front window there.")).toBeInTheDocument();
+  });
+});
+
+describe("Workspace links", () => {
+  it("counts one Bench placement without a plural", () => {
+    render(<WorkspaceLinks row={{ ...snapshot.workspaces[0], benches: [{ name: "Morning", landing: false, placements: 1 }] }} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent(/^Bench Morning · 1 placement$/);
   });
 });
 
