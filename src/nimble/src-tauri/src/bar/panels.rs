@@ -239,16 +239,21 @@ pub(crate) async fn bar_tab_place(
         use tauri::Manager;
         super::windows::place_tab(window.app_handle(), window.label(), (left, width, height))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_tab(window.app_handle(), window.label(), (left, width, height))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, left, width, height);
         Ok(())
     }
 }
 
-/// A click pins a panel the pointer opened. Windows has no pointer watch to
-/// close a pinned panel, so the bar takes the keyboard as a clicked panel
-/// does and closes on Escape or click-away; elsewhere it does nothing.
+/// A click pins a panel the pointer opened. Windows and X11 have no pointer
+/// watch to close a pinned panel, so the bar takes the keyboard as a clicked
+/// panel does and closes on Escape or click-away; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -256,7 +261,12 @@ pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
         use tauri::Manager;
         super::windows::pin_detail(window.app_handle(), window.label())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::pin_panel(window.app_handle(), window.label())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = window;
         Ok(())

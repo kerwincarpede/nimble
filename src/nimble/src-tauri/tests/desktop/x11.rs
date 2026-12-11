@@ -154,8 +154,6 @@ impl System {
             .len()
     }
 
-    /// Top-level windows titled `title`, including docks, which window
-    /// managers leave out of the client list.
     fn find_any(&self, title: &str) -> Vec<Window> {
         let children = |window: Window| {
             self.conn
@@ -172,7 +170,6 @@ impl System {
             .collect()
     }
 
-    /// The struts of every window titled `title` that has one.
     pub fn struts(&self, title: &str) -> Vec<Vec<u32>> {
         self.find_any(title)
             .into_iter()
@@ -181,8 +178,6 @@ impl System {
             .collect()
     }
 
-    /// The heights of every window titled `title` and of the area at its top
-    /// that takes clicks, from its X input shape.
     pub fn input_heights(&self, title: &str) -> Vec<(u16, u16)> {
         use x11rb::protocol::shape::{ConnectionExt as _, SK};
         self.find_any(title)
@@ -206,7 +201,6 @@ impl System {
             .collect()
     }
 
-    /// True when a window titled `title` is mapped and viewable.
     pub fn viewable(&self, title: &str) -> bool {
         self.find_any(title).into_iter().any(|window| {
             self.conn
@@ -217,7 +211,6 @@ impl System {
         })
     }
 
-    /// Asks the window manager to make `title` fullscreen or not.
     pub fn set_fullscreen(&self, title: &str, on: bool) -> Result<(), String> {
         let window = self.require(title)?;
         let fullscreen = self.atoms._NET_WM_STATE_FULLSCREEN;
@@ -377,8 +370,7 @@ impl System {
         self.lift(point)
     }
 
-    /// Moves to the point and holds the mouse button down there.
-    pub fn press(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(
                 MOTION_NOTIFY_EVENT,
@@ -391,7 +383,12 @@ impl System {
             )
             .map_err(text)?
             .check()
-            .map_err(text)?;
+            .map_err(text)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)?;
         self.button(BUTTON_PRESS_EVENT)
     }
 

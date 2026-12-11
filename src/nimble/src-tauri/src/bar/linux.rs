@@ -14,6 +14,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
+use super::ai_usage;
 use super::layout::{Frame, Layout, Reservation};
 use super::panels::PanelId;
 use super::placement;
@@ -21,7 +22,6 @@ use super::registry::{PanelState, State, commit_detail, display_label_is_bar, la
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::DisplayArea;
-use super::ai_usage;
 use crate::layer_shell::{Edge, Keyboard, Role, plan};
 
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";

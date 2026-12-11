@@ -1404,14 +1404,11 @@ pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tili
     })
 }
 
-/// True in a Wayland session, where X11 windows cannot be placed or docked.
 #[cfg(target_os = "linux")]
 pub(crate) fn is_wayland() -> bool {
     layout::wayland()
 }
 
-/// The icon of the app that owns process `pid`, found through its desktop
-/// entry.
 #[cfg(target_os = "linux")]
 pub(crate) fn icon_of_pid(pid: u32) -> Option<String> {
     let id = apps::linux::desktop_entry_of_pid(pid)?;

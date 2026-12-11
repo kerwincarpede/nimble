@@ -6,8 +6,7 @@ use super::layout::{self, Frame, Reservation};
 use crate::tiling::Rect;
 
 /// What bar commands return on a system without a bar backend.
-pub(crate) const UNSUPPORTED: &str =
-    "The Workspace bar isn’t available on this desktop.";
+pub(crate) const UNSUPPORTED: &str = "The Workspace bar isn’t available on this desktop.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -369,21 +368,15 @@ mod tests {
     }
 
     #[test]
-    fn macos_windows_and_x11_show_the_bar_and_windows_and_x11_reserve_space() {
+    fn macos_and_windows_always_show_the_bar_and_only_macos_leaves_its_space_to_tiling() {
         if cfg!(any(target_os = "macos", target_os = "windows")) {
             assert!(support().shows_bar);
         }
-        if !cfg!(any(
-            target_os = "macos",
-            target_os = "windows",
-            target_os = "linux"
-        )) {
-            assert!(!support().shows_bar);
+        if cfg!(target_os = "macos") {
+            assert!(!support().reserves_space);
+        } else {
+            assert_eq!(support().reserves_space, support().shows_bar);
         }
-        assert_eq!(
-            support().reserves_space,
-            cfg!(any(target_os = "windows", target_os = "linux"))
-        );
         assert_eq!(support().notch, cfg!(target_os = "macos"));
         assert_eq!(support().menu_bar, cfg!(target_os = "macos"));
     }

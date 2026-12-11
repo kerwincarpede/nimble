@@ -1,10 +1,17 @@
-use tauri::AppHandle;
+use std::sync::OnceLock;
+
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::bench::BenchProgress;
 use super::layout::Reservation;
-use super::panels::{self, PanelId};
+use super::overview::Overview;
+use super::panels::PanelId;
 use super::window::{LAYER_SHELL, Support, UNSUPPORTED};
-use super::{Snapshot, linux as layer_shell, registry, system, x11};
+use super::{Snapshot, Workspaces, linux as layer_shell, registry, system, x11};
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+pub(super) use x11::Expansion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
@@ -36,6 +43,7 @@ pub(super) fn support() -> Support {
 }
 
 pub(super) fn start(app: &AppHandle) {
+    let _ = APP.set(app.clone());
     system::start(app);
     match backend() {
         Some(Backend::X11) => x11::start(app),
@@ -53,7 +61,6 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
 }
 
 pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
-    use tauri::Manager;
     let state = app.state::<registry::State>();
     let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
     let panel = registry.panels.get(label)?;
@@ -129,11 +136,39 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
 }
 
 pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
-    use tauri::Manager;
     app.try_state::<registry::State>().is_some_and(|state| {
         let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
         registry.details.is_open(id)
     })
+}
+
+pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
+    if x11::available() {
+        x11::pin_detail(app, label)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
+    if x11::available() {
+        x11::place_tab(app, label, tab)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn expand(
+    app: &AppHandle,
+    label: &str,
+    expansion: Expansion,
+    expanded: bool,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::expand(app, label, expansion, expanded)
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
@@ -177,6 +212,53 @@ pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> 
     )
 }
 
+pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
+    if !workspaces.managing {
+        for (label, _) in open_sessions(app, PanelId::Overview) {
+            let _ = close_panel(app, &label);
+        }
+    }
+    let state = app.state::<registry::State>();
+    let changed = state
+        .registry
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .set_workspaces(workspaces);
+    for (label, snapshot) in changed.map(|(_, snapshots)| snapshots).unwrap_or_default() {
+        let _ = app.emit_to(label, x11::STATE_CHANGED, snapshot);
+    }
+}
+
+pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> {
+    app.try_state::<registry::State>()
+        .map(|state| {
+            let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+            registry.details.sessions(id)
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, overview: Overview) {
+    for (label, session) in sessions {
+        let changed = app
+            .state::<registry::State>()
+            .registry
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .details
+            .update(&label, session, &overview);
+        if changed {
+            x11::emit_snapshot(app, &label);
+        }
+    }
+}
+
+pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
+    if let Some(app) = APP.get().filter(|_| x11::available()) {
+        x11::announce_layout(app, change);
+    }
+}
+
 pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
     x11::available() && x11::showing_bench_progress(app)
 }
@@ -197,7 +279,7 @@ pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
 }
 
 #[cfg(feature = "desktop-tests")]
-pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
+pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
     if x11::available() {
         let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return x11::open_detail(app, &label, id, false);
@@ -222,6 +304,12 @@ pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || layer_shell::probe_close_panel(&handle))
         .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    expand(app, &label, Expansion::Bench, expanded)
 }
 
 #[cfg(test)]

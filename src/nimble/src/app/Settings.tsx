@@ -648,7 +648,7 @@ function systemSummary(host: Host): string {
   if (waylandKeys(host)) {
     return "Benches, Workspaces, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. The Workspace bar isn't available on GNOME.";
   }
-  return "Benches, Leader Cuts, Workspaces and the focus highlight work on X11. The Workspace bar runs on macOS.";
+  return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight work on X11.";
 }
 
 function About({ version, updates, onUpdates }: { version: string | null; updates: Updates; onUpdates: () => void }) {

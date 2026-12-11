@@ -222,8 +222,6 @@ pub const SETTING: &str = "textScale";
 
 pub const THEME_SETTING: &str = "theme";
 
-/// The theme new windows should start in: the user's choice, or `None` to
-/// follow the computer.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn native_theme<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::Theme> {
     app.try_state::<Appearance>()

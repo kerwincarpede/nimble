@@ -293,7 +293,25 @@ it("shows Default without re-rendering forever when the status lists no presets"
   errors.mockRestore();
 });
 
-it("offers only top-edge layouts on Linux and leaves out the macOS menu bar", async () => {
+it("offers rails on X11, where the bar can sit on any edge, and leaves out the macOS menu bar", async () => {
+  const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
+  mockCommands({
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays }),
+  });
+  render(
+    <HostContext.Provider value={{ platform: "linux", wayland: false, bar: { showsBar: true, reservesSpace: true, notch: false, menuBar: false } }}>
+      {page()}
+    </HostContext.Provider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("combobox", { name: "Bar layout on DP-1" }));
+  const layouts = within(screen.getByRole("listbox", { name: "Bar layout on DP-1" }));
+  expect(layouts.getByRole("option", { name: "Left rail" })).toBeVisible();
+  expect(layouts.getByRole("option", { name: "Right rail" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
+});
+
+it("offers only top-edge layouts on Wayland and leaves out the macOS menu bar", async () => {
   const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
   mockCommands({
     bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays }),

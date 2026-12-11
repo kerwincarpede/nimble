@@ -132,7 +132,21 @@ mod probe {
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barState" => Ok(crate::bar::probe_state(app)),
             #[cfg(target_os = "windows")]
-            "barClockPoint" => bar_clock_point(app),
+            "barClockPoint" => {
+                let label =
+                    crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;
+                bar_point(app, &label, ".bar-device-clock")
+            }
+            #[cfg(target_os = "linux")]
+            "barPoint" => {
+                let text = |key: &str| {
+                    value
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("Missing {key}."))
+                };
+                bar_point(app, text("label")?, text("selector")?)
+            }
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barOpenPanel" => {
                 let panel: crate::bar::panels::PanelId =
@@ -172,7 +186,7 @@ mod probe {
                 result.map_err(|error| error.to_string())?;
                 Ok(json!(true))
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "barExpand" => {
                 let expanded = value
                     .get("expanded")
@@ -271,25 +285,27 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    /// Where the primary bar draws its clock, as fractions of the bar
+    /// Where a bar draws the part a selector names, as fractions of the bar
     /// window, so a case can point at it and click it as a person does.
-    #[cfg(target_os = "windows")]
-    fn bar_clock_point(app: &AppHandle) -> Result<Value, String> {
-        let label = crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn bar_point(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
-            .get_webview_window(&label)
+            .get_webview_window(label)
             .ok_or("No Workspace bar window.")?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
         bar.eval_with_callback(
-            r#"(() => {
-                const clock = document.querySelector(".bar-device-clock");
-                if (!clock) return null;
-                const rect = clock.getBoundingClientRect();
-                return {
+            format!(
+                r#"(() => {{
+                const part = document.querySelector({});
+                if (!part) return null;
+                const rect = part.getBoundingClientRect();
+                return {{
                     x: (rect.left + rect.width / 2) / innerWidth,
                     y: (rect.top + rect.height / 2) / innerHeight,
-                };
-            })()"#,
+                }};
+            }})()"#,
+                json!(selector)
+            ),
             move |result| {
                 let _ = send.try_send(result);
             },

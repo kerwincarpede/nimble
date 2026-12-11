@@ -658,7 +658,6 @@ impl Nimble {
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
-    #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
         Self::managed("\n[bar]\nenabled = true\n", WORKSPACES)
     }
@@ -869,7 +868,6 @@ impl Nimble {
         Self::start_home(home, &[])
     }
 
-    /// Starts Nimble with the Workspace bar turned on from the first frame.
     #[cfg(target_os = "linux")]
     pub fn start_with_bar(env: &[(&str, &str)]) -> Result<Self, String> {
         let home = new_home()?;
@@ -881,7 +879,7 @@ impl Nimble {
     }
 
     /// The settings file this Nimble reads.
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn settings_path(&self) -> PathBuf {
         self.home
             .join(".config")

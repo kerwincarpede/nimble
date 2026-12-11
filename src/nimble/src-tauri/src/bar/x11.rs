@@ -1,9 +1,3 @@
-//! The Linux X11 bar backend. Each bar is a GTK dock window that never takes
-//! focus, sits on every virtual desktop, and reserves its space with EWMH
-//! struts where the bar touches an outer edge of the whole desktop. Shared bar
-//! code in `screens` and `layout` decides where each bar goes; this module
-//! only measures displays and carries the result out.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, RwLock};
 use std::time::Duration;
@@ -21,19 +15,19 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use super::front_app::{self, FrontApp};
 use super::layout::{self, Frame, Reservation};
+use super::notice::LayoutNotice;
 use super::panels::PanelId;
-use super::registry::{PanelState, State, commit_detail, label_for, reservations};
+use super::registry::{PanelState, State, combine, commit_detail, label_for, reservations};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
-use super::system;
 use super::window::{BarWindows, DisplayArea, Level, Support};
 use super::wing::Presentation;
+use super::{ai_usage, system};
 
-const STATE_CHANGED: &str = "bar://state-changed";
+pub(super) const STATE_CHANGED: &str = "bar://state-changed";
+const LAYOUT_CHANGED: &str = "bar://layout-changed";
 const PARKED: &str = "bar://parked";
 static WING_PRESENTATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// How often the backend looks for display, scale, sleep and fullscreen
-/// changes. X11 has no single notification for all of them.
 const WATCH_INTERVAL: Duration = Duration::from_millis(750);
 
 x11rb::atom_manager! {
@@ -71,7 +65,6 @@ fn with_connection<T>(run: impl FnOnce(&Connected) -> Option<T>) -> Option<T> {
     }
     let result = run(slot.as_ref()?);
     if result.is_none() {
-        // A broken connection is dropped so the next call reconnects.
         *slot = None;
     }
     result
@@ -84,7 +77,6 @@ pub(super) const SUPPORT: Support = Support {
     menu_bar: false,
 };
 
-/// True when this session is X11, where the backend can show bars.
 pub(crate) fn available() -> bool {
     !crate::workspace::is_wayland()
         && std::env::var("DISPLAY").is_ok_and(|display| !display.is_empty())
@@ -95,38 +87,37 @@ struct Bar {
     frame: Option<Frame>,
     shown: bool,
     strut: Option<[u32; 12]>,
-    /// The bar's frame with no panel open, and its display's visible area.
     closed: Option<Frame>,
     visible: Option<Frame>,
-    /// Transparent room under the row for capsule shadows, which clicks
-    /// pass through.
     shadow_room: f64,
     desktop_height: i32,
     scale: f64,
-    /// The centre wing's largest frame and its measured width.
     wing_limit: Option<Frame>,
     wing_width: Option<f64>,
-    /// What the X window should look like once it exists: its bounds and
-    /// how much of it takes clicks. GTK maps windows later than `show`
-    /// returns, so `sync_native` applies these and retries until they hold.
-    want: Option<(Bounds, i32)>,
+    want: Option<(Bounds, Vec<Bounds>)>,
+    layout: layout::Layout,
+    bench_expanded: bool,
+    notice_expanded: bool,
+    tab: Option<(f64, f64, f64)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Expansion {
+    Bench,
+    Notice,
 }
 
 #[derive(Default)]
 struct Desktop {
-    started: bool,
     enabled: bool,
     settings: BarSettings,
     ai_configured: bool,
     closed: BTreeSet<String>,
     bars: BTreeMap<String, Bar>,
-    /// What the watcher saw last: displays, scale and fullscreen state.
     seen: String,
 }
 
 static DESKTOP: Mutex<Option<Desktop>> = Mutex::new(None);
-/// Per display: the space tiling must still leave for the bar because no
-/// strut reserves it.
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
 
 fn desktop<T>(run: impl FnOnce(&mut Desktop) -> T) -> T {
@@ -135,7 +126,7 @@ fn desktop<T>(run: impl FnOnce(&mut Desktop) -> T) -> T {
 }
 
 pub(super) fn start(app: &AppHandle) {
-    desktop(|desktop| desktop.started = true);
+    ai_usage::start(app);
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
@@ -156,8 +147,6 @@ pub(super) fn start(app: &AppHandle) {
         });
 }
 
-/// Redraws when the displays, their scale or fullscreen state change. Sleep
-/// and wake show up here too, as RandR turns outputs off and on.
 fn watch(app: &AppHandle) {
     if !desktop(|desktop| desktop.enabled) {
         return;
@@ -185,8 +174,7 @@ fn apply(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let saved = settings::load(&app);
-        // AI usage readings come to Linux in their own change.
-        let ai_configured = false;
+        let ai_configured = ai_usage::configured(&app);
         let changed = desktop(|desktop| {
             if desktop.enabled == saved.enabled
                 && desktop.settings == saved
@@ -213,7 +201,6 @@ pub(super) fn redraw(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || reconcile(&handle));
 }
 
-/// The scale X11 pixels are divided by so the bar keeps its logical size.
 fn scale(app: &AppHandle) -> f64 {
     app.primary_monitor()
         .ok()
@@ -222,7 +209,6 @@ fn scale(app: &AppHandle) -> f64 {
         .max(1.0)
 }
 
-/// An X11 rectangle: top-left origin, physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Bounds {
     pub x: i32,
@@ -240,7 +226,6 @@ impl Bounds {
     }
 }
 
-/// Converts X11 bounds to the bottom-left frames shared bar code uses.
 pub(super) fn to_frame(bounds: Bounds, desktop_height: i32, scale: f64) -> Frame {
     Frame {
         x: f64::from(bounds.x) / scale,
@@ -250,7 +235,6 @@ pub(super) fn to_frame(bounds: Bounds, desktop_height: i32, scale: f64) -> Frame
     }
 }
 
-/// Converts a shared frame back to X11 bounds.
 pub(super) fn to_bounds(frame: Frame, desktop_height: i32, scale: f64) -> Bounds {
     let width = (frame.width * scale).round() as i32;
     let height = (frame.height * scale).round() as i32;
@@ -264,7 +248,6 @@ pub(super) fn to_bounds(frame: Frame, desktop_height: i32, scale: f64) -> Bounds
     }
 }
 
-/// Another app's struts, applied to one display: the area left visible.
 pub(super) fn visible_area(full: Bounds, desktop: (i32, i32), struts: &[[u32; 12]]) -> Bounds {
     let (desktop_width, desktop_height) = desktop;
     let (mut left, mut top, mut right, mut bottom) = (full.x, full.y, full.right(), full.bottom());
@@ -294,10 +277,6 @@ pub(super) fn visible_area(full: Bounds, desktop: (i32, i32), struts: &[[u32; 12
     }
 }
 
-/// The strut for a bar that reserves `reservation` on `full`, keeping only
-/// sides on an outer edge of the whole desktop. A strut is measured from the
-/// desktop edge, so one on an inner edge would also cover the neighbour.
-/// Returns the strut and the part of the reservation no strut covers.
 pub(super) fn strut_for(
     full: Bounds,
     others: &[Bounds],
@@ -350,8 +329,6 @@ pub(super) fn strut_for(
     (strut, left_over)
 }
 
-/// Shared code measures `top` from the top of the desktop and `left` and
-/// `right` as x positions, all in frame units; X11 wants pixels.
 fn scale_reservation(reservation: Reservation, scale: f64) -> Reservation {
     let px = |value: i32| (f64::from(value) * scale).round() as i32;
     Reservation {
@@ -479,7 +456,6 @@ fn read_x11() -> Option<Measured> {
     })
 }
 
-/// The app whose window is active, named by its window class.
 fn current_front_app() -> Option<FrontApp> {
     with_connection(|x| {
         let conn = &x.conn;
@@ -522,8 +498,6 @@ fn current_front_app() -> Option<FrontApp> {
     .flatten()
 }
 
-/// The class half of `WM_CLASS` (`instance\0Class\0`), or the instance
-/// when the class is missing.
 pub(super) fn app_name(class: &[u8]) -> Option<String> {
     let mut parts = class
         .split(|byte| *byte == 0)
@@ -542,7 +516,6 @@ fn update_front_app(app: &AppHandle) {
     let state = app.state::<State>();
     let known = state.registry.lock().unwrap().front_app.clone();
     if let Some(front) = current.as_mut() {
-        // Looking up an icon reads files, so it runs once per app.
         front.icon = match known {
             Some(known) if known.pid == front.pid => known.icon,
             _ => u32::try_from(front.pid)
@@ -568,9 +541,6 @@ fn update_front_app(app: &AppHandle) {
     }
 }
 
-/// The desktop tests run on one Xvfb screen. With `NIMBLE_TEST_X11_SPLIT`
-/// set, its first output is measured as two displays stacked one above the
-/// other, so a bar sits on an inner edge.
 #[cfg(feature = "desktop-tests")]
 fn split_for_tests(outputs: &mut Vec<(String, Bounds, bool)>) {
     if std::env::var_os("NIMBLE_TEST_X11_SPLIT").is_none() {
@@ -601,9 +571,6 @@ fn split_for_tests(outputs: &mut Vec<(String, Bounds, bool)>) {
     ];
 }
 
-/// The bounds of every shown client window that is fullscreen, on any
-/// display, so a fullscreen app keeps its bar hidden when focus moves to
-/// another display.
 fn fullscreen_windows(x: &Connected) -> Vec<Bounds> {
     use x11rb::protocol::xproto::MapState;
     let conn = &x.conn;
@@ -635,33 +602,45 @@ fn fullscreen_windows(x: &Connected) -> Vec<Bounds> {
             {
                 return None;
             }
-            // Windows on other virtual desktops are unmapped.
             let shown = conn.get_window_attributes(window).ok()?.reply().ok()?;
             if shown.map_state != MapState::VIEWABLE {
                 return None;
             }
-            let geometry = conn.get_geometry(window).ok()?.reply().ok()?;
-            let origin = conn
-                .translate_coordinates(window, x.root, 0, 0)
-                .ok()?
-                .reply()
-                .ok()?;
-            Some(Bounds {
-                x: i32::from(origin.dst_x),
-                y: i32::from(origin.dst_y),
-                width: i32::from(geometry.width),
-                height: i32::from(geometry.height),
-            })
+            window_bounds(x, window)
         })
         .collect()
 }
 
-/// True when any of the fullscreen `windows` sits on `display`.
+fn window_bounds(x: &Connected, window: u32) -> Option<Bounds> {
+    let geometry = x.conn.get_geometry(window).ok()?.reply().ok()?;
+    let origin = x
+        .conn
+        .translate_coordinates(window, x.root, 0, 0)
+        .ok()?
+        .reply()
+        .ok()?;
+    Some(Bounds {
+        x: i32::from(origin.dst_x),
+        y: i32::from(origin.dst_y),
+        width: i32::from(geometry.width),
+        height: i32::from(geometry.height),
+    })
+}
+
+fn active_display() -> Option<String> {
+    let active = active_window()?;
+    let window = with_connection(|x| Some(window_bounds(x, active))).flatten()?;
+    read_x11()?
+        .outputs
+        .into_iter()
+        .find(|(_, bounds, _)| covers(*bounds, window))
+        .map(|(id, _, _)| id)
+}
+
 pub(super) fn has_fullscreen(display: Bounds, windows: &[Bounds]) -> bool {
     windows.iter().any(|window| covers(display, *window))
 }
 
-/// True when a fullscreen window's centre lies on `display`.
 pub(super) fn covers(display: Bounds, window: Bounds) -> bool {
     let (cx, cy) = (window.x + window.width / 2, window.y + window.height / 2);
     cx >= display.x && cx < display.right() && cy >= display.y && cy < display.bottom()
@@ -692,7 +671,6 @@ fn measure(scale: f64) -> Option<(Vec<DisplayArea>, Measured)> {
     Some((areas, measured))
 }
 
-/// The X11 bar backend.
 struct X11<'a> {
     app: &'a AppHandle,
     scale: f64,
@@ -767,8 +745,6 @@ impl BarWindows for X11<'_> {
         .transparent(true)
         .decorations(false)
         .shadow(false)
-        // A fixed-size GTK window ignores later resizes, and docks have no
-        // frame to drag anyway.
         .resizable(true)
         .theme(crate::appearance::native_theme(self.app))
         .skip_taskbar(true)
@@ -780,8 +756,6 @@ impl BarWindows for X11<'_> {
         .ok()?;
         if let Ok(gtk_window) = window.gtk_window() {
             use gtk::prelude::GtkWindowExt;
-            // A dock window the window manager never gives focus to, so
-            // showing the bar leaves the app in front.
             gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
             gtk_window.set_accept_focus(false);
             gtk_window.set_focus_on_map(false);
@@ -799,6 +773,10 @@ impl BarWindows for X11<'_> {
             wing_limit: None,
             wing_width: None,
             want: None,
+            layout: layout::Layout::Full,
+            bench_expanded: false,
+            notice_expanded: false,
+            tab: None,
         })
     }
 
@@ -825,11 +803,8 @@ impl BarWindows for X11<'_> {
         take_keyboard(bar)
     }
 
-    // X11 needs no global pointer watch: a hover panel closes when the
-    // pointer leaves its window, which the page reports.
     fn watch_pointer(&mut self, _watch: bool) {}
 
-    // Click-away is the bar window losing focus, seen in `on_blur`.
     fn watch_click_away(&mut self, _label: &str) {}
 
     fn stop_click_away(&mut self, _label: &str) -> bool {
@@ -841,8 +816,6 @@ impl BarWindows for X11<'_> {
     }
 }
 
-/// Moves and shows a bar window, then limits where it takes clicks: with no
-/// panel open, the shadow room under a capsule row lets clicks through.
 fn move_bar(bar: &mut Bar, frame: Frame) {
     let bounds = clamp_to(
         to_bounds(frame, bar.desktop_height, bar.scale),
@@ -868,13 +841,74 @@ fn move_bar(bar: &mut Bar, frame: Frame) {
         let _ = bar.window.show();
         bar.shown = true;
     }
-    let room = if Some(frame) == bar.closed {
-        bar.shadow_room
-    } else {
-        0.0
-    };
-    bar.want = Some((bounds, clickable_height(bounds.height, room, bar.scale)));
+    let hits = hits(bar, frame, bounds);
+    bar.want = Some((bounds, hits));
     sync_native(bar);
+}
+
+fn resting(bar: &Bar) -> Option<Frame> {
+    let closed = bar.closed?;
+    Some(if bar.bench_expanded || bar.notice_expanded {
+        layout::bench_frame(closed, bar.layout, bar.wing_limit)
+    } else {
+        closed
+    })
+}
+
+fn hits(bar: &Bar, frame: Frame, bounds: Bounds) -> Vec<Bounds> {
+    let Some(closed) = bar.closed.filter(|_| resting(bar) == Some(frame)) else {
+        return vec![Bounds {
+            x: 0,
+            y: 0,
+            ..bounds
+        }];
+    };
+    let closed_height = (closed.height * bar.scale).round() as i32;
+    let row = clickable_height(closed_height, bar.shadow_room, bar.scale);
+    if let Some(tab) = bar.tab.filter(|_| bar.layout == layout::Layout::NotchTab) {
+        return tab_hits(bounds, row, tab, bar.bench_expanded, bar.scale);
+    }
+    resting_hits(bounds, row, bar.bench_expanded, bar.scale)
+}
+
+pub(super) fn resting_hits(window: Bounds, row: i32, bench: bool, scale: f64) -> Vec<Bounds> {
+    let row = row.clamp(0, window.height);
+    let mut hits = vec![Bounds {
+        x: 0,
+        y: 0,
+        width: window.width,
+        height: row,
+    }];
+    if bench && window.height > row {
+        let card = layout::BENCH_MIN_WIDTH + 2.0 * super::placement::SHADOW_MARGIN;
+        let width = ((card * scale).round() as i32).min(window.width);
+        hits.push(Bounds {
+            x: (window.width - width) / 2,
+            y: row,
+            width,
+            height: window.height - row,
+        });
+    }
+    hits
+}
+
+pub(super) fn tab_hits(
+    window: Bounds,
+    row: i32,
+    (left, width, height): (f64, f64, f64),
+    bench: bool,
+    scale: f64,
+) -> Vec<Bounds> {
+    let px = |value: f64| (value * scale).round() as i32;
+    let mut hits = resting_hits(window, row, bench, scale);
+    let start = px(left).clamp(0, window.width);
+    hits[0] = Bounds {
+        x: start,
+        y: 0,
+        width: px(left + width).clamp(start, window.width) - start,
+        height: px(height).clamp(0, hits[0].height),
+    };
+    hits
 }
 
 fn union(a: Bounds, b: Bounds) -> Bounds {
@@ -887,8 +921,6 @@ fn union(a: Bounds, b: Bounds) -> Bounds {
     }
 }
 
-/// Keeps a bar window inside `area`, its display's visible area plus the
-/// bar's own resting place, so a panel never pushes it off screen.
 pub(super) fn clamp_to(bounds: Bounds, area: Option<Bounds>) -> Bounds {
     let Some(area) = area else {
         return bounds;
@@ -903,15 +935,12 @@ pub(super) fn clamp_to(bounds: Bounds, area: Option<Bounds>) -> Bounds {
     }
 }
 
-/// Makes the X window match what the bar wants: its geometry, strut and
-/// input shape. Does nothing until GTK has made the window, and is called
-/// again by the watcher, so a bar shown before it was mapped catches up.
 fn sync_native(bar: &Bar) {
     use x11rb::protocol::xproto::ConfigureWindowAux;
     if !bar.shown {
         return;
     }
-    let (Some(xid), Some((bounds, clickable))) = (xid(&bar.window), bar.want) else {
+    let (Some(xid), Some((bounds, hits))) = (xid(&bar.window), &bar.want) else {
         return;
     };
     let strut = bar.strut;
@@ -929,7 +958,7 @@ fn sync_native(bar: &Bar) {
             width: i32::from(geometry.width),
             height: i32::from(geometry.height),
         };
-        if actual != bounds {
+        if actual != *bounds {
             conn.configure_window(
                 xid,
                 &ConfigureWindowAux::new()
@@ -965,22 +994,30 @@ fn sync_native(bar: &Bar) {
     if placed == Some(false) {
         set_strut(&bar.window, strut);
     }
-    set_input_region(&bar.window, bounds.width, clickable);
+    set_input_region(&bar.window, hits);
 }
 
-/// How many pixels from the top of a bar window take clicks, leaving
-/// `room` (frame units) at the bottom for clicks to pass through.
 pub(super) fn clickable_height(height: i32, room: f64, scale: f64) -> i32 {
     (height - (room * scale).round() as i32).clamp(0, height.max(0))
 }
 
-fn set_input_region(window: &WebviewWindow, width: i32, height: i32) {
+fn set_input_region(window: &WebviewWindow, hits: &[Bounds]) {
     use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
     use x11rb::protocol::xproto::{ClipOrdering, Rectangle};
     let Some(xid) = xid(window) else {
         return;
     };
-    let clamp = |value: i32| u16::try_from(value.max(0)).unwrap_or(u16::MAX);
+    let size = |value: i32| u16::try_from(value.max(0)).unwrap_or(u16::MAX);
+    let place = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
+    let rectangles: Vec<Rectangle> = hits
+        .iter()
+        .map(|hit| Rectangle {
+            x: place(hit.x),
+            y: place(hit.y),
+            width: size(hit.width),
+            height: size(hit.height),
+        })
+        .collect();
     with_connection(|x| {
         x.conn
             .shape_rectangles(
@@ -990,12 +1027,7 @@ fn set_input_region(window: &WebviewWindow, width: i32, height: i32) {
                 xid,
                 0,
                 0,
-                &[Rectangle {
-                    x: 0,
-                    y: 0,
-                    width: clamp(width),
-                    height: clamp(height),
-                }],
+                &rectangles,
             )
             .ok()?;
         x.conn.flush().ok()
@@ -1025,8 +1057,6 @@ fn active_window() -> Option<u32> {
     .filter(|window| *window != 0)
 }
 
-/// Gives the bar the keyboard. Dock windows do not take focus by
-/// themselves, so the bar accepts focus only while it holds the keyboard.
 fn take_keyboard(bar: &Bar) -> bool {
     if let Ok(gtk_window) = bar.window.gtk_window() {
         use gtk::prelude::GtkWindowExt;
@@ -1053,7 +1083,6 @@ fn stop_accepting_focus(window: &WebviewWindow) {
     }
 }
 
-/// Hands the keyboard back to `to`, the app that had it before the bar.
 fn return_focus(window: &WebviewWindow, to: Option<u32>) {
     stop_accepting_focus(window);
     let Some(to) = to else {
@@ -1061,8 +1090,6 @@ fn return_focus(window: &WebviewWindow, to: Option<u32>) {
     };
     with_connection(|x| {
         use x11rb::protocol::xproto::{ClientMessageEvent, EventMask, InputFocus};
-        // Source 2 marks the request as coming from a pager, which window
-        // managers honour without focus-stealing checks.
         let event = ClientMessageEvent::new(
             32,
             to,
@@ -1131,7 +1158,7 @@ fn reconcile(app: &AppHandle) {
         } in screens
         {
             let label = label_for(&display);
-            if closed.contains(&label) || display.layout == layout::Layout::NotchTab.name() {
+            if closed.contains(&label) {
                 continue;
             }
             let shown = !full_screen;
@@ -1147,9 +1174,8 @@ fn reconcile(app: &AppHandle) {
                 (desktop_width, desktop_height),
                 scale_reservation(reservation, scale),
             );
-            left_over.insert(display.id.clone(), rest);
-            // The centre wing draws once the page has measured it; a new
-            // presentation asks it to measure again.
+            let entry: &mut Reservation = left_over.entry(display.id.clone()).or_default();
+            *entry = combine(*entry, rest);
             let wing = wing_limit.and_then(|_| {
                 let registry = app.state::<State>();
                 let registry = registry.registry.lock().unwrap();
@@ -1194,13 +1220,15 @@ fn reconcile(app: &AppHandle) {
                 bar.wing_width = None;
             }
             bar.wing_limit = wing_limit;
+            bar.layout = layout::Layout::from_name(panel_state.display.layout)
+                .unwrap_or(layout::Layout::Full);
             let frame = wing_limit.map_or(frame, |limit| {
                 layout::fit_wing(limit, bar.wing_width.unwrap_or(1.0))
             });
             let geometry_changed = bar.closed != Some(frame) || bar.visible != Some(visible);
             bar.closed = Some(frame);
             bar.visible = Some(visible);
-            bar.shadow_room = if panel_state.display.layout == layout::Layout::Capsules.name() {
+            bar.shadow_room = if bar.layout == layout::Layout::Capsules {
                 layout::SHADOW_BELOW
             } else {
                 0.0
@@ -1221,6 +1249,7 @@ fn reconcile(app: &AppHandle) {
                 next.insert(label, bar);
                 continue;
             }
+            let frame = resting(&bar).unwrap_or(frame);
             super::window::show_or_hide(&mut backend, &mut bar, shown, frame, false);
             panel_state.notify_after_reconcile(
                 previous_state.as_ref(),
@@ -1228,7 +1257,10 @@ fn reconcile(app: &AppHandle) {
                 false,
                 false,
                 || emit_snapshot(app, &label),
-                || system::send_current(app, &label),
+                || {
+                    system::send_current(app, &label);
+                    ai_usage::send_current(app, &label);
+                },
             );
             next.insert(label, bar);
         }
@@ -1247,16 +1279,13 @@ fn reconcile(app: &AppHandle) {
     update_reservations(app, left_over);
 }
 
-/// The app the bar took the keyboard from, per bar.
 static RETURN_TO: Mutex<BTreeMap<String, Option<u32>>> = Mutex::new(BTreeMap::new());
-/// The height each panel last asked for, so it reopens at that size.
 static FITTED: Mutex<BTreeMap<PanelId, f64>> = Mutex::new(BTreeMap::new());
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
-/// Runs `run` on the main thread, where GTK lives, and waits for it.
 fn on_main<T: Send + 'static>(
     app: &AppHandle,
     run: impl FnOnce() -> T + Send + 'static,
@@ -1271,7 +1300,6 @@ fn on_main<T: Send + 'static>(
         .map_err(|_| "The Workspace bar did not answer.".to_owned())
 }
 
-/// Takes the keyboard for `label`, remembering which app to give it back to.
 fn hold_keyboard(bar: &Bar, label: &str, carried: Option<Option<u32>>) -> bool {
     let active = active_window();
     let ours = active.is_some_and(is_nimble_window);
@@ -1284,8 +1312,6 @@ fn hold_keyboard(bar: &Bar, label: &str, carried: Option<Option<u32>>) -> bool {
     true
 }
 
-/// The app to give the keyboard back to: the one another bar was holding it
-/// for, else the active window unless it is one of Nimble's own.
 pub(super) fn return_target(
     carried: Option<Option<u32>>,
     active: Option<u32>,
@@ -1310,7 +1336,6 @@ fn is_nimble_window(window: u32) -> bool {
     .unwrap_or(false)
 }
 
-/// Gives the keyboard back from `label`, if it holds it, and tells its page.
 fn end_keyboard(app: &AppHandle, bar: &Bar, label: &str) {
     let held = lock(&RETURN_TO).remove(label);
     if let Some(to) = held {
@@ -1352,8 +1377,8 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
-        if id == PanelId::AiUsage {
-            return Err("AI usage is not available on this system yet.".into());
+        if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
+            return Err("Turn on the AI usage widget on the Bar page first.".into());
         }
         (
             layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
@@ -1366,8 +1391,6 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         .filter(|owner| *owner != label)
         .cloned()
         .collect();
-    // The keyboard moves straight from the other bar to this one, so this
-    // bar inherits the app the other bar would have given it back to.
     let mut carried = None;
     for other in others {
         if let Some(to) = lock(&RETURN_TO).remove(&other) {
@@ -1404,8 +1427,102 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
     if id.is_system() {
         system::catch_up_panel(app, label);
     }
+    if id == PanelId::AiUsage {
+        ai_usage::catch_up_panel(app, label);
+    }
     emit_snapshot(app, label);
+    crate::manager::bar_changed();
     Ok(())
+}
+
+pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    on_main(app, move || {
+        let open = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .details
+            .get(&label)
+            .is_some();
+        if !open || lock(&RETURN_TO).contains_key(&label) {
+            return;
+        }
+        desktop(|desktop| {
+            if let Some(bar) = desktop.bars.get(&label) {
+                hold_keyboard(bar, &label, None);
+            }
+        });
+    })
+}
+
+pub(super) fn expand(
+    app: &AppHandle,
+    label: &str,
+    expansion: Expansion,
+    expanded: bool,
+) -> Result<(), String> {
+    change_resting(app, label, move |bar| match expansion {
+        Expansion::Bench => bar.bench_expanded = expanded,
+        Expansion::Notice => bar.notice_expanded = expanded,
+    })
+}
+
+pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
+    let (left, width, height) = tab;
+    if ![left, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 {
+        return Err("The tab must have a size.".into());
+    }
+    change_resting(app, label, move |bar| bar.tab = Some(tab))
+}
+
+fn change_resting(
+    app: &AppHandle,
+    label: &str,
+    change: impl FnOnce(&mut Bar) + Send + 'static,
+) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    on_main(app, move || {
+        let detail_open = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .details
+            .get(&label)
+            .is_some();
+        desktop(|desktop| {
+            let Some(bar) = desktop.bars.get_mut(&label) else {
+                return;
+            };
+            change(bar);
+            if !detail_open
+                && bar.shown
+                && let Some(frame) = resting(bar)
+            {
+                move_bar(bar, frame);
+            }
+        });
+    })
+}
+
+pub(super) fn announce_layout(app: &AppHandle, change: crate::tiling::LayoutChange) {
+    let labels = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .layout_notice_targets(&change.display);
+    let notice = desktop(|desktop| LayoutNotice::new(change, &desktop.settings.layout_notice));
+    let Some(notice) = notice else {
+        return;
+    };
+    for label in labels {
+        let _ = app.emit_to(label, LAYOUT_CHANGED, notice.clone());
+    }
 }
 
 pub(super) fn fit_detail(
@@ -1485,15 +1602,13 @@ fn forget_detail(app: &AppHandle, label: &str) -> bool {
     closed
 }
 
-/// Closes `label`'s panel, shrinks the bar back to its row, and returns the
-/// keyboard to the app that had it.
 fn close_detail(app: &AppHandle, label: &str) {
     let closed = forget_detail(app, label);
     desktop(|desktop| {
         if let Some(bar) = desktop.bars.get_mut(label) {
             if closed
                 && bar.shown
-                && let Some(frame) = bar.closed
+                && let Some(frame) = resting(bar)
             {
                 move_bar(bar, frame);
             }
@@ -1517,16 +1632,12 @@ pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), S
     })?
 }
 
-/// Escape from the bar: closes any panel and returns the keyboard.
 pub(super) fn release(app: &AppHandle, label: &str) {
     let handle = app.clone();
     let label = label.to_owned();
     let _ = app.run_on_main_thread(move || close_detail(&handle, &label));
 }
 
-/// Watches every click on the desktop through XInput 2 raw events, which
-/// the window manager cannot swallow, and closes the panel of a bar holding
-/// the keyboard when the click lands outside it.
 fn watch_clicks(app: &AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new()
@@ -1581,8 +1692,6 @@ fn watch_clicks(app: &AppHandle) {
         });
 }
 
-/// Closes the panel of each bar holding the keyboard that `point` is not on.
-/// The clicked app takes focus itself, so none is handed back.
 fn close_if_outside(app: &AppHandle, point: (i32, i32)) {
     let held: Vec<String> = lock(&RETURN_TO).keys().cloned().collect();
     let outside: Vec<String> = desktop(|desktop| {
@@ -1591,8 +1700,8 @@ fn close_if_outside(app: &AppHandle, point: (i32, i32)) {
                 desktop
                     .bars
                     .get(label)
-                    .and_then(|bar| bar.want)
-                    .is_none_or(|(bounds, _)| !contains(bounds, point))
+                    .and_then(|bar| bar.want.as_ref())
+                    .is_none_or(|(bounds, _)| !contains(*bounds, point))
             })
             .collect()
     });
@@ -1606,10 +1715,6 @@ pub(super) fn contains(bounds: Bounds, (x, y): (i32, i32)) -> bool {
     x >= bounds.x && x < bounds.right() && y >= bounds.y && y < bounds.bottom()
 }
 
-/// The bar lost focus: the user clicked away or another app took over.
-/// Window managers can also take focus back from a dock on their own, so
-/// the panel closes only when a different app has become active, such as
-/// after a window switcher. Clicks are handled by `watch_clicks`.
 pub(super) fn on_blur(app: &AppHandle, label: &str) {
     let Some(saved) = lock(&RETURN_TO).get(label).copied() else {
         return;
@@ -1618,14 +1723,12 @@ pub(super) fn on_blur(app: &AppHandle, label: &str) {
     if active.is_none() || active == saved || active.is_some_and(is_nimble_window) {
         return;
     }
-    // The app that became active already has focus, so none is handed back.
     lock(&RETURN_TO).insert(label.to_owned(), None);
     let handle = app.clone();
     let label = label.to_owned();
     let _ = app.run_on_main_thread(move || close_detail(&handle, &label));
 }
 
-/// The page measured the centre wing: fit the window to it and let it draw.
 pub(super) fn wing_update(
     app: &AppHandle,
     label: &str,
@@ -1663,7 +1766,7 @@ pub(super) fn wing_update(
             let frame = layout::fit_wing(limit, width);
             bar.wing_width = Some(frame.width);
             bar.closed = Some(frame);
-            if !detail_open {
+            if !detail_open && let Some(frame) = resting(bar) {
                 move_bar(bar, frame);
             }
         });
@@ -1681,16 +1784,16 @@ pub(super) fn wing_update(
     })
 }
 
-/// Moves the keyboard to the bar on the display with the active window.
 pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
     let handle = app.clone();
+    let wanted = active_display();
     let target = on_main(app, move || {
         let target = handle
             .state::<State>()
             .registry
             .lock()
             .unwrap()
-            .keyboard_target(None)?;
+            .keyboard_target(wanted.as_deref())?;
         desktop(|desktop| {
             let bar = desktop.bars.get(&target)?;
             hold_keyboard(bar, &target, None).then_some(target)
@@ -1703,19 +1806,34 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 
 #[cfg(feature = "desktop-tests")]
 pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
-    let struts: BTreeMap<String, Option<[u32; 12]>> = desktop(|desktop| {
+    type Native = (Option<[u32; 12]>, Option<(Bounds, Vec<Bounds>)>);
+    let native: BTreeMap<String, Native> = desktop(|desktop| {
         desktop
             .bars
             .iter()
-            .map(|(label, bar)| (label.clone(), bar.strut))
+            .map(|(label, bar)| (label.clone(), (bar.strut, bar.want.clone())))
             .collect()
     });
+    let edges = |bounds: Bounds| [bounds.x, bounds.y, bounds.right(), bounds.bottom()];
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     let panels: Vec<_> = registry
         .panels
         .iter()
         .map(|(label, panel)| {
+            let (strut, want) = native.get(label).cloned().unwrap_or_default();
+            let hits: Vec<_> = want
+                .iter()
+                .flat_map(|(window, hits)| {
+                    hits.iter().map(|hit| {
+                        edges(Bounds {
+                            x: window.x + hit.x,
+                            y: window.y + hit.y,
+                            ..*hit
+                        })
+                    })
+                })
+                .collect();
             serde_json::json!({
                 "label": label,
                 "displayId": panel.display.id,
@@ -1723,13 +1841,21 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "layout": panel.display.layout,
                 "shown": panel.shown,
                 "panel": registry.details.get(label).map(|detail| detail.id),
-                "strut": struts.get(label).copied().flatten(),
+                "window": want.as_ref().map(|(window, _)| edges(*window)),
+                "hits": hits,
+                "overview": registry
+                    .details
+                    .get(label)
+                    .and_then(|detail| detail.overview.as_ref())
+                    .map(|overview| overview.displays.len()),
+                "strut": strut,
                 "tilingTop": reservation(&panel.display.id).and_then(|rest| rest.top),
             })
         })
         .collect();
     serde_json::json!({
         "visible": super::registry::has_visible_panels(),
+        "workspaces": registry.workspaces.rows,
         "panels": panels,
     })
 }
@@ -1746,7 +1872,7 @@ pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
         .map(|(label, _)| label.clone())
 }
 
-fn emit_snapshot(app: &AppHandle, label: &str) {
+pub(super) fn emit_snapshot(app: &AppHandle, label: &str) {
     let state = app.state::<State>();
     let snapshot = {
         let mut registry = state.registry.lock().unwrap();
@@ -1787,12 +1913,11 @@ fn update_reservations(app: &AppHandle, left_over: BTreeMap<String, Reservation>
             crate::manager::window_settled();
         }
     }
-    // The manager publishes Workspaces to bars on macOS only so far.
-    let _ = super::registry::follow_visibility(app, visible, ai_widget_visible);
+    if super::registry::follow_visibility(app, visible, ai_widget_visible) {
+        crate::manager::bar_changed();
+    }
 }
 
-/// The space tiling must still leave on display `id`: only the sides no
-/// strut reserves.
 pub(super) fn reservation(id: &str) -> Option<Reservation> {
     RESERVATIONS.read().unwrap().get(id).copied()
 }
@@ -1820,8 +1945,6 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: super::bench::BenchProgre
     });
 }
 
-/// The connected displays as the settings page lists them: id, name and
-/// whether it has a camera housing, which X11 displays never report.
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     if !available() {
         return Vec::new();
@@ -1964,6 +2087,48 @@ mod tests {
     }
 
     #[test]
+    fn bench_progress_takes_clicks_only_on_its_card() {
+        let window = Bounds {
+            width: 1920,
+            height: 400,
+            ..LEFT
+        };
+        let row = Bounds {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 38,
+        };
+        assert_eq!(resting_hits(window, 38, false, 1.0), [row]);
+        let hits = resting_hits(window, 38, true, 1.0);
+        assert_eq!(hits[0], row);
+        let card = hits[1];
+        assert_eq!((card.y, card.bottom()), (38, 400));
+        assert!(card.x > 0 && card.right() < 1920);
+        assert_eq!(card.x, 1920 - card.right());
+    }
+
+    #[test]
+    fn a_rails_workspace_tab_takes_clicks_only_where_it_is_drawn() {
+        let window = Bounds {
+            width: 800,
+            height: 62,
+            ..LEFT
+        };
+        let tab = |left, width| tab_hits(window, 38, (left, width, 30.0), false, 1.0);
+        assert_eq!(
+            tab(300.0, 200.0),
+            [Bounds {
+                x: 300,
+                y: 0,
+                width: 200,
+                height: 30,
+            }]
+        );
+        assert_eq!(tab(700.0, 400.0)[0].right(), 800);
+    }
+
+    #[test]
     fn the_front_app_is_named_by_its_window_class() {
         assert_eq!(app_name(b"firefox\0Firefox\0").as_deref(), Some("Firefox"));
         assert_eq!(app_name(b"xterm\0").as_deref(), Some("xterm"));
@@ -1979,7 +2144,6 @@ mod tests {
 
     #[test]
     fn a_fullscreen_app_keeps_its_bar_hidden_while_another_display_has_focus() {
-        // A fullscreen video on LEFT, while the active window is on RIGHT.
         let fullscreen = [LEFT];
         assert!(has_fullscreen(LEFT, &fullscreen));
         assert!(!has_fullscreen(RIGHT, &fullscreen));

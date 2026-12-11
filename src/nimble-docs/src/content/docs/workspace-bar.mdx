@@ -28,8 +28,15 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it. S
 
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it.
 - The bar hides on a display while an app there is fullscreen.
-- The bar shows the front app, the clock, Bench progress and the panels for readings this system provides. Readings Linux does not provide yet are left out rather than shown empty.
+- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
+- Capsules, the full bar, the centre wing and both rails all work. With a rail, Workspaces sit in a tab at the top of the display.
 - The notch, layout notices at the notch and the menu bar options are macOS only.
+
+### On Sway, Hyprland and KDE
+
+On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using.
+
+The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell (GNOME on Wayland, for example), the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail.
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
