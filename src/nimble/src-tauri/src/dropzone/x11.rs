@@ -2,6 +2,9 @@
 //! never take focus or a place on the taskbar, stacked directly beside the
 //! dragged window. GNOME and KDE keep such windows above ordinary ones, so
 //! there the preview can cover the dragged window.
+//!
+//! A hidden one stays open with nothing of it left to see, because a window
+//! that opens takes the page a moment to paint.
 
 use std::sync::Mutex;
 
@@ -47,24 +50,27 @@ impl Preview for System {
         let gtk = window.gtk_window().ok()?;
         gtk.realize();
         gtk.window()?.set_override_redirect(true);
+        x11::cut(&window, Some(&[]));
+        let _ = window.show();
         Some(window)
     }
 
     fn order(window: &WebviewWindow, state: &ZoneState, order: OverlayOrder) {
         if !state.visible() {
-            let _ = window.hide();
+            x11::cut(window, Some(&[]));
             return;
         }
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let outlines = state.solid.then(|| outlines(state, scale));
-        x11::cut(window, outlines.as_deref());
-        let _ = window.show();
+        // The window opened on another connection, and can only be stacked
+        // once the server knows it.
         if let Some(display) = gtk::gdk::Display::default() {
             display.sync();
         }
         if let Some(xid) = x11::xid(window) {
             stack(xid, order);
         }
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let outlines = state.solid.then(|| outlines(state, scale));
+        x11::cut(window, outlines.as_deref());
     }
 
     fn solid() -> bool {

@@ -296,6 +296,7 @@ fn run(wanted: &dyn Fn() -> bool) {
             down,
             moved: heard.geometry,
             window: moved.map(WindowHandle::new),
+            cancelled: false,
         };
         if session.step(&Windows, &reading, held_modifiers) {
             settling.drop_recorded(Instant::now());

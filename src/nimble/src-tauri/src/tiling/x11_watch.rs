@@ -156,6 +156,7 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
             let mut quiet = Quiet::default();
             let mut session = Session::default();
             let mut held = false;
+            let mut prepared = false;
             loop {
                 let wait = if held {
                     Some(drag::POLL)
@@ -177,10 +178,20 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
+                if !prepared && crate::manager::tiling() == Some(true) {
+                    prepared = true;
+                    crate::dropzone::prepare();
+                }
                 if let Some(x) = &x
                     && (held || moved.is_some())
                 {
-                    held = follow_drag(x, &mut session, moved, &mut quiet);
+                    let was_held = std::mem::replace(
+                        &mut held,
+                        follow_drag(x, &mut session, moved, &mut quiet),
+                    );
+                    if was_held != held {
+                        x.watch_escape(held);
+                    }
                 }
                 // A window still held is laid out once it is let go.
                 if !held && quiet.due(Instant::now()) {
@@ -198,7 +209,10 @@ fn follow_drag(
     moved: Option<u32>,
     quiet: &mut Quiet,
 ) -> bool {
-    let Some((_, state)) = x.pointer().filter(|_| crate::manager::tiling()) else {
+    let Some((_, state)) = x
+        .pointer()
+        .filter(|_| crate::manager::tiling() != Some(false))
+    else {
         session.cancel(&Windows);
         return false;
     };
@@ -210,6 +224,7 @@ fn follow_drag(
             .filter(|_| down)
             .and_then(|window| x.client_in(window))
             .map(|client| WindowHandle::new(WindowId::from(client))),
+        cancelled: x.escape_pressed(),
     };
     if session.step(&Windows, &reading, || x11::modifiers(state)) {
         quiet.note(Instant::now());

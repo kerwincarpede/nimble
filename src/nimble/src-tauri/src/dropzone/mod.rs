@@ -28,6 +28,8 @@ mod system;
 
 pub const LABEL_PREFIX: &str = "dropzone-";
 
+const ZONES_LABEL: &str = "dropzone-zones";
+
 pub const STATE_EVENT: &str = "dropzone://state";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,7 +189,10 @@ pub fn dropzone_state(label: String) -> ZoneState {
         .iter()
         .find(|state| state.label == label)
         .cloned()
-        .unwrap_or_else(|| ZoneState::hidden(label))
+        .unwrap_or_else(|| ZoneState {
+            solid: system::System::solid(),
+            ..ZoneState::hidden(label)
+        })
 }
 
 #[cfg(feature = "desktop-tests")]
@@ -222,6 +227,25 @@ pub(crate) fn follow(modifiers: Option<Modifiers>) {
     }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || show::<system::System>(&handle, zone));
+}
+
+/// Creates the hidden windows ahead of the first drag, where a page takes
+/// longer to load than a drag takes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn prepare() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let displays = displays(&handle);
+        for (index, display) in displays.iter().enumerate() {
+            overlay::<system::System>(&handle, &format!("{LABEL_PREFIX}{index}"), display.area);
+        }
+        if let Some(display) = displays.first() {
+            overlay::<system::System>(&handle, ZONES_LABEL, display.area);
+        }
+    });
 }
 
 fn displays(app: &AppHandle) -> Vec<Display> {
@@ -275,7 +299,7 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
                 .collect()
         }
         Some(DropPreview::Zones(area, zones)) => {
-            let label = format!("{LABEL_PREFIX}zones");
+            let label = ZONES_LABEL.to_owned();
             let (x, y) = area.centre();
             let css = if cfg!(target_os = "macos") {
                 1.0
@@ -292,10 +316,9 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
         }
         None => Vec::new(),
     };
-    if P::solid() {
-        for state in &mut states {
-            state.solid = true;
-        }
+    let solid = P::solid();
+    for state in &mut states {
+        state.solid = solid;
     }
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = states.clone();
     for (label, window) in app.webview_windows() {
@@ -306,7 +329,10 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
             .iter()
             .find(|state| state.label == label)
             .cloned()
-            .unwrap_or_else(|| ZoneState::hidden(label.clone()));
+            .unwrap_or_else(|| ZoneState {
+                solid,
+                ..ZoneState::hidden(label.clone())
+            });
         let _ = window.emit_to(label.as_str(), STATE_EVENT, &state);
         P::order(&window, &state, order);
     }

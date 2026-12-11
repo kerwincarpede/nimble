@@ -138,10 +138,20 @@ impl Desk {
         })
     }
 
-    fn photograph(&self, name: &str) -> Result<crate::session::Image, String> {
-        // Let the page paint before the capture.
-        std::thread::sleep(Duration::from_millis(400));
-        let image = self.system.capture()?;
+    /// Saves a picture once the preview's edge is painted in the accent
+    /// colour at this point.
+    fn photograph(&self, name: &str, edge: (i32, i32)) -> Result<crate::session::Image, String> {
+        let mut painted = None;
+        wait_until(&format!("the preview paints its edge at {edge:?}"), || {
+            let image = self.system.capture()?;
+            let pixel = image.pixel(edge.0, edge.1);
+            painted = Some(image);
+            match pixel {
+                Some([red, green, blue]) if blue > 200 && red < 150 && green < 170 => Ok(true),
+                _ => Err(format!("It is {pixel:?}.")),
+            }
+        })?;
+        let image = painted.ok_or("No picture.")?;
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(3)
@@ -215,13 +225,10 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
                 && rect(&preview["rect"]).is_some_and(|rect| rect.near(right, TOLERANCE))
         })
     })?;
-    let during = desk.photograph("drag-swap-preview")?;
     // The dragged window covers the tile from its middle down.
-    let edge = (right.x + 1, right.y + right.height / 4);
-    let inside = (right.x + 60, right.y + right.height / 4);
-    if before.pixel(edge.0, edge.1) == during.pixel(edge.0, edge.1) {
-        return Err(format!("The preview drew no edge at {edge:?}."));
-    }
+    let quarter = right.y + right.height / 4;
+    let during = desk.photograph("drag-swap-preview", (right.x + 1, quarter))?;
+    let inside = (right.x + 60, quarter);
     if before.pixel(inside.0, inside.1) != during.pixel(inside.0, inside.1) {
         return Err(format!(
             "The preview covers the window under it at {inside:?}."
@@ -250,7 +257,10 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
                 && rect(&preview["rect"]).is_some_and(|rect| rect.y > left.y + left.height / 3)
         })
     })?;
-    desk.photograph("drag-insert-preview")?;
+    desk.photograph(
+        "drag-insert-preview",
+        (left.x + 1, left.y + left.height * 3 / 4),
+    )?;
     desk.system.button(false)?;
     let area = desk.area();
     let height = (area.height - GAP) / 2;
@@ -294,7 +304,10 @@ fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
                     .is_some_and(|zones| zones.len() == 3)
         })
     })?;
-    desk.photograph("drag-zone-preview")?;
+    desk.photograph(
+        "drag-zone-preview",
+        (thirds[2].x + 2, thirds[2].y + thirds[2].height / 4),
+    )?;
     desk.system.button(false)?;
     desk.system.key(key, false)?;
     desk.expect(

@@ -15,7 +15,9 @@ use x11rb::{
     CURRENT_TIME,
     connection::Connection,
     protocol::{
+        Event,
         randr::ConnectionExt as _,
+        xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
         },
@@ -375,6 +377,44 @@ impl Connected {
             (i32::from(pointer.root_x), i32::from(pointer.root_y)),
             u16::from(pointer.mask),
         ))
+    }
+
+    /// Listens for `Escape` while a window is dragged. Raw key presses
+    /// arrive even while the window manager holds the keyboard.
+    pub(super) fn watch_escape(&self, watch: bool) {
+        let mask = if watch {
+            XIEventMask::RAW_KEY_PRESS
+        } else {
+            XIEventMask::default()
+        };
+        let events = xinput::EventMask {
+            deviceid: u16::from(Device::ALL_MASTER),
+            mask: vec![mask],
+        };
+        let _ = self
+            .conn
+            .xinput_xi_query_version(2, 1)
+            .and_then(|_| self.conn.xinput_xi_select_events(self.root, &[events]))
+            .and_then(|_| self.conn.flush());
+    }
+
+    /// Whether `Escape` was pressed since the last look.
+    pub(super) fn escape_pressed(&self) -> bool {
+        let mut pressed = false;
+        while let Ok(Some(event)) = self.conn.poll_for_event() {
+            if let Event::XinputRawKeyPress(key) = event {
+                pressed |= self.is_escape(key.detail);
+            }
+        }
+        pressed
+    }
+
+    fn is_escape(&self, code: u32) -> bool {
+        const ESCAPE: u32 = 0xff1b;
+        u8::try_from(code)
+            .ok()
+            .and_then(|code| self.conn.get_keyboard_mapping(code, 1).ok()?.reply().ok())
+            .is_some_and(|keys| keys.keysyms.first() == Some(&ESCAPE))
     }
 
     fn desktop(&self, window: u32) -> Option<u32> {

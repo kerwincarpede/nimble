@@ -16,8 +16,7 @@
 //!    `manager::window_settled` after it, never before: the layout the
 //!    manager applies next is the swap, insert or zone the user chose. A
 //!    resize needs no drop. The same wake shares it with the neighbours.
-//! 3. A call to [`Session::cancel`] when the system ends a drag without a
-//!    drop, and when Nimble stops managing windows.
+//! 3. A call to [`Session::cancel`] when the pointer can no longer be read, and when Nimble stops managing windows.
 //! 4. A `dropzone` system module, which stacks and shows the preview. See
 //!    `dropzone::Preview`.
 //!
@@ -41,6 +40,10 @@ pub(crate) struct Reading {
     /// That window, when the backend knows it. Otherwise the focused window
     /// is taken to be the one dragged.
     pub window: Option<WindowHandle>,
+    /// The user pressed `Escape` since the last step. Windows and X11 put
+    /// the window back themselves, though not always exactly on its tile, so
+    /// the frame alone does not tell. macOS has no such key.
+    pub cancelled: bool,
 }
 
 /// What a drag asks of the window manager and the preview.
@@ -78,6 +81,8 @@ pub(crate) struct Session {
     /// Zones were shown during this drag, so letting go of the key before
     /// the button cancels it rather than swapping.
     previewed_zones: bool,
+    /// Nothing is previewed or dropped until the button is released.
+    cancelled: bool,
     modifiers: Option<Modifiers>,
 }
 
@@ -93,7 +98,11 @@ impl Session {
         if reading.down {
             self.dragging |= reading.moved;
             self.dragging |= host.track(reading.window.as_ref());
-            if self.dragging {
+            if self.dragging && reading.cancelled && !self.cancelled {
+                self.cancelled = true;
+                host.preview(None);
+            }
+            if self.dragging && !self.cancelled {
                 let modifiers = held();
                 self.modifiers = Some(modifiers);
                 if let Some(zones) = host.zone_key_held(modifiers) {
@@ -109,7 +118,12 @@ impl Session {
         // Use the keys held while the button was down: sampling after the
         // release misses a modifier let go at the same moment.
         let modifiers = self.modifiers.take().unwrap_or_else(held);
-        host.drop(modifiers, std::mem::take(&mut self.previewed_zones));
+        let previewed_zones = std::mem::take(&mut self.previewed_zones);
+        if std::mem::take(&mut self.cancelled) {
+            host.drop(Modifiers::default(), true);
+        } else {
+            host.drop(modifiers, previewed_zones);
+        }
         host.preview(None);
         true
     }
@@ -181,6 +195,7 @@ mod tests {
             down,
             moved,
             window: None,
+            cancelled: false,
         }
     }
 
@@ -247,6 +262,27 @@ mod tests {
             host.calls(),
             [Call::Drop(CONTROL, false), Call::Preview(None)]
         );
+    }
+
+    #[test]
+    fn escape_hides_the_preview_until_release_and_puts_the_window_back() {
+        let (host, mut session) = (Fake::default(), Session::default());
+        session.step(&host, &reading(true, true), || CONTROL);
+        host.calls();
+        let escape = Reading {
+            cancelled: true,
+            ..reading(true, false)
+        };
+        session.step(&host, &escape, || CONTROL);
+        session.step(&host, &reading(true, true), || CONTROL);
+        assert_eq!(host.calls(), [Call::Preview(None)]);
+        assert!(session.step(&host, &reading(false, false), || CONTROL));
+        assert_eq!(host.calls(), [Call::Drop(NONE, true), Call::Preview(None)]);
+        session.step(&host, &escape, || NONE);
+        assert!(!session.step(&host, &reading(false, false), || NONE));
+        assert_eq!(host.calls(), []);
+        session.step(&host, &reading(true, true), || NONE);
+        assert_eq!(host.calls(), [Call::Preview(Some(NONE))]);
     }
 
     #[test]

@@ -3395,15 +3395,13 @@ pub(crate) fn zone_key_held(modifiers: crate::tiling::zones::Modifiers) -> Optio
 }
 
 /// Whether Nimble is arranging windows, so a drag could move one between
-/// tiles. Says so when the manager is too busy to ask.
+/// tiles, or `None` when the manager is too busy to ask.
 #[cfg(target_os = "linux")]
-pub(crate) fn tiling() -> bool {
-    MANAGER.get().is_some_and(|manager| {
-        manager
-            .state
-            .try_lock()
-            .map_or(true, |state| state.tiling())
-    })
+pub(crate) fn tiling() -> Option<bool> {
+    let Some(manager) = MANAGER.get() else {
+        return Some(false);
+    };
+    manager.state.try_lock().ok().map(|state| state.tiling())
 }
 
 #[cfg_attr(windows, allow(dead_code))]

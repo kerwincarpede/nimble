@@ -62,7 +62,7 @@ export default function DropZoneWindow() {
   const surface = state?.solid ? "dz-surface dz-solid" : "dz-surface";
   if (state?.zones?.zones.length) return <ZoneTargets preview={state.zones} surface={surface} />;
   const rect = state?.rect;
-  if (!rect) return <div className="dz-surface" />;
+  if (!rect) return <div className={surface} />;
   return (
     <div className={surface} data-testid="dropzone-surface">
       <div
