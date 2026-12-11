@@ -808,6 +808,8 @@ fn sync_windows<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
         let label = format!("{LABEL_PREFIX}{index}");
         let window = match app.get_webview_window(&label) {
             Some(window) => {
+                #[cfg(target_os = "linux")]
+                follow_display(&window, index);
                 if !window.is_visible().unwrap_or(true) {
                     let _ = window.show();
                 }
@@ -998,6 +1000,19 @@ fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
         layer();
     } else {
         let _ = window.run_on_main_thread(layer);
+    }
+}
+
+/// A layer surface stays on the display it was made for, and the display at
+/// an overlay's index changes when another one is unplugged, so the overlay
+/// moves to the display its label names now.
+#[cfg(target_os = "linux")]
+fn follow_display<R: Runtime>(window: &WebviewWindow<R>, index: usize) {
+    if wayland()
+        && let Ok(gtk) = window.gtk_window()
+        && crate::layer_shell::is_layer(&gtk)
+    {
+        crate::layer_shell::set_monitor(&gtk, Some(index));
     }
 }
 

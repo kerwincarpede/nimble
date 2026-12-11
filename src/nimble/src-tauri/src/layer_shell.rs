@@ -211,7 +211,7 @@ pub fn available() -> Result<(), Missing> {
 pub use native::click_away_keys;
 #[cfg(target_os = "linux")]
 pub use native::{
-    hide_click_away_everywhere, map_then_settle, set_exclusive_zone, set_input_region,
+    hide_click_away_everywhere, is_layer, map_then_settle, set_exclusive_zone, set_input_region,
     set_keyboard, set_layer, set_monitor, setup, show_click_away_everywhere,
 };
 

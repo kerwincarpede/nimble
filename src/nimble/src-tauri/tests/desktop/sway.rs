@@ -97,6 +97,10 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(wayland::send_and_back),
     ),
     (
+        "Sway: the highlight stays after a display is unplugged",
+        || on_sway(highlight_after_unplug),
+    ),
+    (
         "Sway: three tiled windows with the bar and the highlight",
         || on_sway(|shell| wayland::showcase(shell, capture)),
     ),
@@ -311,6 +315,33 @@ fn fullscreen_and_back(shell: &dyn Shell) -> Result<(), String> {
             .all(|(now, before)| now.near(*before, 3))
     })
     .map(drop)
+}
+
+fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    wayland::tiled(shell, &nimble, 2)?;
+    let shows = |number: usize| {
+        let name = title(number);
+        shell.focus(&name)?;
+        wait_within(
+            Duration::from_secs(20),
+            &format!("{name} is highlighted"),
+            || {
+                Ok(wayland::highlighted(
+                    &capture()?,
+                    shell.require(&name)?.frame,
+                ))
+            },
+        )
+        .map_err(|error| wayland::explain(shell, &error))
+    };
+    shows(1)?;
+    second_display(false)?;
+    let unplugged = shows(2).and_then(|()| shows(1));
+    second_display(true)?;
+    unplugged?;
+    shows(2)
 }
 
 fn two_displays() -> Result<(), String> {
