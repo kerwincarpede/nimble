@@ -131,6 +131,14 @@ describe("Keys", () => {
     expect(screen.queryByText("Choose Workspace layout")).toBeNull();
   });
 
+  it("keeps an old Alt+T Choose Workspace layout key on Windows, so it can be cleared", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { shortcuts: { direct: { "Alt+T": "choose-layout" } } } });
+    page("windows");
+    await open(user, /^Keys/);
+    expect(key("Choose Workspace layout")).toHaveAccessibleName("Choose Workspace layout: Alt+T. Press to record a new key.");
+  });
+
   it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key as it works on %s", async (platform) => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout" } } }, status: { capabilities: { management: true, automation: true } } });

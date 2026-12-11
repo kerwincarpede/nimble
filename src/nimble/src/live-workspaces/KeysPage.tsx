@@ -370,7 +370,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             </table>
           </div>
           <div className="wp-singles">
-            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command)).length).map((command) => {
+            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command), platform).length).map((command) => {
               const cell = windowCell(command);
               const hint = windowHint(command, platform);
               return (
