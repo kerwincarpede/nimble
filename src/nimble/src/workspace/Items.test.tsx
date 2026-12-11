@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
@@ -278,5 +278,18 @@ describe("Items", () => {
     expect(checkbox).toBeChecked();
     await user.click(checkbox);
     expect(onToggleRerun).toHaveBeenCalledWith("docs", false);
+  });
+
+  it("moves focus to the next item's Remove after removing one", async () => {
+    const user = userEvent.setup();
+    function Removable() {
+      const [items, setItems] = useState([figma, notes, docs]);
+      return <Items items={items} health={() => ready} onChange={setItems} onRemove={(item) => setItems(items.filter(({ id }) => id !== item.id))} />;
+    }
+    render(<Removable />);
+    await user.click(screen.getByRole("button", { name: "Remove Notes" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Docs" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove Docs" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Figma" })).toHaveFocus());
   });
 });

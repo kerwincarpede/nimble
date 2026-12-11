@@ -22,6 +22,16 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
   const { list, shown, announce, dragging, move, startDrag, moveDrag, endDrag, cancelDrag } = useItemOrder<HTMLUListElement>(items, onChange);
 
   const replace = (next: Action, quiet = true) => onChange(items.map((item) => (item.id === next.id ? next : item)), { quiet });
+  const remove = (item: Action) => {
+    const index = items.findIndex(({ id }) => id === item.id);
+    const next = items[index + 1] ?? items[index - 1];
+    onRemove(item);
+    if (!next) return;
+    requestAnimationFrame(() => {
+      const row = [...list.current?.querySelectorAll<HTMLElement>(":scope > li") ?? []].find((element) => element.dataset.k === next.id);
+      row?.querySelector<HTMLButtonElement>(".rm")?.focus({ preventScroll: true });
+    });
+  };
 
   return (
     <>
@@ -52,7 +62,7 @@ export default function Items({ items, health, onChange, onRemove, rerunOnSwitch
             onPointerCancel={cancelDrag}
             onChange={replace}
             onToggleRerun={onToggleRerun ? (enabled) => onToggleRerun(item.id, enabled) : undefined}
-            onRemove={() => onRemove(item)}
+            onRemove={() => remove(item)}
           />
         ))}
       </ul>
