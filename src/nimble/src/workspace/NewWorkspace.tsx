@@ -207,13 +207,14 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
                 autoFocus
                 data-autofocus
                 aria-invalid={touched && !!nameProblem}
+                aria-describedby={touched && nameProblem ? `${ids}-name-problem` : undefined}
                 onChange={(e) => {
                   setTouched(true);
                   setProfile({ ...profile, name: e.target.value });
                 }}
                 onKeyDown={(e) => e.key === "Enter" && setStep(1)}
               />
-              {touched && nameProblem && <p className="msg bad" role="alert"><Icon name="warn" />{nameProblem}</p>}
+              {touched && nameProblem && <p className="msg bad" role="alert" id={`${ids}-name-problem`}><Icon name="warn" />{nameProblem}</p>}
             </div>
             <div className="field">
               <span className="label" id={`${ids}-colour`}>Colour</span>
