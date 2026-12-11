@@ -444,6 +444,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 e.stopPropagation();
                 setAddOpen(false);
                 addButton.current?.focus();
+              }} onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setAddOpen(false);
               }}>
                 <button ref={addButton} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
                   <Icon name="plus" />
