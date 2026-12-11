@@ -385,7 +385,7 @@ describe("Overlay", () => {
       const { menu } = open(leaderWith("always"));
       expect(menu).toHaveAttribute("data-style", "glassList");
       expect(menu).toHaveClass("s-glassList");
-      expect(screen.getByText("options")).toBeInTheDocument();
+      expect(screen.getByText("close")).toBeInTheDocument();
     });
 
     it("puts Key grid keycaps where they sit on the keyboard and ripples them from the middle", async () => {
@@ -501,6 +501,17 @@ describe("Overlay", () => {
       press("Escape");
       await act(async () => {});
       expect(requests()).toEqual([{ kind: "dismiss" }]);
+    });
+
+    it("offers ? and ⌫ in the Glass list's footer only when they do something", () => {
+      const foot = (menu: HTMLElement) => menu.querySelector(".ov-foot") as HTMLElement;
+      const shown = open(leaderWith("always"), { settings: styled("glassList") });
+      expect(foot(shown.menu)).not.toHaveTextContent(/options|back/);
+      shown.press("m");
+      expect(foot(shown.menu)).toHaveTextContent(/back/);
+      expect(foot(shown.menu)).not.toHaveTextContent(/options/);
+      const waiting = open(leaderWith("delayed", { name: "Waiting" }), { settings: styled("glassList") });
+      expect(foot(waiting.menu)).toHaveTextContent(/options/);
     });
 
     it("offers only close in the Glass list's footer while it reports a failed run", async () => {

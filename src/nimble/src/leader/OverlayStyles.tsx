@@ -108,10 +108,8 @@ function GlassList({ view }: { view: MenuView }) {
       )}
       <Wait view={view} />
       <div className="ov-foot">
-        {!view.reporting && <>
-          <span><kbd className="kc xs">?</kbd> options</span>
-          <span><kbd className="kc xs">⌫</kbd> back</span>
-        </>}
+        {!view.reporting && !view.showing && <span><kbd className="kc xs">?</kbd> options</span>}
+        {!view.reporting && view.crumbs.length > 1 && <span><kbd className="kc xs">⌫</kbd> back</span>}
         <span><kbd className="kc xs">{keyText("Escape", view.platform)}</kbd> close</span>
       </div>
     </>
