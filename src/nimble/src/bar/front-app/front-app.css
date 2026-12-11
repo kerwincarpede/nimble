@@ -8,7 +8,7 @@
   min-width: 26px;
   max-width: 220px;
   padding: 0 7px;
-  color: var(--on-float);
+  color: var(--bar-ink);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -29,7 +29,7 @@
 .bar-app-icon-blank {
   display: grid;
   place-items: center;
-  color: color-mix(in oklab, var(--on-float) 55%, transparent);
+  color: color-mix(in oklab, var(--bar-ink) 55%, transparent);
 }
 
 .bar-app-icon-blank svg {
