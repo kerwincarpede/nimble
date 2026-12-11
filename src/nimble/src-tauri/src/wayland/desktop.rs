@@ -37,26 +37,29 @@ const LATE_SIZE_CORRECTIONS: u8 = 3;
 struct Asked {
     frame: Rect,
     settled: Option<Rect>,
+    arrived: bool,
     at: Instant,
     corrections: u8,
 }
 
 impl Asked {
     fn reported(&mut self, real: Rect, now: Instant) -> Option<Rect> {
+        self.arrived |= fits(real, self.frame);
         if now.duration_since(self.at) < SETTLING {
             self.settled = (real != self.frame && fits(real, self.frame)).then_some(real);
         }
         (self.settled == Some(real)).then_some(self.frame)
     }
 
-    fn spilled(&mut self, real: Rect, now: Instant) -> bool {
+    fn late(&self, real: Rect, now: Instant) -> bool {
         let (x, y) = real.centre();
-        let late = now.duration_since(self.at) < SETTLING
+        let shrank = self.arrived
+            && (real.width + SIZE_STEP <= self.frame.width
+                || real.height + SIZE_STEP <= self.frame.height);
+        now.duration_since(self.at) < SETTLING
             && self.corrections < LATE_SIZE_CORRECTIONS
             && (real.x, real.y) == (self.frame.x, self.frame.y)
-            && !self.frame.contains(x, y);
-        self.corrections += u8::from(late);
-        late
+            && (shrank || !self.frame.contains(x, y))
     }
 }
 
@@ -146,19 +149,37 @@ impl WaylandDesktop {
     }
 
     fn correct_late_sizes(&mut self, windows: &mut [Window]) {
-        let asked = self.asked.get_mut().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
+        let asked = self.asked.get_mut().unwrap_or_else(|p| p.into_inner());
+        let late: Vec<WindowId> = windows
+            .iter()
+            .filter(|window| !window.minimised)
+            .filter(|window| {
+                let asked = asked.get(&window.id);
+                asked.is_some_and(|asked| asked.late(window.frame.into(), now))
+            })
+            .map(|window| window.id)
+            .collect();
+        if late.is_empty() {
+            return;
+        }
+        let dragged = self.button_down();
+        let asked = self.asked.get_mut().unwrap_or_else(|p| p.into_inner());
         let mut again = Vec::new();
-        for window in windows.iter_mut().filter(|window| !window.minimised) {
-            if let Some(asked) = asked.get_mut(&window.id)
-                && asked.spilled(window.frame.into(), now)
-            {
-                window.frame = asked.frame.into();
-                again.push(Move {
-                    id: window.id,
-                    frame: asked.frame,
-                });
+        for window in windows.iter_mut().filter(|w| late.contains(&w.id)) {
+            let Some(asked) = asked.get_mut(&window.id) else {
+                continue;
+            };
+            if dragged {
+                asked.corrections = LATE_SIZE_CORRECTIONS;
+                continue;
             }
+            asked.corrections += 1;
+            window.frame = asked.frame.into();
+            again.push(Move {
+                id: window.id,
+                frame: asked.frame,
+            });
         }
         if !again.is_empty() {
             let _ = self
@@ -471,6 +492,7 @@ impl Desktop for WaylandDesktop {
                 let asked = Asked {
                     frame: change.frame,
                     settled: None,
+                    arrived: false,
                     at,
                     corrections: 0,
                 };
@@ -652,15 +674,8 @@ mod tests {
         assert!(*fake.reads.lock().unwrap() < 40, "stops once it rests");
     }
 
-    #[test]
-    fn scrolling_centres_a_clicked_side_window_once_the_button_is_up() {
+    fn scrolling(desktop: WaylandDesktop) -> impl FnMut() {
         use crate::tiling::{Command, Screen, Tiler, TilingConfig};
-        let (fake, desktop) = desktop(vec![
-            window(1, 40, "editor"),
-            window(2, 41, "terminal"),
-            window(3, 41, "terminal"),
-        ]);
-        *fake.focused.lock().unwrap() = 1;
         let screens = [Screen {
             id: "monitor-0".into(),
             name: "Display 1".into(),
@@ -681,13 +696,24 @@ mod tests {
         }))
         .unwrap();
         let mut tiler = Tiler::new(Box::new(desktop));
-        let mut tick = || {
+        move || {
             for _ in 0..3 {
                 tiler
                     .run(Command::Tick { active: true }, &screens, &config)
                     .unwrap();
             }
-        };
+        }
+    }
+
+    #[test]
+    fn scrolling_centres_a_clicked_side_window_once_the_button_is_up() {
+        let (fake, desktop) = desktop(vec![
+            window(1, 40, "editor"),
+            window(2, 41, "terminal"),
+            window(3, 41, "terminal"),
+        ]);
+        *fake.focused.lock().unwrap() = 1;
+        let mut tick = scrolling(desktop);
         let frames = || -> Vec<_> {
             let windows = fake.windows.lock().unwrap();
             windows.iter().map(|w| (w.frame.x, w.frame.width)).collect()
@@ -704,6 +730,55 @@ mod tests {
         *fake.held.lock().unwrap() = false;
         tick();
         assert_eq!(frames(), [(0, 800), (100, 800), (900, 800)]);
+    }
+
+    #[test]
+    fn an_old_smaller_size_that_arrives_late_does_not_resize_the_strip() {
+        let (fake, desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+        *fake.focused.lock().unwrap() = 1;
+        let mut tick = scrolling(desktop);
+        let frames = || -> Vec<_> {
+            let windows = fake.windows.lock().unwrap();
+            windows.iter().map(|w| (w.frame.x, w.frame.width)).collect()
+        };
+        tick();
+        let first = frames();
+        assert_eq!(first[0], (100, 800));
+        fake.windows.lock().unwrap()[0].frame.width = 320;
+        tick();
+        assert_eq!(frames(), first);
+    }
+
+    #[test]
+    fn only_a_window_that_reached_its_size_is_put_back_when_it_shrinks() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        desktop.windows().unwrap();
+        let target = Rect {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 800,
+        };
+        let changes = [Move {
+            id: 1,
+            frame: target,
+        }];
+        let shrink = |height| fake.windows.lock().unwrap()[0].frame.height = height;
+        desktop.apply(&changes);
+        shrink(450);
+        assert_eq!(desktop.windows().unwrap()[0].frame.height, 450);
+
+        desktop.apply(&changes);
+        assert_eq!(desktop.windows().unwrap()[0].frame, target);
+        shrink(450);
+        assert_eq!(desktop.windows().unwrap()[0].frame, target);
+        assert_eq!(desktop.live_frame(1), Ok(target));
+
+        *fake.held.lock().unwrap() = true;
+        shrink(600);
+        assert_eq!(desktop.windows().unwrap()[0].frame.height, 600);
+        *fake.held.lock().unwrap() = false;
+        assert_eq!(desktop.windows().unwrap()[0].frame.height, 600);
     }
 
     #[test]
