@@ -168,6 +168,26 @@ describe("Workspace bar", () => {
     expect(screen.queryByRole("button", { name: "Open Workspaces" })).not.toBeInTheDocument();
   });
 
+  it("clears a bar error once another Workspace shows on this display", async () => {
+    const user = userEvent.setup();
+    const state = displayState(5, false);
+    mockCommands({
+      bar_state: () => state,
+      bar_switch_workspace: () => { throw new Error("Could not switch"); },
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Workspace 4" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch");
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2 }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    const rows = state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "4" ? true : row.name === "Code" ? false : row.showing }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, workspaces: { ...state.workspaces, rows } }));
+    expect(screen.getByRole("button", { name: "Workspace 4" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);

@@ -103,7 +103,7 @@ function Bar() {
   const [state, setState] = useState<BarState | null>(null);
   const [fold, setFold] = useState<number | null>(null);
   const [parked, setParked] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ message: string; workspace: string | null } | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const passing = useRef(false);
   const bar = useRef<HTMLElement>(null);
@@ -111,6 +111,8 @@ function Bar() {
   const [panelTrigger, setPanelTrigger] = useState<HTMLButtonElement | null>(null);
   const panel = state?.panel;
   const active = presetValues(state?.display.preset);
+  const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
+  const failure = failed?.workspace === currentName ? failed.message : null;
   const capsuleMotion = state?.display.layout === "capsules" || state?.display.layout === "notch-tab";
   const paired = state?.display.layout === "notch-tab" || state?.display.layout === "rail-left" || state?.display.layout === "rail-right";
   const panelSession = panel?.session ?? null;
@@ -192,8 +194,8 @@ function Bar() {
     leaveForHover();
   };
   const run = (action: Promise<unknown>) => {
-    setFailure(null);
-    void action.catch((error: unknown) => setFailure(String(error)));
+    setFailed(null);
+    void action.catch((error: unknown) => setFailed({ message: String(error), workspace: currentName }));
   };
   const changePanel = (action: () => Promise<unknown>) => {
     if (changingPanel.current) return;
@@ -404,7 +406,6 @@ function Bar() {
   }, []);
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
-  const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
