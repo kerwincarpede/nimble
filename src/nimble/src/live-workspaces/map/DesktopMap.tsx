@@ -194,7 +194,7 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
               <div className="dk-draw" style={{ width: widths[index] }}>
                 <div className={`dd${display.builtIn ? " laptop" : ""}`} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
                   <button type="button" className="map-part dd-bezel" aria-label={label} title={display.name}
-                    aria-pressed={many && display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
+                    aria-pressed={display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
                   <div className="dd-screen">
                     {bar && readingsOn(bar, display.id).notched && <span className="dd-notch" />}
                     {bar && <Bar display={display} bar={bar} shelf={shelf} showing={showing} onOpen={onOpen} />}
