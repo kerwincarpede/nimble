@@ -322,6 +322,20 @@ describe("Settings", () => {
       expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "false");
     });
 
+    it("clears the reason once Start at login changes on a later try", async () => {
+      const user = userEvent.setup();
+      const setStartAtLogin = vi.fn((enabled: boolean) => enabled).mockImplementationOnce(() => {
+        throw new Error("The login items list is locked");
+      });
+      backend({ setStartAtLogin });
+      settings();
+      await user.click(screen.getByRole("switch", { name: "Start at login" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The login items list is locked");
+      await user.click(screen.getByRole("switch", { name: "Start at login" }));
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAttribute("aria-checked", "true"));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("explains where Nimble keeps running, with or without a tray", async () => {
       backend({ tray: false });
       settings({ platform: "macos" });
@@ -388,6 +402,30 @@ describe("Settings", () => {
       const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
       await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
+    });
+
+    it("clears the reason once System Settings opens on a later try", async () => {
+      const user = userEvent.setup();
+      let opens = 0;
+      mockCommands({
+        app_info: () => ({ name: "Nimble", version: "0.4.0" }),
+        runtime_request: ({ request }) => {
+          if (request.kind === "permissions") return { accessibility: "needed", inputMonitoring: "needed" };
+          if (request.kind === "openPermission") {
+            opens += 1;
+            if (opens === 1) throw new Error("System Settings is not available");
+            return null;
+          }
+          throw new Error(`Unexpected ${request.kind}`);
+        },
+      });
+      settings({ platform: "macos", section: "permissions" });
+      const input = screen.getByText("Input Monitoring").closest(".set-row") as HTMLElement;
+      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
+      await user.click(within(input).getByRole("button", { name: "Open System Settings" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(opens).toBe(2);
     });
 
     it("on Windows has nothing to allow", () => {

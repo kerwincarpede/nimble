@@ -280,7 +280,10 @@ function General() {
           <Switch
             label="Start at login"
             checked={startAtLogin}
-            onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then(setStartAtLogin).catch((e: unknown) => setMessage(String(e)))}
+            onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then((next) => {
+              setStartAtLogin(next);
+              setMessage(null);
+            }).catch((e: unknown) => setMessage(String(e)))}
           />
         </div>
         {canResume && (
@@ -299,7 +302,10 @@ function General() {
               disabled={!startAtLogin || resumeAtLogin === null}
               describedBy={!startAtLogin ? resumeReasonId : undefined}
               onChange={(enabled) => runtime({ kind: "setResumeWindowManagementAtLogin", enabled })
-                .then(setResumeAtLogin)
+                .then((next) => {
+                  setResumeAtLogin(next);
+                  setMessage(null);
+                })
                 .catch((e: unknown) => setMessage(String(e)))}
             />
           </div>
@@ -387,6 +393,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
   const { saved, status } = useLeaders();
   const [message, setMessage] = useState<string | null>(null);
   const open = (which: PermissionName) => {
+    setMessage(null);
     runtime({ kind: "openPermission", which })
       .then(() => runtime({ kind: "permissions" }).then(onChange))
       .catch((e: unknown) => setMessage(String(e)));
