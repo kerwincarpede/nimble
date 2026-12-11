@@ -242,6 +242,8 @@ it("only mentions a kept profile folder when the removed account had one", async
   await user.click(screen.getByRole("button", { name: "Configure Claude" }));
   await user.click(within(screen.getByRole("dialog", { name: "Claude" })).getByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Stopped tracking Claude. Its sign-in in Claude Code is untouched.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Configure Claude" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add account" })).toHaveFocus();
 
   await user.click(screen.getByRole("button", { name: `Configure ${personal.name}` }));
   await user.click(within(screen.getByRole("dialog", { name: personal.name })).getByRole("button", { name: "Remove" }));

@@ -154,6 +154,7 @@ export function AiUsageChoices() {
   const [problem, setProblem] = useState<string | null>(null);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const openFrom = (event: MouseEvent<HTMLElement>, next: Dialogue) => {
     opener.current = event.currentTarget;
     setDialogue(next);
@@ -178,6 +179,7 @@ export function AiUsageChoices() {
   };
   const remove = (account: AiAccount) => {
     const at = accounts.findIndex(({ id }) => id === account.id);
+    opener.current = addButton.current;
     setDialogue(null);
     void save({ accounts: accounts.filter(({ id }) => id !== account.id) }).then((saved) => {
       const kept = account.profile ? "Its sign-in and profile folder are kept." : `Its sign-in in ${providerOf(account.provider).login} is untouched.`;
@@ -219,7 +221,7 @@ export function AiUsageChoices() {
       </ul>
       <div className="wp-row-split">
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
-        <button type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
+        <button ref={addButton} type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
       </div>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {dialogue?.kind === "add" && (
@@ -248,7 +250,6 @@ export function AiUsageChoices() {
             const again = dialogue.reconnect !== undefined;
             setDialogue(null);
             reconnected(account.id);
-            // Check a reconnected account once, after its new profile is saved.
             void replace(account).then((saved) => saved && again ? aiUsageReconnected(account.id) : undefined).catch(() => {});
           }} />
       )}
