@@ -270,6 +270,23 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(edits).toContainEqual({ kind: "zones", update: { layouts: [], levels: [{ workspace: "Code", display: "B", settings: { layout: "accordion" } }] } }));
   });
 
+  it("labels the Workspace zone button like the other zone buttons", async () => {
+    const user = userEvent.setup();
+    const snapshot: WorkspaceSnapshot = {
+      folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
+      workspaces: [{ ...row("Docs", ""), layout: "zones" }], tiling: { layout: "tiles" }, leaderKeys: [],
+      status: { ownership: "manager", enabled: true, permission: true, displays: [builtIn, dell] },
+    };
+    mockCommands({
+      live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
+      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
+    });
+    page();
+    await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
+    await user.click(screen.getByRole("button", { name: "Edit zones…" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
   it("routes the Workspace-wide Zones option to the Workspace scope even with a display override", async () => {
     const user = userEvent.setup();
     const edits: WorkspaceEdit[] = [];

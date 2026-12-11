@@ -222,7 +222,7 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
           {(zoneResolution.layout === "zones" || !!zoneSource?.workspace) && <div className="wp-zone-line">
             <ZoneThumbnail zones={zones.zones} portrait={isPortrait(display)} />
             <span><strong>{zones.name}</strong><small>{zonesFrom} · {plural(zones.zones.length, "zone")}</small></span>
-            <button type="button" className="btn sm" disabled={disabled} onClick={() => openZones("display")}>Zones…</button>
+            <button type="button" className="btn sm" disabled={disabled} onClick={() => openZones("display")}>Edit zones…</button>
           </div>}
           {display && (status.displays.length > 1 || own?.layout) && <div className="wp-inline-field">
             <span>On {display.name}</span>
