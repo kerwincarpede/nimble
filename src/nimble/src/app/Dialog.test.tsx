@@ -106,6 +106,20 @@ describe("Dialog", () => {
     expect(name).toHaveFocus();
   });
 
+  it("keeps Shift+Tab inside the dialog when the panel itself has focus", async () => {
+    const user = userEvent.setup();
+    render(<Opener />);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    screen.getByRole("dialog").focus();
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+
+    screen.getByRole("dialog").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
   it("ignores Tab when nothing inside can take focus, and skips hidden controls", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
