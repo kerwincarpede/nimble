@@ -102,6 +102,8 @@ describe("Toolbar", () => {
     toolbar({ platform: "macos", saved, status: STATUS });
     expect(screen.getByRole("button", { name: "One leader, ⌃K, needs attention" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Two leader, ⌃K, needs attention" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "One leader, ⌃K, needs attention" })).toHaveAccessibleDescription("Another leader uses the same key.");
+    expect(screen.getByRole("button", { name: "One leader, ⌃K, needs attention" })).toHaveAttribute("title", "Another leader uses the same key.");
     const three = screen.getByRole("button", { name: "Three leader, F5" });
     expect(three.querySelector(".live")).not.toHaveClass("warn");
   });
@@ -110,6 +112,8 @@ describe("Toolbar", () => {
     toolbar({ saved: { leaders: [leaderOf("a", "One", "F5")] }, status: { ...STATUS, error: "Key is taken" } });
     const one = screen.getByRole("button", { name: "One leader, F5, needs attention" });
     expect(one.querySelector(".live")).toHaveClass("warn");
+    expect(one).toHaveAccessibleDescription("Key is taken");
+    expect(one).toHaveAttribute("title", "Key is taken");
   });
 
   it("shows an inactive Caps Lock Tap leader and explains the Hyper setting", () => {
