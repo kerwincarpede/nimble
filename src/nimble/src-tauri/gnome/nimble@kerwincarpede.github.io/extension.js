@@ -200,7 +200,7 @@ export default class NimbleExtension extends Extension {
             visible: false,
             name: 'nimble-highlight',
         });
-        global.top_window_group.add_child(this._highlight);
+        global.window_group.add_child(this._highlight);
     }
 
     disable() {
