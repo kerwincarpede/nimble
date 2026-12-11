@@ -13,24 +13,32 @@ use windows::Win32::{
             CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
             EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_UNCLOAKED,
             EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-            EVENT_SYSTEM_MOVESIZEEND, GetMessageW, MSG, OBJID_WINDOW, RegisterClassW,
-            TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT,
+            EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GetMessageW, MSG, OBJID_WINDOW,
+            RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT,
             WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WNDCLASSW,
         },
     },
 };
 use windows::core::w;
 
+use super::win32_drag::Drags;
+
 /// The event ranges the manager wakes for. Location changes during a drag
 /// are left to the move-and-resize end event, so a window is never laid out
 /// while the user still holds it.
 const EVENTS: &[(u32, u32)] = &[
     (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-    (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
     (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
     (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
     (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
 ];
+
+/// Hooked on their own because Nimble's main window can be dragged too.
+const MOVES: (u32, u32) = (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
+
+thread_local! {
+    static DRAGS: Drags = Drags::follow();
+}
 
 pub(crate) fn start() {
     static STARTED: Once = Once::new();
@@ -44,7 +52,9 @@ pub(crate) fn start() {
 fn run() {
     let hooks: Vec<HWINEVENTHOOK> = EVENTS
         .iter()
-        .map(|&(first, last)| unsafe {
+        .map(|&events| (events, WINEVENT_SKIPOWNPROCESS))
+        .chain([(MOVES, WINEVENT_OUTOFCONTEXT)])
+        .map(|((first, last), skip)| unsafe {
             SetWinEventHook(
                 first,
                 last,
@@ -52,7 +62,7 @@ fn run() {
                 Some(on_event),
                 0,
                 0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                WINEVENT_OUTOFCONTEXT | skip,
             )
         })
         .collect();
@@ -119,6 +129,18 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
+    let followed = DRAGS.with(|drags| {
+        drags.prepare();
+        match event {
+            EVENT_SYSTEM_MOVESIZESTART => drags.started(window),
+            EVENT_SYSTEM_MOVESIZEEND => return drags.ended(window),
+            _ => {}
+        }
+        false
+    });
+    if followed {
+        return;
+    }
     if super::win32::wakes(
         event,
         object == OBJID_WINDOW.0,

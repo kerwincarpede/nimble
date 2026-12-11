@@ -28,8 +28,9 @@ use windows::{
                 AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
                 GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowRect,
                 GetWindowTextW, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
-                SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetCursorPos,
-                SetForegroundWindow, SetWindowPos, WM_CLOSE,
+                SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SPI_SETCLIENTAREAANIMATION,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+                SetCursorPos, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WM_CLOSE,
             },
         },
     },
@@ -273,6 +274,16 @@ impl System {
         Ok(unsafe { IsZoomed(self.require(title)?) }.as_bool())
     }
 
+    /// Whether Windows Snap holds the window, maximised or at an edge.
+    pub fn snapped(&self, title: &str) -> Result<bool, String> {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn IsWindowArranged(window: HWND) -> windows::core::BOOL;
+        }
+        let window = self.require(title)?;
+        Ok(unsafe { IsZoomed(window).as_bool() || IsWindowArranged(window).as_bool() })
+    }
+
     pub fn shown(&self, title: &str) -> Result<bool, String> {
         Ok(self
             .find(title)
@@ -404,6 +415,50 @@ impl System {
         Ok(console)
     }
 
+    /// Presses or lets go of the left button where the pointer is.
+    pub fn button(&self, down: bool) -> Result<(), String> {
+        mouse(if down {
+            MOUSEEVENTF_LEFTDOWN
+        } else {
+            MOUSEEVENTF_LEFTUP
+        })?;
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(())
+    }
+
+    /// How many test windows are open, whichever case opened them.
+    pub fn window_count(&self) -> usize {
+        visible_titles().map_or(0, |titles| {
+            titles
+                .iter()
+                .filter(|title| {
+                    ["Test window", "Other window", "Launched window"]
+                        .iter()
+                        .any(|prefix| title.starts_with(prefix))
+                })
+                .count()
+        })
+    }
+
+    /// Turns **Animation effects** on or off until the case ends.
+    pub fn set_animations(&self, on: bool) -> Result<(), String> {
+        let mut before = windows::core::BOOL::default();
+        unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some((&raw mut before).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        }
+        .map_err(text)?;
+        ANIMATIONS
+            .lock()
+            .map_err(|error| error.to_string())?
+            .get_or_insert(before.as_bool());
+        animate(on)
+    }
+
     /// Moves the pointer without clicking, as a person resting on a widget.
     pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }.map_err(text)
@@ -503,6 +558,7 @@ impl System {
             "Tab" => 0x09,
             "Alt" => 0xa4,
             "Control" => 0xa2,
+            "Shift" => 0xa0,
             "Numpad1" => 0x61,
             letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => u16::from(letter.as_bytes()[0]),
             _ => return Err(format!("The desktop tests cannot press {key}.")),
@@ -752,6 +808,41 @@ fn visible_titles() -> Result<Vec<String>, String> {
     let mut titles = Vec::new();
     unsafe { EnumWindows(Some(collect), LPARAM(&raw mut titles as isize)) }.map_err(text)?;
     Ok(titles)
+}
+
+/// The **Animation effects** setting a case changed.
+static ANIMATIONS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+fn animate(on: bool) -> Result<(), String> {
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETCLIENTAREAANIMATION,
+            0,
+            Some(usize::from(on) as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .map_err(text)
+}
+
+/// Lets go of the mouse button and keys a case that ran out of time still
+/// holds, and puts back the setting it changed, so this desktop stays usable.
+pub fn let_go() -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_LSHIFT};
+    let held = |key: VIRTUAL_KEY| {
+        let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+        state < 0
+    };
+    if held(VK_LBUTTON) {
+        mouse(MOUSEEVENTF_LEFTUP)?;
+    }
+    for key in [VK_LCONTROL, VK_LSHIFT] {
+        if held(key) {
+            send(keyboard(key, KEYEVENTF_KEYUP))?;
+        }
+    }
+    let before = ANIMATIONS.lock().map_err(|error| error.to_string())?.take();
+    before.map_or(Ok(()), animate)
 }
 
 /// A console window the case opened, closed when dropped.

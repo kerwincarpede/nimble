@@ -250,7 +250,6 @@ impl super::Tiler {
     }
 }
 
-#[cfg_attr(windows, allow(dead_code))]
 impl super::Tiler {
     pub fn drag_preview(&self, screens: &[Screen], modifiers: Modifiers) -> Option<DropPreview> {
         if !self.active || !self.desktop.support().drag {

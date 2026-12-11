@@ -182,58 +182,60 @@ pub const CASES: &[(&str, Case)] = &[
         "a killed Nimble gets back a window started without a desktop entry",
         workspace_recovery_without_entry,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "dragging a window swaps and inserts",
         crate::drag_cases::swap_and_insert,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "dragging swaps and inserts with animation on",
         crate::drag_cases::swap_and_insert_animated,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "holding Ctrl drops a window in a zone",
         crate::drag_cases::zone_drop,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "holding Shift drops a window in a zone when chosen",
         crate::drag_cases::zone_drop_with_shift,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a cancelled drag puts the window back",
         crate::drag_cases::cancelled,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "resizing a window shares the space",
         crate::drag_cases::resized,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "resizing shares the space with animation on",
         crate::drag_cases::resized_animated,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "dragging in Scrolling swaps and stacks windows",
         crate::drag_cases::scrolling_strip,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("windows glide to their tiles", crate::drag_cases::animated),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a Workspace change during a glide leaves every window on its tile",
         crate::drag_cases::workspace_change_mid_glide,
     ),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "windows jump to their tiles with animations off in the desktop",
         crate::drag_cases::reduced_motion,
     ),
+    #[cfg(target_os = "windows")]
+    ("tiles win over Windows Snap", crate::drag_cases::snapped),
     #[cfg(target_os = "linux")]
     (
         "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",

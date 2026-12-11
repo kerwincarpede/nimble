@@ -231,7 +231,7 @@ pub(crate) fn follow(modifiers: Option<Modifiers>) {
 
 /// Creates the hidden windows ahead of the first drag, where a page takes
 /// longer to load than a drag takes.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn prepare() {
     let Some(app) = APP.get() else {
         return;

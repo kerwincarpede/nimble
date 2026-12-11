@@ -35,6 +35,8 @@ impl Desk {
         wait_until("windows from earlier cases close", || {
             Ok(system.window_count() == 0)
         })?;
+        #[cfg(target_os = "windows")]
+        system.set_animations(!reduced_motion)?;
         let nimble = Nimble::start_tiling(tiling, reduced_motion)?;
         let windows = nimble.open_windows(&system, 2)?;
         let tiles = settled("two windows share the display in Tiles", || {
@@ -247,14 +249,24 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
         "drag-swap-preview",
         &[
             (right.x + 1, quarter),
-            (right.x + right.width / 4, right.y + 1),
+            // Windows 11 drops its Snap bar over the middle of this edge.
+            (right.x + right.width * 7 / 8, right.y + 1),
         ],
     )?;
-    let inside = (right.x + 60, quarter);
-    if before.pixel(inside.0, inside.1) != during.pixel(inside.0, inside.1) {
-        return Err(format!(
-            "The preview covers the window under it at {inside:?}."
-        ));
+    // Without blending only the preview's edge is drawn, so the tile shows
+    // through. With it the tile is tinted, and the dragged window is not.
+    #[cfg(target_os = "linux")]
+    let (from, to) = {
+        let inside = (right.x + 60, quarter);
+        (inside, inside)
+    };
+    #[cfg(target_os = "windows")]
+    let (from, to) = {
+        let now = desk.frame(&dragged)?;
+        ((left.x + 60, left.y + 120), (now.x + 60, now.y + 120))
+    };
+    if before.pixel(from.0, from.1) != during.pixel(to.0, to.1) {
+        return Err(format!("The preview covers a window at {to:?}."));
     }
     let focused = desk.system.focused()?;
     if focused != dragged {
@@ -307,10 +319,7 @@ pub fn zone_drop() -> Result<(), String> {
 }
 
 pub fn zone_drop_with_shift() -> Result<(), String> {
-    zone_drop_with(
-        Desk::open("desktopZoneDragModifier = \"shift\"\n", false)?,
-        "Shift",
-    )
+    zone_drop_with(Desk::open(SHIFT, false)?, "Shift")
 }
 
 fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
@@ -330,8 +339,12 @@ fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
         "drag-zone-preview",
         &[
             (thirds[2].x + 2, thirds[2].y + thirds[2].height / 4),
-            (thirds[2].x + thirds[2].width / 4, thirds[2].y + 2),
+            (thirds[2].x + thirds[2].width * 3 / 4, thirds[2].y + 2),
+            // Where the desktop blends windows, only the chosen zone is
+            // outlined this strongly.
+            #[cfg(target_os = "linux")]
             (thirds[0].x + thirds[0].width / 4, thirds[0].y + 2),
+            #[cfg(target_os = "linux")]
             (thirds[0].x + 2, thirds[0].y + thirds[0].height / 4),
         ],
     )?;
@@ -345,16 +358,22 @@ fn zone_drop_with(mut desk: Desk, key: &str) -> Result<(), String> {
 
 /// Letting go of the zone key first, and Escape, both put the window back.
 pub fn cancelled() -> Result<(), String> {
-    let mut desk = Desk::open("", false)?;
+    // Ctrl+Escape opens the Start menu on Windows.
+    let (settings, key) = if cfg!(target_os = "windows") {
+        (SHIFT, "Shift")
+    } else {
+        ("", "Control")
+    };
+    let mut desk = Desk::open(settings, false)?;
     let (left, right) = (desk.left, desk.right);
     let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
     let zones_show = |preview: Option<&Value>| {
         preview.is_some_and(|preview| preview["zones"]["selected"].is_number())
     };
     desk.pick_up(&dragged, centre(right))?;
-    desk.system.key("Control", true)?;
+    desk.system.key(key, true)?;
     desk.expect_preview("the zones show", zones_show)?;
-    desk.system.key("Control", false)?;
+    desk.system.key(key, false)?;
     desk.expect_preview("the zones go with the key", |preview| preview.is_none())?;
     desk.system.button(false)?;
     desk.expect(
@@ -363,11 +382,11 @@ pub fn cancelled() -> Result<(), String> {
     )?;
 
     desk.pick_up(&dragged, centre(right))?;
-    desk.system.key("Control", true)?;
+    desk.system.key(key, true)?;
     desk.expect_preview("the zones show again", zones_show)?;
     desk.system.tap("Escape")?;
     desk.expect_preview("the zones go with Escape", |preview| preview.is_none())?;
-    desk.system.key("Control", false)?;
+    desk.system.key(key, false)?;
     desk.system.button(false)?;
     desk.expect(
         "Escape puts the window back",
@@ -388,7 +407,11 @@ pub fn resized_animated() -> Result<(), String> {
 fn resize_left(mut desk: Desk) -> Result<(), String> {
     const BY: i32 = 120;
     let (left, right) = (desk.left, desk.right);
-    let edge = (left.x + left.width - 1, left.y + left.height / 2);
+    // Windows puts the border you resize by just outside the visible edge,
+    // where the window in front takes the press.
+    desk.system.focus(&desk.on_left)?;
+    let border = if cfg!(target_os = "windows") { 3 } else { -1 };
+    let edge = (left.x + left.width + border, left.y + left.height / 2);
     desk.system.point_at(edge)?;
     desk.system.button(true)?;
     desk.glide(edge, (edge.0 - BY, edge.1))?;
@@ -429,6 +452,7 @@ fn resize_left(mut desk: Desk) -> Result<(), String> {
     .map(drop)
 }
 
+const SHIFT: &str = "desktopZoneDragModifier = \"shift\"\n";
 const ANIMATED: &str = "cycleLayouts = [\"tiles\", \"accordion\", \"zones\"]\nanimation = { retile = true, duration = 400, easing = \"linear\" }\n";
 
 /// The frames a window passes through between two layouts.
@@ -624,4 +648,26 @@ pub fn scrolling_strip() -> Result<(), String> {
             Err(format!("From the front, they are {stacking:?}."))
         }
     })
+}
+
+/// Windows Snap halves a window let go at the side of the screen and
+/// maximises one let go at the top.
+#[cfg(target_os = "windows")]
+pub fn snapped() -> Result<(), String> {
+    let desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_right.clone(), desk.on_left.clone());
+    for (edge, point) in [("left", (0, centre(left).1)), ("top", (centre(right).0, 0))] {
+        desk.pick_up(&dragged, centre(right))?;
+        desk.glide(centre(right), point)?;
+        desk.system.button(false)?;
+        desk.expect(
+            &format!("the window goes back to its tile from the {edge} edge"),
+            [(&other, left), (&dragged, right)],
+        )?;
+        if desk.system.snapped(&dragged)? {
+            return Err(format!("Windows kept the window snapped at the {edge}."));
+        }
+    }
+    Ok(())
 }
