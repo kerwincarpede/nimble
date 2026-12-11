@@ -3,7 +3,7 @@ import { setTextScale, stepTextScale, textScale, TEXT_SCALE, type TextSizeStep }
 
 export interface TextSize {
   scale: number;
-  set: (scale: number) => Promise<boolean>;
+  set: (scale: number) => Promise<string | null>;
   step: (step: TextSizeStep) => Promise<boolean>;
 }
 
@@ -17,9 +17,9 @@ export function useTextSize(): TextSize {
       setTextScale(next).then(
         (saved) => {
           setScale(saved);
-          return true;
+          return null;
         },
-        () => false,
+        (e: unknown) => String(e),
       ),
     [],
   );

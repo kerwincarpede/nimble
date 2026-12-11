@@ -148,7 +148,7 @@ interface Render {
 }
 
 function textSizeValue(overrides: Partial<TextSize> = {}): TextSize {
-  return { scale: 110, set: vi.fn(async () => true), step: vi.fn(async () => true), ...overrides };
+  return { scale: 110, set: vi.fn(async () => null), step: vi.fn(async () => true), ...overrides };
 }
 
 function updatesValue(overrides: Partial<Updates> = {}): Updates {
@@ -897,14 +897,28 @@ describe("Settings › Appearance", () => {
       expect(textSize.set).toHaveBeenCalledWith(125);
     });
 
-    it("goes back to the saved size when a new one cannot be saved", async () => {
+    it("clears the reason once a new size saves", async () => {
       themed();
-      const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => false) } });
+      const set = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce("Could not save the text size: disk full");
+      settings({ section: "appearance", textSize: { set } });
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "90" } });
+      fireEvent.keyUp(slider);
+      expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+      fireEvent.change(slider, { target: { value: "95" } });
+      fireEvent.keyUp(slider);
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    });
+
+    it("goes back to the saved size and says why when a new one cannot be saved", async () => {
+      themed();
+      const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => "Could not save the text size: disk full") } });
       const slider = screen.getByRole("slider", { name: "Text size" });
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(90);
       await waitFor(() => expect(slider).toHaveValue("110"));
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not save the text size: disk full");
       fireEvent.blur(slider);
       expect(textSize.set).toHaveBeenCalledOnce();
       expect(screen.getByText(/Ctrl \+, Ctrl - and Ctrl 0/)).toBeInTheDocument();

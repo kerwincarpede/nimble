@@ -95,43 +95,48 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
   const { platform } = useHost();
   const value = textSize.scale;
   const [dragging, setDragging] = useState<{ from: number; to: number } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const draft = dragging && dragging.from === value ? dragging.to : value;
   const commit = () => {
     if (draft === value) return;
     const attempt = { from: value, to: draft };
-    void textSize.set(draft).then((saved) => {
-      if (saved) return;
+    void textSize.set(draft).then((problem) => {
+      setMessage(problem);
+      if (!problem) return;
       setDragging((current) => (current?.from === attempt.from && current.to === attempt.to ? null : current));
     });
   };
   const fill = ((draft - TEXT_SCALE.min) * 100) / (TEXT_SCALE.max - TEXT_SCALE.min);
   const mod = settingsShortcut(platform).split(" ")[0];
   return (
-    <div className="set-row">
-      <div>
-        <b><label htmlFor="text-size">Text size</label></b>
-        <p>How large Nimble and the leader menu are drawn. {mod} +, {mod} - and {mod} 0 change it too.</p>
+    <>
+      <div className="set-row">
+        <div>
+          <b><label htmlFor="text-size">Text size</label></b>
+          <p>How large Nimble and the leader menu are drawn. {mod} +, {mod} - and {mod} 0 change it too.</p>
+        </div>
+        <span className="scale-slider">
+          <span className="scale-a small" aria-hidden="true">A</span>
+          <input
+            id="text-size"
+            type="range"
+            min={TEXT_SCALE.min}
+            max={TEXT_SCALE.max}
+            step={TEXT_SCALE.step}
+            value={draft}
+            aria-valuetext={`${draft}%`}
+            style={{ "--p": `${fill}%` } as CSSProperties}
+            onChange={(event) => setDragging({ from: value, to: Number(event.target.value) })}
+            onPointerUp={commit}
+            onKeyUp={commit}
+            onBlur={commit}
+          />
+          <span className="scale-a large" aria-hidden="true">A</span>
+          <output className="mono" htmlFor="text-size">{draft}%</output>
+        </span>
       </div>
-      <span className="scale-slider">
-        <span className="scale-a small" aria-hidden="true">A</span>
-        <input
-          id="text-size"
-          type="range"
-          min={TEXT_SCALE.min}
-          max={TEXT_SCALE.max}
-          step={TEXT_SCALE.step}
-          value={draft}
-          aria-valuetext={`${draft}%`}
-          style={{ "--p": `${fill}%` } as CSSProperties}
-          onChange={(event) => setDragging({ from: value, to: Number(event.target.value) })}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-        />
-        <span className="scale-a large" aria-hidden="true">A</span>
-        <output className="mono" htmlFor="text-size">{draft}%</output>
-      </span>
-    </div>
+      {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+    </>
   );
 }
 
