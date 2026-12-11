@@ -13,6 +13,8 @@ use super::{apps, profiles::Profile};
 pub(super) mod leader;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+mod managed;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{display_uuid, screen_number};
 #[cfg(target_os = "windows")]
@@ -294,21 +296,14 @@ pub(super) struct OpenWindow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub(super) enum CapturedAssignment {
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    Managed {
-        desk: String,
-        order: usize,
-    },
-    Skipped {
-        reason: String,
-    },
+    Managed { desk: String, order: usize },
+    Skipped { reason: String },
 }
 
 impl CapturedAssignment {
     fn unsupported() -> Self {
         Self::Skipped {
-            reason: "Workspace and order capture is only available with the macOS window manager."
-                .into(),
+            reason: "Workspace and order capture isn't available here.".into(),
         }
     }
 }
@@ -949,6 +944,9 @@ pub(super) trait WindowAccess {
     fn routes_desks(&self) -> bool {
         false
     }
+    fn hidden_by_nimble(&self, _window: &Self::Handle) -> bool {
+        false
+    }
     fn app_identity(&self, _app: &AppId) -> WindowIdentity {
         WindowIdentity::default()
     }
@@ -971,6 +969,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
         self.desktop.place(window, app, rect)
     }
     fn focus(&self, window: &Self::Handle, app: &AppId) -> Result<(), String> {
+        if self.desktop.hidden_by_nimble(window) {
+            return Ok(());
+        }
         self.desktop.focus(window, app)
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {

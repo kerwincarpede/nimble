@@ -107,8 +107,7 @@ enum DeskRequest<'a> {
         bench: bool,
     },
     Restored(crate::tiling::WindowId),
-    #[cfg(any(target_os = "macos", test))]
-    App(&'a str),
+    App(LeaderApp<'a>),
     #[cfg(any(target_os = "macos", test))]
     Window {
         id: crate::tiling::WindowId,
@@ -122,8 +121,58 @@ impl DeskRequest<'_> {
             Self::Command { .. } | Self::Restored(_) => Err(error.into()),
             #[cfg(any(target_os = "macos", test))]
             Self::Window { .. } => Err(error.into()),
-            #[cfg(any(target_os = "macos", test))]
             Self::App(_) => Ok(DeskOutcome::OpenApp),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LeaderApp<'a> {
+    #[cfg(any(target_os = "macos", test))]
+    Bundle(&'a str),
+    #[cfg(any(not(target_os = "macos"), test))]
+    Local {
+        app: &'a crate::runtime::action::AppId,
+        windows: &'a [crate::tiling::WindowId],
+    },
+}
+
+impl LeaderApp<'_> {
+    #[cfg(any(target_os = "macos", test))]
+    fn bundle(&self) -> Option<&str> {
+        match self {
+            Self::Bundle(id) => Some(id),
+            #[cfg(any(not(target_os = "macos"), test))]
+            Self::Local { .. } => None,
+        }
+    }
+
+    fn windows(&self) -> &[crate::tiling::WindowId] {
+        match self {
+            #[cfg(any(target_os = "macos", test))]
+            Self::Bundle(_) => &[],
+            #[cfg(any(not(target_os = "macos"), test))]
+            Self::Local { windows, .. } => windows,
+        }
+    }
+
+    fn owns(&self, window: &crate::tiling::Observed) -> bool {
+        match self {
+            #[cfg(any(target_os = "macos", test))]
+            Self::Bundle(app) => window
+                .bundle_id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(app.trim())),
+            #[cfg(any(not(target_os = "macos"), test))]
+            Self::Local { app, windows: [] } => {
+                let wanted = crate::workspace::app_key(app);
+                window
+                    .app_ids
+                    .iter()
+                    .any(|id| crate::workspace::app_key(id) == wanted)
+            }
+            #[cfg(any(not(target_os = "macos"), test))]
+            Self::Local { windows, .. } => windows.contains(&window.id),
         }
     }
 }
@@ -131,7 +180,6 @@ impl DeskRequest<'_> {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DeskOutcome {
     Done,
-    #[cfg(any(target_os = "macos", test))]
     OpenApp,
 }
 
@@ -803,7 +851,6 @@ impl Manager {
         Ok(())
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn set_bench_layout(
         &self,
         workspace: &str,
@@ -1373,7 +1420,6 @@ impl Manager {
         }
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn desk_action(
         &self,
         command: &str,
@@ -1413,7 +1459,18 @@ impl Manager {
 
     #[cfg(any(target_os = "macos", test))]
     fn leader_app(&self, bundle_id: &str) -> Result<DeskOutcome, String> {
-        self.execute_desk_action(DeskRequest::App(bundle_id), |_| Ok(None))
+        self.execute_desk_action(DeskRequest::App(LeaderApp::Bundle(bundle_id)), |_| Ok(None))
+    }
+
+    #[cfg(any(not(target_os = "macos"), test))]
+    fn show_leader_app(
+        &self,
+        app: &crate::runtime::action::AppId,
+        windows: &[crate::tiling::WindowId],
+    ) -> Result<DeskOutcome, String> {
+        self.execute_desk_action(DeskRequest::App(LeaderApp::Local { app, windows }), |_| {
+            Ok(None)
+        })
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -1491,7 +1548,6 @@ impl Manager {
                 bench,
             } => (verb, target, no_wrap, bench),
             DeskRequest::Restored(_) => ("desk-switch", None, false, false),
-            #[cfg(any(target_os = "macos", test))]
             DeskRequest::App(_) if state.ownership() != "manager" || state.paused => {
                 return Ok(DeskOutcome::OpenApp);
             }
@@ -1501,12 +1557,13 @@ impl Manager {
             {
                 return Ok(DeskOutcome::Done);
             }
+            DeskRequest::App(_) => ("desk-switch", None, false, false),
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(_) | DeskRequest::Window { .. } => ("desk-switch", None, false, false),
+            DeskRequest::Window { .. } => ("desk-switch", None, false, false),
         };
         #[cfg(any(target_os = "macos", test))]
         let requested_app = match request {
-            DeskRequest::App(bundle_id) => Some(bundle_id.to_owned()),
+            DeskRequest::App(app) => app.bundle().map(str::to_owned),
             DeskRequest::Window { id, .. } => state.isolation.parked_app(id).map(str::to_owned),
             DeskRequest::Command { .. } | DeskRequest::Restored(_) => None,
         };
@@ -1655,17 +1712,20 @@ impl Manager {
                 };
                 desks.switch_to_window(&desk, window, &tiler.observed, &screens)
             }
-            #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(_) | DeskRequest::Window { .. } => {
+            _ => {
                 let wanted = |window: &crate::tiling::Observed| match request {
+                    DeskRequest::App(app) => app.owns(window),
+                    #[cfg(any(target_os = "macos", test))]
                     DeskRequest::Window { id, .. } => window.id == id,
-                    _ => window
-                        .bundle_id
-                        .as_deref()
-                        .zip(requested_app.as_deref())
-                        .is_some_and(|(id, app)| id.eq_ignore_ascii_case(app.trim())),
+                    DeskRequest::Command { .. } | DeskRequest::Restored(_) => false,
+                };
+                let named = match &request {
+                    DeskRequest::App(app) => app.windows(),
+                    _ => &[],
                 };
                 let stale = tiler.desktop().stale();
+                let observed =
+                    |id: crate::tiling::WindowId| tiler.observed.iter().any(|w| w.id == id);
                 let candidates = tiler
                     .observed
                     .iter()
@@ -1675,16 +1735,27 @@ impl Manager {
                         let visible = state.isolation.parked_frame(window.id).is_none()
                             && screens.iter().any(|screen| screen.work_area.contains(x, y));
                         (window.id, visible)
-                    });
+                    })
+                    .chain(
+                        named
+                            .iter()
+                            .filter(|&&id| !observed(id))
+                            .map(|&id| (id, false)),
+                    );
                 let Some((desk, window, visible)) = desks.app_window(candidates, &screens) else {
                     return Ok(DeskOutcome::OpenApp);
                 };
-                if visible && desks.is_selected(desk, &screens) {
-                    return Ok(if tiler.focus(window).is_ok() {
-                        DeskOutcome::Done
-                    } else {
-                        DeskOutcome::OpenApp
-                    });
+                if desks.is_selected(desk, &screens) {
+                    if !observed(window) {
+                        return Ok(DeskOutcome::OpenApp);
+                    }
+                    if visible {
+                        return Ok(if tiler.focus(window).is_ok() {
+                            DeskOutcome::Done
+                        } else {
+                            DeskOutcome::OpenApp
+                        });
+                    }
                 }
                 if topology.is_none() && state.isolation.parked_frame(window).is_some() {
                     return Err(state.isolation_reason.clone().unwrap_or_else(|| {
@@ -1829,9 +1900,10 @@ impl Manager {
             let _ = tx.send(Event::Wake);
         }
         match request {
+            DeskRequest::App(app) if app.windows().is_empty() => focus_result?,
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::App(_) | DeskRequest::Window { .. } => focus_result?,
-            DeskRequest::Command { .. } | DeskRequest::Restored(_) => drop(focus_result),
+            DeskRequest::Window { .. } => focus_result?,
+            _ => drop(focus_result),
         }
         overlay_error.map_or(Ok(DeskOutcome::Done), Err)
     }
@@ -1898,7 +1970,6 @@ impl Manager {
         })
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn bench_frame(
         &self,
         identify: impl FnOnce(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
@@ -1963,7 +2034,6 @@ impl Manager {
         result
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn hidden_window(
         &self,
         identify: impl FnOnce(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
@@ -1994,12 +2064,10 @@ impl Manager {
         })
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn move_bench_window(&self, id: crate::tiling::WindowId, desk: &str) -> Result<(), String> {
         self.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id)))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn send_bench(
         &self,
         desk: &str,
@@ -2029,7 +2097,6 @@ impl Manager {
 
     /// After a Bench run, moves focus off a window it left in a hidden Workspace, to the
     /// window `desk-send` would have focused. Never switches Workspaces.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn focus_visible_after_bench(&self) {
         let mut state = self.state.lock().unwrap();
         if state.ownership() != "manager" || state.paused || state.recovery_pending() {
@@ -2060,7 +2127,6 @@ impl Manager {
         self.notify_changed();
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn place_bench(
         &self,
         frame: crate::tiling::Rect,
@@ -3392,7 +3458,6 @@ pub(crate) fn set_bar_workspace_layout(
         .set_bar_workspace_layout(workspace, mode)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct HiddenWindow {
     id: crate::tiling::WindowId,
     home: String,
@@ -3489,9 +3554,32 @@ pub(crate) fn activate_leader_app(bundle_id: &str) -> Result<DeskOutcome, String
     })
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn show_leader_app(
+    app: &crate::runtime::action::AppId,
+    windows: &[crate::tiling::WindowId],
+) -> Result<DeskOutcome, String> {
+    MANAGER.get().map_or(Ok(DeskOutcome::OpenApp), |manager| {
+        manager.show_leader_app(app, windows)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn hidden_windows() -> std::collections::BTreeSet<crate::tiling::WindowId> {
+    MANAGER
+        .get()
+        .map(|manager| manager.state.lock().unwrap().isolation.parked_ids())
+        .unwrap_or_default()
+}
+
+pub(crate) fn supports_workspaces() -> bool {
+    MANAGER
+        .get()
+        .is_some_and(|manager| manager.state.lock().unwrap().observation.supported)
+}
+
 /// Switches to the Workspace an Open app Leader Cut opens its app on, before the app launches.
 /// An unknown ID leaves the focused Workspace in place.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
     let Some(manager) = MANAGER.get() else {
         return Ok(());
@@ -3500,7 +3588,6 @@ pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
     manager.switch_for_opens_on(reference)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn send_bench_window(
     pid: i32,
     element: &crate::tiling::WindowHandle,
@@ -3511,7 +3598,6 @@ pub(crate) fn send_bench_window(
     manager.send_bench(desk, |tiler| tiler.identify(pid, element))
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn focus_visible_after_bench() {
     if let Some(manager) = MANAGER.get() {
         manager.refresh();
@@ -3519,7 +3605,6 @@ pub(crate) fn focus_visible_after_bench() {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn capture_bench_window(
     element: &crate::tiling::WindowHandle,
 ) -> (Result<(String, usize), String>, Option<crate::tiling::Rect>) {
@@ -3529,7 +3614,6 @@ pub(crate) fn capture_bench_window(
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Manager {
     fn capture_window(
         &self,
@@ -3584,7 +3668,6 @@ impl Manager {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn equal_elements<T>(
     element: &crate::tiling::WindowHandle,
     candidates: Vec<(crate::tiling::WindowHandle, T)>,
@@ -3596,7 +3679,6 @@ fn equal_elements<T>(
         .collect()
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn captured_frame(
     element: &crate::tiling::WindowHandle,
     known: Vec<(crate::tiling::WindowId, crate::tiling::WindowHandle)>,
@@ -3615,7 +3697,6 @@ fn captured_frame(
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn match_captured_element(
     element: &crate::tiling::WindowHandle,
     windows: Vec<(crate::tiling::WindowHandle, String, usize)>,
@@ -3634,7 +3715,6 @@ fn match_captured_element(
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn place_bench_frame(
     pid: i32,
     element: &crate::tiling::WindowHandle,
@@ -3680,7 +3760,6 @@ fn local_app_of(
     Some((name, id))
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn ownership_reason(code: &str) -> Option<&'static str> {
     Some(match code {
         "disabled" => "window management is off",
@@ -3692,7 +3771,6 @@ pub(crate) fn ownership_reason(code: &str) -> Option<&'static str> {
     })
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn desks_unavailable() -> Option<&'static str> {
     let Some(manager) = MANAGER.get() else {
         return Some("window management is off");
@@ -3705,7 +3783,6 @@ pub(crate) fn desks_unavailable() -> Option<&'static str> {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
@@ -3713,7 +3790,6 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
     manager.set_bench_layout(&resolved, mode)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
@@ -6009,6 +6085,147 @@ mod tests {
 
         manager.recover(false).unwrap();
         assert!(minimised().is_empty());
+    }
+
+    fn minimising_manager(
+        windows: Vec<crate::tiling::Observed>,
+    ) -> (Arc<Mutex<IsolatedDesktopState>>, Manager, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: Some(Default::default()),
+            focused: windows.first().map(|window| window.id),
+            windows,
+            hidden_or_protected: Default::default(),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+            away: false,
+        }));
+        let observation = Observation {
+            displays: isolated_displays(),
+            ..observation()
+        };
+        let manager = Manager::with_config(
+            move || observation.clone(),
+            || {
+                let mut config = desks::Config::legacy();
+                config.named[1].id = "mail".into();
+                config.named[1].name = "Post".into();
+                Ok(config)
+            },
+            Box::new(IsolatedFake(desktop.clone())),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        (desktop, manager, dir)
+    }
+
+    fn local_window(id: crate::tiling::WindowId, app: &str, x: i32) -> crate::tiling::Observed {
+        crate::tiling::Observed {
+            bundle_id: None,
+            app_ids: vec![crate::runtime::action::AppId::DesktopId { id: app.into() }],
+            ..observed_win(id, app, app, x, 40, 300, 300)
+        }
+    }
+
+    #[test]
+    fn a_local_app_cut_shows_the_workspace_of_the_window_nimble_minimised() {
+        let app = |id: &str| crate::runtime::action::AppId::DesktopId { id: id.into() };
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+            local_window(3, "browser", 30),
+        ]);
+        let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
+        let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        manager.send_bench("mail", |_| Ok(2)).unwrap();
+        manager.send_bench("mail", |_| Ok(3)).unwrap();
+        assert_eq!((workspace(), minimised()), ("1".into(), [2, 3].into()));
+
+        assert_eq!(
+            manager.show_leader_app(&app("browser"), &[2]),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!((workspace(), minimised()), ("Post".into(), [1].into()));
+        assert_eq!(desktop.lock().unwrap().focused, Some(2));
+
+        assert_eq!(
+            manager.show_leader_app(&app("terminal.desktop"), &[]),
+            Ok(DeskOutcome::Done)
+        );
+        assert_eq!((workspace(), minimised()), ("1".into(), [2, 3].into()));
+        assert_eq!(desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(
+            manager.show_leader_app(&app("editor"), &[]),
+            Ok(DeskOutcome::OpenApp)
+        );
+
+        manager.state.lock().unwrap().paused = true;
+        assert_eq!(
+            manager.show_leader_app(&app("browser"), &[2]),
+            Ok(DeskOutcome::OpenApp)
+        );
+        assert_eq!(workspace(), "1");
+    }
+
+    #[test]
+    fn a_local_app_cut_shows_the_workspace_of_a_window_you_minimised() {
+        let app = crate::runtime::action::AppId::DesktopId {
+            id: "browser".into(),
+        };
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+        ]);
+        let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        desktop.lock().unwrap().hidden_or_protected.insert(2);
+        manager.refresh();
+        assert_eq!(
+            manager.show_leader_app(&app, &[2]),
+            Ok(DeskOutcome::OpenApp)
+        );
+        manager
+            .desk_command("desk-switch", Some("mail"), false)
+            .unwrap();
+        assert_eq!(workspace(), "Post");
+        assert_eq!(manager.show_leader_app(&app, &[2]), Ok(DeskOutcome::Done));
+        assert_eq!(workspace(), "1");
+    }
+
+    #[test]
+    fn bench_and_opens_on_targets_follow_a_renamed_workspace_by_id() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+        ]);
+        let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        manager.send_bench("mail", |_| Ok(2)).unwrap();
+        assert_eq!(
+            desktop.lock().unwrap().minimised.clone().unwrap(),
+            [2].into()
+        );
+        assert_eq!(manager.resolve_workspace("mail"), "Post");
+        manager.switch_for_opens_on("mail").unwrap();
+        assert_eq!(workspace(), "Post");
+        manager.switch_for_opens_on("gone").unwrap();
+        assert_eq!(workspace(), "Post");
+        assert_eq!(
+            manager.send_bench("gone", |_| Ok(2)),
+            Err("Unknown Workspace.".into())
+        );
     }
 
     #[test]

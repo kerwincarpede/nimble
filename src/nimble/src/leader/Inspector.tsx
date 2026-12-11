@@ -271,7 +271,7 @@ interface ItemProps {
   onOpen: () => void;
   physicalKey?: (code: string) => string | null;
   renderDoes?: (id: string) => ReactNode;
-  /** The Workspaces an Open app item can open on. Only macOS switches Workspaces, so other platforms leave this out. */
+  /** The Workspaces an Open app item can open on. Left out where Nimble can't manage windows. */
   workspaces?: { id?: string; name: string }[];
 }
 
@@ -365,7 +365,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
             const known = target.type === "app" ? apps?.find((entry) => sameAppIdentity(entry.app, target.app))?.name : undefined;
             onChange(followsTarget(item) ? namedItem(next, targetLabel(target, pickedName ?? known), true) : { ...next, autoLabel: false });
           }} />
-          {kind === "app" && platform === "macos" && workspaces && (
+          {kind === "app" && workspaces && (
             <OpensOn id={`${ids}-opens`} value={item.opensOn} workspaces={workspaces} onChange={(opensOn) => {
               const next = { ...item, opensOn };
               if (!opensOn) delete next.opensOn;

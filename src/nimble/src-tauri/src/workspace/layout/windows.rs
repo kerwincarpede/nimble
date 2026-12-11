@@ -57,6 +57,7 @@ use windows::{
 
 use crate::{
     runtime::action::AppId,
+    tiling::{WindowHandle, WindowId},
     workspace::apps::{
         self,
         windows::{app_of_pid, process_matches},
@@ -66,7 +67,7 @@ use crate::{
 use super::{
     Display, Rect, RunningApp, Window, WindowAccess,
     leader::{LeaderWindow, MinimiseRequest},
-    real_display_name,
+    managed, real_display_name,
 };
 
 const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
@@ -518,6 +519,56 @@ struct WindowQuery<'a> {
 impl WindowAccess for Desktop {
     type Handle = (HWND, u32, String);
 
+    fn capture_assignment(
+        &self,
+        (window, _, _): &Self::Handle,
+    ) -> (super::CapturedAssignment, Option<Rect>) {
+        managed::capture(&managed_handle(*window))
+    }
+
+    fn hidden_by_nimble(&self, (window, _, _): &Self::Handle) -> bool {
+        hidden_by_nimble(*window)
+    }
+
+    fn send_to_desk(&self, (window, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
+        managed::send(*pid as i32, &managed_handle(*window), desk)
+    }
+
+    fn place_bench_frame(
+        &self,
+        window: &Self::Handle,
+        app: &AppId,
+        rect: Rect,
+    ) -> Result<(), String> {
+        managed::place(window.1 as i32, &managed_handle(window.0), rect, || {
+            self.place(window, app, rect)
+        })
+    }
+
+    fn routes_desks(&self) -> bool {
+        true
+    }
+
+    fn manages_desks(&self) -> bool {
+        managed::available()
+    }
+
+    fn desk_note(&self, desk: Option<&str>) -> Option<String> {
+        managed::note(desk)
+    }
+
+    fn select_desk(&self, desk: &str) -> Result<(), String> {
+        managed::select(desk)
+    }
+
+    fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
+        managed::set_layout(desk, mode)
+    }
+
+    fn focus_visible(&self) {
+        crate::manager::focus_visible_after_bench();
+    }
+
     fn window_identity(&self, (_, pid, _): &Self::Handle, _app: &AppId) -> super::WindowIdentity {
         let mut buffer = vec![0; 32_768];
         super::WindowIdentity {
@@ -572,6 +623,14 @@ impl WindowAccess for Desktop {
         crate::foreground::activate(*window);
         Ok(())
     }
+}
+
+fn managed_handle(window: HWND) -> WindowHandle {
+    WindowHandle::new(window.0 as usize as WindowId)
+}
+
+fn hidden_by_nimble(window: HWND) -> bool {
+    crate::manager::hidden_windows().contains(&(window.0 as usize as WindowId))
 }
 
 fn verify_window(window: HWND, pid: u32, app: &AppId, title: &str) -> Result<(), String> {
@@ -833,7 +892,7 @@ fn normal_window(window: HWND) -> bool {
         let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
         IsWindowVisible(window).as_bool()
             && cloaked == 0
-            && !IsIconic(window).as_bool()
+            && (!IsIconic(window).as_bool() || hidden_by_nimble(window))
             && GetWindow(window, GW_OWNER).is_err()
             && style & WS_EX_TOOLWINDOW.0 == 0
             && !window_title(window).trim().is_empty()

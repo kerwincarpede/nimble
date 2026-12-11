@@ -380,31 +380,14 @@ fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
     let profile = bench(Some("zones"), Some("Main"));
     let activations = Activations::default();
     let (run, generation) = activations.start_switch_run(&profile).unwrap();
-    let apply =
-        |profile: &Profile, platform, plan: &LayoutPlan<'_, BenchDesktop<Scripted>>, cancelled| {
-            apply_desk_layout(
-                &activations,
-                profile,
-                platform,
-                plan,
-                run.id,
-                generation,
-                cancelled,
-            )
-        };
-    assert_eq!(
-        apply(
-            &bench(None, Some("Main")),
-            Platform::Macos,
-            &selected,
-            false
-        ),
-        None
-    );
-    assert_eq!(apply(&profile, Platform::Macos, &selected, true), None);
+    let apply = |profile: &Profile, plan: &LayoutPlan<'_, BenchDesktop<Scripted>>, cancelled| {
+        apply_desk_layout(&activations, profile, plan, run.id, generation, cancelled)
+    };
+    assert_eq!(apply(&bench(None, Some("Main")), &selected, false), None);
+    assert_eq!(apply(&profile, &selected, true), None);
     assert!(log(&selected).is_empty());
     assert_eq!(
-        apply(&profile, Platform::Macos, &selected, false).as_deref(),
+        apply(&profile, &selected, false).as_deref(),
         Some("Workspace 'Gone' layout unchanged: There is no Workspace with this name.")
     );
     focus_switch_target(
@@ -421,13 +404,12 @@ fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
     let loose = [slot("code", None)];
     let unnamed = bench(Some("tiles"), None);
     assert_eq!(
-        apply(&unnamed, Platform::Macos, &plan(managed(), &loose), false).as_deref(),
+        apply(&unnamed, &plan(managed(), &loose), false).as_deref(),
         Some(NO_LAYOUT_DESK)
     );
     assert_eq!(
         apply(
             &profile,
-            Platform::Macos,
             &LayoutPlan::Unavailable("No access.".into()),
             false
         )
@@ -435,11 +417,19 @@ fn the_workspace_layout_is_set_once_per_named_workspace_before_landing() {
         Some("Workspace layout unchanged: No access.")
     );
     assert_eq!(
-        apply(&profile, Platform::Linux, &selected, false).as_deref(),
+        apply(
+            &profile,
+            &LayoutPlan::Wayland {
+                command: None,
+                has_linux_layouts: false
+            },
+            false
+        )
+        .as_deref(),
         Some("Workspace layout is not supported on this platform.")
     );
     activations.start_switch_run(&profile).unwrap();
-    assert_eq!(apply(&profile, Platform::Macos, &selected, false), None);
+    assert_eq!(apply(&profile, &selected, false), None);
     assert_eq!(log(&selected).len(), 3);
 }
 
@@ -494,15 +484,7 @@ fn applies_each_mode_only_to_enabled_destinations_in_the_selected_setup_and_land
     let activations = Activations::default();
     let (run, generation) = activations.start_switch_run(&profile).unwrap();
     assert_eq!(
-        apply_desk_layout(
-            &activations,
-            &profile,
-            Platform::Macos,
-            &selected,
-            run.id,
-            generation,
-            false
-        ),
+        apply_desk_layout(&activations, &profile, &selected, run.id, generation, false),
         None
     );
     assert_eq!(

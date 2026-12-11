@@ -15,7 +15,7 @@ import { BenchItemTile } from "./BenchOrder";
 import { displayGeometry, placementLabel, positionName, rectStyle } from "./benchMapGeometry";
 import { DisplayPreferences, WorkspacePicker } from "./Destinations";
 import type { Health } from "./health";
-import { ambiguousPlacements, chooseSetupDisplay, connectedSetup, folderName, LAYOUT_PRESETS, matchSetupDisplays, presetOf, previewWindows } from "./layouts";
+import { ambiguousPlacements, chooseSetupDisplay, connectedSetup, folderName, LAYOUT_PRESETS, matchSetupDisplays, presetOf, previewWindows, workspaceControls } from "./layouts";
 import { ExactPosition } from "./PlacementFields";
 import { addKinds, appIdText, canRerunOnSwitch, isOff, KIND_NAMES, nth } from "./profile";
 import { EXCLUDED_LABEL } from "./rules";
@@ -82,7 +82,7 @@ function WindowSection({ item, platform, wayland, layout, placement, displays, d
   const openAppRules = useOpenAppRules();
   const live = displays?.platform === platform ? displays.displays : [];
   const setup = layout ?? connectedSetup(platform, live);
-  const managed = platform === "macos" && displays?.managesWorkspaces !== false;
+  const { managed } = workspaceControls(platform, displays);
   const matches = setup.placements.filter(({ itemId }) => itemId === item.id);
   const update = (patch: Partial<Placement>, quiet = false) => {
     if (placement) onLayout({ ...setup, placements: setup.placements.map((row) => row.id === placement.id ? { ...row, ...patch } : row) }, quiet);

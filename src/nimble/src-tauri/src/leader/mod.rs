@@ -475,8 +475,6 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             return Err("That key does not lead to an action.".into());
         }
     };
-    #[cfg(not(target_os = "macos"))]
-    let _ = opens_on;
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
     let foreground = menu.claim(app).await?;
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -522,17 +520,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         }
         // The app is not running: launch it on its Opens on Workspace, switching there first.
         if let Some(opens_on) = opens_on {
-            tauri::async_runtime::spawn_blocking(move || {
-                crate::manager::switch_for_opens_on(&opens_on)
-            })
-            .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result)
-            .inspect_err(|error| {
-                if matches!(menu, CutMenu::Focused) {
-                    show_error(app, error);
-                }
-            })?;
+            switch_for_opens_on(app, opens_on, matches!(menu, CutMenu::Focused)).await?;
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -554,6 +542,24 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             return Ok(json!(RunOutcome::HandedOff));
         }
     }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let foreground = match opens_on {
+        Some(opens_on) if toggle::follows_opens_on(&action, Platform::current()) => {
+            switch_for_opens_on(app, opens_on, !matches!(menu, CutMenu::Closed)).await?;
+            match foreground {
+                Some(_) => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        crate::workspace::settled_foreground(&handle)
+                    })
+                    .await
+                    .map_err(|error| error.to_string())?
+                }
+                None => None,
+            }
+        }
+        _ => foreground,
+    };
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let focus = match action.targets.for_platform(Platform::current()) {
         crate::runtime::action::Target::App { app: target, .. } => {
@@ -593,6 +599,22 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             Err(error)
         }
     }
+}
+
+async fn switch_for_opens_on(
+    app: &AppHandle,
+    opens_on: String,
+    report: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::manager::switch_for_opens_on(&opens_on))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result)
+        .inspect_err(|error| {
+            if report {
+                show_error(app, error);
+            }
+        })
 }
 
 fn activate_shortcut<R: Runtime>(app: &AppHandle<R>, id: u32) {

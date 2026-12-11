@@ -20,7 +20,6 @@ const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);
 const STALE_ATTEMPTS: usize = 5;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 const STALE_RUN: &str = "The configuration changed. Reload the benches before activating.";
 const STALE_SAVE: &str = "The configuration changed outside Nimble. Reload it before saving.";
 const REFUSED: &str = "Nimble answered: ";
@@ -242,6 +241,14 @@ fn remove_homes() -> Vec<String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn test_app_targets() -> Value {
+    let unavailable = json!({ "type": "unavailable" });
+    let mut targets = json!({ "windows": unavailable, "macos": unavailable, "linux": unavailable });
+    targets[std::env::consts::OS] = json!({ "type": "app", "app": test_app_id() });
+    targets
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn write_configuration(home: &Path) -> std::io::Result<()> {
     let folder = home.join(".config").join("nimble");
     fs::create_dir_all(&folder)?;
@@ -323,6 +330,8 @@ trigger = {{ key = "{HELD_CUT_KEY}", mode = "hold", holdMs = 600 }}
 [leaders.toggle.keys]
 a = {{ type = "action", action = {{ label = "Test app", targets = {{ {targets} }} }} }}
 b = {{ type = "action", action = {{ label = "Two windows", targets = {{ {} }} }} }}
+c = {{ type = "action", action = {{ label = "Opens on Workspace", targets = {{ {targets} }} }}, opensOn = "second" }}
+d = {{ type = "action", action = {{ label = "Opens on missing Workspace", targets = {{ {targets} }} }}, opensOn = "gone" }}
 "#,
         new_window(2)
     ));
@@ -559,6 +568,22 @@ impl Nimble {
         Self::managed(true)
     }
 
+    pub fn start_with_workspaces(second: &str) -> Result<Self, String> {
+        let home = new_home()?;
+        write_workspaces(&home, &named_workspaces(second))?;
+        Self::manage(home)
+    }
+
+    pub fn rename_second_workspace(&self, name: &str) -> Result<(), String> {
+        write_workspaces(&self.home, &named_workspaces(name))?;
+        wait_until("Nimble reads the new Workspace name", || {
+            let status = self.cli(&["status"])?;
+            Ok(status["workspaces"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|workspace| workspace["name"] == name)))
+        })
+    }
+
     fn managed(bar: bool) -> Result<Self, String> {
         let home = new_home()?;
         if bar {
@@ -567,11 +592,11 @@ impl Nimble {
             fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
                 .map_err(|error| error.to_string())?;
         }
-        fs::write(
-            home.join(".config").join("nimble").join("tiling.toml"),
-            WORKSPACES,
-        )
-        .map_err(|error| format!("Could not write the Workspaces. {error}"))?;
+        write_workspaces(&home, WORKSPACES)?;
+        Self::manage(home)
+    }
+
+    fn manage(home: PathBuf) -> Result<Self, String> {
         // Minimised windows are left alone, so minimising everything keeps
         // the console running the suite out of the cases' layouts. The X11
         // suite runs on its own display, where no other window is open.
@@ -631,6 +656,25 @@ impl Nimble {
         }
         Ok(home)
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn named_workspaces(second: &str) -> String {
+    WORKSPACES
+        .replace("name = \"1\"", "id = \"first\"\nname = \"First\"")
+        .replace(
+            "name = \"2\"",
+            &format!("id = \"second\"\nname = \"{second}\""),
+        )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn write_workspaces(home: &Path, workspaces: &str) -> Result<(), String> {
+    fs::write(
+        home.join(".config").join("nimble").join("tiling.toml"),
+        workspaces,
+    )
+    .map_err(|error| format!("Could not write the Workspaces. {error}"))
 }
 
 #[cfg(target_os = "windows")]
@@ -882,12 +926,58 @@ impl Nimble {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn main_display(&mut self) -> Result<Value, String> {
+        let mut displays = self.request(&json!({ "kind": "displays" }))?;
+        displays["displays"]
+            .as_array_mut()
+            .and_then(|displays| {
+                displays
+                    .iter_mut()
+                    .find(|display| display["primary"] == true)
+                    .map(Value::take)
+            })
+            .ok_or_else(|| format!("Nimble found no main display: {displays}"))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn save_workspace_bench(
+        &mut self,
+        landing: &str,
+        windows: &[(&str, &str)],
+    ) -> Result<(), String> {
+        let display = self.main_display()?;
+        let placements: Vec<Value> = windows
+            .iter()
+            .enumerate()
+            .map(|(index, (window, workspace))| {
+                json!({
+                    "id": format!("place-{index}"),
+                    "itemId": "windows",
+                    "title": window,
+                    "displayId": display["id"],
+                    "desk": workspace,
+                    "rect": { "x": 0, "y": 0, "width": 100, "height": 100 },
+                })
+            })
+            .collect();
+        let bench = json!({
+            "id": BENCH,
+            "name": "Desktop tests",
+            "landingWorkspace": landing,
+            "workspaceLayouts": { "second": "accordion" },
+            "items": [{ "id": "windows", "label": "Test windows", "targets": test_app_targets() }],
+            "layouts": [{
+                "platform": std::env::consts::OS,
+                "displays": [display["id"]],
+                "placements": placements,
+            }],
+        });
+        self.save_config(json!([bench])).map(drop)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn save_bench(&mut self) -> Result<SavedBench, String> {
-        let displays = self.request(&json!({ "kind": "displays" }))?;
-        let display = displays["displays"]
-            .as_array()
-            .and_then(|displays| displays.iter().find(|display| display["primary"] == true))
-            .ok_or_else(|| format!("Nimble found no main display: {displays}"))?;
+        let display = self.main_display()?;
         let side = |name: &str| display["workArea"][name].as_i64().unwrap_or_default() as i32;
         let area = Frame {
             x: side("x"),
@@ -895,10 +985,7 @@ impl Nimble {
             width: side("width"),
             height: side("height"),
         };
-        let unavailable = json!({ "type": "unavailable" });
-        let mut targets =
-            json!({ "windows": unavailable, "macos": unavailable, "linux": unavailable });
-        targets[std::env::consts::OS] = json!({ "type": "app", "app": test_app_id() });
+        let targets = test_app_targets();
         let placement = |number: usize, x: u8, height: u8| {
             json!({
                 "id": format!("place-{number}"),
@@ -925,10 +1012,7 @@ impl Nimble {
                 "placements": [placement(1, 0, 100), placement(2, 50, 50)],
             }],
         });
-        let mut saved = self.request_with_revision(
-            json!({ "kind": "save", "config": { "profiles": [bench, disabled] } }),
-            STALE_SAVE,
-        )?;
+        let mut saved = self.save_config(json!([bench, disabled]))?;
         let half = area.width / 2;
         Ok(SavedBench {
             revision: saved["revision"].take(),
@@ -1013,15 +1097,13 @@ impl Nimble {
         })
     }
 
-    #[cfg(target_os = "macos")]
     pub fn activate_bench(&mut self, profile_id: &str) -> Result<Value, String> {
         self.request_with_revision(
             json!({ "kind": "activate", "profileId": profile_id }),
-            "The configuration changed. Reload the benches before activating.",
+            STALE_RUN,
         )
     }
 
-    #[cfg(target_os = "macos")]
     pub fn save_config(&mut self, profiles: Value) -> Result<Value, String> {
         self.request_with_revision(
             json!({ "kind": "save", "config": { "profiles": profiles } }),

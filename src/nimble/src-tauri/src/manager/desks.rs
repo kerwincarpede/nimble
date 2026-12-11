@@ -563,7 +563,6 @@ impl Desks {
             .is_some_and(|screen| self.active_on(&screen.id, screens) == Some(desk))
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub fn app_window(
         &self,
         candidates: impl Iterator<Item = (WindowId, bool)>,
@@ -762,7 +761,6 @@ impl Desks {
     /// When `focused` sits in a hidden Workspace, returns the window that sending it there
     /// with `desk-send` would focus: the most recent other window in the current Workspace.
     /// Returns `None` when `focused` is visible or the current Workspace has no other window.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn focus_away_from_hidden(
         &mut self,
         focused: WindowId,

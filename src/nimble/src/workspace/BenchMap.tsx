@@ -6,6 +6,7 @@ import FileText from "../app/FileText";
 import { Icon } from "../app/icons";
 import { useToast } from "../app/toast";
 import { AppTile } from "../runtime/TargetFields";
+import { workspaceName } from "../live-workspaces/keyBindings";
 import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
@@ -97,7 +98,7 @@ function WindowDrawing({ platform, screen, windows, total, selected, drop, onDra
           const count = choices.length;
           const target = window.item.targets[platform];
           const where = `${positionName(rect)} · ${window.preview ? "Preview on " : ""}${screen.name}`;
-          const label = count > 1 ? `${count} windows at ${where}` : [`${windowLabel(window)} window`, where, window.placement.desk, window.off && "Off", window.issue].filter(Boolean).join(", ");
+          const label = count > 1 ? `${count} windows at ${where}` : [`${windowLabel(window)} window`, where, window.placement.desk && workspaceName(window.placement.desk), window.off && "Off", window.issue].filter(Boolean).join(", ");
           const covered = groups.slice(index + 1).some(({ rect: other }) => rect.x < other.x + other.width && other.x < rect.x + rect.width && rect.y < other.y + other.height && other.y < rect.y + rect.height);
           return (
             <button key={key} ref={(element) => spots.forEach(({ id }) => windowRef(id, element))} type="button"
@@ -114,7 +115,7 @@ function WindowDrawing({ platform, screen, windows, total, selected, drop, onDra
               </span>
               <span className="bench-window-body" aria-hidden="true">
                 <AppTile name={window.item.label} app={target.type === "app" ? target.app : undefined} size={22} />
-                <small>{window.issue ?? (window.placement.desk ? `in ${window.placement.desk}` : shortPosition(rect))}</small>
+                <small>{window.issue ?? (window.placement.desk ? `in ${workspaceName(window.placement.desk)}` : shortPosition(rect))}</small>
               </span>
             </button>
           );
@@ -238,7 +239,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           {layers.length > 1 && <>
             <span>Show</span>
             <Dropdown label="Window Workspace" className="sm" value={shownLayer === null ? "all" : String(layers.indexOf(shownLayer))} onChange={(value) => onLayer(value === "all" ? null : layers[Number(value)])}
-              options={[{ value: "all", label: "All Workspaces" }, ...layers.map((desk, index) => ({ value: String(index), label: desk || "No Workspace" }))]} />
+              options={[{ value: "all", label: "All Workspaces" }, ...layers.map((desk, index) => ({ value: String(index), label: desk ? workspaceName(desk) : "No Workspace" }))]} />
           </>}
           {allWindows.some(({ placement }) => placement.desk) && <small>Workspace windows show their fallback positions.</small>}
         </div>}

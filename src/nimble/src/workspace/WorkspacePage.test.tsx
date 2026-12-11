@@ -3,17 +3,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import SaveBar from "../leader/SaveBar";
 import type { Leader } from "../leader/types";
 import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
+import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { newShellCommand, type Action, type AppId, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
-import { ACTIVITY_EVENT, type Activation, type ActivityEntry, type InstalledApp, type OpenWindows, type Profile, type SavedLayout, type WorkspaceConfig, type WorkspaceDisplay, type WorkspaceRequest, type WorkspaceSnapshot } from "./api";
+import { mockWorkspaceConfig } from "../test/mockWorkspaceConfig";
+import { ACTIVITY_EVENT, type Activation, type ActivityEntry, type Displays, type InstalledApp, type OpenWindows, type Profile, type SavedLayout, type WorkspaceConfig, type WorkspaceDisplay, type WorkspaceRequest, type WorkspaceSnapshot } from "./api";
 import { forgetInstalledApps } from "./apps";
 import { WorkspacesContext, useWorkspaceStore } from "./useWorkspaces";
 import WorkspacePage from "./WorkspacePage";
@@ -1511,5 +1513,83 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("button", { name: "More for Client work" })).toHaveFocus();
     await act(() => emit(ACTIVITY_EVENT, clientWork.id));
     expect(reads).toBe(2);
+  });
+});
+
+describe.each<{ platform: "windows" | "linux"; editor: AppId; chat: AppId }>([
+  { platform: "windows", editor: { kind: "exe", path: "C:/Apps/Editor.exe" }, chat: { kind: "exe", path: "C:/Apps/Chat.exe" } },
+  { platform: "linux", editor: { kind: "desktopId", id: "editor" }, chat: { kind: "desktopId", id: "chat" } },
+])("Bench Workspaces on $platform", ({ platform, editor, chat }) => {
+  const item = (id: string, label: string, target: AppId): Action => ({ id, label, targets: { macos: { type: "app", app: { kind: "bundleId", id: `com.example.${id}` } }, windows: OFF, linux: OFF, [platform]: { type: "app", app: target } } });
+  const placement = { title: "", displayId: "d1", rect: { x: 0, y: 0, width: 50, height: 100 } };
+  const setup: SavedLayout = { ...measuredDesk, platform, placements: [
+    { ...placement, id: "p1", itemId: "editor", desk: "code" },
+    { ...placement, id: "p2", itemId: "chat" },
+  ] };
+  const macSetup: SavedLayout = { ...measuredDesk, placements: [{ ...placement, id: "mac", itemId: "editor", desk: "mac-only" }] };
+  const project: Profile = { id: "project", name: "Project", items: [item("editor", "Editor", editor), item("chat", "Chat", chat)], layouts: [setup, macSetup] };
+
+  function open(displays: Partial<Displays>) {
+    const config = mockWorkspaceConfig({ benches: { folder: "/config", revision: "w1", recoveredFrom: null, config: { profiles: [project] }, profileErrors: {} } });
+    const calls = mockCommands({
+      workspace_request: config.benches(({ request }) => {
+        switch (request.kind) {
+          case "deskNames": return ["Code", "Mail"];
+          case "deskIds": return [{ id: "code", name: "Code" }, { id: "post", name: "Mail" }];
+          case "displays": return { platform, displays: [builtIn], wayland: false, unavailable: null, ...displays };
+          case "excludedApps":
+          case "checkApps": return request.apps.map(() => request.kind === "checkApps");
+          case "activation": return null;
+          case "activity":
+          case "apps": return [];
+          default: throw new Error(`Unexpected ${request.kind}`);
+        }
+      }),
+      leader_request: ({ request }) => {
+        if (request.kind === "load") return { config: { leaders: [] }, revision: "lr1", recoveredFrom: null };
+        if (request.kind === "status") return { error: null, suggestions: [], nativeInput: true, portal: { state: "notUsed" } };
+        throw new Error(`Unexpected ${request.kind}`);
+      },
+    });
+    renderPage({ platform, wayland: false });
+    return calls;
+  }
+
+  afterEach(() => rememberWorkspaceIds([]));
+
+  it("sets the window's Workspace, the Landing Workspace and the layouts by ID while Nimble manages windows", async () => {
+    const user = userEvent.setup();
+    const calls = open({ supportsWorkspaces: true, managesWorkspaces: true });
+    await loaded();
+    await choose(user, within(settings()).getByLabelText("Landing Workspace"), "Mail");
+    expect(within(settings()).getByText(/After a launch or switch, Nimble shows this Workspace/)).toBeInTheDocument();
+    const layouts = within(await within(settings()).findByRole("region", { name: "Workspace layouts" }));
+    expect(layouts.getAllByRole("combobox").map((choice) => choice.getAttribute("aria-label"))).toEqual(["Code layout", "Mail layout"]);
+    await choose(user, layouts.getByRole("combobox", { name: "Code layout" }), "Tiles");
+    await user.click(orderItem("Chat"));
+    await choose(user, within(itemDetails()).getByLabelText("Workspace"), "Mail");
+    expect(within(itemDetails()).getByText(/The window joins Mail/)).toBeInTheDocument();
+    await waitFor(() => expect(lastSaved(calls)[0]).toMatchObject({
+      landingDesk: "post",
+      workspaceLayouts: { code: "tiles" },
+      layouts: [{ platform, placements: [{ desk: "code" }, { desk: "post" }] }, macSetup],
+    }), { timeout: 2000 });
+  });
+
+  it("keeps the controls and says runs leave Workspaces alone while management is off", async () => {
+    const user = userEvent.setup();
+    open({ supportsWorkspaces: true, managesWorkspaces: false });
+    await loaded();
+    expect(await within(settings()).findByRole("region", { name: "Workspace layouts" })).toBeInTheDocument();
+    expect(within(settings()).getByText(/so runs leave the Workspace as it is/)).toBeInTheDocument();
+    await user.click(orderItem("Editor"));
+    expect(within(itemDetails()).getByText(/so the position below is used/)).toBeInTheDocument();
+  });
+
+  it("leaves the layouts out where Nimble can't manage windows", async () => {
+    open({ supportsWorkspaces: false, managesWorkspaces: false });
+    await loaded();
+    expect(within(settings()).getByText(/It can't on this computer/)).toBeInTheDocument();
+    expect(within(settings()).queryByRole("region", { name: "Workspace layouts" })).not.toBeInTheDocument();
   });
 });
