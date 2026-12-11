@@ -66,6 +66,12 @@ async function serve(program, args, env) {
   return Promise.race([address, server.failed, closed]);
 }
 
+// Compiling WebKit's shaders for a software renderer takes seconds of CPU, so
+// the cases share one cache that outlives the home each of them deletes.
+function shaderCache() {
+  return { MESA_SHADER_CACHE_DIR: join(throwaway.path, 'shaders') };
+}
+
 // The tests move windows and press keys, so Linux always gets its own display.
 // D-Bus services inherit the bus's environment, so the bus gets a throwaway
 // home: none of them may reach this login's files or session.
@@ -79,7 +85,7 @@ async function virtualDesktop() {
   const manager = start('openbox', ['--config-file', '/etc/xdg/openbox/rc.xml'], { env: isolated });
   await Promise.race([new Promise((resolve) => manager.once('spawn', resolve)), manager.failed]);
   const bus = await serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
-  return { ...real, XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus };
+  return { ...real, ...shaderCache(), XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus };
 }
 
 // A headless Sway session for the layer-shell cases. Sway runs one command
@@ -109,7 +115,7 @@ async function swayDesktop() {
   }
   const [wayland, socket] = readFileSync(ready, 'utf8').trim().split(' ');
   // Cargo and rustup need the real home; Nimble gets its own from the suite.
-  return { ...real, XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
+  return { ...real, ...shaderCache(), XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus, WAYLAND_DISPLAY: wayland, SWAYSOCK: socket, NIMBLE_DESKTOP_SESSION: 'sway' };
 }
 
 async function appears(check, failed, problem) {

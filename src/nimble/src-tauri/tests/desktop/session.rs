@@ -418,7 +418,6 @@ fn isolate(command: &mut Command, home: &Path) {
         .env("XDG_STATE_HOME", home.join(".local/state"))
         .env("XDG_SESSION_TYPE", "x11")
         .env("GDK_BACKEND", "x11")
-        .env("MESA_SHADER_CACHE_DISABLE", "true")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("APPIMAGE");
     #[cfg(target_os = "linux")]
@@ -430,6 +429,10 @@ fn isolate(command: &mut Command, home: &Path) {
                 "WAYLAND_DISPLAY",
                 std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default(),
             );
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("MESA_SHADER_CACHE_DIR").is_none() {
+        command.env("MESA_SHADER_CACHE_DISABLE", "true");
     }
 }
 
