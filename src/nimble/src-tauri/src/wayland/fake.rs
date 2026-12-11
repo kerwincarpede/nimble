@@ -26,7 +26,18 @@ pub(crate) struct Fake {
     pub steps: Mutex<VecDeque<Step>>,
     pub reads: Mutex<usize>,
     pub redraw: Mutex<usize>,
-    redrawing: Mutex<BTreeMap<WindowId, (usize, Frame)>>,
+    pub version: Mutex<Option<(u32, u32)>>,
+    pub bars: Mutex<Vec<Bar>>,
+    pub reserved: Mutex<BTreeMap<String, Rect>>,
+    pub redrawing: Mutex<BTreeMap<WindowId, (usize, Frame)>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Bar {
+    pub title: String,
+    pub frame: Rect,
+    pub strip: Option<Rect>,
+    pub keyboard: bool,
 }
 
 pub(crate) enum Step {
@@ -41,7 +52,59 @@ impl Compositor for Fake {
     }
 
     fn displays(&self) -> Result<Vec<Display>, String> {
-        Ok(self.displays.lock().unwrap().clone())
+        let mut displays = self.displays.lock().unwrap().clone();
+        for display in &mut displays {
+            display.clear_area.get_or_insert(display.work_area);
+            for strip in self.reserved.lock().unwrap().values() {
+                if display.work_area.contains((strip.x, strip.y)) {
+                    let bottom = display.work_area.y + display.work_area.height;
+                    display.work_area.y = strip.bottom();
+                    display.work_area.height = bottom - strip.bottom();
+                }
+            }
+        }
+        Ok(displays)
+    }
+
+    fn extension_version(&self) -> Result<(u32, u32), String> {
+        let version = *self.version.lock().unwrap();
+        version.ok_or_else(|| "The extension is off.".into())
+    }
+
+    fn place_bar(
+        &self,
+        title: &str,
+        frame: Rect,
+        strip: Option<Rect>,
+        keyboard: bool,
+    ) -> Result<(), String> {
+        if !crate::gnome::places_bars(*self.version.lock().unwrap()) {
+            return Err("org.freedesktop.DBus.Error.UnknownMethod".into());
+        }
+        let mut bars = self.bars.lock().unwrap();
+        let held = bars.iter().rfind(|bar| bar.title == title);
+        let takes = keyboard && !held.is_some_and(|bar| bar.keyboard);
+        bars.push(Bar {
+            title: title.into(),
+            frame,
+            strip,
+            keyboard,
+        });
+        let mut reserved = self.reserved.lock().unwrap();
+        match strip {
+            Some(strip) => reserved.insert(title.into(), strip),
+            None => reserved.remove(title),
+        };
+        let windows = self.windows.lock().unwrap();
+        if let Some(bar) = windows.iter().find(|w| w.title == title).filter(|_| takes) {
+            *self.focused.lock().unwrap() = bar.id;
+        }
+        Ok(())
+    }
+
+    fn release_bar(&self, title: &str) -> Result<(), String> {
+        self.reserved.lock().unwrap().remove(title);
+        Ok(())
     }
 
     fn windows(&self) -> Result<Vec<Window>, String> {

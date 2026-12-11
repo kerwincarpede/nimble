@@ -131,6 +131,24 @@ pub(crate) trait Compositor: Send + Sync {
         Ok(())
     }
 
+    fn extension_version(&self) -> Result<(u32, u32), String> {
+        Err("This desktop has no Nimble extension.".into())
+    }
+
+    fn place_bar(
+        &self,
+        _title: &str,
+        _frame: Rect,
+        _strip: Option<Rect>,
+        _keyboard: bool,
+    ) -> Result<(), String> {
+        Err("This desktop places the Workspace bar another way.".into())
+    }
+
+    fn release_bar(&self, _title: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     fn session_started(&self) -> u64 {
         0
     }

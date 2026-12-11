@@ -23,6 +23,7 @@ pub enum Event {
     FocusChanged(WindowId),
     /// The screen was unlocked; Nimble puts the current layout back.
     Unlocked,
+    ExtensionChanged,
 }
 
 impl Event {
@@ -153,6 +154,28 @@ impl Shell {
         Ok(())
     }
 
+    pub fn follow_extension(&self, changed: impl Fn() + Send + 'static) -> Result<(), String> {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.gnome.Shell.Extensions")
+            .and_then(|rule| rule.member("ExtensionStateChanged"))
+            .and_then(|rule| rule.arg(0, super::UUID))
+            .map_err(|error| error.to_string())?
+            .build();
+        let mut messages = wait(zbus::MessageStream::for_match_rule(
+            rule,
+            &self.connection,
+            Some(8),
+        ))
+        .map_err(|error| format!("Could not follow GNOME's extensions. {error}"))?;
+        std::thread::spawn(move || {
+            while RUNTIME.block_on(messages.next()).is_some() {
+                changed();
+            }
+        });
+        Ok(())
+    }
+
     pub fn displays(&self) -> Result<Vec<Display>, String> {
         parse_displays(&self.call::<_, String>("Displays", &())?)
     }
@@ -233,7 +256,6 @@ impl Shell {
     /// opens. `strip` is kept clear of other windows, and stays the bar's row
     /// while `frame` grows for an open panel. `keyboard` gives the bar the
     /// keyboard once; without it the previous window gets it back.
-    #[allow(dead_code)]
     pub fn place_bar(
         &self,
         title: &str,
@@ -324,6 +346,21 @@ impl Compositor for Shell {
     }
     fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
         Shell::hide_for_user(self, id)
+    }
+    fn extension_version(&self) -> Result<(u32, u32), String> {
+        self.version()
+    }
+    fn place_bar(
+        &self,
+        title: &str,
+        frame: Rect,
+        strip: Option<Rect>,
+        keyboard: bool,
+    ) -> Result<(), String> {
+        Shell::place_bar(self, title, frame, strip, keyboard)
+    }
+    fn release_bar(&self, title: &str) -> Result<(), String> {
+        self.release_surface(title)
     }
 }
 
