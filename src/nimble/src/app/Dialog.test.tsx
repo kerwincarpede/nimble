@@ -120,6 +120,35 @@ describe("Dialog", () => {
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
   });
 
+  it("moves on from a disclosure's summary in order, and wraps past controls a closed one hides", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Dialog title="Account" onClose={() => {}} footer={<button type="button">Done</button>}>
+        <details open>
+          <summary>Connection details</summary>
+          <button type="button">Reconnect</button>
+        </details>
+      </Dialog>,
+    );
+    screen.getByText("Connection details").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Reconnect" })).toHaveFocus();
+
+    rerender(
+      <Dialog title="Account" onClose={() => {}}>
+        <details>
+          <summary>More</summary>
+          <button type="button">Inside</button>
+        </details>
+      </Dialog>,
+    );
+    screen.getByText("More").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByText("More")).toHaveFocus();
+  });
+
   it("ignores Tab when nothing inside can take focus, and skips hidden controls", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
