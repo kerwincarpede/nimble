@@ -55,7 +55,7 @@ fn send(event: INPUT) -> Result<(), String> {
     }
 }
 
-fn button(flags: MOUSE_EVENT_FLAGS) -> Result<(), String> {
+fn mouse(flags: MOUSE_EVENT_FLAGS) -> Result<(), String> {
     send(INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -418,13 +418,22 @@ impl System {
     /// Moves to the point and holds the mouse button down there.
     pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
         self.point_at(point)?;
-        button(MOUSEEVENTF_LEFTDOWN)
+        mouse(MOUSEEVENTF_LEFTDOWN)
     }
 
     pub fn lift(&self, _point: (i32, i32)) -> Result<(), String> {
-        button(MOUSEEVENTF_LEFTUP)?;
+        mouse(MOUSEEVENTF_LEFTUP)?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn hover_then_click(&self, point: (i32, i32), hover: Duration) -> Result<(), String> {
+        self.point_at(point)?;
+        claim_last_input()?;
+        std::thread::sleep(hover);
+        mouse(MOUSEEVENTF_LEFTDOWN)?;
+        std::thread::sleep(Duration::from_millis(20));
+        mouse(MOUSEEVENTF_LEFTUP)
     }
 
     pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {

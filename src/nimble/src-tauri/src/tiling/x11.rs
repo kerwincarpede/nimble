@@ -3,7 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use super::tree::{Rect, WindowId};
+use super::{
+    tree::{Rect, WindowId},
+    zones::Modifiers,
+};
 
 /// `_NET_WM_DESKTOP` for a window shown on every virtual desktop.
 pub(crate) const ALL_DESKTOPS: u32 = u32::MAX;
@@ -96,6 +99,68 @@ impl Quiet {
         }
         due
     }
+}
+
+/// The keys in a pointer reading's state. Caps Lock and Num Lock also have
+/// bits there and are ignored.
+pub(crate) fn modifiers(state: u16) -> Modifiers {
+    Modifiers {
+        shift: state & 1 != 0,
+        control: state & (1 << 2) != 0,
+        alt: state & (1 << 3) != 0,
+        command: state & (1 << 6) != 0,
+    }
+}
+
+/// Whether a pointer reading's state has a button down that can drag a
+/// window: left, middle or right, as window managers also move and resize
+/// windows with a key held and any of them.
+pub(crate) fn button_down(state: u16) -> bool {
+    state & (0b111 << 8) != 0
+}
+
+/// The frame to report for a window that only takes sizes in steps, such as
+/// a terminal. Up to one step short of the size Nimble asked for counts as
+/// that size, so the window reads as on its tile and can be dragged.
+pub(crate) fn rounded_up(frame: Rect, asked: Option<(i32, i32)>, steps: (i32, i32)) -> Rect {
+    let Some((width, height)) = asked else {
+        return frame;
+    };
+    let round = |size: i32, asked: i32, step: i32| {
+        if (0..step).contains(&(asked - size)) {
+            asked
+        } else {
+            size
+        }
+    };
+    Rect {
+        width: round(frame.width, width, steps.0),
+        height: round(frame.height, height, steps.1),
+        ..frame
+    }
+}
+
+/// The resize steps in a `WM_NORMAL_HINTS` value, or one pixel each way.
+pub(crate) fn resize_steps(hints: &[u32]) -> (i32, i32) {
+    const RESIZE_STEPS: u32 = 1 << 6;
+    let step = |index: usize| {
+        hints
+            .first()
+            .filter(|flags| **flags & RESIZE_STEPS != 0)
+            .and_then(|_| hints.get(index))
+            .map_or(1, |step| (*step).clamp(1, 256) as i32)
+    };
+    (step(9), step(10))
+}
+
+/// The front window among `candidates`, from the window manager's stacking
+/// order, which lists the bottom window first.
+pub(crate) fn front(stacking: &[u32], candidates: &[u64]) -> Option<u64> {
+    stacking
+        .iter()
+        .rev()
+        .map(|window| u64::from(*window))
+        .find(|window| candidates.contains(window))
 }
 
 /// Window managers that tile on their own; Nimble reports them instead of
@@ -473,5 +538,70 @@ mod tests {
         };
         assert!(overlaps(area, area));
         assert!(!overlaps(Rect { x: 90, ..area }, area));
+    }
+
+    #[test]
+    fn a_pointer_reading_names_its_keys_and_buttons() {
+        let (caps, num) = (1 << 1, 1 << 4);
+        assert_eq!(modifiers(caps | num), Modifiers::default());
+        assert_eq!(
+            modifiers(caps | (1 << 2)),
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
+        );
+        assert_eq!(
+            modifiers(1 | (1 << 3) | (1 << 6)),
+            Modifiers {
+                shift: true,
+                alt: true,
+                command: true,
+                ..Modifiers::default()
+            }
+        );
+        assert!(button_down(1 << 8) && button_down(1 << 10));
+        let wheel = 1 << 11;
+        assert!(!button_down(wheel | 1));
+    }
+
+    #[test]
+    fn a_terminal_one_step_short_of_its_tile_reads_as_on_it() {
+        let frame = Rect {
+            x: 5,
+            y: 6,
+            width: 593,
+            height: 390,
+        };
+        let full = Rect {
+            width: 600,
+            height: 400,
+            ..frame
+        };
+        assert_eq!(rounded_up(frame, Some((600, 400)), (9, 18)), full);
+        assert_eq!(rounded_up(frame, Some((600, 400)), (1, 1)), frame);
+        assert_eq!(rounded_up(frame, None, (9, 18)), frame);
+        assert_eq!(rounded_up(full, Some((590, 400)), (20, 20)), full);
+        let smaller = Rect { width: 590, ..full };
+        assert_eq!(rounded_up(smaller, Some((600, 400)), (9, 18)), smaller);
+    }
+
+    #[test]
+    fn resize_steps_count_only_when_the_app_set_them() {
+        let mut hints = [0; 18];
+        (hints[9], hints[10]) = (9, 18);
+        assert_eq!(resize_steps(&hints), (1, 1));
+        hints[0] = 1 << 6;
+        assert_eq!(resize_steps(&hints), (9, 18));
+        hints[9] = 0;
+        assert_eq!(resize_steps(&hints), (1, 18));
+        assert_eq!(resize_steps(&[]), (1, 1));
+        assert_eq!(resize_steps(&[1 << 6]), (1, 1));
+    }
+
+    #[test]
+    fn the_front_window_is_the_last_one_stacked() {
+        assert_eq!(front(&[1, 2, 3, 4], &[3, 1]), Some(3));
+        assert_eq!(front(&[1, 2], &[9]), None);
     }
 }

@@ -11,6 +11,10 @@ html.dropzone-window #root {
   inset: 0;
 }
 
+.dz-solid {
+  background: var(--accent);
+}
+
 .dz-zone {
   position: absolute;
   box-sizing: border-box;

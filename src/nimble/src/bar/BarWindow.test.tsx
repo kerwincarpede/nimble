@@ -8,6 +8,7 @@ import { mockCommands } from "../test/mockCommands";
 import BarWindow from "./BarWindow";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
+import { HOVER_OPEN_MS } from "./hover";
 import * as workspaceButtons from "./WorkspaceButtons";
 
 function displayState(
@@ -578,12 +579,12 @@ describe("Panel shape", () => {
 describe("System panel", () => {
   beforeEach(() => mockWindows("bar-local"));
 
-  function mockSystem(state: BarState, openActivity = () => null) {
+  function mockSystem(state: BarState, openActivity = () => null, opening: Promise<void> = Promise.resolve()) {
     let revision = state.revision;
     const push = (panel: BarPanel | null) => emit(BAR_STATE_EVENT, { ...state, revision: ++revision, panel });
     const calls = mockCommands({
       bar_state: () => state,
-      bar_panel_open: async ({ id }: { id: BarPanelId }) => { await push({ ...systemPanel, id }); return null; },
+      bar_panel_open: async ({ id }: { id: BarPanelId }) => { await opening; await push({ ...systemPanel, id }); return null; },
       bar_panel_close: async () => { await push(null); return null; },
       bar_panel_pin: () => null,
       system_reading: () => systemReading,
@@ -692,6 +693,45 @@ describe("System panel", () => {
     expect(screen.getByRole("dialog", { name: "CPU" })).toBeInTheDocument();
     expect(calls.some(({ cmd }) => cmd === "bar_panel_close")).toBe(false);
     await user.click(cpu);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves a panel to the click once its reading is pressed, however long the press lasts", async () => {
+    const calls = mockSystem(displayState(3, true, "capsules"));
+    const cpu = await screen.findByRole("button", { name: "CPU: 18%" });
+    fireEvent.pointerMove(cpu);
+    fireEvent.pointerDown(cpu);
+    fireEvent.pointerMove(cpu, { buttons: 1 });
+    await new Promise((resolve) => { setTimeout(resolve, HOVER_OPEN_MS * 2); });
+    expect(calls.filter(({ cmd }) => cmd === "bar_panel_open")).toEqual([]);
+    fireEvent.click(cpu);
+    await screen.findByRole("dialog", { name: "CPU" });
+    expect(calls.filter(({ cmd }) => cmd === "bar_panel_open")).toEqual([{ cmd: "bar_panel_open", payload: { id: "cpu" } }]);
+  });
+
+  it("pins a panel clicked while the pointer is still opening it", async () => {
+    let finishOpening = () => {};
+    const opening = new Promise<void>((resolve) => { finishOpening = resolve; });
+    const calls = mockSystem(displayState(3, true, "capsules"), undefined, opening);
+    const cpu = await screen.findByRole("button", { name: "CPU: 18%" });
+    fireEvent.pointerMove(cpu);
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "cpu", hover: true } }));
+    fireEvent.click(cpu);
+    finishOpening();
+    await screen.findByRole("dialog", { name: "CPU" });
+    await waitFor(() => expect(calls.filter(({ cmd }) => cmd === "bar_panel_pin")).toHaveLength(1));
+    expect(calls.filter(({ cmd }) => cmd === "bar_panel_open")).toHaveLength(1);
+  });
+
+  it("closes a clicked panel when Escape is pressed while it is still opening", async () => {
+    let finishOpening = () => {};
+    const opening = new Promise<void>((resolve) => { finishOpening = resolve; });
+    const calls = mockSystem(displayState(3, true, "capsules"), undefined, opening);
+    fireEvent.click(await screen.findByRole("button", { name: "CPU: 18%" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "cpu" } }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    finishOpening();
+    await waitFor(() => expect(calls.filter(({ cmd }) => cmd === "bar_panel_close")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

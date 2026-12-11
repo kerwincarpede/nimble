@@ -647,22 +647,29 @@ const BAR_ON: &str = "\n[bar]\nenabled = true\n";
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed("", WORKSPACES, &[])
+        Self::managed("", WORKSPACES, false, &[])
+    }
+
+    /// Starts Nimble managing two Workspaces with more `tiling.toml`
+    /// settings, and optionally with animations off in the desktop.
+    #[cfg(target_os = "linux")]
+    pub fn start_tiling(settings: &str, reduced_motion: bool) -> Result<Self, String> {
+        Self::managed("", &format!("{settings}{WORKSPACES}"), reduced_motion, &[])
     }
 
     /// Starts Nimble managing two Workspaces in Scrolling.
     pub fn start_managed_scrolling() -> Result<Self, String> {
-        Self::managed("", &scrolling(), &[])
+        Self::managed("", &scrolling(), false, &[])
     }
 
     #[cfg(target_os = "linux")]
     pub fn start_managed_with(settings: &str) -> Result<Self, String> {
-        Self::managed(settings, WORKSPACES, &[])
+        Self::managed(settings, WORKSPACES, false, &[])
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed(BAR_ON, WORKSPACES, &[])
+        Self::managed(BAR_ON, WORKSPACES, false, &[])
     }
 
     #[cfg(target_os = "linux")]
@@ -670,6 +677,7 @@ impl Nimble {
         Self::managed(
             BAR_ON,
             WORKSPACES,
+            false,
             &[("NIMBLE_TEST_X11_DISPLAYS", displays)],
         )
     }
@@ -690,8 +698,24 @@ impl Nimble {
         })
     }
 
-    fn managed(extra: &str, workspaces: &str, env: &[(&str, &str)]) -> Result<Self, String> {
+    fn managed(
+        extra: &str,
+        workspaces: &str,
+        reduced_motion: bool,
+        env: &[(&str, &str)],
+    ) -> Result<Self, String> {
         let home = new_home()?;
+        if reduced_motion {
+            let folder = home.join(".config").join("gtk-3.0");
+            fs::create_dir_all(&folder)
+                .and_then(|()| {
+                    fs::write(
+                        folder.join("settings.ini"),
+                        "[Settings]\ngtk-enable-animations=0\n",
+                    )
+                })
+                .map_err(|error| error.to_string())?;
+        }
         add_settings(&home, extra)?;
         write_workspaces(&home, workspaces)?;
         Self::manage(home, env)

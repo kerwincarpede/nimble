@@ -236,7 +236,11 @@ impl Engine {
     }
 
     pub(super) fn centre_waits_for_release(&mut self, key: &str, focus: WindowId) -> bool {
-        if !self.button || !self.scrolls(key) {
+        let dropping = self
+            .dropped
+            .as_ref()
+            .is_some_and(|drop| drop.id == focus && drop.is_fresh());
+        if !(self.button || self.awaiting_drop() || dropping) || !self.scrolls(key) {
             return false;
         }
         self.strips.waits |= self.tree_focus.get(key) != Some(&focus);
@@ -637,7 +641,7 @@ impl Tiler {
             })
             .collect();
         if !moves.is_empty() {
-            self.desktop.apply(&moves);
+            self.desktop.land_glides(&moves);
         }
     }
 
@@ -1374,6 +1378,53 @@ mod tests {
         stage.settle();
         assert_eq!(stage.across(2), CENTRE);
         assert_eq!(stage.across(1), RIGHT);
+    }
+
+    #[test]
+    fn a_strip_stays_put_until_the_drop_of_a_released_window_is_recorded() {
+        let mut stage = Stage::one(3);
+        stage.display.lock().unwrap().button = true;
+        stage.display.lock().unwrap().focused = 2;
+        stage.tick();
+        let held = rect(300, 200, 744, 580);
+        stage.display.lock().unwrap().windows[1].frame = held;
+        stage.tiler.engine.track_drag(2, held);
+        stage.settle();
+        stage.display.lock().unwrap().button = false;
+        stage.tick();
+        stage.tick();
+        assert_eq!(stage.frame(2), held);
+        assert_eq!(stage.across(1), CENTRE);
+        assert!(stage.tiler.watches_button());
+        stage.tiler.engine.record_drop(2, held, 500, 300);
+        stage.settle();
+        assert_eq!(stage.across(2), CENTRE);
+        assert_eq!(stage.across(1), RIGHT);
+        assert!(!stage.tiler.watches_button());
+    }
+
+    #[test]
+    fn a_strip_stays_put_until_a_recorded_drop_is_made() {
+        let mut stage = Stage::one(3);
+        stage.display.lock().unwrap().button = true;
+        stage.display.lock().unwrap().focused = 2;
+        stage.tick();
+        let held = rect(300, 200, 744, 580);
+        stage.tiler.engine.track_drag(2, held);
+        stage.tiler.engine.record_drop(2, held, 500, 300);
+        {
+            let mut display = stage.display.lock().unwrap();
+            display.windows[1].frame = held;
+            display.button = false;
+        }
+        stage.tick();
+        assert_eq!(stage.frame(2), held);
+        assert_eq!(stage.across(1), CENTRE);
+        assert!(stage.tiler.watches_button());
+        stage.settle();
+        assert_eq!(stage.across(2), CENTRE);
+        assert_eq!(stage.across(1), RIGHT);
+        assert!(!stage.tiler.watches_button());
     }
 
     #[test]

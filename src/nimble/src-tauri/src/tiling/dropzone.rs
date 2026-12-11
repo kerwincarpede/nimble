@@ -41,7 +41,7 @@ pub struct Hit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OverlayOrder {
+pub enum OverlayOrder {
     Above(u32),
     Below(u32),
     Front,

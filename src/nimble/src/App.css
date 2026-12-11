@@ -284,6 +284,8 @@ html, body, #root { height: 100%; margin: 0; }
 html, body { background: var(--bg); }
 html.workspace-bar-window,
 .workspace-bar-window body,
+html.dropzone-window,
+.dropzone-window body,
 html.highlight-window,
 .highlight-window body,
 html.zone-overlay-window,

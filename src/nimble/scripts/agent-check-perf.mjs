@@ -17,7 +17,7 @@ export const DEFAULT_THRESHOLD = 10;
 
 /** Sections of the report, in order. The first matching area wins. */
 const AREAS = [
-  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|scrolling-focus-move|window-move|workspace-switch)\// },
+  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|scrolling-focus-move|window-move|workspace-switch|drag-preview|drag-zones|glide-frame)\// },
   { title: 'Focus highlight', match: /^frontend\/highlight\// },
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
@@ -32,6 +32,9 @@ const LABELS = [
   [/^rust\/scrolling-focus-move\/(\d+)$/, (n) => `Scroll focus right and back, ${n} windows`],
   [/^rust\/window-move\/(\d+)$/, (n) => `Move a window right and back, ${n} windows`],
   [/^rust\/workspace-switch\/(\d+)$/, (n) => `Switch Workspace and back, ${n} windows each`],
+  [/^rust\/drag-preview\/(\d+)$/, (n) => `Show where a dragged window would land, ${n} windows`],
+  [/^rust\/drag-zones\/(\d+)$/, (n) => `Show the zones under a dragged window, ${n} windows`],
+  [/^rust\/glide-frame\/(\d+)$/, (n) => `Work out one animation frame, ${n} windows`],
   [/^rust\/config-load$/, () => 'Load the configuration'],
   [/^rust\/tiling-config-read$/, () => 'Read the tiling settings for a shortcut'],
   [/^frontend\/highlight\/follow-focus$/, () => 'Follow 12 focus changes'],

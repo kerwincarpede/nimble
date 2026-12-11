@@ -2899,9 +2899,9 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             };
             focus::watch(tx.clone(), wanted, move || follower.follow_choice());
         }
+        crate::dropzone::install(app.clone());
         #[cfg(target_os = "macos")]
         {
-            crate::dropzone::install(app.clone());
             let watched = manager.clone();
             crate::tiling::watch::start(move || {
                 watched
@@ -3584,10 +3584,10 @@ struct HiddenWindow {
     floating: bool,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct Busy;
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn drag_preview(
     modifiers: crate::tiling::zones::Modifiers,
 ) -> Result<Option<crate::dropzone::DropPreview>, Busy> {
@@ -3603,7 +3603,7 @@ pub(crate) fn drag_preview(
     Ok(tiler.drag_preview(&screens, modifiers))
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn zone_key_held(modifiers: crate::tiling::zones::Modifiers) -> Option<bool> {
     Some(
         MANAGER
@@ -3615,7 +3615,17 @@ pub(crate) fn zone_key_held(modifiers: crate::tiling::zones::Modifiers) -> Optio
     )
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Whether Nimble is arranging windows, so a drag could move one between
+/// tiles, or `None` when the manager is too busy to ask.
+#[cfg(target_os = "linux")]
+pub(crate) fn tiling() -> Option<bool> {
+    let Some(manager) = MANAGER.get() else {
+        return Some(false);
+    };
+    manager.state.try_lock().ok().map(|state| state.tiling())
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn track_drag(moved: Option<&crate::tiling::WindowHandle>) -> bool {
     MANAGER
         .get()
@@ -3623,7 +3633,7 @@ pub(crate) fn track_drag(moved: Option<&crate::tiling::WindowHandle>) -> bool {
         .is_some_and(|mut tiler| tiler.track_drag(moved))
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn record_drop(modifiers: crate::tiling::zones::Modifiers, previewed_zones: bool) {
     if let Some(manager) = MANAGER.get() {
         let state = manager.state.lock().unwrap();

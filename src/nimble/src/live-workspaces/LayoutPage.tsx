@@ -25,10 +25,18 @@ import ZoneThumbnail from "./zones/ZoneThumbnail";
 const EVERY_WORKSPACE = "\u0000every";
 
 const MAC_MODIFIERS = [{ value: "command", label: "Command" }, { value: "shift", label: "Shift" }, { value: "control", label: "Control" }, { value: "off", label: "Off" }] as const;
-const DESKTOP_MODIFIERS = [{ value: "control", label: "Ctrl" }, { value: "shift", label: "Shift" }, { value: "alt", label: "Alt" }, { value: "off", label: "Off" }] as const;
+const DESKTOP_MODIFIERS = [{ value: "control", label: "Ctrl" }, { value: "shift", label: "Shift" }, { value: "off", label: "Off" }] as const;
+const SAVED_ALT = { value: "alt", label: "Alt" } as const;
+
+const STILL_WHEN = {
+  macos: "while macOS is set to Reduce motion",
+  windows: "while Animation effects is off in Windows",
+  linux: "while animations are off in your desktop’s settings",
+};
 
 function DragKey({ tiling, macos, disabled, save }: { tiling: TilingSettings; macos: boolean; disabled: boolean; save: SetupProps["save"] }) {
-  const options = macos ? MAC_MODIFIERS : DESKTOP_MODIFIERS;
+  const desktopModifiers = tiling.desktopZoneDragModifier === "alt" ? [...DESKTOP_MODIFIERS, SAVED_ALT] : DESKTOP_MODIFIERS;
+  const options = macos ? MAC_MODIFIERS : desktopModifiers;
   return (
     <div className="wp-row-field">
       <span>Hold while dragging</span>
@@ -39,7 +47,7 @@ function DragKey({ tiling, macos, disabled, save }: { tiling: TilingSettings; ma
             const modifier = MAC_MODIFIERS.find((option) => option.value === value)?.value;
             if (modifier) void save((current) => ({ ...current, zoneDragModifier: modifier }));
           } else {
-            const modifier = DESKTOP_MODIFIERS.find((option) => option.value === value)?.value;
+            const modifier = desktopModifiers.find((option) => option.value === value)?.value;
             if (modifier) void save((current) => ({ ...current, desktopZoneDragModifier: modifier }));
           }
         }} />
@@ -90,6 +98,8 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
     </div>
   );
   const macos = platform === "macos";
+  const drags = macos || !!status.capabilities?.drag;
+  const animates = macos || !!status.capabilities?.animation;
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
   const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
@@ -169,12 +179,12 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
                 </li>;
               })}</ul>
             </div>}
-            {(macos || status.capabilities?.drag) && <DragKey tiling={tiling} macos={macos} disabled={disabled} save={save} />}
+            {drags && <DragKey tiling={tiling} macos={macos} disabled={disabled} save={save} />}
           </Card>
         </div>
         <div className="wp-col">
           <SpacingCard snapshot={snapshot} disabled={disabled} save={save} />
-          {macos ? <Card id="ws-animation" title="Animation">
+          {animates ? <Card id="ws-animation" title="Animation">
             <div className="ws-toggle"><Switch label="Animate retiling" checked={animate} disabled={disabled}
               onChange={(on) => setAnimation({ retile: on })} /><span aria-hidden="true">Animate retiling</span></div>
             {animate && <div className="wp-field"><span aria-hidden="true">Duration</span>
@@ -191,10 +201,10 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
                   options={([["ease-out", "Ease out"], ["ease-in-out", "Ease in-out"], ["linear", "Linear"]] as const).map(([value, label]) => ({
                     value, label, disabled: disabled ? "Fix the configuration first." : undefined,
                   }))} /></div>
-              <p className="ws-muted">Workspace switches don’t animate, and nothing animates while macOS is set to Reduce motion.</p>
+              <p className="ws-muted">Workspace switches don’t animate, and nothing animates {STILL_WHEN[platform]}.</p>
             </>}
-          </Card> : !status.capabilities?.drag && <Card id="ws-drag-animation" title="Dragging and animation">
-            <p className="ws-muted">Dragging tiled windows, dropping into zones and animation work on macOS. Layout settings are kept for your Mac.</p>
+          </Card> : !drags && <Card id="ws-drag-animation" title="Dragging and animation">
+            <p className="ws-muted">Dragging tiled windows, dropping into zones and animation don’t work on this desktop. Layout settings are kept for computers where they do.</p>
           </Card>}
           <Card id="ws-differing" title="Displays and Workspaces with their own">
             {differing.length ? <ul className="wp-ptrs">{differing}</ul> : <p className="ws-muted">Every display and Workspace uses these defaults.</p>}
@@ -202,7 +212,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
         </div>
       </div>
       {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} display={mainDisplay} gaps={effectiveGaps(tiling, mainDisplay, displays)} own={ownAmounts}
-        animated={macos} disabled={disabled} save={save} onClose={() => setEditingScrolling(false)}
+        animated={animates} disabled={disabled} save={save} onClose={() => setEditingScrolling(false)}
         onOpenDisplay={(display) => { setEditingScrolling(false); onOpen({ kind: "displays", display }); }} />}
     </div>
   );

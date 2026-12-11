@@ -397,7 +397,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     {
       page: "layout", icon: "tiles", title: "Layout and spacing",
       summary: !managed ? "Available with window management"
-        : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : macos && tiling?.animation?.retile ? " · Animated" : ""}`,
+        : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : (macos || status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}`,
     },
     ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: bar.status?.enabled === false ? "Off" : `On · ${bar.look.name}` }] : []),
     { page: "focus", icon: "capture", title: "Focus highlight", summary: highlight.enabled ? choiceName(currentChoice(highlight)) : "Off" },

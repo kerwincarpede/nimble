@@ -1,6 +1,7 @@
 //! Wakes the window manager when X11 reports a window opening, closing,
-//! moving, resizing, minimising or taking focus, or a display change. The
-//! manager's one-second check still runs if an event is missed.
+//! moving, resizing, minimising or taking focus, or a display change, and
+//! follows the windows you drag. The manager's one-second check still runs
+//! if an event is missed.
 
 use std::{
     collections::HashMap,
@@ -18,7 +19,12 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::x11_desktop::Atoms;
+use super::{
+    WindowHandle, WindowId,
+    drag::{self, Reading, Session, Windows},
+    x11::{self, Quiet},
+    x11_desktop::{Atoms, Connected, connect},
+};
 
 pub(crate) fn start() {
     static STARTED: Once = Once::new();
@@ -30,7 +36,7 @@ pub(crate) fn start() {
 }
 
 fn run() {
-    let Some((conn, root, atoms)) = super::x11_desktop::connect() else {
+    let Some((conn, root, atoms)) = connect() else {
         eprintln!("Nimble could not watch window events; it checks windows every second instead.");
         return;
     };
@@ -48,7 +54,7 @@ fn run() {
         eprintln!("Nimble could not watch window events; it checks windows every second instead.");
         return;
     }
-    let quiet = quiet_waker();
+    let moves = follow_moves();
     let mut own: HashMap<u32, bool> = HashMap::new();
     while let Ok(event) = conn.wait_for_event() {
         // Nimble's own windows, such as the focus highlight, and
@@ -78,7 +84,8 @@ fn run() {
             Event::MapNotify(_) | Event::RandrScreenChangeNotify(_) | Event::RandrNotify(_) => {
                 Wake::Now
             }
-            Event::ConfigureNotify(_) | Event::UnmapNotify(_) => Wake::Quiet,
+            Event::ConfigureNotify(change) => Wake::Quiet(Some(change.window)),
+            Event::UnmapNotify(_) => Wake::Quiet(None),
             Event::PropertyNotify(change)
                 if [
                     atoms._NET_CLIENT_LIST,
@@ -93,8 +100,8 @@ fn run() {
         };
         match wake {
             Wake::Now => crate::manager::window_settled(),
-            Wake::Quiet => {
-                let _ = quiet.send(());
+            Wake::Quiet(moved) => {
+                let _ = moves.send(moved);
             }
             Wake::Ignore => {}
         }
@@ -109,8 +116,9 @@ fn is_own(own: &mut HashMap<u32, bool>, conn: &RustConnection, atoms: &Atoms, wi
 
 enum Wake {
     Now,
-    /// After the window has been still for a moment.
-    Quiet,
+    /// After windows have been still for a moment. Names the window on the
+    /// root that moved or changed size, if one did.
+    Quiet(Option<u32>),
     Ignore,
 }
 
@@ -137,30 +145,106 @@ fn owned_by(conn: &RustConnection, atoms: &Atoms, window: u32, pid: u32, depth: 
             })
 }
 
-/// Wakes the manager once moves and resizes have stopped for a moment.
-fn quiet_waker() -> mpsc::Sender<()> {
-    let (sender, receiver) = mpsc::channel::<()>();
+/// Follows window moves: shows and drops the window being dragged, and wakes
+/// the manager once moves and resizes have stopped for a moment.
+fn follow_moves() -> mpsc::Sender<Option<u32>> {
+    let (sender, receiver) = mpsc::channel();
     let _ = std::thread::Builder::new()
-        .name("nimble-window-quiet".into())
+        .name("nimble-window-drag".into())
         .spawn(move || {
-            let mut quiet = super::x11::Quiet::default();
+            let x = connect().map(Connected::new);
+            let mut quiet = Quiet::default();
+            let mut session = Session::default();
+            let mut held = false;
+            let mut prepared = false;
+            let mut dragged = None;
+            let mut stepped = Instant::now();
             loop {
-                let wait = quiet.wait(Instant::now());
+                let wait = if held {
+                    Some(drag::POLL)
+                } else {
+                    quiet.wait(Instant::now())
+                };
                 let received = match wait {
                     Some(wait) => receiver.recv_timeout(wait),
                     None => receiver
                         .recv()
                         .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
                 };
+                let mut moved = None;
                 match received {
-                    Ok(()) => quiet.note(Instant::now()),
+                    Ok(window) => {
+                        // A drag moves the window far more often than the
+                        // preview needs.
+                        if held {
+                            std::thread::sleep(drag::POLL.saturating_sub(stepped.elapsed()));
+                        }
+                        moved = receiver.try_iter().flatten().last().or(window);
+                        quiet.note(Instant::now());
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
-                if quiet.due(Instant::now()) {
+                if !prepared && crate::manager::tiling() == Some(true) {
+                    prepared = true;
+                    crate::dropzone::prepare();
+                }
+                if let Some(x) = &x
+                    && (held || moved.is_some())
+                {
+                    stepped = Instant::now();
+                    let was_held = std::mem::replace(
+                        &mut held,
+                        follow_drag(x, &mut session, moved, &mut dragged, &mut quiet),
+                    );
+                    if was_held != held {
+                        x.watch_escape(held);
+                    }
+                }
+                // A window still held is laid out once it is let go.
+                if !held && quiet.due(Instant::now()) {
                     crate::manager::window_settled();
                 }
             }
         });
     sender
+}
+
+/// Follows one reading of the pointer. Returns whether a button is down.
+/// `dragged` remembers the app's window inside the frame that moved, which
+/// takes several round trips to find, until the button is released.
+fn follow_drag(
+    x: &Connected,
+    session: &mut Session,
+    moved: Option<u32>,
+    dragged: &mut Option<(u32, u32)>,
+    quiet: &mut Quiet,
+) -> bool {
+    let Some((_, state)) = x
+        .pointer()
+        .filter(|_| crate::manager::tiling() != Some(false))
+    else {
+        session.cancel(&Windows);
+        return false;
+    };
+    let down = x11::button_down(state);
+    if !down {
+        *dragged = None;
+    } else if let Some(frame) = moved
+        && dragged.is_none_or(|(known, _)| known != frame)
+    {
+        *dragged = x.client_in(frame).map(|client| (frame, client));
+    }
+    let reading = Reading {
+        down,
+        moved: moved.is_some(),
+        window: dragged
+            .filter(|_| moved.is_some())
+            .map(|(_, client)| WindowHandle::new(WindowId::from(client))),
+        cancelled: x.escape_pressed(),
+    };
+    if session.step(&Windows, &reading, || x11::modifiers(state)) {
+        quiet.note(Instant::now());
+    }
+    down
 }

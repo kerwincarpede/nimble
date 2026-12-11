@@ -11,7 +11,11 @@ use core_foundation::{
     string::{CFString, CFStringRef},
 };
 
-use super::{WindowHandle, zones::Modifiers};
+use super::{
+    WindowHandle,
+    drag::{Reading, Session, Windows},
+    zones::Modifiers,
+};
 
 type Callback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
 
@@ -255,19 +259,13 @@ fn run(wanted: &dyn Fn() -> bool) {
     let mut watches: Vec<Watch> = Vec::new();
     let mut refreshed: Option<Instant> = None;
     let mut settling = Settling::default();
-    let mut dragging = false;
-    let mut previewed_zones = false;
-    let mut drag_modifiers = None;
+    let mut session = Session::default();
     loop {
         if !wanted() {
             watches.clear();
             refreshed = None;
             settling = Settling::default();
-            previewed_zones = false;
-            drag_modifiers = None;
-            if std::mem::take(&mut dragging) {
-                crate::dropzone::follow(None);
-            }
+            session.cancel(&Windows);
             HEARD.with(Cell::take);
             MOVED.with(RefCell::take);
             std::thread::sleep(IDLE);
@@ -294,23 +292,13 @@ fn run(wanted: &dyn Fn() -> bool) {
         let heard = HEARD.with(Cell::take);
         let moved = MOVED.with(RefCell::take);
         settling.hear(heard, Instant::now());
-        dragging |= down && heard.geometry;
-        if down {
-            dragging |= crate::manager::track_drag(moved.map(WindowHandle::new).as_ref());
-            if dragging {
-                let modifiers = held_modifiers();
-                drag_modifiers = Some(modifiers);
-                if let Some(held) = crate::manager::zone_key_held(modifiers) {
-                    previewed_zones |= held;
-                    crate::dropzone::follow((held || !previewed_zones).then_some(modifiers));
-                }
-            }
-        } else if std::mem::take(&mut dragging) {
-            // Use the keys held while the button was down: sampling after the
-            // release misses a modifier let go at the same moment.
-            let modifiers = drag_modifiers.take().unwrap_or_else(held_modifiers);
-            crate::manager::record_drop(modifiers, std::mem::take(&mut previewed_zones));
-            crate::dropzone::follow(None);
+        let reading = Reading {
+            down,
+            moved: heard.geometry,
+            window: moved.map(WindowHandle::new),
+            cancelled: false,
+        };
+        if session.step(&Windows, &reading, held_modifiers) {
             settling.drop_recorded(Instant::now());
         }
         if settling.ready(Instant::now(), down) {

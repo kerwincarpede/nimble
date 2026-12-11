@@ -1,7 +1,11 @@
 pub mod actions;
 pub mod animation;
 mod backend;
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) mod drag;
 pub mod dropzone;
+#[cfg_attr(windows, allow(dead_code))]
+mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
 pub(crate) mod restart;
@@ -27,6 +31,8 @@ pub(crate) mod win32_watch;
 pub(crate) mod x11;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_desktop;
+#[cfg(target_os = "linux")]
+mod x11_glide;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_watch;
 
@@ -208,6 +214,11 @@ fn resized(frame: Rect, target: Rect) -> bool {
 
 const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// How long a window that was just let go waits for its drop to be recorded.
+/// The thread that follows the drag notices the release a moment after the
+/// system does, and a check in between must not put the window back.
+const DROP_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct LayoutChange {
@@ -260,6 +271,8 @@ pub struct Engine {
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     held: bool,
+    /// When a dragged window was let go, until its drop is recorded.
+    let_go: Option<std::time::Instant>,
     strips: strip::Strips,
 }
 
@@ -360,7 +373,13 @@ fn record(shared: &mut Vec<Arc<TrackedApp>>, window: &Observed) -> Arc<TrackedAp
 
 fn take_dropped(dropped: &mut Option<Drop>, id: WindowId) -> Option<Drop> {
     let drop = dropped.take_if(|drop| drop.id == id)?;
-    (drop.at.elapsed() < DROP_LIFE).then_some(drop)
+    drop.is_fresh().then_some(drop)
+}
+
+impl Drop {
+    fn is_fresh(&self) -> bool {
+        self.at.elapsed() < DROP_LIFE
+    }
 }
 
 impl Engine {
@@ -687,6 +706,11 @@ impl Engine {
         config: &TilingConfig,
     ) -> Vec<Move> {
         let released = std::mem::replace(&mut self.held, self.button) && !self.button;
+        self.let_go = self
+            .held_move
+            .filter(|_| !self.button)
+            .and(self.let_go.or_else(|| Some(std::time::Instant::now())));
+        let awaiting_drop = self.awaiting_drop();
         // A frame the tiler placed is its own tile, even when it fills the
         // monitor, so only a window that left its tile counts as covering.
         self.covering.retain(|id| {
@@ -1152,8 +1176,8 @@ impl Engine {
             } else if self.button
                 || !still
                 || (tracked.settled
-                    && released
-                    && (!resized(window.frame, target) || self.held_move == Some(id))
+                    && ((released && !resized(window.frame, target))
+                        || ((released || awaiting_drop) && self.held_move == Some(id)))
                     && self.dropped.as_ref().is_none_or(|drop| drop.id != id))
             {
             } else if tracked.settled {
@@ -1416,6 +1440,10 @@ impl Engine {
         self.forget_strips(screens);
         moves.sort_by_key(|m| m.id);
         moves
+    }
+
+    fn awaiting_drop(&self) -> bool {
+        self.let_go.is_some_and(|at| at.elapsed() < DROP_WAIT)
     }
 
     fn tiles(&self) -> Vec<(WindowId, Rect)> {
@@ -1852,6 +1880,10 @@ pub trait Desktop: Send {
     fn gliding(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
+    /// Ends the glides under way, with these windows on their tiles.
+    fn land_glides(&mut self, moves: &[Move]) {
+        self.apply(moves);
+    }
     /// Windows filling their whole monitor without a frame, from the last
     /// `windows` scan.
     fn covering(&self) -> BTreeSet<WindowId> {
@@ -1895,6 +1927,7 @@ pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
     }
     #[cfg(target_os = "linux")]
     if x11_desktop::x11_session() {
+        x11_glide::follow_reduced_motion(_app);
         return Box::new(x11_desktop::X11Desktop::new());
     }
     #[cfg(target_os = "linux")]
@@ -2561,7 +2594,7 @@ impl Tiler {
             .filter(|window| config.excludes(window.app()))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn drop_zone_now(&self) -> Option<(Rect, dropzone::Zone, dropzone::OverlayOrder)> {
         use dropzone::OverlayOrder;
         let drop = self.drag_at(self.desktop.pointer()?)?;
@@ -2593,8 +2626,8 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub(crate) fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
         if !self.active || !self.desktop.support().drag {
             return false;
         }
@@ -2635,7 +2668,7 @@ impl Tiler {
         self.engine.held_move = None;
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn finish_drag(
         &mut self,
         screens: &[Screen],
@@ -7344,6 +7377,43 @@ mod tests {
     }
 
     #[test]
+    fn a_released_drag_waits_for_its_drop_however_many_checks_come_first() {
+        let (mut engine, screens, mut windows, config) = pair();
+        engine.button = true;
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        engine.button = false;
+        for check in 1..=3 {
+            let moves = engine.step(&screens, &windows, &config);
+            assert!(moves.is_empty(), "check {check}: {moves:?}");
+        }
+        engine.record_drop(1, windows[0].frame, 750, 250);
+        let moves = engine.step(&screens, &windows, &config);
+        assert_eq!(moves.len(), 2, "{moves:?}");
+        assert_eq!(moves[0].frame, rect(500, 0, 500, 500));
+    }
+
+    #[test]
+    fn a_released_drag_whose_drop_never_comes_goes_back_to_its_tile() {
+        let (mut engine, screens, mut windows, config) = pair();
+        engine.button = true;
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        engine.step(&screens, &windows, &config);
+        engine.button = false;
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        engine.let_go = engine.let_go.and_then(|at| at.checked_sub(DROP_WAIT));
+        assert_eq!(
+            engine.step(&screens, &windows, &config),
+            vec![Move {
+                id: 1,
+                frame: rect(0, 0, 500, 500)
+            }]
+        );
+    }
+
+    #[test]
     fn drags_do_nothing_where_the_backend_does_not_support_them() {
         struct Dragging(Rect, bool);
         impl Desktop for Dragging {
@@ -7383,6 +7453,53 @@ mod tests {
             assert_eq!(tiler.engine.dropped.is_some(), supported);
             assert!(tiler.engine.held_move.is_none());
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_window_put_back_on_its_tile_mid_drag_shows_no_zones() {
+        struct Held(std::sync::Arc<std::sync::Mutex<Rect>>);
+        impl Desktop for Held {
+            fn support(&self) -> Support {
+                Support::ALL
+            }
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(Vec::new())
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(1)
+            }
+            fn pointer(&self) -> Option<(i32, i32)> {
+                Some((750, 250))
+            }
+            fn live_frame(&self, _: WindowId) -> Result<Rect, String> {
+                Ok(*self.0.lock().unwrap())
+            }
+            fn apply(&mut self, _: &[Move]) {}
+        }
+        let (engine, screens, _, config) = pair();
+        let tile = engine.drag_target(1).unwrap();
+        let frame = std::sync::Arc::new(std::sync::Mutex::new(Rect {
+            x: tile.x + 200,
+            ..tile
+        }));
+        let mut tiler = Tiler::new(Box::new(Held(frame.clone())));
+        tiler.engine = engine;
+        tiler.engine.config = Some(config);
+        tiler.active = true;
+        let control = zones::Modifiers {
+            control: true,
+            ..zones::Modifiers::default()
+        };
+        assert!(tiler.track_drag(None));
+        assert!(matches!(
+            tiler.drag_preview(&screens, control),
+            Some(crate::dropzone::DropPreview::Zones(..))
+        ));
+        *frame.lock().unwrap() = tile;
+        assert_eq!(tiler.drag_preview(&screens, control), None);
+        tiler.finish_drag(&screens, control, true);
+        assert!(tiler.engine.dropped.is_none());
     }
 
     #[test]

@@ -24,10 +24,15 @@ You can also click the current Workspace in the bar and pick one. The Workspace 
 
 ## Move a window
 
+<p class="only">macOS and Linux with X11</p>
+
 - Drag it onto another window's **centre** to swap them.
 - Drag it onto an **edge** to insert it there.
-- Hold `⌘` while you drag to drop it in a [zone](/nimble/zones/).
+- Hold `⌘` (`Ctrl` on Linux) while you drag to drop it in a [zone](/nimble/zones/).
+- Drag its **border** to resize it. The windows beside it take up the space or make room.
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.
+
+A highlight shows where the window will land before you let go. On Linux without a compositor, the highlight is an outline. With X11 on GNOME and KDE, it can cover the window you're dragging.
 
 In Scrolling, dropping a window on the top or bottom edge of another stacks the two, and they then scroll together.
 
@@ -92,9 +97,11 @@ For a window that needs to stay where you put it, use the **Float or tile** key 
 
 ### Animation
 
-<p class="only">macOS only</p>
+<p class="only">macOS and Linux with X11</p>
 
-Under **Animation**, turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. **Animate scrolling** is for Scrolling. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. Workspace switches don't animate, and nothing does while macOS **Reduce motion** is on.
+Under **Animation**, turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. **Animate scrolling** is for Scrolling. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. A window that can't keep up jumps straight to its place.
+
+Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, or animations off in your Linux desktop's settings.
 
 <Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling or Zones and Tiles selected" />
 

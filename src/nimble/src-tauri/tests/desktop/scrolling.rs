@@ -150,7 +150,7 @@ impl Strip<'_> {
         Ok(frames)
     }
 
-    fn expect(&self, centre: usize, what: &str) -> Result<Vec<Frame>, String> {
+    pub fn expect(&self, centre: usize, what: &str) -> Result<Vec<Frame>, String> {
         settled(what, || {
             let frames = self.around(centre)?;
             let focused = self.system.focused()?;
@@ -244,13 +244,13 @@ fn step(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<Option<u
     Ok(Some(reached))
 }
 
-fn scroll(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<usize, String> {
+pub fn scroll(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<usize, String> {
     step(system, nimble, direction)?.ok_or_else(|| format!("The strip ends to the {direction}."))
 }
 
 /// Waits until the window in front is the one Nimble centred, and no other
 /// test window has focus, then gives that window focus.
-fn focus_centred(system: &dyn Stage, area: Frame, tolerance: u32) -> Result<(), String> {
+pub fn focus_centred(system: &dyn Stage, area: Frame, tolerance: u32) -> Result<(), String> {
     let names: Vec<String> = (1..=4).map(title).collect();
     let front = settled("the window in front is centred", || {
         let stacking = system.stacking()?;
@@ -283,7 +283,7 @@ fn focus_centred(system: &dyn Stage, area: Frame, tolerance: u32) -> Result<(), 
 
 /// Windows join the strip in the order the system lists them, so the order
 /// is read by moving focus from one end to the other.
-fn strip_order(system: &dyn Stage, nimble: &Nimble) -> Result<Vec<usize>, String> {
+pub fn strip_order(system: &dyn Stage, nimble: &Nimble) -> Result<Vec<usize>, String> {
     for _ in 0..4 {
         if step(system, nimble, "left")?.is_none() {
             break;
@@ -305,7 +305,7 @@ fn strip_order(system: &dyn Stage, nimble: &Nimble) -> Result<Vec<usize>, String
     }
 }
 
-fn manages_four(nimble: &Nimble) -> Result<(), String> {
+pub fn manages_four(nimble: &Nimble) -> Result<(), String> {
     wait_until("Nimble manages the four windows", || {
         let status = nimble.cli(&["status"])?;
         Ok(status["workspaceMode"] == "isolated" && status["tiledWindows"] == 4)

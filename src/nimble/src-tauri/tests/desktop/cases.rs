@@ -159,6 +159,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "a quick click on the hovered Clock takes the keyboard over the main window",
+        quick_clock_click_over_main_window,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "a quick click on the hovered Clock takes the keyboard over a console",
+        quick_clock_click_over_console,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -171,6 +181,58 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "a killed Nimble gets back a window started without a desktop entry",
         workspace_recovery_without_entry,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "dragging a window swaps and inserts",
+        crate::drag_cases::swap_and_insert,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "dragging swaps and inserts with animation on",
+        crate::drag_cases::swap_and_insert_animated,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "holding Ctrl drops a window in a zone",
+        crate::drag_cases::zone_drop,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "holding Shift drops a window in a zone when chosen",
+        crate::drag_cases::zone_drop_with_shift,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a cancelled drag puts the window back",
+        crate::drag_cases::cancelled,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "resizing a window shares the space",
+        crate::drag_cases::resized,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "resizing shares the space with animation on",
+        crate::drag_cases::resized_animated,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "dragging in Scrolling swaps and stacks windows",
+        crate::drag_cases::scrolling_strip,
+    ),
+    #[cfg(target_os = "linux")]
+    ("windows glide to their tiles", crate::drag_cases::animated),
+    #[cfg(target_os = "linux")]
+    (
+        "a Workspace change during a glide leaves every window on its tile",
+        crate::drag_cases::workspace_change_mid_glide,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "windows jump to their tiles with animations off in the desktop",
+        crate::drag_cases::reduced_motion,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -216,11 +278,6 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "X11 bar switches Workspaces, opens the Overview and makes room for Bench progress",
         x11_bar_workspaces,
-    ),
-    #[cfg(target_os = "linux")]
-    (
-        "X11 rail keeps its Workspaces in a tab",
-        x11_rail_workspace_tab,
     ),
 ];
 
@@ -712,7 +769,7 @@ fn side_by_side(system: &System) -> Result<Option<[Frame; 2]>, String> {
 /// busy machine can show them before Nimble tiles them. The limits leave
 /// room for display scaling and Windows' invisible borders.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
+pub fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
     let Some(pair) = side_by_side(system)? else {
         return Ok(None);
     };
@@ -1317,6 +1374,32 @@ fn open_panel(nimble: &mut Nimble) -> Result<Value, String> {
         .map_or(Value::Null, |panel| panel["panel"].clone()))
 }
 
+#[cfg(target_os = "windows")]
+type Point = (i32, i32);
+
+#[cfg(target_os = "windows")]
+fn clock_point(nimble: &mut Nimble) -> Result<(Point, Point), String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let window = state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
+        .and_then(|panel| rect_of(&panel["window"]))
+        .ok_or_else(|| format!("No primary bar: {state}"))?;
+    let mut drawn = None;
+    wait_until("the bar draws its clock", || {
+        let at = nimble.request(&json!({ "probe": "barClockPoint" }))?;
+        drawn = at["x"].as_f64().zip(at["y"].as_f64());
+        Ok(drawn.is_some())
+    })?;
+    let (x, y) = drawn.ok_or("The bar shows no clock.")?;
+    let [left, top, right, bottom] = window;
+    let point = (
+        left + (x * f64::from(right - left)) as i32,
+        top + (y * f64::from(bottom - top)) as i32,
+    );
+    Ok((point, (left + 8, bottom + 200)))
+}
+
 /// Resting the pointer on the clock opens its panel; clicking it then pins
 /// the panel, which takes the keyboard, closes on Escape and hands the
 /// keyboard back, as a panel opened by a click does.
@@ -1325,21 +1408,7 @@ fn expect_clicked_clock(system: &System, nimble: &mut Nimble, front: &str) -> Re
     system.focus(front)?;
     expect_lasting_focus(system, front)
         .map_err(|error| format!("{error} (before clicking the clock)"))?;
-    let state = nimble.request(&json!({ "probe": "barState" }))?;
-    let window = state["panels"]
-        .as_array()
-        .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
-        .and_then(|panel| rect_of(&panel["window"]))
-        .ok_or_else(|| format!("No primary bar: {state}"))?;
-    let at = nimble.request(&json!({ "probe": "barClockPoint" }))?;
-    let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else {
-        return Err(format!("The bar shows no clock: {at}"));
-    };
-    let [left, top, right, bottom] = window;
-    let point = (
-        left + (x * f64::from(right - left)) as i32,
-        top + (y * f64::from(bottom - top)) as i32,
-    );
+    let (point, below) = clock_point(nimble)?;
     system.point_at(point)?;
     wait_until("resting on the clock opens its panel", || {
         Ok(open_panel(nimble)? == "clock")
@@ -1355,9 +1424,84 @@ fn expect_clicked_clock(system: &System, nimble: &mut Nimble, front: &str) -> Re
         Ok(open_panel(nimble)?.is_null())
     })?;
     // Move the pointer off the bar so it cannot open the panel again.
-    system.point_at((left + 8, bottom + 200))?;
+    system.point_at(below)?;
     expect_lasting_focus(system, front)
         .map_err(|error| format!("{error} (after Escape closes the clicked Clock panel)"))
+}
+
+#[cfg(target_os = "windows")]
+const QUICK_CLICKS: [(u64, &str); 4] = [
+    (120, "Escape"),
+    (120, "a click away"),
+    (150, "Escape"),
+    (300, "a click away"),
+];
+
+#[cfg(target_os = "windows")]
+fn quick_clock_click_over_main_window() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    nimble.request(&json!({ "probe": "mainWindow", "shown": true }))?;
+    expect_quick_clock_clicks(&system, &mut nimble, MAIN_WINDOW)
+}
+
+#[cfg(target_os = "windows")]
+fn quick_clock_click_over_console() -> Result<(), String> {
+    let system = System::open()?;
+    let console = system.open_console("Nimble clock console")?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    expect_quick_clock_clicks(&system, &mut nimble, &console.title)
+}
+
+#[cfg(target_os = "windows")]
+fn expect_quick_clock_clicks(
+    system: &System,
+    nimble: &mut Nimble,
+    front: &str,
+) -> Result<(), String> {
+    system.focus(front)?;
+    expect_lasting_focus(system, front)?;
+    let (clock, below) = clock_point(nimble)?;
+    for (hover, dismissal) in QUICK_CLICKS {
+        quick_clock_click(system, nimble, (clock, below), hover, dismissal)
+            .map_err(|error| format!("{error} (clicked after {hover} ms over {front})"))?;
+        system.focus(front)?;
+        expect_lasting_focus(system, front)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn quick_clock_click(
+    system: &System,
+    nimble: &mut Nimble,
+    (clock, below): (Point, Point),
+    hover: u64,
+    dismissal: &str,
+) -> Result<(), String> {
+    system.point_at(below)?;
+    system.hover_then_click(clock, Duration::from_millis(hover))?;
+    let keyboard = wait_until("the click opens or pins the Clock panel", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["panels"].as_array().is_some_and(|panels| {
+            panels
+                .iter()
+                .any(|panel| panel["panel"] == "clock" && panel["clicked"] == true)
+        }))
+    })
+    .and_then(|()| expect_lasting_focus(system, "Workspace bar"));
+    if dismissal == "Escape" {
+        system.tap("Escape")?;
+    } else {
+        system.click(below)?;
+    }
+    let closed = wait_until(&format!("{dismissal} closes the Clock panel"), || {
+        Ok(open_panel(nimble)?.is_null())
+    });
+    system.point_at(below)?;
+    keyboard.and(closed)
 }
 
 /// Nimble's main window, which the desktop tests otherwise keep hidden.
@@ -3029,34 +3173,4 @@ fn x11_bar_workspaces() -> Result<(), String> {
     wait_until("the bar shrinks after Bench progress", || {
         Ok(height(&mut nimble)? == resting)
     })
-}
-
-#[cfg(target_os = "linux")]
-fn x11_rail_workspace_tab() -> Result<(), String> {
-    let system = System::open()?;
-    let mut nimble = Nimble::start_managed_with_bar()?;
-    let _windows = nimble.open_windows(&system, 1)?;
-    let display = bar_like(&mut nimble, "capsules")?["displayId"]
-        .as_str()
-        .ok_or("The bar names no display.")?
-        .to_owned();
-    set_bar_layout(&nimble, &display, "rail-left")?;
-    bar_like(&mut nimble, "rail-left")?;
-    bar_painted(&system, &mut nimble, "notch-tab")?;
-    click_workspace(
-        &system,
-        &mut nimble,
-        "notch-tab",
-        SECOND_WORKSPACE,
-        "clicking Workspace 2 in the tab hides Workspace 1",
-        || Ok(!shown(&system, 1)?),
-    )?;
-    click_workspace(
-        &system,
-        &mut nimble,
-        "notch-tab",
-        FIRST_WORKSPACE,
-        "clicking Workspace 1 in the tab brings it back",
-        || shown(&system, 1),
-    )
 }

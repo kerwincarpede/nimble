@@ -10,6 +10,8 @@ mod cases;
 #[path = "macos_cases.rs"]
 mod cases;
 #[cfg(target_os = "linux")]
+mod drag_cases;
+#[cfg(target_os = "linux")]
 mod hyprland;
 #[cfg(target_os = "linux")]
 mod kwin;

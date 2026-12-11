@@ -7,7 +7,7 @@ use crate::tiling::{tree::Orientation, zones::Modifiers};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ZoneTarget {
+pub struct ZoneTarget {
     pub rect: Rect,
     pub number: usize,
     pub occupants: usize,
@@ -15,7 +15,7 @@ pub(crate) struct ZoneTarget {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ZonePreview {
+pub struct ZonePreview {
     pub layout: String,
     pub workspace: Option<String>,
     pub switches_layout: bool,
@@ -250,19 +250,21 @@ impl super::Tiler {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 impl super::Tiler {
-    pub(crate) fn drag_preview(
-        &self,
-        screens: &[Screen],
-        modifiers: Modifiers,
-    ) -> Option<DropPreview> {
+    pub fn drag_preview(&self, screens: &[Screen], modifiers: Modifiers) -> Option<DropPreview> {
         if !self.active || !self.desktop.support().drag {
             return None;
         }
         let point = self.desktop.pointer()?;
         if self.zone_key_held(modifiers) {
             let id = self.engine.held_move?;
+            // The window manager put the window back, as Escape does during a
+            // drag on X11 and Windows, so letting go now places nothing.
+            if !cfg!(target_os = "macos") && !self.engine.is_drag(id, self.desktop.drag_frame(id)?)
+            {
+                return None;
+            }
             let targets = self
                 .engine
                 .targets(id, screens, self.engine.config.as_ref()?, point)?;
