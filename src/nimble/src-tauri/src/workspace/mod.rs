@@ -49,12 +49,12 @@ pub(crate) use apps::macos::bundle_path;
 const NO_LAYOUT_DESK: &str =
     "Workspace layout unchanged: choose a Workspace for a window, or a landing Workspace.";
 const MAX_ICONS: usize = 64;
-const MOVED: &str = "The configuration folder changed. Reload benches before continuing.";
+const MOVED: &str = "The configuration folder changed. Reload Benches before continuing.";
 const CANCELLED: &str = "Activation was cancelled.";
 const REMOVED: &str =
-    "The bench this item opens was removed. Choose another bench for it in the leader menu.";
-const REMOVED_PREVIOUS: &str = "The previous bench in this session was removed.";
-const REMOVED_CURRENT: &str = "The current bench in this session was removed.";
+    "The Bench this item opens was removed. Choose another Bench for it in the leader menu.";
+const REMOVED_PREVIOUS: &str = "The previous Bench in this session was removed.";
+const REMOVED_CURRENT: &str = "The current Bench in this session was removed.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SavedMode {
@@ -424,7 +424,7 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
 
 fn check_profile_id(profile_id: &str) -> Result<(), String> {
     if profile_id.trim().is_empty() || profile_id.len() > activity::MAX_PROFILE_ID {
-        Err("Choose a saved bench.".into())
+        Err("Choose a saved Bench.".into())
     } else {
         Ok(())
     }
@@ -1086,13 +1086,13 @@ fn resolve_bench_action(
         BenchAction::Back => (
             activations
                 .previous_bench()
-                .ok_or("No previous bench in this session.")?,
+                .ok_or("No previous Bench in this session.")?,
             REMOVED_PREVIOUS,
         ),
         BenchAction::Reapply => (
             activations
                 .current_bench()
-                .ok_or("No current bench in this session. Switch to or launch a bench first.")?,
+                .ok_or("No current Bench in this session. Switch to or launch a Bench first.")?,
             REMOVED_CURRENT,
         ),
     };
@@ -1136,7 +1136,7 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
     ensure_folder(&store, &folder)?;
     match command {
         "bench-switch" => {
-            let name = target.ok_or("Pass the name of a bench to switch to.")?;
+            let name = target.ok_or("Pass the name of a Bench to switch to.")?;
             let profile = resolve_by_name(snapshot, name)?;
             begin_switch(app.clone(), profile, folder, Hooks::none())?;
             Ok(())
@@ -1157,7 +1157,7 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
             ))?;
             Ok(())
         }
-        _ => Err(format!("Unknown bench command: {command}")),
+        _ => Err(format!("Unknown Bench command: {command}")),
     }
 }
 
@@ -1283,7 +1283,7 @@ pub(crate) fn switch_from_workspace_action(
 fn resolve_by_name(snapshot: WorkspaceSnapshot, name: &str) -> Result<Profile, String> {
     let wanted = name.trim().to_lowercase();
     if wanted.is_empty() {
-        return Err("Name the bench to switch to.".into());
+        return Err("Name the Bench to switch to.".into());
     }
     let mut matches = snapshot
         .config
@@ -1291,16 +1291,16 @@ fn resolve_by_name(snapshot: WorkspaceSnapshot, name: &str) -> Result<Profile, S
         .iter()
         .filter(|profile| profile.name.trim().to_lowercase() == wanted);
     let Some(first) = matches.next() else {
-        return Err(format!("No bench is called \"{}\".", name.trim()));
+        return Err(format!("No Bench is called \"{}\".", name.trim()));
     };
     if matches.next().is_some() {
         return Err(format!(
-            "More than one bench is called \"{}\".",
+            "More than one Bench is called \"{}\".",
             name.trim()
         ));
     }
     let id = first.id.clone();
-    let missing = format!("No bench is called \"{}\".", name.trim());
+    let missing = format!("No Bench is called \"{}\".", name.trim());
     resolve(snapshot, &id, &missing)
 }
 
@@ -1336,10 +1336,10 @@ async fn load_profile(
                 let snapshot = profiles::load(store)?;
                 if snapshot.revision != based_on {
                     return Err(
-                        "The configuration changed. Reload the benches before activating.".into(),
+                        "The configuration changed. Reload the Benches before running one.".into(),
                     );
                 }
-                resolve(snapshot, &profile_id, "This bench could not be found.")
+                resolve(snapshot, &profile_id, "This Bench could not be found.")
             },
         )
     })
@@ -1649,7 +1649,7 @@ mod tests {
         assert!(
             resolve_by_name(snapshot(vec![profile("a", "Work")], &[]), "Focus")
                 .unwrap_err()
-                .contains("No bench is called \"Focus\"")
+                .contains("No Bench is called \"Focus\"")
         );
         assert!(
             resolve_by_name(
@@ -1657,7 +1657,7 @@ mod tests {
                 "Work"
             )
             .unwrap_err()
-            .contains("More than one bench")
+            .contains("More than one Bench")
         );
     }
 
@@ -1946,7 +1946,7 @@ mod tests {
                 BenchAction::Back
             )
             .unwrap_err(),
-            "No previous bench in this session."
+            "No previous Bench in this session."
         );
         assert_eq!(
             resolve_bench_action(
@@ -1955,7 +1955,7 @@ mod tests {
                 BenchAction::Reapply
             )
             .unwrap_err(),
-            "No current bench in this session. Switch to or launch a bench first."
+            "No current Bench in this session. Switch to or launch a Bench first."
         );
 
         activations.start_switch_run(&bench_a).unwrap();

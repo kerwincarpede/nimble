@@ -642,7 +642,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
                         Target::App { .. }
                     )
             }) {
-                return Err("Each placement needs a bench application on its platform.".into());
+                return Err("Each placement needs a Bench app on its platform.".into());
             }
             if placement.preferred_displays.is_empty()
                 && !layout.displays.contains(&placement.display_id)
@@ -663,7 +663,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
                 .as_deref()
                 .is_some_and(|desk| desk.trim().is_empty())
             {
-                return Err("Enter a workspace name for the placement, or omit it.".into());
+                return Err("Enter a Workspace name for the placement, or omit it.".into());
             }
             let rect = placement.rect;
             if rect.width == 0
@@ -1115,10 +1115,10 @@ fn match_window_index<T>(
     if matches.next().is_some() {
         return Err(match folder {
             Some(folder) if title.is_empty() => format!(
-                "Several windows show the folder '{}'. Set a unique, exact window title in the bench.",
+                "Several windows show the folder '{}'. Set a unique, exact window title in the Bench.",
                 folder_name(folder)
             ),
-            _ => "Several windows match. Set a unique, exact window title in the bench.".into(),
+            _ => "Several windows match. Set a unique, exact window title in the Bench.".into(),
         });
     }
     Ok(first)
@@ -1722,11 +1722,7 @@ mod tests {
 
         let mut non_app = valid.clone();
         non_app.layouts[0].placements[0].item_id = "docs".into();
-        assert!(
-            validate(&non_app)
-                .unwrap_err()
-                .contains("bench application")
-        );
+        assert!(validate(&non_app).unwrap_err().contains("Bench app"));
 
         let mut ambiguous_selectors = valid.clone();
         ambiguous_selectors.layouts[0].placements.push(placement(
@@ -2787,7 +2783,7 @@ mod tests {
     fn placement_desk_validates_and_inspect_preserves_windows_without_guessing() {
         let mut bad = sample_profile();
         bad.layouts[0].placements[0].desk = Some("   ".into());
-        assert!(validate(&bad).unwrap_err().contains("workspace name"));
+        assert!(validate(&bad).unwrap_err().contains("Workspace name"));
 
         let mut with_desk = sample_profile();
         with_desk.layouts[0].placements[0].desk = Some("dev".into());

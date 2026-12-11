@@ -602,7 +602,10 @@ impl WindowAccess for Desktop {
         verify_window(*window, *pid, app, title)?;
         unsafe {
             if IsIconic(*window).as_bool() || IsZoomed(*window).as_bool() {
-                return Err("Restore the window from minimised or maximised mode and activate the bench again.".into());
+                return Err(
+                    "Restore the window from minimised or maximised mode and run the Bench again."
+                        .into(),
+                );
             }
         }
         for _ in 0..2 {

@@ -991,10 +991,10 @@ mod tests {
                     .unwrap()
                     .push((command.to_string(), target.map(str::to_string)));
                 if command == "bench-switch" && target.is_none() {
-                    return Err("Name the bench to switch to.".into());
+                    return Err("Name the Bench to switch to.".into());
                 }
                 if target == Some("Missing") {
-                    return Err("No bench named Missing exists.".into());
+                    return Err("No Bench named Missing exists.".into());
                 }
                 Ok(())
             }),
@@ -1031,7 +1031,7 @@ mod tests {
                 "bench-switch",
                 Some("Missing")
             ))["error"],
-            "No bench named Missing exists."
+            "No Bench named Missing exists."
         );
         assert_eq!(
             response(&mut target_request(
@@ -1040,7 +1040,7 @@ mod tests {
                 "bench-switch",
                 None
             ))["error"],
-            "Name the bench to switch to."
+            "Name the Bench to switch to."
         );
 
         assert_eq!(

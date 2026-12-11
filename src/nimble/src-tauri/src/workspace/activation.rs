@@ -541,14 +541,14 @@ impl Activations {
         profile: &Profile,
     ) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
-            return Err("Add an item before activating this bench.".into());
+            return Err("Add an item before running this Bench.".into());
         }
         self.reserve_run(profile, ActivationMode::Activate, &profile.items, false)
     }
 
     pub(super) fn start_switch_run(&self, profile: &Profile) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
-            return Err("Add an item before switching to this bench.".into());
+            return Err("Add an item before switching to this Bench.".into());
         }
         self.reserve_run(profile, ActivationMode::Switch, &profile.items, true)
     }
@@ -594,7 +594,7 @@ impl Activations {
                 )
                 && !(supersede_switch && plan.mode == ActivationMode::Switch)
             {
-                return Err("A bench is already activating.".into());
+                return Err("A Bench is already running.".into());
             }
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;

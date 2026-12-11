@@ -595,7 +595,7 @@ impl WindowAccess for Desktop {
             attribute(window, "AXFullScreen")?.and_then(|value| value.downcast::<CFBoolean>());
         if minimized.is_some_and(bool::from) || fullscreen.is_some_and(bool::from) {
             return Err(
-                "Leave full screen or restore the minimised window, then activate the bench again."
+                "Leave full screen or restore the minimised window, then run the Bench again."
                     .into(),
             );
         }
