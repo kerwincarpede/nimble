@@ -42,7 +42,10 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const closeAdder = () => {
     const kind = adding;
     setAdding(null);
-    if (kind) requestAnimationFrame(() => kindButtons.current.get(kind)?.focus({ preventScroll: true }));
+    if (kind) requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      kindButtons.current.get(kind)?.focus({ preventScroll: true });
+    });
   };
   const [open, setOpen] = useState<OpenWindows | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
