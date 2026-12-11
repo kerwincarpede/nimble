@@ -204,8 +204,8 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
       </p>}
     </div>}
     headerActions={<div className="zone-history">
-      <button type="button" className="icon-btn" aria-label="Undo" title="Undo" disabled={saving || !!question || !history.canUndo} onClick={history.undo}><Icon name="undo" /></button>
-      <button type="button" className="icon-btn" aria-label="Redo" title="Redo" disabled={saving || !!question || !history.canRedo} onClick={history.redo}><Icon name="redo" /></button>
+      <button type="button" className="icon-btn" aria-label="Undo" title="Undo" disabled={saving || !!question || !!overlay || !history.canUndo} onClick={history.undo}><Icon name="undo" /></button>
+      <button type="button" className="icon-btn" aria-label="Redo" title="Redo" disabled={saving || !!question || !!overlay || !history.canRedo} onClick={history.redo}><Icon name="redo" /></button>
     </div>}
     onKeyDown={(event) => { if (!saving && !question && !overlay) history.onKeyDown(event); }} onClose={close} scrimCloses={false}
     footer={question ? <>

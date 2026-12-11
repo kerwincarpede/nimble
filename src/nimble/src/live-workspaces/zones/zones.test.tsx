@@ -267,15 +267,18 @@ describe("zone editor", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("says where to finish while zones are edited on the display, and keeps Cancel from doing nothing", async () => {
+  it("says where to finish while zones are edited on the display, and keeps Cancel and Undo from doing anything", async () => {
     const user = userEvent.setup();
     const close = vi.fn();
     mockCommands({ zone_overlay_open: () => null });
     render(<ZoneEditor snapshot={base} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={close} />);
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Edit on Built-in" }));
     expect(await screen.findByText("Editing on Built-in. Finish there with Done, or press Esc to cancel.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     expect(close).not.toHaveBeenCalled();
   });
 
