@@ -1701,16 +1701,24 @@ impl Manager {
             }
         }
         let mut desks = state.desks.clone();
-        let settles = bench && topology.is_some() && tiler.desktop().settle();
-        if let Err(error) = tiler.sample_every_app() {
-            if topology.is_some() {
-                state.isolation.decline(error.clone());
-                state.isolation_reason = Some(error.clone());
-                state.revision += 1;
-                self.notify_changed();
+        let settled = if bench && topology.is_some() {
+            tiler.desktop().settle()
+        } else {
+            Ok(false)
+        };
+        let sampled = settled.and_then(|settles| tiler.sample_every_app().map(|()| settles));
+        let settles = match sampled {
+            Ok(settles) => settles,
+            Err(error) => {
+                if topology.is_some() {
+                    state.isolation.decline(error.clone());
+                    state.isolation_reason = Some(error.clone());
+                    state.revision += 1;
+                    self.notify_changed();
+                }
+                return request.unavailable(error);
             }
-            return request.unavailable(error);
-        }
+        };
         let known_windows = tiler.known_ids();
         if let Some(known) = &known_windows
             && state.isolation.forget_closed(tiler.desktop(), known)
@@ -2109,7 +2117,7 @@ impl Manager {
     }
 
     fn move_bench_window(&self, id: crate::tiling::WindowId, desk: &str) -> Result<(), String> {
-        self.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id)))
+        while_moving(|| self.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id))))
     }
 
     fn send_bench(
@@ -2133,10 +2141,13 @@ impl Manager {
                 identify(tiler).map(Some)
             })
         });
-        if sent.is_err()
-            && let Some(hidden) = &elsewhere
+        if let (Err(error), Some(hidden)) = (&sent, &elsewhere)
+            && let Err(back) = self.move_bench_window(hidden.id, &hidden.home)
         {
-            let _ = self.move_bench_window(hidden.id, &hidden.home);
+            return Err(format!(
+                "{error} Nimble could not put the window back in Workspace '{}'. {back}",
+                hidden.home
+            ));
         }
         sent
     }
@@ -3893,15 +3904,14 @@ pub(crate) fn opens_on_elsewhere(reference: &str) -> bool {
     })
 }
 
-pub(crate) fn workspace_keys(reference: &str) -> [String; 2] {
+pub(crate) fn workspace_id(reference: &str) -> String {
     MANAGER
         .get()
         .and_then(|manager| {
             let state = manager.state.lock().unwrap();
-            let desk = state.desks.config.find(reference)?;
-            Some([desk.id.clone(), desk.name.clone()])
+            Some(state.desks.config.find(reference)?.id.clone())
         })
-        .unwrap_or_else(|| [reference.to_owned(), reference.to_owned()])
+        .unwrap_or_else(|| reference.to_owned())
 }
 
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
@@ -5548,8 +5558,8 @@ mod tests {
     }
 
     impl crate::tiling::Desktop for IsolatedFake {
-        fn settle(&mut self) -> bool {
-            self.0.lock().unwrap().motion.settles
+        fn settle(&mut self) -> Result<bool, String> {
+            Ok(self.0.lock().unwrap().motion.settles)
         }
 
         fn hiding(&self) -> crate::tiling::Hiding {
@@ -6428,6 +6438,143 @@ mod tests {
             manager.send_bench("mail", |_| Ok(2)),
             Err(WINDOW_MINIMISED.into())
         );
+    }
+
+    fn hidden_on_the_first_display(desktop: &Arc<Mutex<IsolatedDesktopState>>, manager: &Manager) {
+        desktop.lock().unwrap().motion.settles = true;
+        manager.send_bench("mail", |_| Ok(2)).unwrap();
+        assert!(
+            desktop
+                .lock()
+                .unwrap()
+                .minimised
+                .as_ref()
+                .unwrap()
+                .contains(&2)
+        );
+    }
+
+    #[test]
+    fn a_bench_waits_to_move_a_hidden_window_to_another_display() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+        ]);
+        hidden_on_the_first_display(&desktop, &manager);
+        let moved_once = [true].into();
+        desktop.lock().unwrap().motion.resizes.insert(1, moved_once);
+        assert_eq!(manager.send_bench("6", |_| Ok(2)), Ok(()));
+        assert!(frame_in(&desktop, 2).x >= 1000);
+    }
+
+    #[test]
+    fn a_bench_says_when_it_could_not_move_a_window_back() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+        ]);
+        hidden_on_the_first_display(&desktop, &manager);
+        let looks = std::cell::Cell::new(0);
+        let sent = manager.send_bench("6", |_| {
+            looks.set(looks.get() + 1);
+            if looks.get() == 2 {
+                let restless = std::iter::repeat_n(true, 400).collect();
+                desktop.lock().unwrap().motion.resizes.insert(2, restless);
+            }
+            Ok(2)
+        });
+        assert_eq!(
+            sent,
+            Err(format!(
+                "{WINDOW_MOVING} Nimble could not put the window back in Workspace 'Post'. {WINDOW_MOVING}"
+            ))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_bench_fills_and_shows_workspaces_through_the_gnome_extension() {
+        use crate::{
+            gnome::fake::{Step, desktop, display, frame, window},
+            tiling::WindowId,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, gnome) = desktop(vec![
+            window(1, 40, "terminal"),
+            window(2, 41, "browser"),
+            window(3, 41, "editor"),
+        ]);
+        *fake.displays.lock().unwrap() = vec![
+            display(0, frame(0, 0, 1000, 800)),
+            display(1, frame(1000, 0, 800, 500)),
+        ];
+        *fake.focused.lock().unwrap() = 1;
+        let observation = Observation {
+            displays: isolated_displays(),
+            ..observation()
+        };
+        let manager = Manager::with_config(
+            move || observation.clone(),
+            || {
+                let mut config = desks::Config::legacy();
+                config.named[1].id = "mail".into();
+                config.named[1].name = "Post".into();
+                Ok(config)
+            },
+            Box::new(gnome),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        let send = |id: WindowId, desk: &str| {
+            manager.send_bench(desk, |tiler| {
+                tiler.identify(41, &crate::tiling::WindowHandle::new(id))
+            })
+        };
+        let hidden = || -> Vec<_> {
+            let windows = fake.windows.lock().unwrap();
+            let hidden = windows.iter().filter(|w| w.minimised && w.hidden_by_nimble);
+            hidden.map(|w| w.id).collect()
+        };
+
+        *fake.steps.lock().unwrap() = (1..=20)
+            .map(|step| Step::Frame(2, frame(500, 20, 500 - step, 380)))
+            .collect();
+        assert_eq!(send(2, "mail"), Ok(()));
+        assert_eq!(hidden(), [2]);
+
+        *fake.redraw.lock().unwrap() = 12;
+        fake.windows.lock().unwrap()[2].frame = frame(0, 0, 1000, 800);
+        assert_eq!(send(3, "6"), Ok(()));
+        assert_eq!(
+            hidden(),
+            [2],
+            "a move across displays keeps Workspaces hidden"
+        );
+        assert!(fake.windows.lock().unwrap()[2].frame.x >= 1000);
+        *fake.redraw.lock().unwrap() = 0;
+
+        assert_eq!(manager.select_bench("mail"), Ok(()));
+        assert_eq!(hidden(), [1]);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Post");
+
+        let looks = std::cell::Cell::new(0);
+        let failed = manager.send_bench("mail", |tiler| {
+            looks.set(looks.get() + 1);
+            let found = tiler.identify(41, &crate::tiling::WindowHandle::new(3 as WindowId));
+            if looks.get() == 2 {
+                *fake.steps.lock().unwrap() = [Step::Fails].into();
+                *fake.reads.lock().unwrap() = 0;
+            }
+            found
+        });
+        assert_eq!(failed, Err("GNOME Shell did not answer.".into()));
+        assert_eq!(*fake.reads.lock().unwrap(), 1);
     }
 
     #[test]

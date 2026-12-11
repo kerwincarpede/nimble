@@ -6,7 +6,9 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
     mem::size_of,
+    time::Duration,
 };
 
 use windows::{
@@ -57,7 +59,16 @@ use super::{
     tree::{Rect, WindowId},
     win32::{self, Candidate},
 };
-use crate::runtime::action::AppId;
+use crate::{
+    backoff::{self, Rest, SystemClock},
+    runtime::action::AppId,
+};
+
+const SETTLE: Rest = Rest {
+    hold: Duration::from_millis(60),
+    limit: Duration::from_millis(600),
+    poll: Duration::from_millis(15),
+};
 
 #[derive(Clone)]
 struct Known {
@@ -354,6 +365,19 @@ impl Desktop for Win32Desktop {
             };
         }
         Ok(())
+    }
+
+    fn settle(&mut self) -> Result<bool, String> {
+        let shown: Vec<HWND> = self
+            .scan(false)
+            .into_iter()
+            .map(|(window, _)| window)
+            .collect();
+        let frames = || -> Result<Vec<_>, Infallible> {
+            Ok(shown.iter().map(|&window| self.frame(window)).collect())
+        };
+        let Ok(()) = backoff::wait_still(&SystemClock, &SETTLE, frames);
+        Ok(true)
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {

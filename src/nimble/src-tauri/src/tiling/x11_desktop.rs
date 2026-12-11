@@ -34,7 +34,10 @@ use super::{
     x11::{self, Candidate},
     x11_glide::{Flying, Landed, X11Glider, reduced_motion},
 };
-use crate::runtime::action::AppId;
+use crate::{
+    backoff::{self, Rest, SystemClock},
+    runtime::action::AppId,
+};
 
 x11rb::atom_manager! {
     pub(crate) Atoms: AtomCookies {
@@ -441,12 +444,15 @@ impl Connected {
     /// Waits for the window manager's minimise or restore animation to
     /// finish, so the frame read next is where the window rests.
     fn wait_still(&self, windows: &[u32]) {
-        crate::backoff::wait_still(
-            || -> Vec<_> { windows.iter().map(|&window| self.frame(window)).collect() },
-            SETTLE_HOLD,
-            SETTLE,
-            POLL,
-        );
+        let rest = Rest {
+            hold: SETTLE_HOLD,
+            limit: SETTLE,
+            poll: POLL,
+        };
+        let frames = || -> Result<Vec<_>, std::convert::Infallible> {
+            Ok(windows.iter().map(|&window| self.frame(window)).collect())
+        };
+        let Ok(()) = backoff::wait_still(&SystemClock, &rest, frames);
     }
 
     fn wait_minimised(&self, window: u32, minimised: bool, limit: Duration) -> bool {
@@ -718,7 +724,7 @@ impl Desktop for X11Desktop {
         self.windows()
     }
 
-    fn settle(&mut self) -> bool {
+    fn settle(&mut self) -> Result<bool, String> {
         self.glides.land(SETTLE);
         let shown: Vec<u32> = self
             .scan()
@@ -727,10 +733,10 @@ impl Desktop for X11Desktop {
             .map(|(window, _)| window)
             .collect();
         let Some(x) = self.x.as_ref() else {
-            return false;
+            return Ok(false);
         };
         x.wait_still(&shown);
-        true
+        Ok(true)
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {

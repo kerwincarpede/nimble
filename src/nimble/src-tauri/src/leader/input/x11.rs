@@ -846,7 +846,7 @@ fn shortcut_edges(
 ) -> Vec<Edge> {
     let mut held = true;
     let mut dropped = BTreeSet::new();
-    edges
+    let kept = edges
         .into_iter()
         .filter(|edge| {
             if is_holder(edge.key) {
@@ -862,7 +862,35 @@ fn shortcut_edges(
             }
             keep
         })
-        .collect()
+        .collect();
+    release_holder_while_shortcut_is_down(kept, is_holder, |key| {
+        completes(key) && !is_modifier(key)
+    })
+}
+
+fn release_holder_while_shortcut_is_down(
+    edges: Vec<Edge>,
+    is_holder: impl Fn(u8) -> bool,
+    completes: impl Fn(u8) -> bool,
+) -> Vec<Edge> {
+    let mut ordered = Vec::with_capacity(edges.len());
+    let mut completed = None;
+    for edge in edges {
+        let holder = is_holder(edge.key);
+        if !holder && completes(edge.key) {
+            ordered.extend(completed.take());
+            if !edge.down {
+                completed = Some(edge);
+                continue;
+            }
+        }
+        ordered.push(edge);
+        if holder && !edge.down {
+            ordered.extend(completed.take());
+        }
+    }
+    ordered.extend(completed);
+    ordered
 }
 
 const X11_HYPER_MODIFIERS: [[u32; 2]; 4] = [
@@ -1810,7 +1838,7 @@ mod tests {
         ];
         assert_eq!(
             kept(&alt_tab, |key| key == TAB),
-            [down(TAB), up(TAB), up(HELD_BEFORE), down(SHIFT), up(HOLDER)]
+            [down(TAB), up(HELD_BEFORE), down(SHIFT), up(HOLDER), up(TAB)]
         );
         let super_text = [
             down(HOLDER),
@@ -1820,7 +1848,34 @@ mod tests {
             down(TEXT),
             up(TEXT),
         ];
-        assert_eq!(kept(&super_text, |_| true), super_text[..4]);
+        assert_eq!(
+            kept(&super_text, |_| true),
+            [down(HOLDER), down(TEXT), up(HOLDER), up(TEXT)]
+        );
+    }
+
+    #[test]
+    fn a_queued_alt_tab_lets_go_of_alt_while_tab_is_down() {
+        const ALT_KEY: u8 = 64;
+        const TAB: u8 = 23;
+        let up = |key| Edge { key, down: false };
+        let down = |key| Edge { key, down: true };
+        let replayed = |edges: &[Edge]| {
+            shortcut_edges(
+                edges.to_vec(),
+                |key| key == ALT_KEY,
+                |key| key == TAB,
+                |key| key == ALT_KEY,
+            )
+        };
+        let released_first = [down(TAB), up(ALT_KEY), up(TAB)];
+        assert_eq!(replayed(&[down(TAB), up(TAB), up(ALT_KEY)]), released_first);
+        assert_eq!(replayed(&released_first), released_first);
+        assert_eq!(
+            replayed(&[down(TAB), up(TAB), down(TAB), up(TAB), up(ALT_KEY)]),
+            [down(TAB), up(TAB), down(TAB), up(ALT_KEY), up(TAB)]
+        );
+        assert_eq!(replayed(&[down(TAB), up(TAB)]), [down(TAB), up(TAB)]);
     }
 
     #[test]

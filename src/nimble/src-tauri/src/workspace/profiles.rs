@@ -148,8 +148,16 @@ impl Profile {
         self.workspace_layout.as_deref().and_then(layout_mode)
     }
 
-    pub(super) fn workspace_mode_for(&self, keys: &[String; 2]) -> Option<Mode> {
-        match keys.iter().find_map(|key| self.workspace_layouts.get(key)) {
+    pub(super) fn workspace_mode_for(
+        &self,
+        desk: &str,
+        id_of: impl Fn(&str) -> String,
+    ) -> Option<Mode> {
+        let saved = self.workspace_layouts.get(desk).or_else(|| {
+            let mut layouts = self.workspace_layouts.iter();
+            layouts.find_map(|(key, layout)| (id_of(key) == desk).then_some(layout))
+        });
+        match saved {
             Some(choice) => layout_mode(choice),
             None => self.workspace_mode(),
         }
@@ -787,11 +795,29 @@ futureSlot = false
             Some(crate::tiling::tree::Mode::Zones)
         );
         let profile = &config.profiles[0];
-        let mode = |name: &str| profile.workspace_mode_for(&[name.into(), name.into()]);
+        let mode = |name: &str| profile.workspace_mode_for(name, str::to_owned);
         assert_eq!(mode("Work"), Some(Mode::Accordion));
         assert_eq!(mode("Home"), Some(Mode::Zones));
         assert_eq!(mode("Mail"), None);
         assert_eq!(serde_json::to_value(&config).unwrap(), value);
+    }
+
+    #[test]
+    fn a_saved_layout_applies_only_to_the_workspace_its_key_names_now() {
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "A", "items": [],
+            "workspaceLayouts": { "mail": "accordion", "Deep work": "zones" }
+        }))
+        .unwrap();
+        let id_of = |reference: &str| match reference {
+            "mail" | "Post" => "mail".to_owned(),
+            "deep-work" | "Deep work" => "deep-work".to_owned(),
+            other => other.to_owned(),
+        };
+        let mode = |desk: &str| profile.workspace_mode_for(desk, id_of);
+        assert_eq!(mode("mail"), Some(Mode::Accordion));
+        assert_eq!(mode("mail-2"), None);
+        assert_eq!(mode("deep-work"), Some(Mode::Zones));
     }
 
     #[test]

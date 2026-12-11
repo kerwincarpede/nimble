@@ -726,11 +726,10 @@ export function savedWorkspace(reference: string | null | undefined): string {
 }
 
 export function benchWorkspaceLayout(profile: Profile, name: string): WorkspaceLayoutChoice {
-  const overrides = profile.workspaceLayouts;
-  const has = (key: string) => !!overrides && Object.prototype.hasOwnProperty.call(overrides, key);
-  // The override may be saved under the Workspace's ID or its name.
-  const key = [savedWorkspace(name), workspaceName(name)].find(has);
-  return (overrides && key !== undefined ? overrides[key] : profile.workspaceLayout) ?? "unchanged";
+  const workspace = savedWorkspace(name);
+  const saved = Object.entries(profile.workspaceLayouts ?? {}).filter(([key]) => savedWorkspace(key) === workspace);
+  const [, layout] = saved.find(([key]) => key === workspace) ?? saved[0] ?? [];
+  return layout ?? profile.workspaceLayout ?? "unchanged";
 }
 
 export function withWorkspaceLayout(profile: Profile, name: string, layout: WorkspaceLayoutChoice): Profile {
