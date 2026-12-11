@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
 import { reducedMotion } from "../app/motion";
+import { moveRadio } from "../app/radioGroup";
 import { useHost } from "../app/platform";
 import { leader as request } from "./api";
 import { MAX_ROUNDNESS, MAX_SEE_THROUGH, SPOTS, STYLES, type MenuMotion, type MenuScreen, type MenuSettings, type MenuStyle } from "./menuSettings";
@@ -78,13 +79,14 @@ export default function MenuSettingsSection() {
               <b>Style</b>
               <p>{style.text}</p>
             </div>
-            <div className="mset-styles" role="radiogroup" aria-label="Style">
+            <div className="mset-styles" role="radiogroup" aria-label="Style" onKeyDown={moveRadio}>
               {STYLES.map((option) => (
                 <button
                   key={option.style}
                   type="button"
                   role="radio"
                   aria-checked={settings.style === option.style}
+                  tabIndex={settings.style === option.style ? 0 : -1}
                   className="mset-style"
                   onClick={() => change({ style: option.style })}
                 >
@@ -108,7 +110,7 @@ export default function MenuSettingsSection() {
                   <b>Where it opens</b>
                   <p>{settings.place === "pointer" ? "Centred on the pointer, kept on its screen." : "Pick a spot on the screen."}</p>
                 </div>
-                <div className="mset-place" role="radiogroup" aria-label="Where the menu opens">
+                <div className="mset-place" role="radiogroup" aria-label="Where the menu opens" onKeyDown={moveRadio}>
                   <div className="mset-spots">
                     {SPOTS.map((spot) => (
                       <button
@@ -116,6 +118,7 @@ export default function MenuSettingsSection() {
                         type="button"
                         role="radio"
                         aria-checked={settings.place === spot.place}
+                        tabIndex={settings.place === spot.place ? 0 : -1}
                         aria-label={spot.label}
                         title={spot.label}
                         className="mset-spot"
@@ -123,7 +126,7 @@ export default function MenuSettingsSection() {
                       />
                     ))}
                   </div>
-                  <button type="button" role="radio" aria-checked={settings.place === "pointer"} className="btn sm mset-pointer" onClick={() => change({ place: "pointer" })}>
+                  <button type="button" role="radio" aria-checked={settings.place === "pointer"} tabIndex={settings.place === "pointer" ? 0 : -1} className="btn sm mset-pointer" onClick={() => change({ place: "pointer" })}>
                     At the pointer
                   </button>
                 </div>

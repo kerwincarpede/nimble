@@ -98,11 +98,11 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
     choice("theme", "Theme", [["glass", "Glass"], ["black", "Black"]]),
     choice("group", "Capsules", [["grouped", "Grouped"], ["separate", "Single"], ["tray", "Tray"], ["tabs", "Tabs"]]),
     choice("capAlign", "Capsules sit", [["edges", "At the edges"], ["notch", "Beside the notch"]]),
-    choice("railAlign", "Rail sits", [["centre", "Centred"], ["top", "Under notch"]]),
+    choice("railAlign", "Rail sits", [["centre", "Centred"], ["top", "Under the notch"]]),
     toggle("dividers", "Dividers", "Hairlines between readings"),
   ] },
   { title: "Notch and Workspaces", fields: [
-    choice("wsPlace", "Workspaces", [["notch", "At notch"], ["auto", "Left if no notch"], ["left", "Left"]]),
+    choice("wsPlace", "Workspaces", [["notch", "At the notch"], ["auto", "Left if no notch"], ["left", "Left"]]),
     choice("sleeve", "Notch", [["black", "Black"], ["glass", "Glass"], ["split", "Split"]]),
     choice("cur", "Current", [["pill", "Pill"], ["ring", "Ring"], ["bar", "Bar"], ["dot", "Dot"]]),
     slider("flare", "Top flare", 0, 18, 1, "pt"),

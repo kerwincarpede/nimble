@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
 import { addKinds, type AddKind } from "./profile";
@@ -21,8 +21,10 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    popup.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const close = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -30,7 +32,21 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   return (
-    <div className="add-menu" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), trigger.current?.focus(), setOpen(false))}>
+    <div className="add-menu" ref={root} onKeyDown={(event) => {
+      if (!open) return;
+      if (event.key === "Escape" || event.key === "Tab") {
+        if (event.key === "Escape") event.stopPropagation();
+        trigger.current?.focus();
+        setOpen(false);
+        return;
+      }
+      const choices = [...(popup.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+      const index = choices.indexOf(document.activeElement as HTMLButtonElement);
+      const next = { ArrowDown: (index + 1) % choices.length, ArrowUp: index <= 0 ? choices.length - 1 : index - 1, Home: 0, End: choices.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      choices[next]?.focus();
+    }}>
       <button ref={trigger} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} onClick={() => {
         trigger.current?.focus();
         setOpen(!open);
@@ -40,9 +56,9 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
         <Icon name="down" />
       </button>
       {open && (
-        <div className="pop right add-kinds" role="menu">
+        <div ref={popup} className="pop right add-kinds" role="menu">
           {addChoices(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
-            <button key={kind} type="button" role="menuitem" onClick={() => {
+            <button key={kind} type="button" role="menuitem" tabIndex={-1} onClick={() => {
               trigger.current?.focus();
               setOpen(false);
               onChoose(kind);
@@ -90,15 +106,16 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
   }
   if (kind === "folder") {
-    const submit = () => {
+    const submit = (event: FormEvent) => {
+      event.preventDefault();
       if (!path.trim()) return setProblem("Choose a folder.");
       add(name.trim() || path.trim().split(/[\\/]/).filter(Boolean).pop() || path.trim(), { type: "folder", path: path.trim() });
     };
     return (
-      <div className={className}>
+      <form className={className} onSubmit={submit}>
         {head("Add a folder")}
         <div className="row">
-          <button type="button" className="btn" onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
+          <button type="button" className="btn" autoFocus data-autofocus onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
             if (!picked) return;
             setPath(picked);
             setProblem(null);
@@ -111,7 +128,10 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
-            <input id={`${ids}-path`} type="text" className="mono" value={path} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => setPath(e.target.value)} />
+            <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+              setPath(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
@@ -119,15 +139,16 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
           </div>
         </div>
         <div className="row">
-          <button type="button" className="btn ink" onClick={submit}>Add folder</button>
-          {problem && <p className="msg bad" role="alert">{problem}</p>}
+          <button type="submit" className="btn ink">Add folder</button>
+          {problem && <p className="msg bad" role="alert" id={`${ids}-problem`}>{problem}</p>}
         </div>
-      </div>
+      </form>
     );
   }
   if (kind === "url") {
     const issue = url ? addressProblem(url) : null;
-    const submit = () => {
+    const submit = (event: FormEvent) => {
+      event.preventDefault();
       const bad = addressProblem(url);
       if (bad) return setProblem(bad);
       let fallback = url.trim();
@@ -137,12 +158,12 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       add(name.trim() || fallback, { type: "url", url: url.trim() });
     };
     return (
-      <div className={className}>
+      <form className={className} onSubmit={submit}>
         {head("Add a website")}
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
-            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!issue} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
+            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!(issue ?? problem)} aria-describedby={issue ?? problem ? `${ids}-problem` : undefined} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
               setUrl(e.target.value);
               setProblem(null);
             }} />
@@ -152,24 +173,25 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
             <input id={`${ids}-name`} type="text" value={name} placeholder="Linear" autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </div>
         </div>
-        {(issue ?? problem) && <p className="msg bad" role="alert">{issue ?? problem}</p>}
+        {(issue ?? problem) && <p className="msg bad" role="alert" id={`${ids}-problem`}>{issue ?? problem}</p>}
         <p className="faint small">Nimble hands the address to your browser, or to the app that owns it, such as raycast:// links.</p>
         <div className="row">
-          <button type="button" className="btn ink" onClick={submit}>Add website</button>
+          <button type="submit" className="btn ink">Add website</button>
         </div>
-      </div>
+      </form>
     );
   }
-  const submit = () => {
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
     if (!command.mode || (command.mode === "shell" && !command.script.trim())) return setProblem("Enter a command to run.");
     add(name.trim() || (command.mode === "shell" ? command.script.trim().split("\n")[0].slice(0, 40) : command.program), { type: "command", command });
   };
   return (
-    <div className={className}>
+    <form className={className} onSubmit={submit}>
       {head("Add a command")}
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
-        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
+        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
           setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
           setProblem(null);
         }} />
@@ -185,9 +207,9 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         </div>
       </div>
       <div className="row">
-        <button type="button" className="btn ink" onClick={submit}>Add command</button>
-        {problem && <p className="msg bad" role="alert">{problem}</p>}
+        <button type="submit" className="btn ink">Add command</button>
+        {problem && <p className="msg bad" role="alert" id={`${ids}-problem`}>{problem}</p>}
       </div>
-    </div>
+    </form>
   );
 }

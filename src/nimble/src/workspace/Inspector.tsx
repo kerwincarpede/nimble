@@ -102,6 +102,7 @@ export default function Inspector(props: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const launchButton = useRef<HTMLButtonElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
@@ -112,7 +113,7 @@ export default function Inspector(props: Props) {
   const restoreNameFocus = useRef(false);
   const nameHintId = useId();
   const duplicate = duplicateName(profiles, name, profile.id);
-  const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is called ${name.trim()}. Choose another name.` : null;
+  const nameProblem = !name.trim() ? "Give the Bench a name." : duplicate ? `Another Bench is already called “${name.trim()}”. Choose another name.` : null;
   const mine = activation?.profileId === profile.id;
   const visibleRun = activation && (mine || isRunning(activation)) ? activation : null;
   const panelRun = visibleRun && needsRunPanel(visibleRun) ? visibleRun : null;
@@ -125,7 +126,9 @@ export default function Inspector(props: Props) {
   const runningSetup = runSetup === null ? [] : (runnable.layouts ?? []).filter((setup) => setup.platform === platform).slice(runSetup, runSetup + 1);
   const changesWorkspaceLayout = managed && benchWorkspaces({ ...runnable, layouts: runningSetup }, platform)
     .some((name) => benchWorkspaceLayout(runnable, name) !== "unchanged");
-  const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state !== "saved" ? "Save your changes before running the Bench." : null);
+  const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state === "waiting" ? `${save.problem} Fix that, then run the Bench.`
+    : save.state === "failed" ? "Your changes aren't saved. Retry save or discard unsaved edits, then run the Bench."
+    : save.state === "saving" ? "Saving your changes…" : null);
   const apps = runnable.items.some((item) => item.targets[platform].type === "app");
   const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => runnable.items.some(({ id }) => id === itemId)));
   const windowsHint = !apps ? "Opens everything in order."
@@ -306,7 +309,17 @@ export default function Inspector(props: Props) {
   };
 
   const placed = wayland ? 0 : layout?.placements.filter(({ itemId }) => profile.items.some(({ id }) => id === itemId)).length ?? 0;
-  const remove = () => { setSelected(null); setSheetOpen(false); setDeleting(true); };
+  const deleteReturn = useRef<HTMLElement | null>(null);
+  const remove = () => {
+    deleteReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSelected(null);
+    setSheetOpen(false);
+    setDeleting(true);
+  };
+  const keep = () => {
+    setDeleting(false);
+    requestAnimationFrame(() => (deleteReturn.current?.isConnected ? deleteReturn.current : renameButton.current)?.focus({ preventScroll: true }));
+  };
   const order = (
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
         itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays} compact={props.compact}
@@ -362,7 +375,7 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm" onClick={closeDetails}>Done</button>
         </header>}
         {!props.compact && <div className="bench-details-top">
-          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button></>
+          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to Bench settings for ${profile.name}`} onClick={closeDetails}><Icon name="back" />Bench settings</button></>
             : <p className="bench-eyebrow">Bench settings</p>}
         </div>}
         {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} layout={layout} placement={placement}
@@ -456,7 +469,7 @@ export default function Inspector(props: Props) {
         </div>
       </div>
       <div className="wi-actions" role="group" aria-label="Run this Bench">
-        <button type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
+        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
           <Icon name="launch" />
           Launch
         </button>
@@ -484,7 +497,10 @@ export default function Inspector(props: Props) {
       {(props.runError || panelRun) && <div className="bench-run-area">
         {props.runError && <p className="notice bad bench-run-error" role="alert"><Icon name="warn" /><FileText text={props.runError} /></p>}
         {panelRun && <RunProgress key={panelRun.id} activation={panelRun} profile={mine ? profile : undefined}
-          busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} />}
+          busy={busy} onCancel={props.onCancel} onDone={() => {
+            props.onDoneRun();
+            requestAnimationFrame(() => (launchButton.current?.disabled ? renameButton.current : launchButton.current)?.focus({ preventScroll: true }));
+          }} onRecover={selectItem} />}
       </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>
@@ -492,10 +508,15 @@ export default function Inspector(props: Props) {
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
-        <div className="confirm" role="alert">
-          <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working." : "This can't be undone."}</p>
+        <div className="confirm" role="alert" onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          keep();
+        }}>
+          <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working. " : ""}This can't be undone.</p>
           <button type="button" className="btn sm danger" onClick={props.onDelete}>Delete</button>
-          <button type="button" className="btn sm" autoFocus onClick={() => setDeleting(false)}>Keep</button>
+          <button type="button" className="btn sm" autoFocus onClick={keep}>Keep</button>
         </div>
       )}
       <div className="bench-board">

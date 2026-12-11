@@ -112,13 +112,13 @@ impl WorkspaceConfig {
         for profile in &self.profiles {
             let name = profile.name.trim();
             if name.is_empty() {
-                return Err("Enter a bench name.".into());
+                return Err("Give the Bench a name.".into());
             }
             if !names.insert(name.to_lowercase()) {
-                return Err(format!("A bench named {name} already exists."));
+                return Err(format!("A Bench named {name} already exists."));
             }
             if profile.id.trim().is_empty() || !ids.insert(&profile.id) {
-                return Err("Each bench needs a unique ID.".into());
+                return Err("Each Bench needs a unique ID.".into());
             }
         }
         Ok(())
@@ -139,7 +139,7 @@ impl Profile {
                 .retain(|placement| !disabled.contains(&placement.item_id));
         }
         if self.items.is_empty() {
-            return Err("Every item in this bench is off. Turn one on first.".into());
+            return Err("Every item in this Bench is off. Turn one on first.".into());
         }
         Ok(self)
     }
@@ -182,14 +182,14 @@ impl Profile {
                 || name.trim() != name
                 || (choice != "unchanged" && layout_mode(choice).is_none())
         }) {
-            return Err("Give each workspaceLayouts entry a workspace name and choose tiles, accordion, scrolling, zones or unchanged.".into());
+            return Err("Give each workspaceLayouts entry a Workspace name and choose tiles, accordion, scrolling, zones or unchanged.".into());
         }
         if self
             .landing_desk
             .as_deref()
             .is_some_and(|desk| desk.trim().is_empty())
         {
-            return Err("Choose a landing workspace, or leave it unset.".into());
+            return Err("Choose a landing Workspace, or leave it unset.".into());
         }
         let mut rerun = HashSet::new();
         for id in &self.rerun_on_switch {
@@ -197,7 +197,7 @@ impl Profile {
                 return Err("List each rerun item at most once.".into());
             }
             let Some(item) = self.items.iter().find(|item| &item.id == id) else {
-                return Err("Each rerun item must belong to this bench.".into());
+                return Err("Each rerun item must belong to this Bench.".into());
             };
             let has_non_app = [
                 &item.targets.windows,
@@ -224,7 +224,7 @@ impl Profile {
                 return Err("List each disabled item at most once.".into());
             }
             if !self.items.iter().any(|item| &item.id == id) {
-                return Err("Each disabled item must belong to this bench.".into());
+                return Err("Each disabled item must belong to this Bench.".into());
             }
         }
         let mut ids = HashSet::new();
@@ -290,7 +290,7 @@ pub(super) fn save(
     based_on: &str,
 ) -> Result<WorkspaceSnapshot, String> {
     if store.folder().to_string_lossy() != folder {
-        return Err("The configuration folder changed. Reload benches before saving.".into());
+        return Err("The configuration folder changed. Reload Benches before saving.".into());
     }
     config.validate_structure()?;
     let profile_errors = config.profile_errors();
@@ -738,6 +738,36 @@ futureSlot = false
         };
         let repaired = save(&store, saved.config, saved.folder, &saved.revision).unwrap();
         assert!(repaired.profile_errors.is_empty());
+    }
+
+    #[test]
+    fn bench_problems_name_benches_and_workspaces_as_the_app_does() {
+        let value = serde_json::json!({ "profiles": [
+            { "id": "a", "name": "A", "items": [], "landingDesk": " " },
+            { "id": "b", "name": "B", "items": [], "disabledItems": ["gone"] },
+            { "id": "c", "name": "C", "items": [], "rerunOnSwitch": ["gone"] },
+            { "id": "d", "name": "D", "items": [], "workspaceLayouts": { " Work": "tiles" } }
+        ]});
+        let config: WorkspaceConfig = serde_json::from_value(value).unwrap();
+        let errors = config.profile_errors();
+        assert_eq!(
+            errors["a"],
+            "Choose a landing Workspace, or leave it unset."
+        );
+        assert_eq!(errors["b"], "Each disabled item must belong to this Bench.");
+        assert_eq!(errors["c"], "Each rerun item must belong to this Bench.");
+        assert!(errors["d"].contains("a Workspace name"), "{}", errors["d"]);
+        let mut named = config;
+        named.profiles[0].name = " ".into();
+        assert_eq!(
+            named.validate_structure().unwrap_err(),
+            "Give the Bench a name."
+        );
+        named.profiles[0].name = "b".into();
+        assert_eq!(
+            named.validate_structure().unwrap_err(),
+            "A Bench named B already exists."
+        );
     }
 
     #[test]

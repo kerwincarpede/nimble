@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ SCRIPT = Path(__file__).with_name("make_macos_signing_cert.sh").resolve()
 
 
 @unittest.skipUnless(shutil.which("openssl") and shutil.which("bash"), "needs openssl and bash")
+@unittest.skipIf(sys.platform == "win32", "the script works on Linux and macOS")
 class SigningCert(unittest.TestCase):
     def run_script(self, out):
         return subprocess.run(

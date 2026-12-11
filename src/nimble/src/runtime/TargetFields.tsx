@@ -108,8 +108,18 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       setName("");
     }
   };
+  const onManualKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addManual();
+  };
   return (
-    <div className={`adder${bare ? " bare" : ""}`} ref={root}>
+    <div className={`adder${bare ? " bare" : ""}`} ref={root} onKeyDown={bare ? undefined : (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>
       {!bare && <div className="adder-head">
         <b>{title}</b>
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
@@ -150,11 +160,17 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-id`}>{APP_ID_HELP[platform]}</label>
-            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onChange={(e) => setId(e.target.value)} />
+            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+              setId(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input id={`${ids}-name`} type="text" value={name} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+              setName(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="row">
             <button type="button" className="btn ink" onClick={addManual}>{onPickMany ? "Select app" : "Add app"}</button>
@@ -210,7 +226,9 @@ interface FieldsProps {
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
+  const [pickProblem, setPickProblem] = useState<string | null>(null);
   const problem = targetProblem(target, platform);
+  const problemId = problem ? `${ids}-problem` : undefined;
   const label = platformLabel;
   const suffix = typeChoice || !typeLabel ? "" : ` on ${label}`;
   const setAppKind = (value: string) => {
@@ -245,6 +263,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               value={appIdText(target.app)}
               placeholder={APP_ID_HELP[platform]}
               aria-invalid={!!problem}
+              aria-describedby={problemId}
               autoComplete="off"
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: e.target.value } : { ...target.app, id: e.target.value } as AppId })}
             />
@@ -264,25 +283,32 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => onChange({ type: "folder", path: e.target.value })} />
-            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => path && onChange({ type: "folder", path })).catch(() => {})}>
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+              setPickProblem(null);
+              onChange({ type: "folder", path: e.target.value });
+            }} />
+            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
+              setPickProblem(null);
+              if (path) onChange({ type: "folder", path });
+            }).catch((reason: unknown) => setPickProblem(String(reason)))}>
               Choose folder…
             </button>}
           </div>
         </div>
       )}
       {(target.type === "url" || target.type === "urls") && (
-        <LinksField links={linksOf(target)} invalid={!!problem} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
+        <LinksField links={linksOf(target)} invalid={!!problem} describedBy={problemId} suffix={suffix} onChange={(urls) => onChange(linksTarget(urls))} />
       )}
       {target.type === "command" && <CommandFields command={target.command} chooseFolder={chooseFolder} onChange={(command) => onChange({ type: "command", command })} />}
-      {problem && <p className="msg bad wide">{problem}</p>}
+      {problem && <p className="msg bad wide" id={problemId}>{problem}</p>}
+      {target.type === "folder" && pickProblem && <p className="msg bad wide" role="alert" id={`${ids}-pick-problem`}>{pickProblem}</p>}
       {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
       {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
     </div>
   );
 }
 
-function LinksField({ links, invalid, suffix, onChange }: { links: string[]; invalid: boolean; suffix: string; onChange: (links: string[]) => void }) {
+function LinksField({ links, invalid, describedBy, suffix, onChange }: { links: string[]; invalid: boolean; describedBy?: string; suffix: string; onChange: (links: string[]) => void }) {
   const ids = useId();
   const many = links.length > 1;
   const root = useRef<HTMLDivElement>(null);
@@ -294,10 +320,24 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
     inputs?.[inputs.length - 1]?.focus();
   }, [links.length]);
   const set = (index: number, value: string) => onChange(links.map((link, i) => (i === index ? value : link)));
+  const focusRow = (row: number, ...choices: string[]) => requestAnimationFrame(() => {
+    const rows = root.current?.querySelectorAll(".links > li") ?? [];
+    const target = rows.length > 1 ? choices.map((name) => rows[row]?.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]:not(:disabled)`)).find(Boolean)
+      : rows[0]?.querySelector("input");
+    target?.focus({ preventScroll: true });
+  });
   const move = (index: number, by: number) => {
     const next = [...links];
     [next[index], next[index + by]] = [next[index + by], next[index]];
     onChange(next);
+    const row = index + by;
+    const [same, other] = by < 0 ? ["up", "down"] : ["down", "up"];
+    focusRow(row, `Move address ${row + 1} ${same}`, `Move address ${row + 1} ${other}`);
+  };
+  const remove = (index: number) => {
+    onChange(links.filter((_, i) => i !== index));
+    const row = Math.min(index, links.length - 2);
+    focusRow(row, `Remove address ${row + 1}`);
   };
   return (
     <div className="field wide links-field" ref={root}>
@@ -313,6 +353,7 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
               value={link}
               aria-label={many ? `Address ${index + 1}` : undefined}
               aria-invalid={invalid && !validUrl(link)}
+              aria-describedby={invalid && !validUrl(link) ? describedBy : undefined}
               placeholder="https://example.com or raycast://…"
               autoComplete="off"
               onChange={(e) => set(index, e.target.value)}
@@ -327,7 +368,7 @@ function LinksField({ links, invalid, suffix, onChange }: { links: string[]; inv
               <>
                 <button type="button" className="icon-btn" aria-label={`Move address ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><Icon name="chev" className="up" /></button>
                 <button type="button" className="icon-btn" aria-label={`Move address ${index + 1} down`} title="Move down" disabled={index === links.length - 1} onClick={() => move(index, 1)}><Icon name="chev" className="down" /></button>
-                <button type="button" className="icon-btn" aria-label={`Remove address ${index + 1}`} title="Remove" onClick={() => onChange(links.filter((_, i) => i !== index))}><Icon name="x" /></button>
+                <button type="button" className="icon-btn" aria-label={`Remove address ${index + 1}`} title="Remove" onClick={() => remove(index)}><Icon name="x" /></button>
               </>
             )}
           </li>
@@ -351,12 +392,35 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   onChange: (path: string) => void;
   onClear?: () => void;
 }) {
+  const [problem, setProblem] = useState<string | null>(null);
   return (
-    <div className="row nowrap folder-input">
-      <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
-      {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
-      <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => { if (path) onChange(path); }).catch(() => {})}>Choose…</button>
-    </div>
+    <>
+      <div className="row nowrap folder-input">
+        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off"
+          aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
+          setProblem(null);
+          onChange(event.target.value);
+        }} />
+        {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
+        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
+          setProblem(null);
+          if (path) onChange(path);
+        }).catch((reason: unknown) => setProblem(String(reason)))}>Choose…</button>
+      </div>
+      {problem && <p className="msg bad" role="alert" id={`${id}-pick-problem`}>{problem}</p>}
+    </>
+  );
+}
+
+export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { id: string; min: number; max: number; value: number; disabled?: boolean; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input id={id} type="number" min={min} max={max} value={draft ?? value} disabled={disabled} onBlur={() => setDraft(null)} onChange={(event) => {
+      const text = event.target.value;
+      setDraft(text);
+      const number = Number(text);
+      if (text.trim() && Number.isFinite(number)) onChange(Math.max(min, Math.round(number)));
+    }} />
   );
 }
 
@@ -391,11 +455,11 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
-            <input id={`${ids}-timeout`} type="number" min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(e) => onChange({ ...command, timeoutMs: Math.max(1, Number(e.target.value)) * 1000 })} />
+            <WholeNumberInput id={`${ids}-timeout`} min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds * 1000 })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-output`}>Output kept (KB)</label>
-            <input id={`${ids}-output`} type="number" min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(e) => onChange({ ...command, maxOutputBytes: Math.max(0, Number(e.target.value)) * 1024 })} />
+            <WholeNumberInput id={`${ids}-output`} min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: kilobytes * 1024 })} />
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>

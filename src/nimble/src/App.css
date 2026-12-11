@@ -318,7 +318,7 @@ code, kbd, .mono { font-family: var(--mono); }
 .btn.ghost:hover { background: var(--fill); color: var(--ink); }
 .btn.danger { color: var(--bad); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
-.btn:disabled { opacity: 0.42; cursor: not-allowed; transform: none; filter: none; }
+.btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.42; cursor: not-allowed; transform: none; filter: none; }
 .icon-btn { width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; border-radius: 7px; border: 0; background: transparent; color: var(--ink-3); transition: background var(--d1), color var(--d1); }
 .icon-btn:hover { background: var(--fill-hover); color: var(--ink); }
 .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -511,6 +511,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .tb-status::-webkit-scrollbar { display: none; }
 .tb-lead { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 5px; border: 0; border-radius: 11px; background: transparent; transition: background var(--d1); }
 .tb-lead:hover { background: var(--fill-hover); }
+.tb-lead:focus-visible { outline-offset: -2px; }
 .tb-lead .kc { box-shadow: 0 1px 0 var(--key-edge); }
 .tb-label { font-size: 12.5px; color: var(--ink-2); padding: 0 4px 0 6px; white-space: nowrap; }
 .gear { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: grid; place-items: center; color: var(--ink-2); transition: color var(--d1), background var(--d1); flex: none; }
@@ -531,7 +532,8 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .dlg:focus { outline: none; }
 @keyframes dlgIn { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
 .dlg-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
-.dlg-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; }
+.dlg-head > div { min-width: 0; }
+.dlg-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; overflow-wrap: anywhere; }
 .dlg-head .icon-btn { margin-left: auto; margin-top: -2px; }
 .dlg-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 22px; display: flex; flex-direction: column; gap: 16px; }
 .dlg-body > * { flex: none; }
@@ -554,6 +556,10 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast button { pointer-events: auto; padding: 2px 4px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .toast i.warn { background: var(--warn); }
 .toast i.info { background: var(--ink-3); }
+.toast span { min-width: 0; overflow-wrap: anywhere; }
+.toast .toast-x { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: -6px; padding: 0; border-radius: 5px; opacity: 0.7; }
+.toast .toast-x:hover { opacity: 1; background: var(--pill-hover); }
+.toast .toast-x svg { width: 12px; height: 12px; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } }
 .dlg.upd { width: min(480px, 100%); height: auto; max-height: 100%; }
 .upd-body { padding-top: 0; gap: 14px; }

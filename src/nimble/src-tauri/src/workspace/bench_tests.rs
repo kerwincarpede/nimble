@@ -170,7 +170,7 @@ fn warm_switch_preserves_open_slots_but_new_windows_and_reapply_route() {
         || Ok(()),
     );
     assert!(
-        matches!(&new[0], PlacementResult::Restored { message } if message.contains("workspace 'dev'"))
+        matches!(&new[0], PlacementResult::Restored { message } if message.contains("Workspace 'dev'"))
     );
     assert!(matches!(new[2], PlacementResult::Skipped { .. }));
     assert_eq!(
@@ -308,7 +308,10 @@ fn stale_late_windows_route_but_do_not_finish_the_old_switch() {
     );
     let current = activations.current().unwrap();
     activations.cancel(current.id);
-    assert!(check_switch_placement(&activations, current.id, generation + 1, || Ok(())).is_err());
+    assert_eq!(
+        check_switch_placement(&activations, current.id, generation + 1, || Ok(())),
+        Err("The run was cancelled.".into())
+    );
 }
 
 #[test]

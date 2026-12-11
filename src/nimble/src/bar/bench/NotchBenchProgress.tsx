@@ -129,6 +129,7 @@ export function NotchBenchProgress({
   });
 
   const copy = benchCopy(bench);
+  const spokenRatio = `${bench.settled} of ${bench.total}`;
   const tone = benchTone(bench);
   const terminal = isTerminal(bench);
   const problem = terminal && hasProblem(bench);
@@ -161,18 +162,23 @@ export function NotchBenchProgress({
           onBlur={onBlur}
           role="status"
           aria-live="polite"
-          aria-label={`${bench.profileName}: ${copy.title}, ${copy.ratio}`}
+          aria-label={`${bench.profileName}: ${copy.title}, ${spokenRatio}`}
         >
           <div className="bar-bench-ears">
             <div className="bar-bench-ear-left">
               <span className={`bar-bench-plate c${colour}`} aria-hidden="true">
                 <Glyph shape={glyph} />
               </span>
-              <span className="bar-bench-name">{bench.profileName}</span>
-              <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>{copy.modeLabel}</span>
+              <span className="bar-bench-name" title={bench.profileName}>{bench.profileName}</span>
+              <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>
+                {bench.mode === "switch" && <span aria-hidden="true">→ </span>}{copy.modeLabel}
+              </span>
             </div>
             <div className="bar-bench-ear-right">
-              <span className={`bar-bench-ratio ${tone}`}>{copy.ratio}</span>
+              <span className={`bar-bench-ratio ${tone}`}>
+                <span aria-hidden="true">{copy.ratio}</span>
+                <span className="visually-hidden">{spokenRatio}</span>
+              </span>
             </div>
           </div>
 
@@ -188,17 +194,17 @@ export function NotchBenchProgress({
             </div>
 
             <div className="bar-bench-copy">
-              <div className={`bar-bench-title ${tone}`}>{copy.title}</div>
+              <div className={`bar-bench-title ${tone}`} title={copy.title}>{copy.title}</div>
               <div className="bar-bench-sub">
                 <span className="bar-bench-dot" data-kind={copy.dotKind} aria-hidden="true" />
-                <span className="bar-bench-sub-text">{copy.subtitle}</span>
+                <span className="bar-bench-sub-text" title={copy.subtitle}>{copy.subtitle}</span>
               </div>
             </div>
 
             <div className="bar-bench-right">
               {problem ? (
                 <button type="button" className="bar-bench-details" onClick={onOpenDetails}>
-                  Details ↗
+                  Details <span aria-hidden="true">↗</span>
                 </button>
               ) : (
                 <div className="bar-bench-ring" aria-hidden="true">

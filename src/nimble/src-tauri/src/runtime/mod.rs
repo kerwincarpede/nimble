@@ -350,7 +350,14 @@ pub async fn handle<R: Runtime>(
         }
         RuntimeRequest::ChooseFolder => {
             let dialog = app.dialog().clone();
-            let Some(picked) = blocking(move || dialog.file().blocking_pick_folder()).await? else {
+            let Some(picked) = blocking(move || {
+                dialog
+                    .file()
+                    .set_title("Choose a configuration folder")
+                    .blocking_pick_folder()
+            })
+            .await?
+            else {
                 return Ok(Value::Null);
             };
             let folder = picked.into_path().map_err(|e| e.to_string())?;
@@ -366,6 +373,7 @@ pub async fn handle<R: Runtime>(
             let picked = blocking(move || {
                 dialog
                     .file()
+                    .set_title("Import a configuration")
                     .add_filter("Nimble configuration", &["zip"])
                     .blocking_pick_file()
             })
@@ -387,7 +395,14 @@ pub async fn handle<R: Runtime>(
         }
         RuntimeRequest::ImportFolder { based_on } => {
             let dialog = app.dialog().clone();
-            let Some(picked) = blocking(move || dialog.file().blocking_pick_folder()).await? else {
+            let Some(picked) = blocking(move || {
+                dialog
+                    .file()
+                    .set_title("Import a configuration folder")
+                    .blocking_pick_folder()
+            })
+            .await?
+            else {
                 return Ok(Value::Null);
             };
             let path = picked.into_path().map_err(|e| e.to_string())?;
@@ -407,6 +422,7 @@ pub async fn handle<R: Runtime>(
             let picked = blocking(move || {
                 dialog
                     .file()
+                    .set_title("Export the configuration")
                     .set_file_name("nimble-configuration.zip")
                     .add_filter("Nimble configuration", &["zip"])
                     .blocking_save_file()

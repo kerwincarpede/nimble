@@ -313,6 +313,11 @@ describe("App rules", () => {
     expect(rows()).toHaveLength(2);
 
     await user.click(ruleButton("Grab-it"));
+    const changes = fake.changes.length;
+    await replaceText(user, screen.getByRole("textbox", { name: "Add another ID to Grab-it, such as a helper app" }), "com.grabit.app");
+    await user.click(screen.getByRole("button", { name: "Add ID" }));
+    expect(screen.getByText("com.grabit.app is already in this rule.")).toBeVisible();
+    expect(fake.changes).toHaveLength(changes);
     await user.click(screen.getByRole("button", { name: "Remove com.grabit.helper from Grab-it" }));
     await waitFor(() => expect(screen.queryByText("com.grabit.app · com.grabit.helper")).not.toBeInTheDocument());
     expect(last(fake.changes)).toEqual({
@@ -423,9 +428,11 @@ describe("App rules", () => {
     await user.click(await screen.findByRole("button", { name: /GarageBand/ }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "com.apple.garageband10" }]));
     expect(await screen.findByText("GarageBand follows focus")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change app" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(await screen.findByText("No overlay app")).toBeInTheDocument();
     expect(last(fake.edits)).toEqual({ kind: "overlay", app: "" });
+    expect(screen.getByRole("button", { name: "Choose app" })).toHaveFocus();
   });
 
   it.each(["windows", "linux"] as const)("keeps macOS-only notes out of the rule choices on %s", async (platform) => {
@@ -449,6 +456,16 @@ describe("App rules", () => {
     await replaceText(user, screen.getByRole("textbox", { name: label }), id);
     await user.click(screen.getByRole("button", { name: "Use this app" }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
+  });
+
+  it("chooses the overlay app typed by hand with Enter", async () => {
+    const user = userEvent.setup();
+    const fake = backend({ platform: "linux" });
+    await openRules(user, "linux");
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    await replaceText(user, screen.getByRole("textbox", { name: "Or enter its desktop ID" }), "org.whispr.Whispr");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "org.whispr.Whispr" }]));
   });
 
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {

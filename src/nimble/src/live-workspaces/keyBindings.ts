@@ -41,7 +41,10 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
 
 /** A window command's hint, with what only macOS adds. */
 export function windowHint(command: WindowCommand, platform: Platform): string | undefined {
-  return command === "toggle-nimble" && platform === "macos" ? "Built in on macOS, and works with management off" : WINDOW_HINTS[command];
+  if (command === "toggle-nimble" && platform === "macos") return "Built in on macOS, and works with management off";
+  if (command === "resize grow" || command === "resize shrink") return platform === "macos" ? "By 50 points" : "By 50 pixels";
+  if (command === "bar-focus") return `Arrows move, ${platform === "macos" ? "Return" : "Enter"} switches, Esc leaves`;
+  return WINDOW_HINTS[command];
 }
 
 export interface DeskBinding {
@@ -309,7 +312,7 @@ export function assess(
   leaderKeys: { name: string; key: string }[],
   platform: Platform,
 ): Assessment {
-  if (!hasModifier(chord)) return { kind: "refused", message: "Keys need a modifier, such as ⌥ or Ctrl." };
+  if (!hasModifier(chord)) return { kind: "refused", message: `Keys need a modifier, such as ${platform === "macos" ? "⌥ or ⌃" : "Alt or Ctrl"}.` };
   const reserved = reservedBy(chord, platform);
   if (reserved) return { kind: "refused", message: reserved };
   const id = chordId(chord);
@@ -405,6 +408,11 @@ const WINDOW_SUGGESTIONS: [WindowCommand, string][] = [
   ["bar-focus", "Alt+B"], ["toggle-display-awake", "Alt+C"],
 ];
 
+/** Whether a window command does anything here: on Windows the Workspace bar cannot take the keyboard. */
+export function offered(command: WindowCommand, platform: Platform): boolean {
+  return platform !== "windows" || (command !== "bar-focus" && command !== "choose-layout");
+}
+
 export function suggestions(
   settings: TilingSettings | null,
   workspaces: string[],
@@ -413,7 +421,7 @@ export function suggestions(
   group: "workspace" | "window" = "workspace",
 ): Planned[] {
   const wanted: [KeyCell, string][] = group === "window"
-    ? WINDOW_SUGGESTIONS.map(([command, chord]) => [{ kind: "window", command }, chord])
+    ? WINDOW_SUGGESTIONS.filter(([command]) => offered(command, platform)).map(([command, chord]) => [{ kind: "window", command }, chord])
     : [
       ...workspaces.slice(0, 9).flatMap((workspace, index): [KeyCell, string][] => [
         [{ kind: "switch", workspace }, `Alt+${index + 1}`],

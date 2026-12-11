@@ -87,6 +87,35 @@ describe("AddMenu", () => {
   });
 });
 
+describe("AddMenu keyboard", () => {
+  it("moves focus into the menu and through its items with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    render(<AddMenu onChoose={onChoose} />);
+    const button = screen.getByRole("button", { name: "Add" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: /An app/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: /A folder/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: /A command/ })).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("menuitem", { name: /An app/ })).toHaveFocus();
+    await user.keyboard("{End}{Enter}");
+    expect(onChoose).toHaveBeenCalledWith("command");
+    expect(button).toHaveFocus();
+  });
+
+  it("closes when Tab leaves it", async () => {
+    const user = userEvent.setup();
+    render(<><AddMenu onChoose={() => {}} /><button type="button">After</button></>);
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
+
 describe("Adder", () => {
   it("adds a picked app for this platform only", async () => {
     const user = userEvent.setup();
@@ -214,6 +243,61 @@ describe("Adder", () => {
     await user.click(screen.getByRole("button", { name: "Add website" }));
     parse.mockRestore();
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "raycast://extensions/x" }));
+  });
+
+  it("adds a folder or a website when Enter is pressed in a field", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const { unmount } = render(<Adder kind="folder" taken={[]} onAdd={onAdd} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Folder"), "~/Code/nimble{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "nimble" }));
+    unmount();
+
+    render(<Adder kind="url" taken={[]} onAdd={onAdd} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "linear.app" }));
+  });
+
+  it("adds a command when Enter is pressed in its Name field", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn<(action: Action) => void>();
+    render(<Adder kind="command" taken={[]} onAdd={onAdd} onClose={() => {}} />, { wrapper: host("linux") });
+    await replaceText(user, screen.getByLabelText("Command"), "npm start");
+    await user.type(screen.getByLabelText("Name"), "Start{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Start" }));
+  });
+
+  it("ties each add problem to the field it is about", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(screen.getByLabelText("Folder")).toHaveAccessibleDescription("Choose a folder.");
+    expect(screen.getByLabelText("Folder")).toHaveAttribute("aria-invalid", "true");
+    unmount();
+
+    const second = render(<Adder kind="url" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Address"), "nope");
+    expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(screen.getByRole("alert").textContent ?? "");
+    second.unmount();
+
+    render(<Adder kind="command" taken={[]} onAdd={() => {}} onClose={() => {}} />, { wrapper: host("linux") });
+    await user.click(screen.getByRole("button", { name: "Add command" }));
+    expect(screen.getByLabelText("Command")).toHaveAccessibleDescription("Enter a command to run.");
+    expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("starts each add form in the form, like the website and command forms", () => {
+    render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Choose folder…" })).toHaveFocus();
+  });
+
+  it("clears the missing folder message once a folder is typed", async () => {
+    const user = userEvent.setup();
+    render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a folder.");
+    await user.type(screen.getByLabelText("Folder"), "~/Code");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("adds a shell command named after its first line", async () => {

@@ -8,9 +8,10 @@ import { recordedKey } from "../leader/triggers";
 import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
-  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
+  setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
+import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
@@ -93,9 +94,9 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
   const label = chords.length ? keyLabel(chords[0], platform) : "No key";
   return (
     <span className="ws-chord">
-      <button ref={button} type="button" disabled={disabled}
+      <button ref={button} type="button" disabled={disabled} data-cell={cellId(cell)}
         className={`kc sm${recording ? " listening" : ""}${chords.length ? "" : " empty"}${refused ? " bad" : ""}`}
-        aria-label={recording ? `${cellName(cell)}: listening. Press keys, Esc cancels, Backspace clears.` : `${cellName(cell)}: ${label}. Press to record a new key.`}
+        aria-label={recording ? `${cellName(cell)}: listening. Press keys, Esc cancels, ${platform === "macos" ? "Delete" : "Backspace"} clears.` : `${cellName(cell)}: ${label}. Press to record a new key.`}
         onClick={(event) => {
           setHeld("");
           event.currentTarget.focus();
@@ -147,6 +148,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const [clash, setClash] = useState<{ cell: KeyCell; chord: string; does: string } | null>(null);
   const [plan, setPlan] = useState<{ scope: "all" | "window"; steps: Planned[] } | null>(null);
   const [clearing, setClearing] = useState(false);
+  const clearButton = useRef<HTMLButtonElement>(null);
   const [skipped, setSkipped] = useState<Planned[]>([]);
   const wrap = wrapState(tiling, platform);
   const [stopPreference, setStopPreference] = useState(true);
@@ -220,6 +222,8 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       onClear: () => { if (saved.length) void apply((current) => unbind(current, cell, platform), id); },
     };
   };
+  const focusCell = (id: string) => [...document.querySelectorAll<HTMLButtonElement>("button[data-cell]")]
+    .find((button) => button.dataset.cell === id)?.focus();
   const inline = (cell: KeyCell) => {
     const id = cellId(cell);
     if (clash && cellId(clash.cell) === id) {
@@ -227,8 +231,12 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       return (
         <div className="ws-clash" role="alert">
           <p>{keyLabel(clash.chord, platform)} already {clash.does}.</p>
-          <button type="button" className="btn" disabled={disabled} onClick={() => { setClash(null); void apply((current) => bind(current, cell, clash.chord, stop, platform), id); }}>Use it here</button>
-          <button type="button" className="btn ghost" onClick={() => setClash(null)}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
+          <button type="button" className="btn" disabled={disabled} onClick={() => {
+            setClash(null);
+            focusCell(id);
+            void apply((current) => bind(current, cell, clash.chord, stop, platform), id);
+          }}>Use it here</button>
+          <button type="button" className="btn ghost" onClick={() => { setClash(null); focusCell(id); }}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
         </div>
       );
     }
@@ -253,14 +261,15 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   return (
     <div className="wp-page wp-keys">
       <PageHead title="Keys" scope="Everywhere" saveStatus={saveStatus}
-        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; Backspace clears.`}
+        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; ${platform === "macos" ? "Delete" : "Backspace"} clears.`}
         tools={<>
           {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
             setSkipped(renumber(tiling, names, platform).skipped);
+            focusOn(TITLE_ID);
             void apply((current) => renumber(current, names, platform).settings);
           }}>Match digit keys to the order</button>}
           <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
-          <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
+          <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
         </>} />
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
@@ -282,9 +291,13 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         </div>
       </Dialog>}
       {clearing && <section className="confirm" role="alert">
-        <p>Remove all {bound} Workspace keys? Window keys stay.</p>
-        <button type="button" className="btn danger" disabled={disabled} onClick={() => { setClearing(false); void apply((current) => clearAll(current, names, platform)); }}>Clear all keys</button>
-        <button type="button" className="btn ghost" onClick={() => setClearing(false)}>Cancel</button>
+        <p>Remove {bound === 1 ? "1 Workspace key" : `all ${bound} Workspace keys`}? Window keys stay.</p>
+        <button type="button" className="btn danger" disabled={disabled} onClick={() => {
+          setClearing(false);
+          focusOn(TITLE_ID);
+          void apply((current) => clearAll(current, names, platform));
+        }}>Clear {plural(bound, "key")}</button>
+        <button type="button" className="btn ghost" autoFocus onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Keep</button>
       </section>}
       {skipped.length > 0 && <section className="notice info" role="status">
         <Icon name="info" />
@@ -341,7 +354,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           </Card>
         </div>
         <Card id="ws-window-keys" title="Windows"
-          tools={<button type="button" className="btn sm" disabled={disabled} onClick={() => suggest("window")}>Use suggested window keys…</button>}>
+          tools={<button type="button" className="btn sm" disabled={disabled} onClick={() => suggest("window")}>Use the suggested window keys…</button>}>
           <div className="ws-key-table ws-direction-table">
             <table>
               <thead><tr><th scope="col"><span className="ws-hidden">Action</span></th>{DIRECTIONS.map((direction) => <th key={direction} scope="col">{DIRECTION_NAMES[direction]}</th>)}</tr></thead>
@@ -357,9 +370,9 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             </table>
           </div>
           <div className="wp-singles">
-            {SINGLE_COMMANDS.map((command) => {
+            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command)).length).map((command) => {
               const cell = windowCell(command);
-              const hint = WINDOW_HINTS[command];
+              const hint = windowHint(command, platform);
               return (
                 <div key={command} className="ws-step wp-single">
                   <span>{WINDOW_NAMES[command]}</span>

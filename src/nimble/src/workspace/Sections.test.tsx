@@ -104,6 +104,13 @@ describe("Activity", () => {
 });
 
 describe("LeaderCutsSection", () => {
+  it("says why a key can't be added when Leader Cuts can't load", () => {
+    render(wrap(<LeaderCutsSection profile={work} onShowLeader={() => {}} />, { value: { ...leaders(null), error: "leaders.toml is broken" } }));
+    const add = screen.getByRole("button", { name: "Add a key in Leader Cuts" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription("Leader Cuts couldn't load: leaders.toml is broken");
+  });
+
   it("shows every key that reaches the workspace", async () => {
     const user = userEvent.setup();
     const onShowLeader = vi.fn();

@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ class MacosTccTests(unittest.TestCase):
     def test_grants_all_services_against_sqlite_tcc_schema(self):
         with tempfile.TemporaryDirectory() as folder:
             db_path = Path(folder) / "TCC.db"
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute(
                     """
                     CREATE TABLE access (
@@ -43,7 +44,7 @@ class MacosTccTests(unittest.TestCase):
                 use_sudo=False,
                 now=1700000000,
             )
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn, conn:
                 rows = conn.execute(
                     "SELECT service, client, client_type, auth_value FROM access ORDER BY client, service"
                 ).fetchall()

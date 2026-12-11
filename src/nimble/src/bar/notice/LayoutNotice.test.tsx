@@ -22,7 +22,7 @@ const change = (notice: Partial<LayoutNotice> = {}) => act(() => emit(BAR_LAYOUT
 } satisfies LayoutNotice));
 const send = (next: Partial<BarState>) => act(() => emit(BAR_STATE_EVENT, { ...state(), ...next }));
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-const notice = () => screen.queryByRole("status", { name: /^Layout:/ });
+const notice = () => screen.queryByRole("img", { name: /^Layout:/ });
 
 async function openBar(layout?: BarLayout) {
   const calls = mockCommands({ bar_state: () => state(layout), bar_notice_expand: () => null, bar_bench_expand: () => null });
@@ -43,7 +43,7 @@ describe("layout notice", () => {
     const bar = await openBar();
     expect(notice()).toBeNull();
     await change({ layout: "zones", zoneLayoutName: "Thirds" });
-    expect(notice()).toHaveAccessibleName("Layout: Zones");
+    expect(notice()).toHaveAccessibleName("Layout: Zones, Thirds");
     expect(notice()).toHaveTextContent("ZonesThirds");
     expect(notice()).toHaveAttribute("data-open");
     expect(bar.expansions()).toEqual([{ expanded: true }]);
@@ -54,6 +54,18 @@ describe("layout notice", () => {
     await pass(250);
     expect(notice()).toBeNull();
     expect(bar.expansions()).toEqual([{ expanded: true }, { expanded: false }]);
+  });
+
+  it("announces the new layout through a live region that is already on the bar", async () => {
+    await openBar();
+    const live = screen.getByRole("status");
+    expect(live).toBeEmptyDOMElement();
+    await change({ layout: "zones", zoneLayoutName: "Thirds", style: "all" });
+    expect(screen.getByRole("status")).toBe(live);
+    expect(live).toHaveTextContent("Layout: Zones, Thirds");
+    await pass(1500);
+    await pass(300);
+    expect(live).toBeEmptyDOMElement();
   });
 
   it("moves the flares with the body as one outline", async () => {

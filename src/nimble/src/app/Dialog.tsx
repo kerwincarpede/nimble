@@ -15,7 +15,20 @@ interface Props {
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function reachable(element: HTMLElement): boolean {
+  if (element.closest("[hidden]")) return false;
+  if (element.matches("summary") && !element.parentElement?.matches("details")) return false;
+  const closed = element.parentElement?.closest("details:not([open])");
+  if (!closed) return true;
+  return element.matches("summary") && element.parentElement === closed && !closed.parentElement?.closest("details:not([open])");
+}
+
+function underneath(own: HTMLElement | null): HTMLElement | null {
+  const below = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].filter((dialog) => dialog !== own).pop();
+  return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
+}
 
 export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
@@ -27,9 +40,10 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
   });
 
   useEffect(() => {
-    const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? panel.current?.querySelector<HTMLElement>(FOCUSABLE);
+    const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
-    return () => (before?.isConnected ? before : document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    const own = panel.current;
+    return () => (before?.isConnected ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
   }, [before]);
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -41,14 +55,15 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
       return;
     }
     if (event.key !== "Tab" || !panel.current) return;
-    const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest("[hidden]"));
+    const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(reachable);
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    const inside = items.includes(document.activeElement as HTMLElement);
+    if (event.shiftKey && (document.activeElement === first || !inside)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
       event.preventDefault();
       first.focus();
     }

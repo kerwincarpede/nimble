@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import CompositorRow from "./CompositorRow";
@@ -14,7 +14,7 @@ import { Segmented, Switch } from "./controls";
 import Dialog from "./Dialog";
 import NimbleLogo from "./NimbleLogo";
 import { Icon, type IconName } from "./icons";
-import { keyLabel, settingsShortcut } from "./keys";
+import { keyLabel } from "./keys";
 import { fileManager, trayName, useHost, waylandKeys, type Host } from "./platform";
 import { openConfigFile, useVsCode } from "../runtime/editor";
 import { liveWorkspaces } from "../live-workspaces/api";
@@ -64,16 +64,21 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
   }, []);
 
   const needs = permissions && (permissions.accessibility === "needed" || permissions.inputMonitoring === "needed");
+  const navRef = useRef<HTMLElement>(null);
+  const jump = (to: SettingsSection) => {
+    onSection(to);
+    navRef.current?.querySelector<HTMLButtonElement>(`[data-section="${to}"]`)?.focus();
+  };
 
   return (
     <Dialog title="Settings" onClose={onClose} className="set" top>
       <div className="set-grid">
-        <nav className="set-nav" aria-label="Settings sections">
+        <nav ref={navRef} className="set-nav" aria-label="Settings sections">
           {SECTIONS.map(({ id, label, icon }) => (
-            <button key={id} type="button" className="sn" aria-current={id === section} onClick={() => onSection(id)}>
+            <button key={id} type="button" className="sn" data-section={id} aria-current={id === section} onClick={() => onSection(id)}>
               <Icon name={icon} />
               {label}
-              {id === "permissions" && needs && <span className="pip" title="Needs attention" />}
+              {id === "permissions" && needs && <span className="pip" title="Needs attention"><span className="visually-hidden">, needs attention</span></span>}
             </button>
           ))}
         </nav>
@@ -84,7 +89,7 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
           {section === "permissions" && <PermissionsSection permissions={permissions} onChange={setPermissions} />}
           {section === "configuration" && <Configuration />}
           {section === "updates" && <UpdatesSection updates={updates} />}
-          {section === "about" && <About version={version} updates={updates} onUpdates={() => onSection("updates")} />}
+          {section === "about" && <About version={version} updates={updates} onUpdates={() => jump("updates")} />}
         </div>
       </div>
     </Dialog>
@@ -95,43 +100,48 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
   const { platform } = useHost();
   const value = textSize.scale;
   const [dragging, setDragging] = useState<{ from: number; to: number } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const draft = dragging && dragging.from === value ? dragging.to : value;
   const commit = () => {
     if (draft === value) return;
     const attempt = { from: value, to: draft };
-    void textSize.set(draft).then((saved) => {
-      if (saved) return;
+    void textSize.set(draft).then((problem) => {
+      setMessage(problem);
+      if (!problem) return;
       setDragging((current) => (current?.from === attempt.from && current.to === attempt.to ? null : current));
     });
   };
   const fill = ((draft - TEXT_SCALE.min) * 100) / (TEXT_SCALE.max - TEXT_SCALE.min);
-  const mod = settingsShortcut(platform).split(" ")[0];
+  const [bigger, smaller, reset] = platform === "macos" ? ["⌘ +", "⌘ -", "⌘ 0"] : ["Ctrl++", "Ctrl+-", "Ctrl+0"];
   return (
-    <div className="set-row">
-      <div>
-        <b><label htmlFor="text-size">Text size</label></b>
-        <p>How large Nimble and the leader menu are drawn. {mod} +, {mod} - and {mod} 0 change it too.</p>
+    <>
+      <div className="set-row">
+        <div>
+          <b><label htmlFor="text-size">Text size</label></b>
+          <p>How large Nimble and the leader menu are drawn. {bigger}, {smaller} and {reset} change it too.</p>
+        </div>
+        <span className="scale-slider">
+          <span className="scale-a small" aria-hidden="true">A</span>
+          <input
+            id="text-size"
+            type="range"
+            min={TEXT_SCALE.min}
+            max={TEXT_SCALE.max}
+            step={TEXT_SCALE.step}
+            value={draft}
+            aria-valuetext={`${draft}%`}
+            style={{ "--p": `${fill}%` } as CSSProperties}
+            onChange={(event) => setDragging({ from: value, to: Number(event.target.value) })}
+            onPointerUp={commit}
+            onKeyUp={commit}
+            onBlur={commit}
+          />
+          <span className="scale-a large" aria-hidden="true">A</span>
+          <output className="mono" htmlFor="text-size">{draft}%</output>
+        </span>
       </div>
-      <span className="scale-slider">
-        <span className="scale-a small" aria-hidden="true">A</span>
-        <input
-          id="text-size"
-          type="range"
-          min={TEXT_SCALE.min}
-          max={TEXT_SCALE.max}
-          step={TEXT_SCALE.step}
-          value={draft}
-          aria-valuetext={`${draft}%`}
-          style={{ "--p": `${fill}%` } as CSSProperties}
-          onChange={(event) => setDragging({ from: value, to: Number(event.target.value) })}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-        />
-        <span className="scale-a large" aria-hidden="true">A</span>
-        <output className="mono" htmlFor="text-size">{draft}%</output>
-      </span>
-    </div>
+      {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+    </>
   );
 }
 
@@ -238,7 +248,7 @@ function ManageNimbleRow() {
 function General() {
   const { platform } = useHost();
   const resumeReasonId = useId();
-  const [startAtLogin, setStartAtLogin] = useState(false);
+  const [startAtLogin, setStartAtLogin] = useState<boolean | null>(null);
   const [resumeAtLogin, setResumeAtLogin] = useState<boolean | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -279,8 +289,12 @@ function General() {
           </div>
           <Switch
             label="Start at login"
-            checked={startAtLogin}
-            onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then(setStartAtLogin).catch((e: unknown) => setMessage(String(e)))}
+            checked={startAtLogin ?? false}
+            disabled={startAtLogin === null}
+            onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then((next) => {
+              setStartAtLogin(next);
+              setMessage(null);
+            }).catch((e: unknown) => setMessage(String(e)))}
           />
         </div>
         {canResume && (
@@ -290,16 +304,19 @@ function General() {
               <p>{platform === "macos"
                 ? "Saved on this Mac only. Nimble turns management on whenever you open it. This setting also turns it on when Nimble starts at login, after bringing back parked windows. It needs Accessibility access, and any other window manager must be off."
                 : "Saved on this computer only. When you open Nimble, management is on or off as you left it. With this setting, that also applies when Nimble starts at login. Otherwise management stays off at login."}</p>
-              {!startAtLogin && <p id={resumeReasonId}>Turn on Start at login to use this setting.</p>}
+              {startAtLogin === false && <p id={resumeReasonId}>Turn on Start at login to use this setting.</p>}
               {loginReason && <p className="msg warn" role="status">Management stayed off when Nimble started. {loginReason} Turn it on from Workspaces when you’re ready.</p>}
             </div>
             <Switch
               label="Resume window management at login"
               checked={resumeAtLogin ?? false}
               disabled={!startAtLogin || resumeAtLogin === null}
-              describedBy={!startAtLogin ? resumeReasonId : undefined}
+              describedBy={startAtLogin === false ? resumeReasonId : undefined}
               onChange={(enabled) => runtime({ kind: "setResumeWindowManagementAtLogin", enabled })
-                .then(setResumeAtLogin)
+                .then((next) => {
+                  setResumeAtLogin(next);
+                  setMessage(null);
+                })
                 .catch((e: unknown) => setMessage(String(e)))}
             />
           </div>
@@ -320,19 +337,21 @@ function General() {
   );
 }
 
-function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionName; title: string; text: string; state: string; onOpen: (name: PermissionName) => void }) {
+function PermissionRow({ name, title, text, state, onOpen }: { name: PermissionName; title: string; text: string; state: string | null; onOpen: (name: PermissionName) => void }) {
   return (
     <div className="set-row">
       <div>
         <b>{title}</b>
         <p>{text}</p>
       </div>
-      {state === "allowed" ? (
+      {state === null ? (
+        <span className="pill">Checking…</span>
+      ) : state === "allowed" || state === "notNeeded" ? (
         <span className="pill ok"><Icon name="check" />Allowed</span>
       ) : (
         <span className="row">
           <span className="pill warn"><Icon name="warn" />Needed</span>
-          <button type="button" className="btn sm ink" onClick={() => onOpen(name)}>Open System Settings</button>
+          <button type="button" className="btn sm ink" aria-label={`Open System Settings for ${title}`} onClick={() => onOpen(name)}>Open System Settings</button>
         </span>
       )}
     </div>
@@ -343,10 +362,18 @@ function KeyboardHelperRow() {
   const [helper, setHelper] = useState<KeyboardHelper | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
   useEffect(() => {
     runtime({ kind: "keyboardHelper" }).then(setHelper).catch((e: unknown) => setMessage(String(e)));
   }, []);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (!row.current?.contains(document.activeElement)) row.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+  }, [busy, helper]);
   const change = (on: boolean) => {
+    refocus.current = true;
     setBusy(true);
     setMessage(null);
     runtime({ kind: "setKeyboardHelper", on })
@@ -355,7 +382,7 @@ function KeyboardHelperRow() {
       .finally(() => setBusy(false));
   };
   return (
-    <div className="set-row">
+    <div ref={row} className="set-row">
       <div>
         <b>Keyboard helper</b>
         <p>
@@ -369,15 +396,19 @@ function KeyboardHelperRow() {
       {helper?.state === "on" ? (
         <span className="row">
           <span className="pill ok"><Icon name="check" />On</span>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => change(false)}>Remove</button>
+          <button type="button" className="btn sm" aria-label="Remove the keyboard helper" disabled={busy} onClick={() => change(false)}>Remove</button>
         </span>
       ) : helper?.state === "off" ? (
-        <button type="button" className="btn sm ink" disabled={busy} onClick={() => change(true)}>Turn on…</button>
+        <button type="button" className="btn sm ink" aria-label="Turn on the keyboard helper" disabled={busy} onClick={() => change(true)}>Turn on…</button>
       ) : helper?.state === "unavailable" ? (
         <span className="pill warn"><Icon name="warn" />Not available</span>
       ) : null}
     </div>
   );
+}
+
+function sentenceList(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
 function PermissionsSection({ permissions, onChange }: { permissions: Permissions | null; onChange: (next: Permissions) => void }) {
@@ -387,6 +418,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
   const { saved, status } = useLeaders();
   const [message, setMessage] = useState<string | null>(null);
   const open = (which: PermissionName) => {
+    setMessage(null);
     runtime({ kind: "openPermission", which })
       .then(() => runtime({ kind: "permissions" }).then(onChange))
       .catch((e: unknown) => setMessage(String(e)));
@@ -397,8 +429,8 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
   if (platform === "macos") {
     rows = (
       <>
-        <PermissionRow name="accessibility" title="Accessibility" text="Lets Nimble move, resize and park windows for Workspaces and Benches." state={permissions?.accessibility ?? "needed"} onOpen={open} />
-        <PermissionRow name="inputMonitoring" title="Input Monitoring" text="Needed for Tap and Hold leaders, such as Right ⌘ and Hold Tab." state={permissions?.inputMonitoring ?? "needed"} onOpen={open} />
+        <PermissionRow name="accessibility" title="Accessibility" text="Lets Nimble move, resize and park windows for Workspaces and Benches." state={permissions?.accessibility ?? null} onOpen={open} />
+        <PermissionRow name="inputMonitoring" title="Input Monitoring" text="Needed for Tap and Hold leaders, such as Right ⌘ and Hold Tab." state={permissions?.inputMonitoring ?? null} onOpen={open} />
       </>
     );
   } else if (platform === "linux" && wayland) {
@@ -410,7 +442,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
             <b>Shortcuts portal</b>
             <p>
               {portal?.state === "bound"
-                ? `Wayland session. Your desktop registered ${keys.join(" and ") || "your leaders"} for Nimble. Change them in your desktop's keyboard settings.`
+                ? `Wayland session. Your desktop registered ${sentenceList(keys) || "your leaders"} for Nimble. Change shortcuts in your desktop's keyboard settings.`
                 : portal?.state === "pending"
                   ? "Wayland session. Approve the shortcuts in your desktop's prompt."
                   : portal?.state === "unavailable"
@@ -508,7 +540,7 @@ function Configuration() {
             </button>
             {vscode && (
               <button type="button" className="btn sm" onClick={() => runtime({ kind: "openFolderInVsCode" }).catch(fail)}>
-                Open in VS Code
+                Open folder in VS Code
               </button>
             )}
           </div>
@@ -561,9 +593,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
       ? "Checking for updates…"
       : state === "failed"
         ? "Couldn't check for updates."
-        : available
-          ? `Nimble ${available.info.version} is available.`
-          : "Up to date.";
+        : null;
   const switchTo = (next: UpdateChannel) => {
     if (next === channel) return;
     setMessage(null);
@@ -573,13 +603,13 @@ function UpdatesSection({ updates }: { updates: Updates }) {
     <>
       <div>
         <h3>Updates</h3>
-        <p className="sub">Nimble checks when it starts and every few hours, and shows Update available in the toolbar. Nothing installs until you choose to.</p>
+        <p className="sub">Nimble checks when it starts and every six hours, and shows Update available in the toolbar. Nothing installs until you choose to.</p>
       </div>
       <section className="set-group">
         <div className="set-row">
           <div>
             <b>Nimble {version ?? ""}</b>
-            <p>{name ? `${name} · ` : ""}{status}</p>
+            <p>{[name, status].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="row">
             {available ? (
@@ -618,7 +648,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check GitHub for updates. No account, no analytics.</span>
+        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics.</span>
       </p>
     </>
   );
@@ -656,19 +686,21 @@ function About({ version, updates, onUpdates }: { version: string | null; update
   const toast = useToast();
   const shown = version ?? updates.version;
   const copy = (url: string) => {
-    void navigator.clipboard?.writeText(url).then(() => toast("Link copied"), () => toast("Couldn't copy the link"));
+    const failed = () => toast("Couldn't copy the link", "warn");
+    if (!navigator.clipboard) return failed();
+    void navigator.clipboard.writeText(url).then(() => toast("Link copied"), failed);
   };
   return (
     <>
       <div className="about-hero">
         <NimbleLogo size={44} />
-        <p>Benches and leader keys for Windows, macOS and Linux. Put every window where it belongs, and reach anything in a key or two.</p>
+        <p>Workspaces, Benches and Leader Cuts for Windows, macOS and Linux. Put every window where it belongs, and reach anything in a key or two.</p>
       </div>
       <section className="set-group">
         <div className="set-row">
           <div>
             <b>Version</b>
-            <p>{updates.available ? `Nimble ${updates.available.info.version} is available.` : "Nimble checks for updates when it starts and every few hours."}</p>
+            <p>{updates.available ? `Nimble ${updates.available.info.version} is available.` : "Nimble checks for updates when it starts and every six hours."}</p>
           </div>
           <span className="row">
             <span className="mono about-ver">{shown ?? "…"}</span>
@@ -688,7 +720,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
             <b>Command logs</b>
             <p>Recent window manager command results are kept on this computer.</p>
           </div>
-          <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealLogsFolder" }).catch((error: unknown) => toast(`Could not open logs: ${String(error)}`, "warn"))}>
+          <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealLogsFolder" }).catch((error: unknown) => toast(`Couldn't open the logs folder: ${String(error)}`, "warn"))}>
             Open logs folder
           </button>
         </div>
@@ -710,7 +742,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
       </section>
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check GitHub for updates. No account, no analytics, and your setup stays on this computer.</span>
+        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics, and your setup stays on this computer.</span>
       </p>
     </>
   );

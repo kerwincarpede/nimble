@@ -225,8 +225,10 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           </p>
         </div>
         <div className="bench-section-actions">
-          <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} onClick={update}><Icon name="capture" />Update from what's open…</button>
-          <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order ↓</button>
+          <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} aria-busy={capturing || undefined} onClick={update}>
+            {capturing ? <><span className="spin" aria-hidden="true" />Looking at what's open…</> : <><Icon name="capture" />Update from what's open…</>}
+          </button>
+          <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order <span aria-hidden="true">↓</span></button>
         </div>
       </header>
       <div className="bench-map-content">
@@ -283,9 +285,9 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           })}
         </ul>
       </Dialog>, document.body)}
-      {capture && createPortal(<Dialog title="Update from what's open" onClose={() => setCapture(null)} footer={
+      {capture && createPortal(<Dialog title="Update from what's open" eyebrow={profile.name} onClose={() => setCapture(null)} footer={
         <><button type="button" className="btn ghost" onClick={() => setCapture(null)}>Cancel</button>
-          <button type="button" className="btn" disabled={!selectedWindows.size} onClick={() => {
+          <button type="button" className="btn ink" disabled={!selectedWindows.size} onClick={() => {
             change((list) => list.map((current) => current.id === profile.id ? mergeCapturedWindows(current, capture, selectedWindows, platform, assignments) : current));
             setCapture(null);
             onSetup(null);

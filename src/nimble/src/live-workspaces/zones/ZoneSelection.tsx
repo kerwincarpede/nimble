@@ -99,12 +99,12 @@ export default function ZoneSelection({ layout, zones, selected, edited, geometr
       {onSaveAs && <button type="button" className="btn sm" onClick={onSaveAs}>Save as a new layout</button>}
     </header> : panelHeader(layout.name + (edited ? " · Edited" : ""), `${zones.length} ${zones.length === 1 ? "zone" : "zones"}. Numbers are the order new windows fill.`)}
     <ul className="zone-how">
-      <li><strong>Click inside a zone</strong> to slice it where the dashed line shows. Hold <kbd className="kc xs">⇧</kbd> to slice the other way.</li>
+      <li><strong>Click inside a zone</strong> to slice it where the dashed line shows. Hold <kbd className="kc xs">{macos ? "⇧" : "Shift"}</kbd> to slice the other way.</li>
       <li><strong>Drag across zones</strong> to select them, then choose <strong>Merge</strong>.</li>
       <li><strong>Drag a line</strong> between zones to resize them.</li>
       <li><strong>Click a zone’s number</strong> to type its size or remove it.</li>
     </ul>
-    <p className="zone-keys"><kbd className="kc xs">V</kbd> <kbd className="kc xs">H</kbd> split · <kbd className="kc xs">⌫</kbd> remove · <kbd className="kc xs">{macos ? "⌘" : "Ctrl"}</kbd> <kbd className="kc xs">Z</kbd> undo</p>
+    <p className="zone-keys"><kbd className="kc xs">V</kbd> <kbd className="kc xs">H</kbd> split · <kbd className="kc xs">{macos ? "⌫" : "Backspace"}</kbd> remove · <kbd className="kc xs">{macos ? "⌘" : "Ctrl"}</kbd> <kbd className="kc xs">Z</kbd> undo</p>
   </div>;
   const frame = zoneFrame(zone, geometry);
   const adjacent = neighbours(zones, zone.id);
@@ -136,7 +136,7 @@ export default function ZoneSelection({ layout, zones, selected, edited, geometr
         <button type="button" className="icon-btn" aria-label="Fill earlier" title="Fill earlier" disabled={n === 1} onClick={() => onOrder(zone.id, -1)}><Icon name="back" /></button>
         <button type="button" className="icon-btn" aria-label="Fill later" title="Fill later" disabled={n === zones.length} onClick={() => onOrder(zone.id, 1)}><Icon name="chev" /></button>
       </span>}
-      <button type="button" className="btn ghost danger" title="Backspace" disabled={!adjacent.length} onClick={() => onRemove(zone.id)}><Icon name="trash" /> Remove</button>
+      <button type="button" className="btn ghost danger" title={macos ? "Delete" : "Backspace"} disabled={!adjacent.length} onClick={() => onRemove(zone.id)}><Icon name="trash" /> Remove</button>
     </div>
   </div>;
 }

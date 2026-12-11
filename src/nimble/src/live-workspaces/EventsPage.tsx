@@ -104,7 +104,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     <section className={`ws-card wp-card ws-hook${last && !last.ok ? " bad" : ""}`} aria-labelledby={`${id}-title`}>
       <header className="ws-hook-head">
         <h2 id={`${id}-title`}>{title}</h2>
-        <span role="status"><LastResult result={last} /></span>
+        <LastResult result={last} />
+        <span className="visually-hidden" role="status">{last ? `${last.ok ? "Ran" : "Failed"}${last.code === null ? "" : ` · exit ${last.code}`}` : ""}</span>
       </header>
       <label className="ws-field" htmlFor={`${id}-command`}><span>Command</span></label>
       <textarea id={`${id}-command`} ref={input} className="ws-command" rows={2} spellCheck={false} value={draft} disabled={disabled}
@@ -131,7 +132,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       <div className="ws-actions">
         <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
         <button type="button" className="btn" disabled={disabled || running || !draft.trim() || !canRun} onClick={() => void runNow()}
-          title={canRun ? undefined : "Events run while Nimble manages windows"}>{running ? "Running…" : "Run now"}</button>
+          title={canRun ? undefined : "Events run while Nimble manages windows"} aria-describedby={canRun ? undefined : `${id}-why`}>{running ? "Running…" : "Run now"}</button>
+        {!canRun && <span id={`${id}-why`} className="visually-hidden">Events run while Nimble manages windows</span>}
       </div>
     </section>
   );

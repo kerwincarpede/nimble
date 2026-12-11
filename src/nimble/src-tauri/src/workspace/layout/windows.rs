@@ -78,6 +78,8 @@ const FOCUS_POLL_CAP: Duration = Duration::from_millis(10);
 // switching to it.
 const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
 
+type AppWindow = (HWND, u32, String);
+
 pub(in crate::workspace) struct Desktop(DPI_AWARENESS_CONTEXT);
 
 impl Desktop {
@@ -105,7 +107,7 @@ impl Desktop {
     pub(in crate::workspace) fn recent_windows(
         &self,
         app: &AppId,
-    ) -> Result<Vec<Window<(HWND, u32, String)>>, String> {
+    ) -> Result<Vec<Window<AppWindow>>, String> {
         self.windows(app)
     }
 
@@ -602,7 +604,10 @@ impl WindowAccess for Desktop {
         verify_window(*window, *pid, app, title)?;
         unsafe {
             if IsIconic(*window).as_bool() || IsZoomed(*window).as_bool() {
-                return Err("Restore the window from minimised or maximised mode and activate the bench again.".into());
+                return Err(
+                    "Restore the window from minimised or maximised mode and run the Bench again."
+                        .into(),
+                );
             }
         }
         for _ in 0..2 {

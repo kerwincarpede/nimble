@@ -115,8 +115,9 @@ jobs:
             src/nimble/src-tauri/target/llvm-cov/html/
             src/nimble/src-tauri/target/llvm-cov/lcov.info
 
-  # Runs the Rust tests on Windows, so code behind #[cfg(windows)] is tested as
-  # well as built. Checks runs them on Linux, and the macos job on macOS.
+  # Runs Clippy and the Rust tests on Windows, so code behind #[cfg(windows)]
+  # is linted and tested as well as built. Checks runs them on Linux, and the
+  # macos job runs the tests on macOS.
   rust-tests:
     name: Rust tests (${{ matrix.platform }})
     strategy:
@@ -137,6 +138,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -149,6 +152,7 @@ jobs:
         run: npm ci
       # Produces dist/, which the Rust build embeds.
       - run: npm run build
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   build:
@@ -270,6 +274,8 @@ jobs:
             desktop: kwin
           - name: Hyprland
             desktop: hyprland
+          - name: GNOME
+            desktop: gnome
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -298,10 +304,13 @@ jobs:
           include-hidden-files: true
 
   # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
-  # distributions that ship the two supported GNOME versions.
+  # distributions that ship the two supported GNOME versions. Ubuntu 26.04
+  # ships GNOME Shell 50.1, where an actor the extension adds to the top
+  # window group stops the shell placing windows; its snapshot keeps the
+  # check on that release.
   gnome-shell:
     if: inputs.release_id == ''
-    name: GNOME Shell ${{ matrix.gnome }}
+    name: GNOME Shell ${{ matrix.name || matrix.gnome }}
     strategy:
       fail-fast: false
       matrix:
@@ -310,6 +319,9 @@ jobs:
             image: registry.fedoraproject.org/fedora:44
           - gnome: 51
             image: registry.fedoraproject.org/fedora:45
+          - gnome: 50
+            name: '50.1'
+            image: ubuntu:26.04
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     timeout-minutes: 20
@@ -317,7 +329,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install GNOME Shell
+        if: matrix.name != '50.1'
         run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject python3-dbusmock gtk4 glib2 mesa-dri-drivers
+
+      - name: Install GNOME Shell 50.1
+        if: matrix.name == '50.1'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          apt-get update --snapshot 20261210T000000Z
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --snapshot 20261210T000000Z \
+            gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin libgl1-mesa-dri
+          gnome-shell --version | grep -x 'GNOME Shell 50\.1'
 
       # GNOME Shell needs a system bus with logind or it crashes at startup;
       # containers have neither. The stand-in must outlive this step, so the

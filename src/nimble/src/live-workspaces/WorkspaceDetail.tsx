@@ -80,7 +80,7 @@ export function WorkspaceLinks({ row, state, includeActionCount = false }: { row
   return (
     <ul className="ws-links">
       {row.keys.map((key) => <li key={`${key.scope} ${key.chord}`}><kbd className="kc xs">{keyLabel(key.chord, platform)}</kbd> {keyMeaning(key)}</li>)}
-      {row.benches.map((bench, index) => <li key={index}>Bench <strong>{bench.name}</strong>{bench.landing ? " · Lands here" : ""}{bench.placements ? ` · ${bench.placements} placements` : ""}</li>)}
+      {row.benches.map((bench, index) => <li key={index}>Bench <strong>{bench.name}</strong>{bench.landing ? " · Lands here" : ""}{bench.placements ? ` · ${plural(bench.placements, "placement")}` : ""}</li>)}
       {includeActionCount && actionsCount > 0 && <li>{actionsCount} {actionsCount === 1 ? "Workspace action" : "Workspace actions"}</li>}
       {!!state?.members && <li>{state.members} {state.members === 1 ? "window" : "windows"}{state.parked > 0 ? ` · ${state.parked} parked` : ""}</li>}
     </ul>
@@ -222,7 +222,7 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
           {(zoneResolution.layout === "zones" || !!zoneSource?.workspace) && <div className="wp-zone-line">
             <ZoneThumbnail zones={zones.zones} portrait={isPortrait(display)} />
             <span><strong>{zones.name}</strong><small>{zonesFrom} · {plural(zones.zones.length, "zone")}</small></span>
-            <button type="button" className="btn sm" disabled={disabled} onClick={() => openZones("display")}>Zones…</button>
+            <button type="button" className="btn sm" disabled={disabled} onClick={() => openZones("display")}>Edit zones…</button>
           </div>}
           {display && (status.displays.length > 1 || own?.layout) && <div className="wp-inline-field">
             <span>On {display.name}</span>

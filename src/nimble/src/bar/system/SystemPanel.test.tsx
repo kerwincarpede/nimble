@@ -125,7 +125,7 @@ describe("SystemPanel across platforms", () => {
     expect(screen.queryByText(/Pressure/)).not.toBeInTheDocument();
     expect(screen.queryByText("Wired")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open Mission Center" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not open Mission Center.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't open Mission Center.");
     unmount();
 
     const noMonitor: SystemReading = {

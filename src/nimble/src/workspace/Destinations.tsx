@@ -1,4 +1,4 @@
-import { useContext, useId, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import type { Platform } from "../runtime/types";
@@ -18,7 +18,6 @@ export function WorkspacePicker({ label, empty, names, value, onChange }: {
 }) {
   const id = useId();
   const colours = useContext(DeskColors);
-  // A saved target may be a Workspace ID; show and match it by the Workspace's current name, and save the ID.
   const shown = value ? workspaceName(value) : value;
   const missing = shown && !names?.includes(shown) ? [shown] : [];
   return (
@@ -71,6 +70,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
 }) {
   const id = useId();
   const [entering, setEntering] = useState(false);
+  const [returned, setReturned] = useState(false);
   const [draft, setDraft] = useState("");
   const live = displays?.platform === layout.platform ? displays.displays : [];
   const preferences = preferredDisplays(placement);
@@ -84,10 +84,11 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
   live.forEach(({ id, name }) => addCandidate(displayPreference(id, name)));
   layout.displays.forEach((id) => addCandidate(displayPreference(id, savedDisplayName(layout, id) ?? live.find((display) => display.id === id)?.name)));
   const offlineName = realDisplayName(draft);
-  const duplicate = offlineName && preferences.some((other) => sameDisplayPreference(other, { name: offlineName }));
+  const duplicate = offlineName ? preferences.find((other) => sameDisplayPreference(other, { name: offlineName })) : undefined;
   const canAdd = !!offlineName && !duplicate;
   const cancel = () => {
     setEntering(false);
+    setReturned(true);
     setDraft("");
   };
   const addOffline = () => {
@@ -96,13 +97,24 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
     cancel();
   };
   const occurrences = new Map<string, number>();
+  const root = useRef<HTMLDivElement>(null);
+  const focusRow = (row: number, ...actions: number[]) => requestAnimationFrame(() => {
+    const buttons = [...root.current?.querySelectorAll(".display-preferences > li")[row]?.querySelectorAll<HTMLButtonElement>(".display-preference-actions button") ?? []];
+    const target = actions.map((action) => buttons[action]).find((button) => button && !button.disabled);
+    (target ?? root.current?.querySelector<HTMLElement>('[aria-label="Add preferred display"]'))?.focus({ preventScroll: true });
+  });
   const move = (from: number, to: number) => {
     const next = [...preferences];
     [next[from], next[to]] = [next[to], next[from]];
     onChange(next);
+    focusRow(to, to < from ? 0 : 1, to < from ? 1 : 0);
+  };
+  const removeAt = (row: number) => {
+    onChange(preferences.filter((_, index) => index !== row));
+    focusRow(Math.min(row, preferences.length - 2), 2);
   };
   return (
-    <div className="field" role="group" aria-labelledby={`${id}-label`}>
+    <div ref={root} className="field" role="group" aria-labelledby={`${id}-label`}>
       <span id={`${id}-label`} className="label">Preferred displays</span>
       {preferences.length ? (
         <ol className="display-preferences">
@@ -116,14 +128,14 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
               <div className="display-preference-actions">
                 <button type="button" className="icon-btn" disabled={index === 0} title="Move up" aria-label={`Move ${name} up`} onClick={() => move(index, index - 1)}><Icon name="up" /></button>
                 <button type="button" className="icon-btn" disabled={index === preferences.length - 1} title="Move down" aria-label={`Move ${name} down`} onClick={() => move(index, index + 1)}><Icon name="down" /></button>
-                <button type="button" className="icon-btn" title="Remove preferred display" aria-label={`Remove ${name}`} onClick={() => onChange(preferences.filter((_, row) => row !== index))}><Icon name="x" /></button>
+                <button type="button" className="icon-btn" title="Remove preferred display" aria-label={`Remove ${name}`} onClick={() => removeAt(index)}><Icon name="x" /></button>
               </div>
             </li>;
           })}
         </ol>
       ) : <p className="bench-help">Wherever the app opens it</p>}
       {!entering ? (
-        <Dropdown label="Add preferred display" value="" options={[
+        <Dropdown label="Add preferred display" value="" autoFocus={returned} options={[
           { value: "", label: "Add preferred display…" },
           ...candidates.map((candidate, index) => ({
             value: String(index), label: label(candidate) ?? "",
@@ -137,7 +149,8 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
       ) : (
         <div className="field">
           <label htmlFor={id}>Display name</label>
-          <input id={id} type="text" autoComplete="off" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)}
+          <input id={id} type="text" autoComplete="off" autoFocus value={draft} aria-invalid={!!duplicate}
+            aria-describedby={duplicate ? `${id}-duplicate` : undefined} onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
@@ -148,6 +161,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
                 cancel();
               }
             }} />
+          {duplicate && <p className="msg bad" id={`${id}-duplicate`}>{label(duplicate)} is already a preferred display.</p>}
           <div className="row">
             <button type="button" className="btn sm" disabled={!canAdd} onClick={addOffline}>Add</button>
             <button type="button" className="btn sm ghost" onClick={cancel}>Cancel</button>

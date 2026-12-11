@@ -36,6 +36,11 @@ describe("DesktopMap", () => {
     expect(screen.getByRole("list", { name: "Workspaces on Built-in" })).toHaveTextContent("Mail");
   });
 
+  it("marks the only display as chosen when its settings are open", () => {
+    render(map({ status: { ...status, displays: status.displays.slice(0, 1) } }));
+    expect(screen.getByRole("button", { name: "Built-in, main display" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows a Workspace's number only once when it matches its name", () => {
     render(map({ rows: [rows[0], row("2", ""), row("7", "")] }));
     const shelf = within(screen.getByRole("list", { name: "Workspaces on Built-in" }));

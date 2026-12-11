@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Segmented, Switch } from "../app/controls";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
@@ -15,7 +15,7 @@ import { layoutsInCycle, ownPeek, saveScrolling, scrollingFor, scrollingSettings
 import { MAIN_AREAS, peekText, SIDE_PLACEMENTS } from "./scrollingText";
 import { NumberField, type SetupProps } from "./SetupControls";
 import SpacingCard from "./SpacingCard";
-import { allDisplays, DEFAULT_ANIMATION_MS, effectiveGaps, hasOwnGaps, LAYOUT_CHOICES, MAX_ANIMATION_MS, ruleFor, type Easing, type TilingSettings } from "./tiling";
+import { allDisplays, DEFAULT_ANIMATION_MS, hasOwnGaps, LAYOUT_CHOICES, MAX_ANIMATION_MS, ruleFor, type Easing, type TilingSettings } from "./tiling";
 import { savedLayoutUsages } from "./zones/commit";
 import { isPortrait } from "./zones/geometry";
 import { HALVES, PRESETS, type ZoneLayout } from "./zones/presets";
@@ -88,12 +88,13 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
 }) {
   const { platform } = useHost();
   const [editingScrolling, setEditingScrolling] = useState(false);
+  const usageId = useId();
   const { status, workspaces } = snapshot;
   if (status.ownership === "unsupported") return (
     <div className="wp-page">
       <PageHead title="Layout and spacing" scope="Default for everything" saveStatus={saveStatus} />
       <Card id="ws-layout-unavailable" title="Window management isn’t available here">
-        <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Layout settings are kept for your Mac.</p>
+        <p className="ws-muted">Layout, spacing, dragging and animation work only where Nimble manages windows. Layout settings are kept for computers where it does.</p>
       </Card>
     </div>
   );
@@ -134,7 +135,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
       const own = [
         row.layout && layoutTitle(row.layout),
         row.zoneLayout && "own zones",
-        ...Object.entries(row.displayLayouts ?? {}).map(([id, settings]) => `${settings.layout ? layoutTitle(settings.layout) : "Own zones"} on ${nameOf(id)}`),
+        ...Object.entries(row.displayLayouts ?? {}).map(([id, settings]) => `${settings.layout ? layoutTitle(settings.layout) : "own zones"} on ${nameOf(id)}`),
       ].filter(Boolean).join(" · ");
       return own ? [<Pointer key={`workspace ${row.name}`} lead={<span className="ws-plate nv-plate" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span>}
         name={row.name} detail={own} onOpen={() => onOpen({ kind: "workspace", workspace: row.name, index })} />] : [];
@@ -169,12 +170,12 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
                 const levels = savedLayoutUsages(saved.id, snapshot, displays);
                 return <li key={saved.id}>
                   <ZoneThumbnail zones={saved.zones} />
-                  <div><strong>{saved.name}</strong><small>{levels.length ? levels.join(" · ") : "Unused"}</small></div>
+                  <div><strong>{saved.name}</strong><small id={`${usageId}-${saved.id}`}>{levels.length ? `In use by ${levels.join(", ")}` : "Unused"}</small></div>
                   <Dropdown label={`Use ${saved.name} for`} className="sm" value="" placeholder="Use for…" disabled={disabled}
                     onChange={(choice) => applyZoneLayout(saved, choice === EVERY_WORKSPACE ? null : choice)}
                     options={[{ value: EVERY_WORKSPACE, label: "Every Workspace" }, ...workspaces.map(({ name }) => ({ value: name, label: name }))]} />
-                  <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`}
-                    title={levels.length ? `In use by ${levels.join(", ")}` : "Delete"} disabled={disabled || levels.length > 0}
+                  <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`} aria-describedby={levels.length ? `${usageId}-${saved.id}` : undefined}
+                    title={levels.length ? undefined : "Delete"} disabled={disabled || levels.length > 0}
                     onClick={() => deleteZoneLayout(saved)}><Icon name="trash" /></button>
                 </li>;
               })}</ul>
@@ -211,7 +212,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
           </Card>
         </div>
       </div>
-      {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} display={mainDisplay} gaps={effectiveGaps(tiling, mainDisplay, displays)} own={ownAmounts}
+      {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} displays={status.displays} known={displays} own={ownAmounts}
         animated={animates} disabled={disabled} save={save} onClose={() => setEditingScrolling(false)}
         onOpenDisplay={(display) => { setEditingScrolling(false); onOpen({ kind: "displays", display }); }} />}
     </div>

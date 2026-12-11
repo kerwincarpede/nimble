@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../app/icons";
 import { keyLabel, keyName } from "../app/keys";
@@ -67,6 +67,16 @@ interface Props {
 
 const DRAG_START = 6;
 
+function moveInMenu(event: ReactKeyboardEvent<HTMLElement>) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
+  const at = items.indexOf(event.target as HTMLButtonElement);
+  const last = items.length - 1;
+  const next = { ArrowDown: at < 0 || at === last ? 0 : at + 1, ArrowUp: at <= 0 ? last : at - 1, Home: 0, End: last }[event.key];
+  if (next === undefined || !items.length) return;
+  event.preventDefault();
+  items[next].focus();
+}
+
 interface Dragging {
   from: string;
   label: string;
@@ -131,6 +141,13 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const contextMenu = useRef<HTMLDivElement>(null);
   const dropped = useRef(false);
   const selectedItem = selectedKey ? level.find((item) => item.key === selectedKey) : undefined;
+  const focusKey = (ch: string) => wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(ch)}"]`)?.focus();
+  const fromContext = (run?: (key: string) => void) => {
+    if (!context) return;
+    setContext(null);
+    focusKey(context.key);
+    run?.(context.key);
+  };
   let index = 0;
 
   useLayoutEffect(() => {
@@ -190,7 +207,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       if (event.key !== "Escape") return;
       event.stopPropagation();
       setContext(null);
-      wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(context.key)}"]`)?.focus();
+      focusKey(context.key);
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", escape, true);
@@ -211,7 +228,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       if (event.key !== "Escape") return;
       event.stopPropagation();
       onFree(null);
-      wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(adding)}"]`)?.focus();
+      focusKey(adding);
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", escape);
@@ -411,7 +428,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           document.body,
         )}
         {context && createPortal(
-          <div className="kpop kctx" ref={contextMenu} role="menu" aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
+          <div className="kpop kctx" ref={contextMenu} role="menu" onKeyDown={(event) => (event.key === "Tab" ? fromContext() : moveInMenu(event))} aria-label={`Key ${isNamedKey(context.key) ? keySpoken(context.key, platform) : context.key}`}>
             {level.find((item) => item.key === context.key)?.type === "submenu" && (
               <>
                 <button type="button" role="menuitem" className="kt" onClick={() => { setContext(null); onOpen(context.key); }}>
@@ -420,24 +437,28 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
                 <hr className="kctx-sep" />
               </>
             )}
-            <button type="button" role="menuitem" className="kt" disabled={!onCopy} onClick={() => { setContext(null); onCopy?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!onCopy} onClick={() => fromContext(onCopy)}>
               <Icon name="copy" /><span>Copy</span><kbd className="kc xs">{modifier}C</kbd>
             </button>
-            <button type="button" role="menuitem" className="kt" disabled={!onCut} onClick={() => { setContext(null); onCut?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!onCut} onClick={() => fromContext(onCut)}>
               <Icon name="cut" /><span>Cut</span><kbd className="kc xs">{modifier}X</kbd>
             </button>
-            <button type="button" role="menuitem" className="kt" disabled={!held || !onPaste} title={held ? `Replace this key with ${held.label}` : "Copy a key first"} onClick={() => { setContext(null); onPaste?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!held || !onPaste} title={held ? `Replace this key with ${held.label}` : "Copy a key first"} onClick={() => fromContext(onPaste)}>
               <Icon name="paste" /><span>{held ? <>Paste <b>{held.label}</b></> : "Paste"}</span><span />
             </button>
             <hr className="kctx-sep" />
-            <button type="button" role="menuitem" className="kt danger" disabled={!onDelete} onClick={() => { setContext(null); onDelete?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt danger" disabled={!onDelete} onClick={() => fromContext(onDelete)}>
               <Icon name="trash" /><span>Delete</span><span />
             </button>
           </div>,
           document.body,
         )}
         {adding && createPortal(
-          <div className="kpop" ref={popover} role="menu" aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
+          <div className="kpop" ref={popover} role="menu" onKeyDown={(event) => {
+            if (event.key !== "Tab") return moveInMenu(event);
+            onFree(null);
+            focusKey(adding);
+          }} aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
             <div className="kp-h"><kbd className="kc sm">{keyText(adding, platform)}</kbd><span>What should <b>{keyText(adding, platform)}</b> do?</span></div>
             {held && onPaste && (
               <button type="button" role="menuitem" className="kt" onClick={() => onPaste(adding)}>
@@ -457,7 +478,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
                 <span>{does}</span>
               </button>
             ))}
-            <button type="button" role="menuitem" className="kt" onClick={() => onFree(null)}>
+            <button type="button" role="menuitem" className="kt" onClick={() => {
+              onFree(null);
+              focusKey(adding);
+            }}>
               <span />
               <span className="faint">Cancel</span>
             </button>

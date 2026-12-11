@@ -23,7 +23,7 @@ describe("toasts", () => {
     vi.useRealTimers();
   });
 
-  it("shows a toast of each kind and hides it after about three seconds", async () => {
+  it("shows a toast of each kind and hides a success after about three seconds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(
       <ToastProvider>
@@ -40,7 +40,59 @@ describe("toasts", () => {
     act(() => {
       vi.advanceTimersByTime(3200);
     });
-    expect(status).toBeEmptyDOMElement();
+    expect(status).not.toHaveTextContent("Saved");
+    expect(status).toHaveTextContent("Check the folder");
+  });
+
+  it("keeps a warning on screen long enough to read and announces it straight away", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Warn" }));
+    act(() => {
+      vi.advanceTimersByTime(3200);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the folder");
+    act(() => {
+      vi.advanceTimersByTime(4800);
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes a warning when you dismiss it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Warn" }));
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Check the folder")).not.toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits while the pointer rests on a toast", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.hover(screen.getByText("Saved"));
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    await user.unhover(screen.getByText("Saved"));
+    act(() => {
+      vi.advanceTimersByTime(3200);
+    });
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("keeps only the newest three", async () => {

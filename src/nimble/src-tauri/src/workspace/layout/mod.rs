@@ -642,7 +642,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
                         Target::App { .. }
                     )
             }) {
-                return Err("Each placement needs a bench application on its platform.".into());
+                return Err("Each placement needs a Bench application on its platform.".into());
             }
             if placement.preferred_displays.is_empty()
                 && !layout.displays.contains(&placement.display_id)
@@ -663,7 +663,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
                 .as_deref()
                 .is_some_and(|desk| desk.trim().is_empty())
             {
-                return Err("Enter a workspace name for the placement, or omit it.".into());
+                return Err("Enter a Workspace name for the placement, or omit it.".into());
             }
             let rect = placement.rect;
             if rect.width == 0
@@ -902,7 +902,7 @@ pub(super) trait WindowAccess {
     fn focus_visible(&self) {}
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         Err(format!(
-            "Landing workspace '{desk}' is not supported on this platform."
+            "Landing Workspace '{desk}' is not supported on this platform."
         ))
     }
     fn set_desk_layout(&self, _desk: &str, _mode: crate::tiling::tree::Mode) -> Result<(), String> {
@@ -1115,10 +1115,10 @@ fn match_window_index<T>(
     if matches.next().is_some() {
         return Err(match folder {
             Some(folder) if title.is_empty() => format!(
-                "Several windows show the folder '{}'. Set a unique, exact window title in the bench.",
+                "Several windows show the folder '{}'. Set a unique, exact window title in the Bench.",
                 folder_name(folder)
             ),
-            _ => "Several windows match. Set a unique, exact window title in the bench.".into(),
+            _ => "Several windows match. Set a unique, exact window title in the Bench.".into(),
         });
     }
     Ok(first)
@@ -1135,7 +1135,7 @@ fn no_window(title: &str, folder: Option<&str>) -> String {
 pub(super) fn unsupported_desk_note(desk: Option<&str>) -> Option<String> {
     let desk = desk.map(str::trim).filter(|name| !name.is_empty())?;
     Some(format!(
-        "Workspace target '{desk}' is not supported on this platform."
+        "Workspace '{desk}' is not supported on this platform."
     ))
 }
 
@@ -1297,7 +1297,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     let routed = placement.desk.is_some() && desk_note.is_none();
                     let mut message = if routed {
                         format!(
-                            "Window joined workspace '{}'.",
+                            "Window joined Workspace '{}'.",
                             placement.desk.as_deref().unwrap().trim()
                         )
                     } else if fallback {
@@ -1722,11 +1722,7 @@ mod tests {
 
         let mut non_app = valid.clone();
         non_app.layouts[0].placements[0].item_id = "docs".into();
-        assert!(
-            validate(&non_app)
-                .unwrap_err()
-                .contains("bench application")
-        );
+        assert!(validate(&non_app).unwrap_err().contains("Bench app"));
 
         let mut ambiguous_selectors = valid.clone();
         ambiguous_selectors.layouts[0].placements.push(placement(
@@ -2464,14 +2460,14 @@ mod tests {
             Duration::from_millis(10),
             || {
                 checks.set(checks.get() + 1);
-                Err("Activation was cancelled.".into())
+                Err("The run was cancelled.".into())
             },
         );
         assert_eq!(checks.get(), 1);
         assert_eq!(
             aborted,
             vec![PlacementResult::Skipped {
-                message: "Activation was cancelled.".into()
+                message: "The run was cancelled.".into()
             }]
         );
     }
@@ -2787,7 +2783,7 @@ mod tests {
     fn placement_desk_validates_and_inspect_preserves_windows_without_guessing() {
         let mut bad = sample_profile();
         bad.layouts[0].placements[0].desk = Some("   ".into());
-        assert!(validate(&bad).unwrap_err().contains("workspace name"));
+        assert!(validate(&bad).unwrap_err().contains("Workspace name"));
 
         let mut with_desk = sample_profile();
         with_desk.layouts[0].placements[0].desk = Some("dev".into());

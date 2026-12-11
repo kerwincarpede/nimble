@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
+import { keyLabel } from "../app/keys";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import { useHost } from "../app/platform";
 import { displayPreference } from "./presentation";
@@ -47,7 +48,10 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
   const primaryButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const stepped = useRef(false);
-  useEffect(() => { if (confirm) primaryButton.current?.focus(); }, [confirm]);
+  useEffect(() => {
+    if (confirm) primaryButton.current?.focus();
+    else if (stepped.current) form.current?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
+  }, [confirm]);
   useEffect(() => {
     if (!stepped.current) return;
     form.current?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
@@ -74,7 +78,8 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         {kind === "create" && step === null && <button type="button" className="btn" disabled={saving} onClick={() => goTo(0)}>Step by step…</button>}
         {kind === "create" && step === 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(null)}>All on one page</button>}
         {kind === "create" && step !== null && step > 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(step - 1)}>Back</button>}
-        <button ref={primaryButton} type="submit" form={formId} className="btn ink" disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
+        {kind === "rename" && confirm && <button type="button" className="btn" disabled={saving} onClick={() => { stepped.current = true; setConfirm(false); }}>Back</button>}
+        <button ref={primaryButton} type="submit" form={formId} className={`btn ${kind === "remove" ? "danger" : "ink"}`} disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
       </>}>
       <form ref={form} id={formId} className="dlg-body ws-form" onSubmit={(event) => {
         event.preventDefault();
@@ -125,7 +130,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
                 aria-label={free.includes(value) ? value : `${value}, in use`} onClick={() => setDigit(value)}>{value}</button>
             ))}
           </div>
-          <p className="ws-muted">{digit ? `⌥${digit} switches to it; ⌥⇧${digit} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
+          <p className="ws-muted">{digit ? `${keyLabel(`Alt+${digit}`, platform)} switches to it; ${keyLabel(`Alt+Shift+${digit}`, platform)} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
           <label><input type="checkbox" checked={!digit} onChange={(event) => setDigit(event.currentTarget.checked ? null : free[0] ?? null)} /> No keys for now</label>
         </fieldset>}
         {kind === "create" && (step === null || step === 1) && <>

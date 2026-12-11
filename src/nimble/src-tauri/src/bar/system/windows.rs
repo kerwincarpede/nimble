@@ -165,7 +165,7 @@ impl PdhCpu {
             let valid = item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA
                 || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA;
             let value = valid
-                .then(|| unsafe { item.FmtValue.Anonymous.doubleValue })
+                .then_some(unsafe { item.FmtValue.Anonymous.doubleValue })
                 .and_then(clamp_percent);
             Some((name, value))
         });

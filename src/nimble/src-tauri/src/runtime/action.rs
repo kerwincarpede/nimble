@@ -20,6 +20,16 @@ impl Platform {
     }
 }
 
+impl std::fmt::Display for Platform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Windows => "Windows",
+            Self::Macos => "macOS",
+            Self::Linux => "Linux",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum AppId {
@@ -139,7 +149,15 @@ pub struct Action {
 pub enum ActionError {
     EmptyId,
     EmptyLabel,
-    Invalid { platform: Platform, reason: String },
+    Invalid {
+        platform: Platform,
+        reason: String,
+    },
+    InvalidItem {
+        label: String,
+        platform: Platform,
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for ActionError {
@@ -147,7 +165,12 @@ impl std::fmt::Display for ActionError {
         match self {
             Self::EmptyId => write!(f, "The action has no ID."),
             Self::EmptyLabel => write!(f, "Give the action a label."),
-            Self::Invalid { platform, reason } => write!(f, "{platform:?}: {reason}"),
+            Self::Invalid { reason, .. } => f.write_str(reason),
+            Self::InvalidItem {
+                label,
+                platform,
+                reason,
+            } => write!(f, "{label} on {platform}: {reason}"),
         }
     }
 }
@@ -190,7 +213,7 @@ impl Target {
                 Err(invalid(platform, "That kind of app ID does not work here."))
             }
             Self::App { app, .. } if app.value().trim().is_empty() => {
-                Err(invalid(platform, "Enter the app's ID."))
+                Err(invalid(platform, "Choose an app, or enter its ID."))
             }
             Self::App {
                 folder: Some(folder),
@@ -219,7 +242,7 @@ impl Target {
             Self::Folder { .. } => Ok(()),
             Self::Url { url } if !valid_url(url) => Err(invalid(
                 platform,
-                "Enter a full URL, such as https://example.com.",
+                "Enter a full address, such as https://example.com.",
             )),
             Self::Url { .. } => Ok(()),
             Self::Urls { urls } if urls.len() < 2 => {
@@ -231,7 +254,7 @@ impl Target {
             )),
             Self::Urls { urls } if !urls.iter().all(|url| valid_url(url)) => Err(invalid(
                 platform,
-                "Enter a full URL for every website, such as https://example.com.",
+                "Enter a full address for every website, such as https://example.com.",
             )),
             Self::Urls { .. } => Ok(()),
             Self::Command { command } => command.validate(platform),
@@ -252,7 +275,7 @@ impl CommandSpec {
             return Err(invalid(platform, "Set a timeout between 1 ms and 1 hour."));
         }
         if self.max_output_bytes > MAX_OUTPUT_BYTES {
-            return Err(invalid(platform, "Keep at most 1 MiB of output."));
+            return Err(invalid(platform, "Keep at most 1024 KB of output."));
         }
         if self
             .env
@@ -283,7 +306,17 @@ impl Action {
             return Err(ActionError::EmptyLabel);
         }
         for platform in [Platform::Windows, Platform::Macos, Platform::Linux] {
-            self.targets.for_platform(platform).validate(platform)?;
+            self.targets
+                .for_platform(platform)
+                .validate(platform)
+                .map_err(|error| match error {
+                    ActionError::Invalid { platform, reason } => ActionError::InvalidItem {
+                        label: self.label.trim().to_owned(),
+                        platform,
+                        reason,
+                    },
+                    other => other,
+                })?;
         }
         Ok(())
     }
@@ -303,6 +336,60 @@ mod tests {
             timeout_ms: 1000,
             max_output_bytes: 1024,
         }
+    }
+
+    #[test]
+    fn the_output_limit_uses_the_unit_of_its_field() {
+        let mut spec = command("make");
+        spec.max_output_bytes = MAX_OUTPUT_BYTES;
+        assert!(spec.validate(Platform::Linux).is_ok());
+        spec.max_output_bytes = MAX_OUTPUT_BYTES + 1;
+        assert!(
+            spec.validate(Platform::Linux)
+                .unwrap_err()
+                .to_string()
+                .ends_with("Keep at most 1024 KB of output.")
+        );
+    }
+
+    #[test]
+    fn a_target_problem_names_the_item_and_its_system_as_the_app_does() {
+        let action = |targets: PlatformTargets| Action {
+            id: "code".into(),
+            label: "Code".into(),
+            targets,
+        };
+        let missing_app = action(PlatformTargets {
+            macos: Target::App {
+                app: AppId::BundleId { id: " ".into() },
+                folder: None,
+                args: vec![],
+            },
+            ..PlatformTargets::default()
+        });
+        assert_eq!(
+            missing_app.validate().unwrap_err().to_string(),
+            "Code on macOS: Choose an app, or enter its ID."
+        );
+        let bad_url = action(PlatformTargets {
+            windows: Target::Url {
+                url: "example.com".into(),
+            },
+            ..PlatformTargets::default()
+        });
+        assert_eq!(
+            bad_url.validate().unwrap_err().to_string(),
+            "Code on Windows: Enter a full address, such as https://example.com."
+        );
+        assert_eq!(
+            Target::Command {
+                command: command(" ")
+            }
+            .validate(Platform::Linux)
+            .unwrap_err()
+            .to_string(),
+            "Enter a command to run."
+        );
     }
 
     #[test]

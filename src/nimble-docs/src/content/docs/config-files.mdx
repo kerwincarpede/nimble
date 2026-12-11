@@ -7,7 +7,7 @@ description: The files Nimble keeps in your config folder, and the settings you 
 
 ## Find or move your configuration
 
-Open **Settings → Configuration → Open in editor**. The active folder defaults to `~/.config/nimble` (under your home folder on Windows too). Use **Change…** to select another folder. You can also link the folder or any configuration file to your dotfiles.
+Open **Settings → Configuration** and choose **Open in editor**, or **Open in VS Code** when you have it. The active folder defaults to `~/.config/nimble` (under your home folder on Windows too). Use **Change…** to select another folder, or **Open folder in VS Code** to open the whole folder. You can also link the folder or any configuration file to your dotfiles.
 
 ## Use more than one file
 
@@ -91,7 +91,7 @@ cycleLayouts = ["tiles", "scrolling", "zones"]
 
 `layout` is the layout for every display and Workspace without its own. It takes the same names as a Workspace, and starts as `"tiles"`.
 
-`cycleLayouts` lists the layouts that `⌥ T` includes. The order in the list doesn't matter: `⌥ T` always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
+`cycleLayouts` lists the layouts that **Cycle Workspace layout** (`⌥ T`, or `Alt+T` on Windows and Linux) includes. The order in the list doesn't matter: it always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
 
 ## Scrolling
 
@@ -137,7 +137,7 @@ scrolling = { peek = 18 }
 
 Use these in key bindings under `[tiling.shortcuts]`:
 
-- `choose-layout` opens the layout picker.
+- `choose-layout` opens the layout picker on macOS and Linux with X11. On Windows it reports that the bar can't take the keyboard.
 - `toggle-layout` switches the focused group between Tiles and Accordion. It leaves Scrolling and Zones alone.
 - `cycle-layout` moves the current Workspace to the next layout in `cycleLayouts`.
 

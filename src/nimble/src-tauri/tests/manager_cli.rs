@@ -93,7 +93,7 @@ fn desk_commands_check_their_desk_name_before_reaching_nimble() {
     ] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(1), "{args:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("stopped"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Open the Nimble app first"));
     }
 }
 

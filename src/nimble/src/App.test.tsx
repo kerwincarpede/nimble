@@ -37,6 +37,7 @@ interface Backend {
   leaders?: LeaderConfig;
   benches?: WorkspaceSnapshot;
   textScale?: number;
+  textScaleFails?: boolean;
   saveFails?: boolean;
   excluded?: boolean;
   bar?: BarSettingsStatus;
@@ -49,7 +50,7 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -62,7 +63,10 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
     text_scale: () => scale,
     set_text_scale: (args) => (scale = args.scale),
     theme: () => "system",
-    step_text_scale: ({ step }) => (scale = step === "reset" ? 110 : Math.max(85, Math.min(130, scale + (step === "bigger" ? 5 : -5)))),
+    step_text_scale: ({ step }) => {
+      if (textScaleFails) throw new Error("settings.toml is read-only");
+      return (scale = step === "reset" ? 110 : Math.max(85, Math.min(130, scale + (step === "bigger" ? 5 : -5))));
+    },
     fake_update: () => null,
     check_update: () => (update ? offer(update) : null),
     update_channel: () => "stable",
@@ -355,7 +359,7 @@ it("opens a saved Bar view as Workspaces off macOS without the bar", async () =>
   backend({ platform: "linux" });
   localStorage.setItem("nimble.view", "bar");
   render(<App />);
-  await ready("Ctrl ,");
+  await ready("Ctrl+,");
   expect(within(sections()).queryByRole("button", { name: "Bar" })).not.toBeInTheDocument();
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
 });
@@ -444,13 +448,25 @@ describe("App", () => {
     const user = userEvent.setup();
     backend({ platform: "linux" });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.keyboard("{Meta>},{/Meta}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     await user.keyboard("{Control>}k{/Control}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     await user.keyboard("{Control>},{/Control}");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("leaves Ctrl , to a key being recorded instead of opening Settings", async () => {
+    const user = userEvent.setup();
+    backend({ firstRun: true });
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.click(await screen.findByRole("button", { name: "Get started" }));
+    await user.click(await screen.findByRole("button", { name: /^Main leader: / }));
+    await screen.findByRole("button", { name: /^Listening/ });
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
 
   it("opens Settings with ⌘ , on macOS, keeping the section already open", async () => {
@@ -485,7 +501,7 @@ describe("App", () => {
     unmount();
     backend({ firstRun: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
@@ -504,14 +520,14 @@ describe("App", () => {
     backend({ firstRun: true, saveFails: true });
     const { unmount } = render(<App />);
     const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
 
     unmount();
     backend({ firstRun: true, saveFails: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
 
@@ -519,7 +535,7 @@ describe("App", () => {
     const user = userEvent.setup();
     backend({ firstRun: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     expect(await screen.findByRole("heading", { name: "Choose your main leader" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -534,7 +550,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const calls = backend({ firstRun: true });
     const { unmount } = render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Make your first Bench" });
@@ -601,6 +617,17 @@ describe("App", () => {
     expect(screen.getByRole("dialog", { name: "Updates" })).toBeInTheDocument();
   });
 
+  it("keeps focus in the update dialog instead of opening Settings behind it with Ctrl+,", async () => {
+    const user = userEvent.setup();
+    backend({ update: "0.5.0" });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Update available: Nimble 0.5.0" }));
+    const dialog = screen.getByRole("dialog", { name: "Updates" });
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("opens the Updates dialog for Check now in Settings", async () => {
     const user = userEvent.setup();
     backend({ update: null });
@@ -619,7 +646,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const calls = backend({ platform: "linux" });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.keyboard("{Control>}={/Control}");
     await user.keyboard("{Meta>}={/Meta}");
     await user.keyboard("{Control>}{Alt>}-{/Alt}{/Control}");
@@ -641,6 +668,15 @@ describe("App", () => {
       { step: "smaller" },
       { step: "reset" },
     ]);
+  });
+
+  it("says why a text size key couldn't save the new size", async () => {
+    const user = userEvent.setup();
+    backend({ platform: "linux", textScaleFails: true });
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.keyboard("{Control>}={/Control}");
+    expect(await screen.findByText(/Couldn't change the text size: .*settings\.toml is read-only/)).toBeVisible();
   });
 
   it("offers nothing when Nimble is up to date", async () => {

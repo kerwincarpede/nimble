@@ -346,18 +346,18 @@ impl Config {
             return Ok(Self::default());
         };
         let mut config: Self = serde_json::from_value(value.clone())
-            .map_err(|e| format!("Invalid workspace settings: {e}"))?;
+            .map_err(|e| format!("The Workspace settings are not valid: {e}"))?;
         let mut ids = BTreeSet::new();
         for desk in &config.named {
             if !desk.id.is_empty() && !valid_workspace_id(&desk.id) {
                 return Err(format!(
-                    "The workspace \"{}\" needs an id of lowercase letters, digits and hyphens.",
+                    "The Workspace \"{}\" needs an ID of lowercase letters, digits and hyphens.",
                     desk.name
                 ));
             }
             if !desk.id.is_empty() && !ids.insert(desk.id.clone()) {
                 return Err(format!(
-                    "Each workspace needs a unique id; \"{}\" is used twice.",
+                    "Each Workspace needs a unique ID; \"{}\" is used twice.",
                     desk.id
                 ));
             }
@@ -369,7 +369,7 @@ impl Config {
             .iter()
             .any(|d| d.name.trim().is_empty() || !names.insert(&d.name))
         {
-            return Err("Each workspace needs a unique, non-empty name.".into());
+            return Err("Give each Workspace its own name.".into());
         }
         if let Some(desk) = config
             .named
@@ -377,7 +377,7 @@ impl Config {
             .find(|d| d.color.as_deref().is_some_and(|c| !is_hex_color(c)))
         {
             return Err(format!(
-                "The workspace \"{}\" needs its color as #rrggbb.",
+                "The Workspace \"{}\" needs its colour as #rrggbb.",
                 desk.name
             ));
         }
@@ -385,14 +385,14 @@ impl Config {
             for (kind, actions) in [("enter", &desk.enter), ("leave", &desk.leave)] {
                 if actions.len() > MAX_ACTIONS {
                     return Err(format!(
-                        "The workspace \"{}\" has more than {MAX_ACTIONS} {kind} actions.",
+                        "The Workspace \"{}\" has more than {MAX_ACTIONS} {kind} actions.",
                         desk.name
                     ));
                 }
                 for action in actions {
                     action.validate().map_err(|problem| {
                         format!(
-                            "The workspace \"{}\" has an invalid {kind} action: {problem}",
+                            "The Workspace \"{}\" has an invalid {kind} action: {problem}",
                             desk.name
                         )
                     })?;
@@ -467,6 +467,31 @@ mod tests {
             let parsed = Config::parse(Some(&json!({"named": [{"name": "Code", "color": bad}]})));
             assert!(parsed.is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn workspace_problems_name_the_workspace_in_british_english() {
+        let problem = |named: Value| Config::parse(Some(&json!({ "named": named }))).unwrap_err();
+        assert_eq!(
+            problem(json!([{"name": "Code", "color": "red"}])),
+            "The Workspace \"Code\" needs its colour as #rrggbb."
+        );
+        assert_eq!(
+            problem(json!([{"name": "Code", "id": "Code!"}])),
+            "The Workspace \"Code\" needs an ID of lowercase letters, digits and hyphens."
+        );
+        assert_eq!(
+            problem(json!([{"name": "A", "id": "a"}, {"name": "B", "id": "a"}])),
+            "Each Workspace needs a unique ID; \"a\" is used twice."
+        );
+        assert_eq!(
+            problem(json!([{"name": " "}])),
+            "Give each Workspace its own name."
+        );
+        assert!(
+            problem(json!([{"name": "Mail", "enter": [{"command": ""}]}]))
+                .starts_with("The Workspace \"Mail\" has an invalid enter action: ")
+        );
     }
 
     #[test]

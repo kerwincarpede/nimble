@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
+import { moveRadio } from "../app/radioGroup";
 import CaptureWindows from "./CaptureWindows";
 import { workspace, type Displays, type OpenWindows, type Profile } from "./api";
 import { Adder } from "./AddItem";
@@ -37,6 +38,15 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const [step, setStep] = useState(0);
   const [touched, setTouched] = useState(false);
   const [adding, setAdding] = useState<AddKind | null>(null);
+  const kindButtons = useRef(new Map<AddKind, HTMLButtonElement>());
+  const closeAdder = () => {
+    const kind = adding;
+    setAdding(null);
+    if (kind) requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      kindButtons.current.get(kind)?.focus({ preventScroll: true });
+    });
+  };
   const [open, setOpen] = useState<OpenWindows | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [assignments, setAssignments] = useState(false);
@@ -58,7 +68,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   }, [phase, open]);
 
   const name = profile.name.trim();
-  const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”.` : null;
+  const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”. Choose another name.` : null;
   const problems = [
     nameProblem && { step: 0, text: nameProblem },
     !profile.items.length && { step: 1, text: "Add something to open first." },
@@ -165,6 +175,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
       title={name || "Untitled Bench"}
       eyebrow="New Bench"
       onClose={onClose}
+      scrimCloses={!profile.name.trim() && !profile.items.length}
       below={
         <nav className="steptabs" aria-label="Steps">
           {STEPS.map((label, index) => (
@@ -206,27 +217,28 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
                 autoFocus
                 data-autofocus
                 aria-invalid={touched && !!nameProblem}
+                aria-describedby={touched && nameProblem ? `${ids}-name-problem` : undefined}
                 onChange={(e) => {
                   setTouched(true);
                   setProfile({ ...profile, name: e.target.value });
                 }}
                 onKeyDown={(e) => e.key === "Enter" && setStep(1)}
               />
-              {touched && nameProblem && <p className="msg bad" role="alert"><Icon name="warn" />{nameProblem}</p>}
+              {touched && nameProblem && <p className="msg bad" role="alert" id={`${ids}-name-problem`}><Icon name="warn" />{nameProblem}</p>}
             </div>
             <div className="field">
               <span className="label" id={`${ids}-colour`}>Colour</span>
-              <div className="swatches" role="radiogroup" aria-labelledby={`${ids}-colour`}>
+              <div className="swatches" role="radiogroup" aria-labelledby={`${ids}-colour`} onKeyDown={moveRadio}>
                 {COLOURS.map((colour, index) => (
-                  <button key={colour} type="button" className={`swatch c${index + 1}`} role="radio" aria-checked={profile.color === index + 1} aria-label={colour} onClick={() => setProfile({ ...profile, color: index + 1 })} />
+                  <button key={colour} type="button" className={`swatch c${index + 1}`} role="radio" aria-checked={profile.color === index + 1} tabIndex={profile.color === index + 1 ? 0 : -1} aria-label={colour} onClick={() => setProfile({ ...profile, color: index + 1 })} />
                 ))}
               </div>
             </div>
             <div className="field">
               <span className="label" id={`${ids}-mark`}>Mark</span>
-              <div className="glyphs" role="radiogroup" aria-labelledby={`${ids}-mark`}>
+              <div className="glyphs" role="radiogroup" aria-labelledby={`${ids}-mark`} onKeyDown={moveRadio}>
                 {GLYPHS.map(({ shape, name: label }) => (
-                  <button key={shape} type="button" className="glyph-btn" role="radio" aria-checked={(profile.glyph ?? "ring") === shape} aria-label={label} onClick={() => setProfile({ ...profile, glyph: shape })}>
+                  <button key={shape} type="button" className="glyph-btn" role="radio" aria-checked={(profile.glyph ?? "ring") === shape} tabIndex={(profile.glyph ?? "ring") === shape ? 0 : -1} aria-label={label} onClick={() => setProfile({ ...profile, glyph: shape })}>
                     <Glyph shape={shape} />
                   </button>
                 ))}
@@ -242,7 +254,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
             </div>
             <div className="types">
               {addKinds(fileManager(platform)).map(({ kind, label, text, icon }) => (
-                <button key={kind} type="button" className="type" aria-pressed={adding === kind} onClick={() => setAdding(adding === kind ? null : kind)}>
+                <button key={kind} ref={(element) => { if (element) kindButtons.current.set(kind, element); else kindButtons.current.delete(kind); }} type="button" className="type" aria-pressed={adding === kind} onClick={() => setAdding(adding === kind ? null : kind)}>
                   <Icon name={icon} />
                   <b>{label}</b>
                   <small>{text}</small>
@@ -250,15 +262,22 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               ))}
             </div>
             {adding && (
-              <Adder
-                kind={adding}
-                taken={appsOf(profile.items, platform)}
-                onClose={() => setAdding(null)}
-                onAdd={(item) => {
-                  setProfile({ ...profile, items: [...profile.items, item] });
-                  setAdding(null);
-                }}
-              />
+              <div onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeAdder();
+              }}>
+                <Adder
+                  kind={adding}
+                  taken={appsOf(profile.items, platform)}
+                  onClose={closeAdder}
+                  onAdd={(item) => {
+                    setProfile({ ...profile, items: [...profile.items, item] });
+                    closeAdder();
+                  }}
+                />
+              </div>
             )}
             <Items
               items={profile.items}
@@ -267,7 +286,13 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               rerunOnSwitch={profile.rerunOnSwitch}
               onChange={(items) => setProfile({ ...profile, items })}
               onToggleRerun={(itemId, enabled) => setProfile(toggleProfileRerun(profile, itemId, enabled))}
-              onRemove={(item) => setProfile(removeProfileItem(profile, item.id))}
+              onRemove={(item) => {
+                setProfile(removeProfileItem(profile, item.id));
+                if (profile.items.length > 1) return;
+                const type = item.targets[platform].type;
+                const kind: AddKind = type === "urls" ? "url" : type === "unavailable" ? "app" : type;
+                requestAnimationFrame(() => kindButtons.current.get(kind)?.focus({ preventScroll: true }));
+              }}
             />
           </>
         )}

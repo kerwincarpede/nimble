@@ -601,7 +601,7 @@ pub fn validate(items: &[MenuItem]) -> Result<(), String> {
                     return Err("Give the action a label.".into());
                 }
                 if profile_id.trim().is_empty() {
-                    return Err(format!("{label}: choose a bench."));
+                    return Err(format!("{label}: choose a Bench."));
                 }
             }
             MenuItem::Bench(item) => {
@@ -883,7 +883,7 @@ mod tests {
         assert!(
             validate(&[workspace("w", " ")])
                 .unwrap_err()
-                .contains("choose a bench")
+                .contains("choose a Bench")
         );
         let unlabelled = MenuItem::Workspace {
             auto_label: None,

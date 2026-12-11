@@ -90,15 +90,45 @@ const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it("asks before clearing a single Workspace key, naming only Workspace keys", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+H": "focus left" } } } });
+    page();
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys…" }));
+    expect(screen.getByText("Remove 1 Workspace key? Window keys stay.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.getByRole("button", { name: "Clear Workspace keys…" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys…" }));
+    expect(screen.queryByRole("button", { name: "Clear all keys" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear 1 key" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+H": "focus left" });
+  });
+
   it.each(["windows", "linux"] as const)("sets keys that work on %s where the backend manages windows", async (platform) => {
     const user = userEvent.setup();
     backend({ status: { capabilities: { management: true, automation: true } } });
     page(platform, platform === "linux");
     await open(user, /^Keys/);
-    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toBeVisible();
+    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toHaveTextContent("Esc cancels; Backspace clears.");
     expect(screen.getByText("Works with management off")).toBeVisible();
     expect(screen.queryByText(/Built in on macOS/)).toBeNull();
     expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
+    for (const name of ["Focus the Workspace bar", "Choose Workspace layout"]) {
+      expect(screen.queryByText(name) !== null).toBe(platform === "linux");
+    }
+    expect(screen.getByText("Cycle Workspace layout")).toBeVisible();
+  });
+
+  it("keeps a Workspace bar key already set on Windows, so it can be cleared", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { shortcuts: { direct: { "Alt+B": "bar-focus" } } } });
+    page("windows");
+    await open(user, /^Keys/);
+    expect(screen.getByText("Focus the Workspace bar")).toBeVisible();
+    expect(screen.queryByText("Choose Workspace layout")).toBeNull();
   });
 
   it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key as it works on %s", async (platform) => {
@@ -144,6 +174,7 @@ describe("Keys", () => {
     const { unmount } = page();
     await open(user, /^Keys/);
     expect(screen.getByRole("heading", { name: "Keys" })).toBeVisible();
+    expect(screen.getByText(/Esc cancels; Delete clears\./)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Use the suggested keys…" }));
     const dialog = screen.getByRole("dialog", { name: "Suggested keys" });
     expect(within(within(dialog).getByRole("region", { name: "Workspaces" })).getAllByRole("row")).toHaveLength(9);
@@ -194,12 +225,14 @@ describe("Keys", () => {
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     expect(screen.getByText("⌥J already focuses the window to the left.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Keep ⌥4" }));
+    expect(key("Switch to Code")).toHaveFocus();
     expect(saves).toHaveLength(0);
     expect(recordKeys().slice(-1)).toEqual([false]);
 
     await user.click(code);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     await user.click(screen.getByRole("button", { name: "Use it here" }));
+    expect(key("Switch to Code")).toHaveFocus();
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "workspace-switch Code" });
 
@@ -289,6 +322,8 @@ describe("Keys", () => {
     await user.click(screen.getByRole("button", { name: "Match digit keys to the order" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+1": "workspace-switch Code", "Alt+3": "workspace-switch Mail" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Match digit keys to the order" })).toBeNull());
+    expect(screen.getByRole("heading", { name: "Keys", level: 1 })).toHaveFocus();
   });
 
   it("records a key from anywhere in the window, as WebKit doesn't focus a clicked button", async () => {
@@ -316,7 +351,9 @@ describe("Keys", () => {
     page("windows");
     await open(user, /^Keys/);
     expect(screen.getByText(/Saved here and used where Nimble manages windows/)).toBeVisible();
-    expect(screen.getByText("Window management is available on macOS")).toBeVisible();
+    expect(screen.getByText("Window management isn’t available here")).toBeVisible();
+    expect(screen.getByText("Workspaces, keys, spacing and events set here are kept for computers where Nimble manages windows.")).toBeVisible();
+    expect(screen.queryByText(/your Mac/)).toBeNull();
   });
 });
 
@@ -515,7 +552,7 @@ describe("Events", () => {
     page();
     await open(user, /^Events/);
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
-    expect(focus.getByText(/Failed · exit 127/)).toBeVisible();
+    expect(focus.getByText(/Failed · exit 127/, { selector: ".ws-warn" })).toBeVisible();
     const output = focus.getByText("sh: sketchybr: command not found");
     expect(output).toBeVisible();
     expect(output.closest(".notice")).toHaveClass("bad");
@@ -549,6 +586,17 @@ describe("Events", () => {
     expect(saves[2].hooks).toEqual({ focusChanged: "sketchybar --trigger front_app_switched" });
 
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
+  });
+
+  it("announces a new event result without reading out the time as it ticks", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { hooks: { focusChanged: "echo hi" } }, status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: true, code: 0, message: "" } } } });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    expect(focus.getByText(/Ran \d+ s ago · exit 0/)).toBeVisible();
+    expect(focus.getByRole("status")).toHaveTextContent("Ran · exit 0");
+    expect(focus.getByRole("status")).not.toHaveTextContent(/ago/);
   });
 
   it("runs only where Nimble manages windows", async () => {
@@ -588,7 +636,10 @@ describe("Events", () => {
     expect(screen.getByText(/Commands saved here are kept for the computers that do/)).toBeVisible();
     const command = screen.getAllByRole("textbox", { name: "Command" })[0];
     await replaceText(user, command, "echo hi");
-    expect(screen.getAllByRole("button", { name: "Run now" })[0]).toBeDisabled();
+    const run = screen.getAllByRole("button", { name: "Run now" })[0];
+    expect(run).toBeDisabled();
+    expect(run).toHaveAccessibleDescription("Events run while Nimble manages windows");
+    expect(screen.getAllByText("Events run while Nimble manages windows")[0]).toHaveClass("visually-hidden");
     await user.keyboard("{Enter}");
     expect(await screen.findByText(/changed on disk/)).toBeVisible();
     expect(screen.getByText("Changes not saved.")).toBeVisible();
@@ -623,7 +674,7 @@ describe("Layout", () => {
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
     page();
     await open(user, /^Keys/);
-    await user.click(screen.getByRole("button", { name: "Use suggested window keys…" }));
+    await user.click(screen.getByRole("button", { name: "Use the suggested window keys…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Suggested window keys" }));
     expect(dialog.queryByRole("region", { name: "Workspaces" })).not.toBeInTheDocument();
     expect(dialog.getByRole("rowheader", { name: "Previous window" })).toBeVisible();
@@ -650,6 +701,9 @@ describe("Layout", () => {
       return request?.kind === "edit" && request.edit?.kind === "zones" ? [request.edit.update] : [];
     });
     expect(screen.getByRole("button", { name: "Delete Desk" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Desk" })).toHaveAccessibleDescription("In use by Default");
+    expect(screen.getByText("In use by Default")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete Focus" })).not.toHaveAccessibleDescription(/In use/);
     await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
     await waitFor(() => expect(zoneEdits()).toHaveLength(1));
     expect(zoneEdits()[0]).toEqual({ layouts: [], levels: [{ workspace: "Web", display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
@@ -659,6 +713,36 @@ describe("Layout", () => {
     await user.click(screen.getByRole("button", { name: "Delete Focus" }));
     await waitFor(() => expect(zoneEdits()).toHaveLength(3));
     expect(zoneEdits()[2]).toEqual({ layouts: [{ id: "focus", value: null }], levels: [] });
+  });
+
+  it("confirms saved zone layout changes the way other toasts read", async () => {
+    const user = userEvent.setup();
+    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
+    backend({ tiling: { zoneLayouts: [focus] } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await open(user, /^Layout and spacing/);
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
+    expect(await screen.findByText("Deleted Focus")).toBeVisible();
+    await user.click(screen.getAllByRole("button", { name: "Undo" }).slice(-1)[0]);
+    expect(await screen.findByText("Zone changes undone")).toBeVisible();
+  });
+
+  it("undoes an earlier zone change after a later save", async () => {
+    const user = userEvent.setup();
+    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
+    const { calls } = backend({ tiling: { zoneLayouts: [focus] } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await open(user, /^Layout and spacing/);
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
+    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Mail");
+    expect(await screen.findByText("Applied zones for Mail")).toBeVisible();
+    await user.click(within(screen.getByText("Applied zones for Web").closest<HTMLElement>(".toast")!).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Zone changes undone")).toBeVisible();
+    const zoneEdits = calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"zones"'));
+    expect(zoneEdits).toHaveLength(3);
   });
 
   it("saves the retile animation", async () => {
@@ -745,7 +829,7 @@ describe("Layout", () => {
     await user.click(entry);
     expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Window management isn’t available here" })).toBeVisible();
-    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText(/Layout, spacing, dragging and animation work only where Nimble manages windows\. Layout settings are kept for computers where it does\./)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Default layout" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Spacing" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
@@ -918,7 +1002,7 @@ describe("Management strip", () => {
     backend({ status: { ownership: "permissionRequired", permission: false, enabled: false } });
     const permission = page();
     expect(await screen.findByText("Needs Accessibility access")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open permissions" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Turn on" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Turn on" })).toHaveAccessibleDescription(/macOS must allow Nimble to move windows/);
     permission.unmount();
@@ -927,7 +1011,7 @@ describe("Management strip", () => {
     const gnome = page();
     expect(await screen.findByText("Nimble’s GNOME extension is off")).toBeVisible();
     expect(screen.getByText(/Turn it on in Settings or in GNOME’s Extensions app/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.queryByText("Waiting for windows to come back")).not.toBeInTheDocument();
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
     gnome.unmount();
@@ -935,9 +1019,9 @@ describe("Management strip", () => {
     backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "gnomeExtension", displays: [] } });
     const setUp = page();
     expect(await screen.findByText("Window management needs Nimble’s GNOME extension")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Open Permissions" })).toBeEnabled();
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
-    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Window management isn’t available here")).not.toBeInTheDocument();
     setUp.unmount();
 
     backend({ status: { ownership: "permissionRequired", permission: false, enabled: true, access: "compositor", displays: [] } });
@@ -945,14 +1029,14 @@ describe("Management strip", () => {
     expect(await screen.findByText("Sway isn’t answering Nimble")).toBeVisible();
     expect(screen.getByText(/Nimble tries again every few seconds/)).toBeVisible();
     expect(screen.getByText("Your displays appear here once your desktop answers Nimble.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Open permissions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Permissions" })).not.toBeInTheDocument();
     silent.unmount();
 
     backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "compositor", displays: [] } });
     const old = render(<HostContext.Provider value={OLD_HYPRLAND}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
     expect(await screen.findByText("Window management isn’t available on this Hyprland")).toBeVisible();
     expect(screen.getByText(/Nimble manages windows on Hyprland 0.55 or later with a Lua config/)).toBeVisible();
-    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Window management isn’t available here")).not.toBeInTheDocument();
     old.unmount();
 
     backend({ status: { ownership: "disabled", enabled: false, permission: false } });

@@ -53,6 +53,26 @@ describe("Settings › Leader menu", () => {
     expect(setting("autosave")).toBe(true);
   });
 
+  it("moves through the styles and spots with the arrow keys, one tab stop each", async () => {
+    const user = userEvent.setup();
+    const { saves } = section();
+    const styles = await screen.findByRole("radiogroup", { name: "Style" });
+    const place = screen.getByRole("radiogroup", { name: "Where the menu opens" });
+    expect(within(styles).getAllByRole("radio").filter((radio) => radio.tabIndex === 0)).toEqual([within(styles).getByRole("radio", { name: "Glass list" })]);
+    expect(within(place).getAllByRole("radio").filter((radio) => radio.tabIndex === 0)).toEqual([within(place).getByRole("radio", { name: "Centre" })]);
+    within(styles).getByRole("radio", { name: "Glass list" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(styles).getByRole("radio", { name: "Key grid" })).toHaveFocus();
+    expect(within(styles).getByRole("radio", { name: "Key grid" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(within(styles).getByRole("radio", { name: "Ring" })).toHaveAttribute("aria-checked", "true");
+    await user.tab();
+    expect(within(place).getByRole("radio", { name: "Centre" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(within(place).getByRole("radio", { name: "Right" })).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(saves()[saves().length - 1]).toMatchObject({ style: "ring", place: "right" }));
+  });
+
   it("opens in the centre of the pointer's screen until changed", async () => {
     section();
     const place = await screen.findByRole("radiogroup", { name: "Where the menu opens" });

@@ -85,12 +85,10 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   }, [takesFocus]);
 
   const body = useRef<HTMLDivElement>(null);
-  // Every panel reports its height; macOS keeps the Overview at its fixed height.
-  const fits = true;
   useLayoutEffect(() => {
     const host = element.current;
     const content = body.current;
-    if (!fits || !host || !content || typeof ResizeObserver !== "function") return;
+    if (!host || !content || typeof ResizeObserver !== "function") return;
     let last = 0;
     const fit = () => {
       const moving = (typeof host.getAnimations === "function" ? host.getAnimations() : []).filter((animation) => animation.playState === "running" || animation.pending);
@@ -110,7 +108,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     observer.observe(content);
     fit();
     return () => observer.disconnect();
-  }, [fits, session]);
+  }, [session]);
 
   const title = { id: titleId, ref: title_, focusable: takesFocus };
   return (

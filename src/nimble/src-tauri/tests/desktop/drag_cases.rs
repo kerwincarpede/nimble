@@ -27,16 +27,28 @@ struct Desk {
     right: Frame,
     on_left: String,
     on_right: String,
+    outlined: bool,
 }
 
 impl Desk {
     fn open(tiling: &str, reduced_motion: bool) -> Result<Self, String> {
+        Self::open_dragging(tiling, reduced_motion, false)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn open_outlined(tiling: &str) -> Result<Self, String> {
+        Self::open_dragging(tiling, false, true)
+    }
+
+    fn open_dragging(tiling: &str, reduced_motion: bool, outlined: bool) -> Result<Self, String> {
         let system = System::open()?;
         wait_until("windows from earlier cases close", || {
             Ok(system.window_count() == 0)
         })?;
         #[cfg(target_os = "windows")]
         system.set_animations(!reduced_motion)?;
+        #[cfg(target_os = "windows")]
+        system.show_contents_while_dragging(!outlined)?;
         let nimble = Nimble::start_tiling(tiling, reduced_motion)?;
         let windows = nimble.open_windows(&system, 2)?;
         let tiles = settled("two windows share the display in Tiles", || {
@@ -56,6 +68,7 @@ impl Desk {
             right,
             on_left,
             on_right,
+            outlined,
         })
     }
 
@@ -100,6 +113,15 @@ impl Desk {
         self.system.point_at(from)?;
         self.system.button(true)?;
         self.glide(from, to)?;
+        #[cfg(target_os = "windows")]
+        if self.outlined {
+            return wait_until(&format!("Windows moves the outline of {name}"), || {
+                if self.frame(name)? != frame {
+                    return Err(format!("{name} moved before it was let go."));
+                }
+                self.system.held(name)
+            });
+        }
         wait_until(&format!("{name} follows the pointer"), || {
             let now = self.frame(name)?;
             Ok((now.x - frame.x).abs_diff(to.0 - from.0) <= 20
@@ -314,6 +336,31 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
     )
 }
 
+#[cfg(target_os = "windows")]
+pub fn swap_and_insert_outlined() -> Result<(), String> {
+    swap_then_insert(Desk::open_outlined("")?)
+}
+
+#[cfg(target_os = "windows")]
+pub fn zone_drop_outlined() -> Result<(), String> {
+    zone_drop_with(Desk::open_outlined("")?, "Control")
+}
+
+#[cfg(target_os = "windows")]
+pub fn cancelled_outlined() -> Result<(), String> {
+    cancel(Desk::open_outlined(SHIFT)?, "Shift")
+}
+
+#[cfg(target_os = "windows")]
+pub fn resized_outlined() -> Result<(), String> {
+    resize_left(Desk::open_outlined("")?)
+}
+
+#[cfg(target_os = "windows")]
+pub fn snapped_outlined() -> Result<(), String> {
+    snap(&Desk::open_outlined("")?)
+}
+
 pub fn zone_drop() -> Result<(), String> {
     zone_drop_with(Desk::open("", false)?, "Control")
 }
@@ -364,7 +411,10 @@ pub fn cancelled() -> Result<(), String> {
     } else {
         ("", "Control")
     };
-    let mut desk = Desk::open(settings, false)?;
+    cancel(Desk::open(settings, false)?, key)
+}
+
+fn cancel(mut desk: Desk, key: &str) -> Result<(), String> {
     let (left, right) = (desk.left, desk.right);
     let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
     let zones_show = |preview: Option<&Value>| {
@@ -416,15 +466,26 @@ fn resize_left(mut desk: Desk) -> Result<(), String> {
     desk.system.button(true)?;
     desk.glide(edge, (edge.0 - BY, edge.1))?;
     let on_left = desk.on_left.clone();
-    wait_until("the window follows the edge", || {
-        let now = desk.frame(&on_left)?;
-        let taken = left.width - now.width;
-        if (BY / 2..=BY + TOLERANCE as i32).contains(&taken) {
-            Ok(true)
-        } else {
-            Err(format!("It is at {now:?}."))
-        }
-    })?;
+    #[cfg(target_os = "windows")]
+    if desk.outlined {
+        wait_until("Windows resizes the outline", || {
+            if desk.frame(&on_left)? != left {
+                return Err(format!("{on_left} changed size before it was let go."));
+            }
+            desk.system.held(&on_left)
+        })?;
+    }
+    if !desk.outlined {
+        wait_until("the window follows the edge", || {
+            let now = desk.frame(&on_left)?;
+            let taken = left.width - now.width;
+            if (BY / 2..=BY + TOLERANCE as i32).contains(&taken) {
+                Ok(true)
+            } else {
+                Err(format!("It is at {now:?}."))
+            }
+        })?;
+    }
     if let Some(preview) = desk.preview()? {
         return Err(format!("A resize showed a drop preview: {preview}"));
     }
@@ -572,6 +633,8 @@ pub fn scrolling_strip() -> Result<(), String> {
     wait_until("windows from earlier cases close", || {
         Ok(system.window_count() == 0)
     })?;
+    #[cfg(target_os = "windows")]
+    system.show_contents_while_dragging(true)?;
     let mut nimble = Nimble::start_managed_scrolling()?;
     let windows = nimble.open_windows(&system, 4)?;
     scrolling::manages_four(&nimble)?;
@@ -592,6 +655,7 @@ pub fn scrolling_strip() -> Result<(), String> {
         right: frames[2],
         on_left: centred.clone(),
         on_right: side.clone(),
+        outlined: false,
     };
     let main = desk.left;
 
@@ -654,7 +718,11 @@ pub fn scrolling_strip() -> Result<(), String> {
 /// maximises one let go at the top.
 #[cfg(target_os = "windows")]
 pub fn snapped() -> Result<(), String> {
-    let desk = Desk::open("", false)?;
+    snap(&Desk::open("", false)?)
+}
+
+#[cfg(target_os = "windows")]
+fn snap(desk: &Desk) -> Result<(), String> {
     let (left, right) = (desk.left, desk.right);
     let (dragged, other) = (desk.on_right.clone(), desk.on_left.clone());
     for (edge, point) in [("left", (0, centre(left).1)), ("top", (centre(right).0, 0))] {

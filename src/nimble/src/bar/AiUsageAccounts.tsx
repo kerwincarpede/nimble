@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Dialog from "../app/Dialog";
 import Disclosure from "../app/Disclosure";
 import Dropdown from "../app/Dropdown";
@@ -65,11 +65,12 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
   };
   return (
     <Dialog top title={reconnect ? `Reconnect ${accountName(reconnect)}` : "Add a Codex account"} onClose={cancel}
-      footer={<button type="button" className="btn" onClick={cancel}>Cancel</button>}>
+      footer={<button type="button" className="btn ghost" onClick={cancel}>Cancel</button>}>
       <div className="dlg-body">
         <p>{waiting ? "Finish signing in in your browser. Nimble keeps this sign-in apart from your Codex CLI." : "Sign in with ChatGPT in your browser. Nimble keeps this sign-in apart from your Codex CLI."}</p>
         <div className="row-actions ai-account-actions">
-          <button type="button" className="btn ink" disabled={waiting !== null} onClick={signIn} data-autofocus>
+          <button type="button" className="btn ink" aria-disabled={waiting !== null || undefined}
+            onClick={waiting === null ? signIn : undefined} data-autofocus>
             {waiting ? "Waiting for browser…" : "Sign in with browser"}
           </button>
           <button type="button" className="btn" disabled={waiting !== null} onClick={useProfile}>Use an existing profile</button>
@@ -104,7 +105,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
         <section className="set-group">
           <div className="set-row">
             <div><b><label htmlFor="ai-account-name">Name</label></b><p>Shown in the bar and usage details.</p></div>
-            <input id="ai-account-name" className="ai-account-name" value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
+            <input id="ai-account-name" className="ai-account-name" data-autofocus value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
           </div>
           <div className="set-row">
             <div><b>Check usage</b><p>Pause to stop checking this account without removing it.</p></div>
@@ -113,7 +114,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
           </div>
           {attention && (
             <div className="set-row">
-              <div><b>Sign-in expired</b><p>Sign in again to keep checking this account.</p></div>
+              <div><b>Sign-in expired</b><p>{account.provider === "codex" ? "Sign in again" : `Sign in to ${providerOf(account.provider).login} again`} to keep checking this account.</p></div>
               {account.provider === "codex" && <button type="button" className="btn sm ink" onClick={onReconnect}>Reconnect</button>}
             </div>
           )}
@@ -152,6 +153,17 @@ export function AiUsageChoices() {
   const { accounts, intervalMinutes, display } = stored;
   const [problem, setProblem] = useState<string | null>(null);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const openFrom = (event: MouseEvent<HTMLElement>, next: Dialogue) => {
+    opener.current = event.currentTarget;
+    setDialogue(next);
+  };
+  useEffect(() => {
+    if (dialogue || !opener.current) return;
+    if (opener.current.isConnected) opener.current.focus();
+    opener.current = null;
+  }, [dialogue]);
   const toast = useToast();
   const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
@@ -167,9 +179,11 @@ export function AiUsageChoices() {
   };
   const remove = (account: AiAccount) => {
     const at = accounts.findIndex(({ id }) => id === account.id);
+    opener.current = addButton.current;
     setDialogue(null);
     void save({ accounts: accounts.filter(({ id }) => id !== account.id) }).then((saved) => {
-      if (saved) toast(`Stopped tracking ${accountName(account)}. Its sign-in and profile folder are kept.`, "ok", { label: "Undo", run: () => undo(account, at) });
+      const kept = account.profile ? "Its sign-in and profile folder are kept." : `Its sign-in in ${providerOf(account.provider).login} is untouched.`;
+      if (saved) toast(`Stopped tracking ${accountName(account)}. ${kept}`, "ok", { label: "Undo", run: () => undo(account, at) });
     });
   };
   const undo = (account: AiAccount, at: number) => {
@@ -198,8 +212,8 @@ export function AiUsageChoices() {
           return (
             <RowSplit key={account.id} as="li" title={name} hint={state}>
               <span className="ws-actions">
-                {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={() => setDialogue({ kind: "codex", reconnect: account })}>Reconnect</button>}
-                <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={() => setDialogue({ kind: "account", id: account.id })}>Configure</button>
+                {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={(event) => openFrom(event, { kind: "codex", reconnect: account })}>Reconnect</button>}
+                <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={(event) => openFrom(event, { kind: "account", id: account.id })}>Configure</button>
               </span>
             </RowSplit>
           );
@@ -207,16 +221,16 @@ export function AiUsageChoices() {
       </ul>
       <div className="wp-row-split">
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
-        <button type="button" className="btn sm" onClick={() => setDialogue({ kind: "add" })}>Add account</button>
+        <button ref={addButton} type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
       </div>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {dialogue?.kind === "add" && (
         <Dialog top title="Add account" onClose={() => setDialogue(null)}>
           <div className="dlg-body">
             <ul className="ai-account-kinds" aria-label="Integrations">
-              {addable.map(({ id, name, login }) => (
+              {addable.map(({ id, name, login }, index) => (
                 <li key={id}>
-                  <button type="button" className="btn" onClick={() => {
+                  <button type="button" className="btn" data-autofocus={index === 0 || undefined} onClick={() => {
                     if (id === "codex") setDialogue({ kind: "codex" });
                     else {
                       setDialogue(null);
@@ -236,7 +250,6 @@ export function AiUsageChoices() {
             const again = dialogue.reconnect !== undefined;
             setDialogue(null);
             reconnected(account.id);
-            // Check a reconnected account once, after its new profile is saved.
             void replace(account).then((saved) => saved && again ? aiUsageReconnected(account.id) : undefined).catch(() => {});
           }} />
       )}

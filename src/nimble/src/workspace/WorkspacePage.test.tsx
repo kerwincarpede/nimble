@@ -408,6 +408,22 @@ describe("WorkspacePage", () => {
     expect(orderItem("Notes")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("keeps focus on the order buttons when a move reaches either end", async () => {
+    const user = userEvent.setup();
+    const extra = Array.from({ length: 6 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
+    backend({ profiles: [{ ...clientWork, items: [slack, notes, figma, ...extra] }] });
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Notes"));
+    const order = within(itemDetails()).getByRole("region", { name: "Opening order" });
+    await user.click(within(order).getByRole("button", { name: "Earlier" }));
+    expect(within(order).getByRole("status")).toHaveTextContent("1st of 9");
+    await waitFor(() => expect(within(order).getByRole("button", { name: "Later" })).toHaveFocus());
+    await user.click(within(order).getByRole("button", { name: "Move to last" }));
+    expect(within(order).getByRole("status")).toHaveTextContent("9th of 9");
+    await waitFor(() => expect(within(order).getByRole("button", { name: "Move to first" })).toHaveFocus());
+  });
+
   it("prefers the connected setup and keeps other saved layouts as previews", async () => {
     const user = userEvent.setup();
     const studio: SavedLayout = { ...desk, displays: ["d2"], displayNames: { d2: "Studio Display" },
@@ -428,7 +444,26 @@ describe("WorkspacePage", () => {
     expect(within(dialog).getByRole("tab", { name: /Studio Display/ })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: /Built-in/ })).toHaveAttribute("aria-selected", "false");
     await user.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Client work" })).toBeInTheDocument();
+    expect(requests(calls, "save")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Remove the Studio Display setup" }));
+    await user.click(within(within(dialog).getByRole("alert")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(lastSaved(calls)[0].layouts).toEqual([desk]));
+  });
+
+  it("shows a failed save inside the Arrange windows dialog", async () => {
+    const user = userEvent.setup();
+    const studio: SavedLayout = { ...desk, displays: ["d2"], displayNames: { d2: "Studio Display" },
+      placements: [{ ...desk.placements[0], id: "studio-figma", displayId: "d2" }] };
+    backend({ profiles: [{ ...clientWork, layouts: [studio, desk] }], refuse: "Disk full" });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Adjust…" }));
+    const dialog = screen.getByRole("dialog", { name: "Client work" });
+    expect(within(dialog).getByText("Changes save as you go.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /^Remove the .* setup$/ }));
+    await user.click(within(within(dialog).getByRole("alert")).getByRole("button", { name: "Remove" }));
+    expect(await within(dialog).findByText(/^not saved: .*Disk full/)).toBeInTheDocument();
   });
 
   it("keeps same-ID setups distinct when choosing a map preview or editing it in Arrange", async () => {
@@ -647,6 +682,7 @@ describe("WorkspacePage", () => {
     expect(within(progress).getByText(/^Fix/, { exact: false })).toHaveTextContent(`Fix Server, then ${rerun ? "Switch." : "Launch again."}`);
     await user.click(recover);
     expect(within(itemDetails()).getByRole("heading", { name: "Server" })).toBeInTheDocument();
+    expect(within(itemDetails()).getByText(/^Fix it, then/)).toHaveTextContent(rerun ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then Launch the Bench again.");
   });
 
   it("starts empty and opens the New Bench dialog either way", async () => {
@@ -663,6 +699,29 @@ describe("WorkspacePage", () => {
     await user.click(screen.getByRole("button", { name: "From what's open now" }));
     expect(screen.getByRole("dialog", { name: "Keep what you have open" })).toBeInTheDocument();
     expect(await screen.findByRole("checkbox", { name: /Figma/ })).not.toBeChecked();
+  });
+
+  it("moves focus to the empty page after deleting the last Bench", async () => {
+    const user = userEvent.setup();
+    backend({ profiles: [writing] });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "More for Writing" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "From what's open now" })).toHaveFocus());
+  });
+
+  it("moves focus to the first Bench after creating it from the empty page", async () => {
+    const user = userEvent.setup();
+    backend({ profiles: [] });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "From what's open now" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Figma/ }));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await replaceText(user, screen.getByLabelText("Name"), "Design");
+    await user.click(screen.getByRole("button", { name: "Create Bench" }));
+    await waitFor(() => expect(row("Design")).toHaveFocus());
   });
 
   it("creates a bench from what's open and selects it", async () => {
@@ -706,6 +765,31 @@ describe("WorkspacePage", () => {
     expect(within(inspector()).getByText("Not installed")).toBeInTheDocument();
   });
 
+  it("steps through each Bench that needs attention", async () => {
+    const user = userEvent.setup();
+    const design: Profile = { id: "design", name: "Design", items: [{ ...slack, id: "slack-2" }] };
+    backend({ profiles: [clientWork, writing, design], installed: (a) => a.kind !== "bundleId" || a.id !== "com.tinyspeck.slackmacgap" });
+    renderPage();
+    await loaded();
+    const health = await screen.findByRole("button", { name: "2 Benches need attention" });
+    await user.click(row("Writing"));
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Design. Rename" })).toBeInTheDocument();
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
+  });
+
+  it("jumps from the window arrangement to the opening order", async () => {
+    const user = userEvent.setup();
+    backend();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "Opening order" }));
+    expect(screen.getByRole("heading", { name: /What opens/ })).toHaveFocus();
+  });
+
   it("re-reads the displays on focus without capturing open windows", async () => {
     const calls = backend();
     renderPage();
@@ -737,7 +821,7 @@ describe("WorkspacePage", () => {
     const input = screen.getByRole("textbox", { name: "Bench name" });
 
     await replaceText(user, input, " writing ");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is called writing. Choose another name.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Bench is already called “writing”. Choose another name.");
     expect(input).toHaveAttribute("aria-invalid", "true");
     await user.keyboard("{Enter}");
     expect(input).toBeInTheDocument();
@@ -801,6 +885,7 @@ describe("WorkspacePage", () => {
 
     await user.click(within(progress).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveFocus());
   });
 
   it("launches from the list and cancels a run", async () => {
@@ -946,11 +1031,12 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Client work", "Writing", "Client work 2"]));
     expect(screen.getByText("Duplicated as Client work 2")).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Client work 2. Rename" })).toBeInTheDocument();
+    await waitFor(() => expect(row("Client work 2")).toHaveFocus());
 
     await user.click(row("Client work"));
     await user.click(screen.getByRole("button", { name: "More for Client work" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Delete Client work? Its Leader Cuts keys stop working.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Delete Client work? Its Leader Cuts keys stop working. This can't be undone.");
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
@@ -998,6 +1084,37 @@ describe("WorkspacePage", () => {
     await arrange(user);
     const dialog = screen.getByRole("dialog");
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/Figma is excluded/);
+  });
+
+  it("moves focus to the Bench that is shown after a delete", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Writing"]));
+    await waitFor(() => expect(row("Writing")).toHaveFocus());
+  });
+
+  it("returns focus to the More button when a delete is kept, with Keep or Escape", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    const more = await screen.findByRole("button", { name: "More for Client work" });
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(more).toHaveFocus());
+
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(more).toHaveFocus());
+    expect(requests(calls, "save")).toHaveLength(0);
   });
 
   it("says a workspace with no keys can't be undeleted", async () => {
@@ -1274,15 +1391,42 @@ describe("WorkspacePage", () => {
     expect(await within(inspector()).findByText("Saved")).toBeInTheDocument();
   });
 
+  it("keeps focus in the Window section after removing a saved position", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Figma"));
+    await user.click(within(itemDetails()).getByText("Exact position for Figma"));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from this layout" }));
+    await waitFor(() => expect(lastSaved(calls)[0].layouts?.[0].placements.some(({ itemId }) => itemId === "figma")).toBe(false));
+    await waitFor(() => expect(within(itemDetails()).getByRole("button", { name: "Full" })).toHaveFocus());
+  });
+
+  it("removes an app from its details, like any other item", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Figma"));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Remove from Bench" }));
+    await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Slack"]));
+    expect(screen.getByText("Removed Figma")).toBeInTheDocument();
+  });
+
   it("shows why a change is not saved yet", async () => {
     const user = userEvent.setup();
     const calls = backend();
     renderPage();
     await loaded();
     await user.click(orderItem("Slack"));
-    await replaceText(user, within(await editApp(user, "Slack")).getByLabelText("Name"), "");
+    const name = within(await editApp(user, "Slack")).getByLabelText("Name");
+    await replaceText(user, name, "");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give it a name.");
     expect(await within(inspector()).findByText("not saved yet: Give each thing a name.", undefined, { timeout: 2000 })).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
+    expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveAttribute("aria-description", "Give each thing a name. Fix that, then run the Bench.");
   });
 
   it("shows a failed save", async () => {
@@ -1310,6 +1454,7 @@ describe("WorkspacePage", () => {
     await user.click(within(inspector()).getByRole("heading", { name: "What opens" }));
     expect(await within(inspector()).findByText(/^not saved: .*changed outside Nimble/)).toBeInTheDocument();
     expect(within(inspector()).getByRole("button", { name: "Prose. Rename" })).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveAttribute("aria-description", "Your changes aren't saved. Retry save or discard unsaved edits, then run the Bench.");
     expect(requests(calls, "load").length).toBeGreaterThanOrEqual(2);
     expect(within(settings()).getByRole("button", { name: "Add a key in Leader Cuts" })).toBeDisabled();
     await user.click(within(inspector()).getByRole("button", { name: "Discard unsaved edits" }));
@@ -1332,6 +1477,7 @@ describe("WorkspacePage", () => {
     open = () => openWindows([]);
     await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
     expect(await screen.findByText("No windows are open.")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog", { name: "Update from what's open" })).getByText("Client work")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save chosen windows" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -1370,6 +1516,7 @@ describe("WorkspacePage", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toBeDisabled();
     orderItem("Figma").focus();
     await user.keyboard("{Enter}");
     const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });
@@ -1432,7 +1579,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBe("Code"));
     expect(lastSaved(calls)[0].layouts![0].placements[1]).toEqual(untouched);
     expect(lastSaved(calls)[0].landingDesk).toBe("Code");
-    await user.click(within(itemDetails()).getByRole("button", { name: "Back to Client work settings" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Back to Bench settings for Client work" }));
     await waitFor(() => expect(orderItem("Figma")).toHaveFocus());
     await choose(user, screen.getByLabelText("Landing Workspace"), "Stay where you are");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());

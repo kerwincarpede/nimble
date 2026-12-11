@@ -34,7 +34,7 @@ use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";
-const LAYOUT_CHANGED: &str = "bar://layout-changed";
+pub(super) const LAYOUT_CHANGED: &str = "bar://layout-changed";
 const PARKED: &str = "bar://parked";
 static WING_PRESENTATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -606,7 +606,7 @@ pub(super) fn openable(
         return Err("Window management is off.".into());
     }
     if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-        return Err("Turn on the AI usage widget on the Bar page first.".into());
+        return Err("Turn on the AI usage widget on the Workspace bar page first.".into());
     }
     Ok((
         layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),

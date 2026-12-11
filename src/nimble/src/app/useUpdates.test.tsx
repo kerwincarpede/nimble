@@ -38,7 +38,7 @@ describe("useUpdates", () => {
     expect(result.current.dialog).toBe(false);
   });
 
-  it("checks again every few hours, never opening the dialog", async () => {
+  it("checks again every six hours, never opening the dialog", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let found = "0.5.0";
     const calls = backend(() => found);

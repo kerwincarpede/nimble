@@ -1,5 +1,6 @@
 import { useId } from "react";
 import Disclosure from "../app/Disclosure";
+import { WholeNumberInput } from "../runtime/TargetFields";
 import type { Placement, RelativeRect } from "./api";
 import { LAYOUT_PRESETS, presetOf, updateRectField } from "./layouts";
 
@@ -44,9 +45,9 @@ export function ExactPosition({ placement, name, disabled = false, onChange, onR
         {(["x", "y", "width", "height"] as const).map((field) => (
           <div className="field" key={field}>
             <label htmlFor={`${id}-${field}`}>{{ x: "Left %", y: "Top %", width: "Width %", height: "Height %" }[field]}</label>
-            <input id={`${id}-${field}`} type="number" min={field === "x" || field === "y" ? 0 : 1} max={100}
+            <WholeNumberInput id={`${id}-${field}`} min={field === "x" || field === "y" ? 0 : 1} max={100}
               disabled={disabled} value={placement.rect[field]}
-              onChange={(event) => onChange({ rect: updateRectField(placement.rect, field, Number(event.target.value)) }, true)} />
+              onChange={(value) => onChange({ rect: updateRectField(placement.rect, field, value) }, true)} />
           </div>
         ))}
         <div className="field wide">

@@ -250,12 +250,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     setFailure((current) => current?.kind === "save" ? current : null);
     try {
       accept(await liveWorkspaces({ kind: "manage", action }));
+      return true;
     } catch (error) {
       if (action === "enable" && String(error) === "conflict") {
         const status = await liveWorkspaces({ kind: "status" }).catch(() => null);
         toast(conflictNotice(status?.conflict ?? ""), "warn");
         void reload();
-        return;
+        return false;
       }
       const code = String(error);
       const access = latest.current?.status?.access;
@@ -263,6 +264,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         ? (access === "gnomeExtension" ? "Window management needs Nimble’s GNOME extension, which is off. Turn it on in Settings or GNOME’s Extensions app." : "Window management needs your desktop, which isn’t answering Nimble. Nimble tries again every few seconds.")
         : MANAGEMENT_REFUSALS[code] ?? code;
       setFailure({ message, kind: "management" });
+      return false;
     }
   }, false);
   const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
@@ -283,7 +285,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       return false;
     }
   });
-  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}.`) => queue(async () => {
+  const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}`) => queue(async () => {
     const persist = (snapshot: WorkspaceSnapshot, update: ZoneCommit) => liveWorkspaces({
       kind: "edit", edit: { kind: "zones", update }, folder: snapshot.folder, basedOn: snapshot.revision,
     });
@@ -293,8 +295,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     toast(done, "ok", {
       label: "Undo",
       run: () => void queue(async () => {
-        accept(await persist(next, undo));
-        toast("Zone changes undone.");
+        accept(await persist(latest.current ?? next, undo));
+        toast("Zone changes undone");
       }).catch((error: unknown) => toast(String(error), "warn")),
     });
   });
@@ -312,7 +314,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const base = latest.current;
     if (!base) return;
     void applyZones(base, { layouts: [{ id: layout.id, value: null }], levels: [] },
-      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}.`)
+      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}`)
       .catch((error: unknown) => toast(String(error), "warn"));
   };
   const openTiling = () => openConfigFile("tiling").catch((e: unknown) => toast(String(e), "warn"));
@@ -359,17 +361,17 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     workspaces: numbersOn(firstDisplay?.id),
   };
 
-  const forgetDisplay = (display: NotConnected) => {
-    if (known.some((entry) => entry.id === display.id)) void manage({ forgetDisplay: display.id });
-    if (display.layout || display.gaps || display.zones || display.scrolling) void saveSettings((settings) => forgetRule(settings, display, known));
-    if (display.bar) void bar.save({ forget: display.id });
-    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
-    void saveSteps([
-      ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })) } }] : []),
-      ...display.workspaces.map((name) => ({ kind: "display" as const, name, display: "" })),
-    ]);
+  const forgetDisplay = async (display: NotConnected) => {
     if (page.kind === "displays") goTo(DISPLAYS);
-    toast(`Forgot ${display.name}`);
+    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
+    const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
+      && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
+      && (!display.bar || await bar.save({ forget: display.id }) !== null)
+      && await saveSteps([
+        ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })) } }] : []),
+        ...display.workspaces.map((name) => ({ kind: "display" as const, name, display: "" })),
+      ]);
+    if (forgot) toast(`Forgot ${display.name}`);
   };
   const removeKept = (display: NotConnected, part: KeptPart) => {
     const info = awayInfo(display);
@@ -477,7 +479,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} mainName={mainDisplay?.name ?? "the main display"}
             editable={editable} editZones={everyDisplay.some((entry) => entry.id === gone.id) ? () => setZoneEditor({ level: { workspace: null, display: gone.id } }) : undefined}
             onKeep={(workspace) => mainDisplay && moveWorkspace(workspace, displayPreference(mainDisplay, status.displays), mainDisplay.name)}
-            onRemove={(part) => removeKept(gone, part)} onForget={() => forgetDisplay(gone)} />}
+            onRemove={(part) => removeKept(gone, part)} onForget={() => void forgetDisplay(gone)} />}
         </section>}
       </div>
     );
@@ -545,7 +547,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       </div>}
       {snapshot.notice && snapshot.notice !== dismissedNotice && <div role="alert" className="notice warn">
         <Icon name="warn" />
-        <div>{snapshot.notice} <button type="button" className="btn" onClick={() => setDismissedNotice(snapshot.notice)}>Dismiss</button></div>
+        <div>{snapshot.notice} <button type="button" className="btn" onClick={() => { setDismissedNotice(snapshot.notice); focusOn(TITLE_ID); }}>Dismiss</button></div>
       </div>}
       {snapshot.upgraded && snapshot.upgradeError ? <div role="alert" className="notice bad">
         <Icon name="warn" />
@@ -557,7 +559,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         <Icon name="info" />
         <div>
           Your previous built-in Workspaces were saved to your configuration. {codeButton}{" "}
-          <button type="button" className="btn" onClick={() => { remember(UPGRADE_DISMISSED_KEY, "true"); setUpgradeDismissed(true); }}>Dismiss</button>
+          <button type="button" className="btn" onClick={() => { remember(UPGRADE_DISMISSED_KEY, "true"); setUpgradeDismissed(true); focusOn(TITLE_ID); }}>Dismiss</button>
         </div>
       </div>}
       <div className="ws-announcement" role="status">{announcement}</div>
@@ -566,7 +568,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings) => bindDigit(settings, name, digit, platform))} onClose={() => { setDialogue(null); setFailure(null); }}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit, platform) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
     </div>
   );

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { InstalledApp } from "../workspace/api";
-import { AppPicker, AppTile, CommandFields, TargetFields } from "./TargetFields";
+import { AppPicker, AppTile, CommandFields, FolderInput, TargetFields } from "./TargetFields";
 import { blankTarget, newShellCommand, type CommandSpec, type Platform, type Target } from "./types";
 
 const APPS: InstalledApp[] = [
@@ -142,6 +142,22 @@ describe("AppPicker", () => {
   });
 });
 
+describe("AppPicker entry by hand", () => {
+  it("adds with Enter and clears its message as you type", async () => {
+    const user = userEvent.setup();
+    backend({}, []);
+    const onPick = vi.fn();
+    render(<AppPicker platform="windows" title="Pick" onPick={onPick} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Enter an app ID by hand" }));
+    await user.type(screen.getByLabelText("App ID or the path to its .exe"), "C:\\Tools\\tool.exe{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the app a name.");
+    await user.type(screen.getByLabelText("Name"), "Tool");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith("Tool", { kind: "exe", path: "C:\\Tools\\tool.exe" });
+  });
+});
+
 function Editable({ start, platform = "macos", typeChoice, onChange = () => {} }: {
   start: Target;
   platform?: Platform;
@@ -213,6 +229,17 @@ describe("TargetFields", () => {
     expect(screen.queryByRole("button", { name: /Remove address/ })).not.toBeInTheDocument();
   });
 
+  it("keeps focus with the website addresses after moving or removing one", async () => {
+    const user = userEvent.setup();
+    render(<Editable start={{ type: "urls", urls: ["https://a.example", "https://b.example", "https://c.example"] }} />);
+    await user.click(screen.getByRole("button", { name: "Move address 2 up" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Move address 1 down" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove address 3" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove address 2" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove address 2" }));
+    await waitFor(() => expect(screen.getByLabelText("Address")).toHaveFocus());
+  });
+
   it("names this computer on each field when the type is fixed", () => {
     render(<Editable start={{ type: "url", url: "" }} platform="linux" typeChoice={false} />);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
@@ -227,7 +254,9 @@ describe("TargetFields", () => {
     expect(screen.queryByLabelText("Identify by")).not.toBeInTheDocument();
     const id = screen.getByLabelText("Bundle ID");
     expect(id).toHaveAttribute("aria-invalid", "true");
+    expect(id).toHaveAccessibleDescription(/\S/);
     await replaceText(user, id, "com.apple.Terminal");
+    expect(id).not.toHaveAccessibleDescription(/\S/);
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.apple.Terminal" } });
     expect(id).toHaveAttribute("aria-invalid", "false");
 
@@ -252,6 +281,19 @@ describe("TargetFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\wt.exe" } });
     await choose(user, kind, "App ID");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "aumid", id: "C:\\wt.exe" } });
+  });
+
+  it("describes an empty folder or address field by its problem", () => {
+    const { unmount } = render(<Editable start={blankTarget("folder", "macos")} onChange={() => {}} />);
+    const folder = screen.getByRole("textbox", { name: /^Folder/ });
+    expect(folder).toHaveAttribute("aria-invalid", "true");
+    expect(folder).toHaveAccessibleDescription(/\S/);
+    unmount();
+
+    render(<Editable start={blankTarget("url", "macos")} onChange={() => {}} />);
+    const address = screen.getByRole("textbox", { name: /^Address/ });
+    expect(address).toHaveAttribute("aria-invalid", "true");
+    expect(address).toHaveAccessibleDescription(/\S/);
   });
 
   it("chooses a folder with the system picker on this computer", async () => {
@@ -289,6 +331,17 @@ describe("TargetFields", () => {
     await waitFor(() => expect(calls).toHaveLength(2));
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
+    expect(screen.getByRole("textbox", { name: /^Folder/ })).toHaveAccessibleDescription(/no picker/);
+  });
+
+  it("says why the folder picker for a command failed", async () => {
+    const user = userEvent.setup();
+    mockCommands({ runtime_request: () => { throw new Error("no picker"); } });
+    render(<><label htmlFor="cwd">Run in folder</label><FolderInput id="cwd" label="the folder to run in" value="" onChange={() => {}} /></>);
+    await user.click(screen.getByRole("button", { name: "Choose the folder to run in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
+    expect(screen.getByLabelText("Run in folder")).toHaveAccessibleDescription(/no picker/);
   });
 
   it("edits a command target", async () => {
@@ -350,6 +403,28 @@ describe("CommandFields", () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ env: [{ name: "A", value: "1" }, { name: "TOKEN", value: "a=b" }, { name: "FLAG", value: "" }] }),
     );
+  });
+
+  it("lets a limit be cleared and typed again without jumping back", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={newShellCommand("echo hi")} onChange={onChange} />);
+    const timeout = screen.getByLabelText("Stop it after (seconds)");
+    await user.clear(timeout);
+    expect(timeout).toHaveValue(null);
+    await user.type(timeout, "30");
+    expect(timeout).toHaveValue(30);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 30000 }));
+    await user.clear(timeout);
+    await user.tab();
+    expect(timeout).toHaveValue(30);
+
+    const output = screen.getByLabelText("Output kept (KB)");
+    await user.clear(output);
+    await user.type(output, "8");
+    expect(output).toHaveValue(8);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 8192 }));
   });
 
   it("edits a program and its arguments", async () => {

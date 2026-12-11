@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { runsCompositorCommand, useHost } from "../app/platform";
@@ -56,6 +56,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const [hiddenRun, setHiddenRun] = useState<number | null>(null);
   const [activityTicks, setActivityTicks] = useState<Record<string, number>>({});
   const [seenFocus, setSeenFocus] = useState(0);
+  const benchList = useRef<HTMLUListElement>(null);
+  const emptyPage = useRef<HTMLDivElement>(null);
   if (focusBench && focusBench.request !== seenFocus) {
     setSeenFocus(focusBench.request);
     setSelected(focusBench.id);
@@ -130,6 +132,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
         setSelected(profile.id);
         setArrived(profile.id);
         toast(`Created ${profile.name}`);
+        requestAnimationFrame(() => benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
       }}
     />
   );
@@ -138,7 +141,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
     return (
       <>
         {run && (runInProgress || needsRunPanel(run)) && <div className="bench-empty-run"><RunProgress key={run.id} activation={run} busy={activation.busy} onCancel={stopRun} onDone={hideRun} /></div>}
-        <div className="emptyws">
+        <div className="emptyws" ref={emptyPage}>
           {save.state !== "saved" && <>
             <p className="wi-meta" role="status"><BenchSaveStatus save={save} /></p>
             <BenchSaveRecovery save={save} onRetry={retry} onDiscard={() => void discard()} />
@@ -179,13 +182,13 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
         </div>
         <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")} · recipes you run</p>
         {attention.length > 0 && (
-          <button type="button" className="health-sum" onClick={() => setSelected(attention[0].id)}>
+          <button type="button" className="health-sum" onClick={() => setSelected(attention[(attention.findIndex(({ id }) => id === current?.id) + 1) % attention.length].id)}>
             <Icon name="warn" />
             {plural(attention.length, "Bench", "Benches")} {attention.length === 1 ? "needs" : "need"} attention
           </button>
         )}
         {!slim && recovered}
-        <ul className="wsl" aria-label="Bench list">
+        <ul ref={benchList} className="wsl" aria-label="Bench list">
           {profiles.map((profile) => {
             const keys = workspacePaths(config?.leaders ?? [], profile.id).find((path) => path.mode === "activate");
             const issues = issuesOf(profile);
@@ -248,10 +251,13 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
                 setSelected(copy.id);
                 setArrived(copy.id);
                 toast(`Duplicated as ${copy.name}`);
+                requestAnimationFrame(() => benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
               }}
               onDelete={() => {
                 change((list) => list.filter(({ id }) => id !== current.id));
                 setSelected(null);
+                requestAnimationFrame(() => (benchList.current?.querySelector<HTMLElement>('[aria-current="true"]')
+                  ?? emptyPage.current?.querySelector<HTMLElement>(".row .btn"))?.focus({ preventScroll: true }));
               }}
               onAdjust={(setup) => setAdjusting({ setup })}
               onShowLeader={onShowLeader}
@@ -261,7 +267,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
       {adjusting && current && (
         <Dialog title={current.name} eyebrow="Arrange windows" onClose={() => setAdjusting(null)} footer={
           <>
-            <span className="why"><Icon name="info" />Changes save as you go.</span>
+            <span className="why">{save.state === "saved" || save.state === "saving" ? <><Icon name="info" />Changes save as you go.</> : <BenchSaveStatus save={save} />}</span>
             <button type="button" className="btn ink" onClick={() => setAdjusting(null)}>Done</button>
           </>
         }>

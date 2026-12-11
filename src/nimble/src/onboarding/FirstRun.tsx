@@ -154,7 +154,7 @@ export default function FirstRun({ existing, onDone }: Props) {
           <span className="pill ok"><Icon name="check" />Allowed</span>
         ) : (
           <div className="perm-act">
-            {state === "needed" && <span className="pill warn">Not allowed yet</span>}
+            {state === "needed" && <span className="pill warn"><Icon name="warn" />Needed</span>}
             <button type="button" className="btn sm" aria-label={`Open System Settings for ${title}`} onClick={() => allow(which)}>Open System Settings</button>
           </div>
         )}
@@ -196,7 +196,7 @@ export default function FirstRun({ existing, onDone }: Props) {
       ) : (
         <div className="ob-card">
           {title("Approve one shortcut")}
-          <p>On Wayland, your desktop asks before Nimble registers a shortcut. Approve it when the prompt appears. Tap and Hold need an X11 session.</p>
+          <p>On Wayland, your desktop asks before Nimble registers a shortcut. Approve it when the prompt appears. Tap, Hold and Hyper need the keyboard helper, which you can turn on in Settings → Permissions.</p>
           <p className="faint small">You can check the shortcut later in Settings → Permissions.</p>
         </div>
       );
@@ -272,7 +272,7 @@ export default function FirstRun({ existing, onDone }: Props) {
           {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
           <div className="row">
             <button type="button" className="btn" disabled={!chosen.key} onClick={() => void keep().then((id) => {
-              if (id) void request({ kind: "open", leaderId: id }).catch(() => {});
+              if (id) void request({ kind: "open", leaderId: id }).catch((e: unknown) => setMessage(String(e)));
             })}>Try it now</button>
             <button type="button" className="btn ink" disabled={closing} onClick={() => void finish(destination)}>
               {createdBench ? "Go to Benches" : "Go to Workspaces"}

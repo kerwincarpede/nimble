@@ -3,7 +3,6 @@ import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { HostContext } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
 import { BAR_FOCUS_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState } from "../api";
 import BarWindow from "../BarWindow";
@@ -530,7 +529,7 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   const today = within(calendar).getByRole("button", { name: "Today" });
   const rows = () => within(calendar).getAllByRole("rowheader");
   const grid = () => within(calendar).getByRole("table");
-  expect(today).toBeDisabled();
+  expect(today).toHaveAttribute("aria-disabled", "true");
   expect(rows()).toHaveLength(6);
   const december = grid();
   expect(december).toHaveClass("bar-device-month-fade");
@@ -543,7 +542,7 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   expect(grid()).toHaveClass("bar-device-month-fade");
   expect(within(calendar).getByRole("heading")).toHaveClass("bar-device-month-fade");
   expect(within(calendar).queryByRole("cell", { current: "date" })).not.toBeInTheDocument();
-  expect(today).toBeEnabled();
+  expect(today).not.toHaveAttribute("aria-disabled");
   await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
   await user.click(within(calendar).getByRole("button", { name: "Previous month" }));
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock, -1).title);
@@ -553,7 +552,10 @@ it("pages the Clock panel between months with ISO week numbers across the year",
   await user.click(today);
   expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock).title);
   expect(within(calendar).getByRole("cell", { current: "date" })).toHaveTextContent("3");
-  expect(today).toBeDisabled();
+  expect(today).toHaveAttribute("aria-disabled", "true");
+  expect(today).toHaveFocus();
+  await user.click(today);
+  expect(within(calendar).getByRole("heading")).toHaveTextContent(monthCalendar(reading.clock).title);
 });
 
 it("numbers ISO weeks and starts every month grid on Monday, whatever the system's first weekday", () => {
@@ -655,7 +657,7 @@ it.each([
   { platform: "windows", stop: "Alt+Shift+C", name: "Speakers (Realtek(R) Audio)" },
   { platform: "linux", stop: "Alt+Shift+C", name: "Built-in Audio Analog Stereo" },
 ] as const)("uses $platform words and keys in the battery and sound panels", async ({ platform, stop, name }) => {
-  const initial = { ...state("full"), panel: panelFor("battery") };
+  const initial = { ...state("full"), platform, panel: panelFor("battery") };
   mockCommands({
     bar_state: () => initial,
     battery_health: () => ({ cycleCount: null, maxCapacity: 91, condition: null, temperature: null }),
@@ -666,7 +668,7 @@ it.each([
       displayAwake: { sinceMs: minuteMs, stopChord: "shift+alt+KeyC" },
     }),
   });
-  render(<HostContext.Provider value={{ platform, wayland: false }}><BarWindow /></HostContext.Provider>);
+  render(<BarWindow />);
   const battery = await screen.findByRole("dialog", { name: "Battery" });
   expect(await within(battery).findByText("Plugged in · not charging")).toBeVisible();
   expect(battery).not.toHaveTextContent("On power");
@@ -675,13 +677,13 @@ it.each([
   expect(battery).not.toHaveTextContent("Cycle count");
   await act(() => emit(BAR_STATE_EVENT, { ...initial, revision: 2, panel: panelFor("volume") }));
   const sound = await screen.findByRole("dialog", { name: "Sound" });
-  expect(await within(sound).findByRole("button", { name, pressed: true })).toBeVisible();
+  expect(await within(sound).findByRole("button", { name, pressed: true })).toHaveAttribute("title", name);
   expect(within(sound).getByRole("button", { name: "HDMI", pressed: false })).toBeVisible();
 });
 
 it.each(["windows", "linux", "macos"] as const)("leaves out missing sound only off macOS (%s)", async (platform) => {
-  mockCommands({ bar_state: () => state("full"), device_reading: () => ({ ...reading, battery: null, audio: null }) });
-  render(<HostContext.Provider value={{ platform, wayland: false }}><BarWindow /></HostContext.Provider>);
+  mockCommands({ bar_state: () => ({ ...state("full"), platform }), device_reading: () => ({ ...reading, battery: null, audio: null }) });
+  render(<BarWindow />);
   await screen.findByRole("button", { name: /^Clock:/ });
   expect(screen.queryByRole("button", { name: /^Battery:/ })).not.toBeInTheDocument();
   expect(screen.queryAllByRole("button", { name: "Volume unavailable" })).toHaveLength(platform === "macos" ? 1 : 0);

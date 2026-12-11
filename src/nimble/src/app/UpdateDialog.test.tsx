@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import UpdateDialog from "./UpdateDialog";
@@ -73,10 +73,21 @@ describe("UpdateDialog", () => {
     expect(within(newest).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Choose a text size", "See an update's progress"]);
     expect(within(box).getByRole("region", { name: "Changes in 0.5.0" })).toHaveTextContent("Also included");
     expect(within(box).queryByRole("region", { name: "Changes in 0.4.5" })).not.toBeInTheDocument();
+    expect(within(box).getByText("Nimble restarts to finish. Your Workspaces, Benches and Leader Cuts stay as they are.")).toBeInTheDocument();
     await user.click(within(box).getByRole("button", { name: "Later" }));
     expect(updates.closeDialog).toHaveBeenCalledOnce();
     await user.click(within(box).getByRole("button", { name: "Install and restart" }));
     expect(updates.install).toHaveBeenCalledOnce();
+  });
+
+  it("keeps showing a found update while a later check runs or fails", () => {
+    const { dialog: box } = dialog({ available: AVAILABLE, state: "checking" });
+    expect(within(box).getByText("Nimble 0.6.0 is available")).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Install and restart" })).toBeInTheDocument();
+    cleanup();
+    const { dialog: failed } = dialog({ available: AVAILABLE, state: "failed", error: "Could not check for updates: offline" });
+    expect(within(failed).getByText("Nimble 0.6.0 is available")).toBeInTheDocument();
+    expect(within(failed).getByRole("button", { name: "Install and restart" })).toBeInTheDocument();
   });
 
   it("says an update without a changelog brings fixes", () => {
@@ -124,6 +135,22 @@ describe("UpdateDialog", () => {
     expect(within(box).getByRole("alert")).toHaveTextContent("bad signature");
     await user.click(within(box).getByRole("button", { name: "Try again" }));
     expect(updates.install).toHaveBeenCalledOnce();
+  });
+
+  it("keeps focus in the dialog when Try again gives way to the next step", async () => {
+    const user = userEvent.setup();
+    const failed = updatesValue({ state: "failed", error: "Could not check for updates: offline" });
+    const { rerender } = render(<UpdateDialog updates={failed} />);
+    const box = screen.getByRole("dialog", { name: "Updates" });
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
+    rerender(<UpdateDialog updates={{ ...failed, state: "checking", error: null }} />);
+    expect(box).toContainElement(document.activeElement as HTMLElement);
+
+    const broken = updatesValue({ available: AVAILABLE, installError: "bad signature" });
+    rerender(<UpdateDialog updates={broken} />);
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
+    rerender(<UpdateDialog updates={{ ...broken, installError: null, installing: { downloaded: 0, total: null } }} />);
+    expect(box).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("says why a check failed and checks again", async () => {

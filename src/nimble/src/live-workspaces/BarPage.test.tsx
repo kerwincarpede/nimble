@@ -37,7 +37,7 @@ it("reads the macOS preference and persists the Workspace bar switch", async () 
     },
   });
   render(page());
-  const setting = screen.getByRole("switch", { name: "Show Workspace bar" });
+  const setting = screen.getByRole("switch", { name: "Show the Workspace bar" });
   expect(setting).toBeDisabled();
   const link = await screen.findByRole("button", { name: "Open System Settings" });
   expect(setting).not.toBeDisabled();
@@ -170,7 +170,7 @@ it("adds and removes integrations as accounts and saves the check interval", asy
   await user.click(screen.getByRole("button", { name: "Configure GitHub Copilot" }));
   await user.click(within(screen.getByRole("dialog", { name: /GitHub Copilot/ })).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(calls).toContainEqual(saved([], 1)));
-  expect(screen.getByText("Stopped tracking GitHub Copilot. Its sign-in and profile folder are kept.")).toBeInTheDocument();
+  expect(screen.getByText("Stopped tracking GitHub Copilot. Its sign-in in GitHub CLI is untouched.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(calls.filter((call) => JSON.stringify(call) === JSON.stringify(saved([copilot], 1)))).toHaveLength(2));
 });
@@ -222,7 +222,16 @@ it("keeps Default read-only and edits a user preset live", async () => {
   await editLook(user);
   const height = await screen.findByRole("slider", { name: "Height" });
   expect(height).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(within(screen.getByRole("radiogroup", { name: "Workspaces" })).getAllByRole("radio").map((radio) => radio.textContent))
+    .toEqual(["At the notch", "Left if no notch", "Left"]);
+  expect(within(screen.getByRole("radiogroup", { name: "Rail sits" })).getByRole("radio", { name: "Under the notch" })).toBeInTheDocument();
+  const deleteButton = screen.getByRole("button", { name: "Delete" });
+  expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+  expect(deleteButton).toHaveAccessibleDescription("Duplicate Default to change it.");
+  await user.click(deleteButton);
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  expect(screen.queryByRole("textbox", { name: "Preset name" })).not.toBeInTheDocument();
+  expect(calls.filter(({ cmd, payload }) => cmd === "bar_settings" && payload && "preset" in payload)).toEqual([]);
 
   await user.click(screen.getByRole("button", { name: "Duplicate" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default copy$/));
@@ -309,7 +318,8 @@ it("renames a user preset once, cancels with Escape and deletes back to Default"
   await user.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default(Read-only)?$/));
   expect(presetCalls()).toContainEqual({ cmd: "bar_settings", payload: { preset: { delete: "Dusk" } } });
-  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
 });
 
 it("shows Default without re-rendering forever when the status lists no presets", async () => {
@@ -388,4 +398,26 @@ it("saves the last change when Edit look closes straight away, and brings back a
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(preset).toBe("Night"));
   expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400);
+});
+
+it("moves between looks with the arrow keys from one tab stop", async () => {
+  const user = userEvent.setup();
+  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
+  const values = storedPreset(DEFAULT_PRESET);
+  const presets = [{ name: "Default", readOnly: true, values }, { name: "Night", readOnly: false, values }];
+  let preset = "Default";
+  mockCommands({ bar_settings: ({ preset: change }) => {
+    if (change?.select) preset = change.select;
+    return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
+  } });
+  render(page());
+  const looks = await screen.findByRole("radiogroup", { name: "Look" });
+  const night = within(looks).getByRole("radio", { name: "Night" });
+  expect(night).toHaveAttribute("tabindex", "-1");
+  within(looks).getByRole("radio", { name: "Default" }).focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(preset).toBe("Night"));
+  expect(night).toHaveFocus();
+  await waitFor(() => expect(night).toHaveAttribute("aria-checked", "true"));
+  expect(night).toHaveAttribute("tabindex", "0");
 });

@@ -12,6 +12,8 @@ mod cases;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod drag_cases;
 #[cfg(target_os = "linux")]
+mod gnome;
+#[cfg(target_os = "linux")]
 mod hyprland;
 #[cfg(target_os = "linux")]
 mod kwin;
@@ -129,6 +131,8 @@ mod runner {
             crate::kwin::cases()
         } else if crate::hyprland::active() {
             crate::hyprland::CASES.to_vec()
+        } else if crate::gnome::active() {
+            crate::gnome::cases()
         } else {
             CASES.to_vec()
         };
@@ -259,6 +263,8 @@ mod runner {
             crate::kwin::capture()?
         } else if crate::hyprland::active() {
             crate::hyprland::capture()?
+        } else if crate::gnome::active() {
+            crate::gnome::capture()?
         } else {
             System::open()?.capture()?
         };

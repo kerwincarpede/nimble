@@ -1,11 +1,13 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it } from "vitest";
 import { HostContext } from "../../app/platform";
 import type { Platform } from "../../runtime/types";
 import { mockCommands } from "../../test/mockCommands";
 import { PanelHost } from "../panels/PanelHost";
+import { aiUsageEvent } from "./api";
 import { AiUsageReadings } from "./AiUsageWidget";
 import { limit, provider, usage } from "./fixtures";
 
@@ -112,7 +114,7 @@ it("runs Refresh only when asked, and shows why it could not start", async () =>
   expect(calls.filter(({ cmd }) => cmd === "ai_usage_refresh")).toHaveLength(1);
 });
 
-it("offers to open the Bar page instead of Refresh with no providers", async () => {
+it("offers to open the Workspace bar page instead of Refresh with no providers", async () => {
   const user = userEvent.setup();
   let fail = false;
   const calls = mockCommands({
@@ -120,31 +122,41 @@ it("offers to open the Bar page instead of Refresh with no providers", async () 
     bar_open_page: () => { if (fail) throw "This window has no Workspace bar."; return null; },
   });
   panel();
-  const link = await screen.findByRole("button", { name: "Bar page" });
+  const link = await screen.findByRole("button", { name: "Workspace bar page" });
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
-  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Bar page.");
+  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Workspace bar page.");
   await user.click(link);
   await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page"));
   fail = true;
-  await user.click(screen.getByRole("button", { name: "Bar page" }));
+  await user.click(screen.getByRole("button", { name: "Workspace bar page" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This window has no Workspace bar.");
 });
 
 it.each([
-  ["windows", "Add accounts to check on the Bar page. Nimble uses your sign-ins on Windows, not in WSL."],
-  ["linux", "Add accounts to check on the Bar page. Nimble uses your sign-ins on this computer."],
+  ["windows", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on Windows, not in WSL."],
+  ["linux", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on this computer."],
 ] as const)("says which sign-ins are used on %s", async (platform, text) => {
   mockCommands({ ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }) });
   panel(platform);
   expect((await screen.findByText(/Add accounts to check/)).textContent).toBe(text);
 });
 
-it("shows that a check is already running", async () => {
-  mockCommands({
-    ai_usage: () => usage({ providers: [provider()], refresh: { configured: true, running: true } }),
+it("shows that a check is already running and keeps focus on Refresh while it runs", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({
+    ai_usage: () => usage({ providers: [provider()] }),
+    ai_usage_refresh: () => null,
   });
   panel();
-  expect(await screen.findByRole("button", { name: "Checking…" })).toBeDisabled();
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  refresh.focus();
+  await act(() => emit(aiUsageEvent("bar-local"), usage({ providers: [provider()], refresh: { configured: true, running: true } })));
+  const checking = screen.getByRole("button", { name: "Checking…" });
+  expect(checking).toBe(refresh);
+  expect(checking).toHaveAttribute("aria-disabled", "true");
+  expect(checking).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(calls.map(({ cmd }) => cmd)).not.toContain("ai_usage_refresh");
 });
 
 it("shows a resets chip only when a provider reports resets", async () => {

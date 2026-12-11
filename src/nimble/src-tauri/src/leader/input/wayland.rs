@@ -131,7 +131,7 @@ fn unavailable_reason() -> String {
     match setup::state() {
         HelperState::Unavailable { reason } => reason,
         HelperState::Off => {
-            "Wayland doesn't let apps capture key holds. Turn on the keyboard helper in Settings to use Tap, Hold and Hyper.".into()
+            "Wayland doesn't let apps capture key holds. Turn on the keyboard helper in Settings → Permissions to use Tap, Hold and Hyper.".into()
         }
         HelperState::On => "The keyboard helper isn't answering yet.".into(),
     }

@@ -1,6 +1,6 @@
 import { seconds } from "./format";
 import { tabIds } from "./tabs";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -23,6 +23,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   const root = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ width: number; left: number } | null>(null);
   const [ready, setReady] = useState(false);
+  const why = useId();
 
   useLayoutEffect(() => {
     const place = () => {
@@ -40,14 +41,15 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   }, [value, options.length]);
 
   const className = ["seg", size, full ? "full" : "", ready ? "ready" : ""].filter(Boolean).join(" ");
-  const buttons = options.map((option) => {
+  const stop = options.find((option) => option.value === value && !option.disabled)?.value ?? options.find((option) => !option.disabled)?.value;
+  const buttons = options.map((option, index) => {
     const on = option.value === value;
     const ids = tabIds(id, option.value);
     const state = role === "nav"
       ? { "aria-current": on ? ("page" as const) : undefined }
       : role === "tablist"
         ? { role: "tab", id: ids.tab, "aria-selected": on, "aria-controls": ids.panel, tabIndex: on ? 0 : -1 }
-        : { role: "radio", "aria-checked": on };
+        : { role: "radio", "aria-checked": on, tabIndex: option.value === stop ? 0 : -1 };
     return (
       <button
         key={option.value}
@@ -55,6 +57,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
         data-value={option.value}
         disabled={!!option.disabled}
         title={option.disabled}
+        aria-describedby={option.disabled ? `${why}-${index}` : undefined}
         onClick={() => onChange(option.value)}
         {...state}
       >
@@ -62,11 +65,16 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
       </button>
     );
   });
+  const reasons = options.map((option, index) =>
+    option.disabled ? <span key={option.value} id={`${why}-${index}`} className="visually-hidden">{option.disabled}</span> : null,
+  );
   const thumbEl = (
     <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left}px)` } : undefined} />
   );
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const forward = event.key === "ArrowRight" || (role === "radiogroup" && event.key === "ArrowDown");
+    const back = event.key === "ArrowLeft" || (role === "radiogroup" && event.key === "ArrowUp");
+    const step = forward ? 1 : back ? -1 : 0;
     if (!step) return;
     const usable = options.filter((option) => !option.disabled);
     const at = usable.findIndex((option) => option.value === value);
@@ -77,22 +85,31 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   };
   if (role === "tablist") {
     return (
-      <div ref={root} className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
-        {thumbEl}
-        {buttons}
-      </div>
+      <>
+        <div ref={root} className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+          {thumbEl}
+          {buttons}
+        </div>
+        {reasons}
+      </>
     );
   }
   return role === "nav" ? (
-    <nav ref={root} className={className} aria-label={label}>
-      {thumbEl}
-      {buttons}
-    </nav>
+    <>
+      <nav ref={root} className={className} aria-label={label}>
+        {thumbEl}
+        {buttons}
+      </nav>
+      {reasons}
+    </>
   ) : (
-    <div ref={root} className={className} role="radiogroup" aria-label={label}>
-      {thumbEl}
-      {buttons}
-    </div>
+    <>
+      <div ref={root} className={className} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+        {thumbEl}
+        {buttons}
+      </div>
+      {reasons}
+    </>
   );
 }
 

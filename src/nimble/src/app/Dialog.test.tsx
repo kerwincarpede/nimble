@@ -68,6 +68,32 @@ describe("Dialog", () => {
     expect(open).toHaveFocus();
   });
 
+  it("gives focus to the dialog underneath when the control that opened it is gone", async () => {
+    const user = userEvent.setup();
+    function Stack() {
+      const [inner, setInner] = useState(false);
+      const [found, setFound] = useState(false);
+      return (
+        <>
+          <main><h1 tabIndex={-1}>Page</h1></main>
+          <Dialog title="Settings" onClose={() => {}}>
+            {found ? <button key="install" type="button">Install…</button> : <button key="check" type="button" onClick={() => { setInner(true); setFound(true); }}>Check now</button>}
+          </Dialog>
+          {inner && (
+            <Dialog title="Updates" top onClose={() => setInner(false)}>
+              <button type="button">Later</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<Stack />);
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("closes with the close button and with a click outside", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
@@ -104,6 +130,49 @@ describe("Dialog", () => {
 
     await user.keyboard("a");
     expect(name).toHaveFocus();
+  });
+
+  it("keeps Shift+Tab inside the dialog when the panel itself has focus", async () => {
+    const user = userEvent.setup();
+    render(<Opener />);
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    screen.getByRole("dialog").focus();
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+
+    screen.getByRole("dialog").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  it("moves on from a disclosure's summary in order, and wraps past controls a closed one hides", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Dialog title="Account" onClose={() => {}} footer={<button type="button">Done</button>}>
+        <details open>
+          <summary>Connection details</summary>
+          <button type="button">Reconnect</button>
+        </details>
+      </Dialog>,
+    );
+    screen.getByText("Connection details").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Reconnect" })).toHaveFocus();
+
+    rerender(
+      <Dialog title="Account" onClose={() => {}}>
+        <details>
+          <summary>More</summary>
+          <button type="button">Inside</button>
+        </details>
+      </Dialog>,
+    );
+    screen.getByText("More").focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByText("More")).toHaveFocus();
   });
 
   it("ignores Tab when nothing inside can take focus, and skips hidden controls", async () => {

@@ -8,17 +8,25 @@ import { rowOptions, workspaceActions } from "./workspaceActions";
 import { DESK_ACTIONS } from "./workspaceLayerModel";
 
 it("offers every action exactly once", () => {
-  const values = workspaceActions({ named: true, actions: true, run: true }).flatMap(({ rows }) => rows.flatMap(rowOptions)).map(({ value }) => value);
+  const values = workspaceActions({ named: true, actions: true, run: true, platform: "macos" }).flatMap(({ rows }) => rows.flatMap(rowOptions)).map(({ value }) => value);
   expect([...values].sort()).toEqual([
     ...DESK_ACTIONS.map(({ verb }) => `desk:${verb}`), ...WINDOW_COMMANDS.map((command) => `window:${command}`), ...KINDS.map(({ kind }) => `kind:${kind}`), "run",
   ].sort());
-  expect(workspaceActions({ named: true, actions: false, run: true }).map(({ name }) => name)).not.toContain("Benches");
+  expect(workspaceActions({ named: true, actions: false, run: true, platform: "macos" }).map(({ name }) => name)).not.toContain("Benches");
+});
+
+it("describes Grow and Focus the Workspace bar in the system's own terms", () => {
+  const hints = (platform: "macos" | "windows") => Object.fromEntries(workspaceActions({ named: true, actions: false, run: false, platform })
+    .flatMap(({ rows }) => rows.flatMap(rowOptions)).map(({ value, hint }) => [value, hint]));
+  expect(hints("windows")["window:resize grow"]).toBe("By 50 pixels");
+  expect(hints("windows")["window:bar-focus"]).toBe("Arrows move, Enter switches, Esc leaves");
+  expect(hints("macos")["window:bar-focus"]).toBe("Arrows move, Return switches, Esc leaves");
 });
 
 it("opens on the current action and moves between groups and actions with the arrow keys", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
-  render(<ActionPicker value="window:focus left" label="Focus left" groups={workspaceActions({ named: false, actions: true, run: false })} onChange={onChange} />);
+  render(<ActionPicker value="window:focus left" label="Focus left" groups={workspaceActions({ named: false, actions: true, run: false, platform: "macos" })} onChange={onChange} />);
   const trigger = screen.getByRole("button", { name: "Focus left" });
   await user.click(trigger);
   expect(screen.getByRole("tab", { name: "Focus and move" })).toHaveAttribute("aria-selected", "true");

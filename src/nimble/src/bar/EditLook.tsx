@@ -166,8 +166,10 @@ export default function EditLook({ look, presets, notched, readings, workspaces,
               rename(event.key === "Enter");
             }} />}
         <button type="button" className="btn sm" onClick={duplicate}>Duplicate</button>
-        <button ref={renameButton} type="button" className="btn sm" disabled={look.readOnly} title={locked} onClick={startRename}>Rename</button>
-        <button type="button" className="btn sm" disabled={look.readOnly} title={locked} onClick={remove}>Delete</button>
+        <button ref={renameButton} type="button" className="btn sm" aria-disabled={look.readOnly || undefined} title={locked}
+          onClick={look.readOnly ? undefined : startRename}>Rename</button>
+        <button type="button" className="btn sm" aria-disabled={look.readOnly || undefined} title={locked}
+          onClick={look.readOnly ? undefined : remove}>Delete</button>
       </div>}
       below={<div className="wp-look-preview">
         <BarPreview values={draft} notched={camera} readings={readings} workspaces={workspaces} size="big" opening={opening} />

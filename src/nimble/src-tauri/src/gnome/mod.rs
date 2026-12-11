@@ -17,8 +17,8 @@ use serde::Serialize;
 use crate::tiling::Rect;
 use crate::wayland::model::{Display, Window};
 
-pub(crate) const EXTENSION_OFF: &str =
-    "Nimble's GNOME extension is off. Turn it on in Nimble's Settings or GNOME's Extensions app.";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) const EXTENSION_OFF: &str = "Nimble's GNOME extension is off. Turn it on in Settings → Permissions or in GNOME's Extensions app.";
 /// The extension's UUID and the folder name it installs into.
 pub const UUID: &str = "nimble@kerwincarpede.github.io";
 /// The session bus name Nimble owns. The extension answers only its owner.
@@ -381,11 +381,13 @@ fn remove_now() -> Result<ExtensionState, String> {
     Err("Nimble's GNOME extension is only for Linux.".into())
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_windows(json: &str) -> Result<Vec<Window>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable window list. {error}"))
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_displays(json: &str) -> Result<Vec<Display>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable display list. {error}"))
@@ -551,7 +553,8 @@ mod tests {
 
     /// GNOME 50.1, which Ubuntu 26.04 ships, reads every child of
     /// `top_window_group` as a window and stops reserving space when one is
-    /// not. Later versions do not, so the GNOME Shell checks cannot see this.
+    /// not. Later versions do not. The GNOME Shell 50.1 checks in CI show the
+    /// fault itself; this fails sooner.
     #[test]
     fn the_extension_keeps_its_own_actors_out_of_the_top_window_group() {
         let script = include_str!("../../gnome/nimble@kerwincarpede.github.io/extension.js");
