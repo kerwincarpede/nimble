@@ -19,13 +19,13 @@ use x11rb::{
 };
 
 use crate::runtime::action::AppId;
-use crate::tiling::{WindowHandle, WindowId};
 use crate::workspace::apps::linux::{desktop_entry_of_pid, entry_ids, launched_entry};
 
 use super::{
     Display, Rect, RunningApp, Window, WindowAccess,
     leader::{LeaderWindow, MinimiseRequest},
-    managed, real_display_name,
+    linux::hidden_by_nimble,
+    real_display_name,
 };
 
 x11rb::atom_manager! {
@@ -391,7 +391,7 @@ impl Desktop {
             .collect()
     }
 
-    fn pid(&self, window: u32) -> Option<u32> {
+    pub(super) fn pid(&self, window: u32) -> Option<u32> {
         self.values(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
             .ok()?
             .first()
@@ -749,16 +749,6 @@ fn belongs_to(window: u32, selected: u32, owner: impl Fn(u32) -> Option<u32>) ->
         .any(|window| window == selected)
 }
 
-fn managed_handle(window: u32) -> WindowHandle {
-    WindowHandle::new(WindowId::from(window))
-}
-
-fn hidden_by_nimble(window: u32) -> bool {
-    crate::manager::hidden_windows()
-        .minimised
-        .contains(&WindowId::from(window))
-}
-
 fn startup_class(id: &str) -> Option<String> {
     let entry = KeyFile::new();
     entry
@@ -793,61 +783,6 @@ impl Desktop {
 
 impl WindowAccess for Desktop {
     type Handle = (u32, String);
-
-    fn capture_assignment(
-        &self,
-        (window, _): &Self::Handle,
-    ) -> (super::CapturedAssignment, Option<Rect>) {
-        managed::capture(&managed_handle(*window))
-    }
-
-    fn hidden_by_nimble(&self, (window, _): &Self::Handle) -> bool {
-        hidden_by_nimble(*window)
-    }
-
-    fn send_to_desk(&self, (window, _): &Self::Handle, desk: &str) -> Result<(), String> {
-        let pid = self
-            .pid(*window)
-            .ok_or("The window does not say which app it belongs to.")?;
-        managed::send(pid as i32, &managed_handle(*window), desk)
-    }
-
-    fn place_bench_frame(
-        &self,
-        window: &Self::Handle,
-        app: &AppId,
-        rect: Rect,
-    ) -> Result<(), String> {
-        let place = || self.place(window, app, rect);
-        match self.pid(window.0) {
-            Some(pid) => managed::place(pid as i32, &managed_handle(window.0), rect, place),
-            None => place(),
-        }
-    }
-
-    fn routes_desks(&self) -> bool {
-        true
-    }
-
-    fn manages_desks(&self) -> bool {
-        managed::available()
-    }
-
-    fn desk_note(&self, desk: Option<&str>) -> Option<String> {
-        managed::note(desk)
-    }
-
-    fn select_desk(&self, desk: &str) -> Result<(), String> {
-        managed::select(desk)
-    }
-
-    fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
-        managed::set_layout(desk, mode)
-    }
-
-    fn focus_visible(&self) {
-        crate::manager::focus_visible_after_bench();
-    }
 
     fn app_identity(&self, app: &AppId) -> super::WindowIdentity {
         app_identity(app)

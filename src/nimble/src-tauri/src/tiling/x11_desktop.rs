@@ -318,14 +318,9 @@ impl Connected {
     /// Waits for the window manager's minimise or restore animation to
     /// finish, so the frame read next is where the window rests.
     fn wait_still(&self, windows: &[u32]) {
-        let frames = || -> Vec<_> { windows.iter().map(|&window| self.frame(window)).collect() };
-        let mut last = frames();
-        crate::backoff::wait_until(
-            || {
-                let still = crate::backoff::holds(|| frames() == last, SETTLE_HOLD, POLL);
-                last = frames();
-                still
-            },
+        crate::backoff::wait_still(
+            || -> Vec<_> { windows.iter().map(|&window| self.frame(window)).collect() },
+            SETTLE_HOLD,
             SETTLE,
             POLL,
         );

@@ -100,12 +100,7 @@ impl Desktop {
         Ok(self
             .all()?
             .into_iter()
-            .filter(|window| {
-                window.manageable()
-                    && window.on_current_workspace()
-                    && window.shown()
-                    && !window.hidden_by_nimble
-            })
+            .filter(|window| window.manageable() && window.on_current_workspace() && window.shown())
             .filter(|window| belongs(window, app))
             .collect())
     }
@@ -167,6 +162,15 @@ impl Desktop {
                 pid: u32::try_from(window.pid).unwrap_or_default(),
             })
             .collect())
+    }
+
+    pub(super) fn leader_owner(&self, window: LeaderWindow) -> u64 {
+        window.id
+    }
+
+    pub(super) fn pid(&self, window: u32) -> Option<u32> {
+        let found = self.window(u64::from(window))?;
+        u32::try_from(found.pid).ok()
     }
 
     pub(super) fn leader_front(&self) -> Option<u64> {
@@ -250,7 +254,7 @@ impl Desktop {
 
     pub(in crate::workspace) fn window_key(&self, (window, _): &(u32, String)) -> Option<String> {
         self.window(u64::from(*window))
-            .filter(|found| found.manageable() && !found.minimised)
+            .filter(|found| found.manageable() && (!found.minimised || found.hidden_by_nimble))
             .map(|_| window.to_string())
     }
 
@@ -280,8 +284,7 @@ impl WindowAccess for Desktop {
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
         // A window the user minimised, as a Leader Cut hide does, is still
-        // the Bench's to place; app_windows() already leaves out the ones
-        // Nimble hid for another Workspace.
+        // the Bench's to place.
         Ok(self
             .app_windows(app)?
             .iter()
@@ -297,6 +300,9 @@ impl WindowAccess for Desktop {
         let found = self.verify(window, app)?;
         if found.fullscreen {
             return Err("Leave full screen, then try again.".into());
+        }
+        if found.hidden_by_nimble {
+            return Err("The window is in a hidden Workspace.".into());
         }
         if found.minimised {
             self.shell.set_minimised(found.id, false)?;
@@ -584,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn bench_leaves_windows_hidden_for_another_workspace() {
+    fn bench_never_shows_a_window_hidden_for_another_workspace_by_placing_it() {
         let (fake, desktop) = desktop(vec![
             window(1, "org.gnome.Calculator", true),
             window(2, "org.gnome.TextEditor", true),
@@ -593,22 +599,33 @@ mod tests {
         fake.set_minimised(1, true).unwrap();
         fake.app_shows(1);
         assert!(fake.hidden_by_nimble(1));
+        let calculator = app("org.gnome.Calculator");
+        let found = desktop.windows(&calculator).unwrap();
+        let target = Rect {
+            x: 0,
+            y: 32,
+            width: 500,
+            height: 768,
+        };
         assert!(
             desktop
-                .windows(&app("org.gnome.Calculator"))
-                .unwrap()
-                .is_empty()
+                .place(&found[0].handle, &calculator, target)
+                .is_err()
         );
-        assert_eq!(
-            desktop.windows(&app("org.gnome.TextEditor")).unwrap().len(),
-            1
+        fake.set_minimised(1, true).unwrap();
+        assert!(
+            desktop
+                .place(&found[0].handle, &calculator, target)
+                .is_err()
         );
+        assert!(fake.windows.lock().unwrap()[0].minimised);
+        assert_eq!(desktop.window_key(&found[0].handle), Some("1".into()));
+        assert_eq!(desktop.pid(1), Some(40));
         // Showing it from Nimble, as switching to Beta does, clears the mark.
         fake.set_minimised(1, false).unwrap();
-        assert_eq!(
-            desktop.windows(&app("org.gnome.Calculator")).unwrap().len(),
-            1
-        );
+        desktop
+            .place(&found[0].handle, &calculator, target)
+            .unwrap();
     }
 
     #[test]

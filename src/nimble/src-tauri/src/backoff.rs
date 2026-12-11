@@ -31,6 +31,25 @@ pub(crate) fn holds(ready: impl FnMut() -> bool, settle: Duration, cap: Duration
     hold_with(ready, settle, cap, Instant::now, std::thread::sleep)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn wait_still<T: PartialEq>(
+    read: impl Fn() -> T,
+    settle: Duration,
+    limit: Duration,
+    cap: Duration,
+) {
+    let mut last = read();
+    wait_until(
+        || {
+            let still = holds(|| read() == last, settle, cap);
+            last = read();
+            still
+        },
+        limit,
+        cap,
+    );
+}
+
 fn wait_with(
     mut ready: impl FnMut() -> bool,
     limit: Duration,
