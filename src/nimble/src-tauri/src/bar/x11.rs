@@ -70,6 +70,7 @@ struct Bar {
     wing_width: Option<f64>,
     want: Option<(Rect, Vec<Rect>)>,
     refused: Option<Rect>,
+    painted: Option<Option<Vec<Rect>>>,
     card_start: Option<f64>,
     layout: layout::Layout,
     bench_expanded: bool,
@@ -289,6 +290,7 @@ impl BarWindows for X11<'_> {
             wing_width: None,
             want: None,
             refused: None,
+            painted: None,
             card_start: None,
             layout: layout::Layout::Full,
             bench_expanded: false,
@@ -389,15 +391,23 @@ fn sync_native(bar: &mut Bar) {
         return;
     };
     let (window, strut, refused) = (bar.xid, bar.strut, bar.refused);
-    bar.refused = with_connection(|x| {
+    let painted = (!crate::highlight::x11::composited()).then(|| hits.clone());
+    let repaint = bar.painted.as_ref() != Some(&painted);
+    let synced = with_connection(|x| {
         let refused = x.hold_bounds(window, *bounds, refused);
         if x.strut(window) != strut {
             x.set_strut(window, strut)?;
         }
         x.set_input_region(window, hits)?;
+        if repaint {
+            x.set_painted_region(window, painted.as_deref())?;
+        }
         Some(refused)
-    })
-    .flatten();
+    });
+    if synced.is_some() {
+        bar.painted = Some(painted);
+    }
+    bar.refused = synced.flatten();
 }
 
 fn reconcile(app: &AppHandle) {
@@ -957,6 +967,10 @@ pub(super) fn release_keyboard(app: &AppHandle) {
 
 pub(crate) fn app_behind(window: u32) -> u32 {
     keyboard::app_behind(window)
+}
+
+pub(crate) fn focus_behind(window: u32) -> bool {
+    keyboard::focus_behind(window)
 }
 
 pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {

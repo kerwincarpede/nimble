@@ -3399,7 +3399,8 @@ fn x11_bar_scrolling() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn x11_overview_after_switch() -> Result<(), String> {
-    const HELD: Duration = Duration::from_millis(1500);
+    const HELD: Duration = Duration::from_millis(700);
+    const DELAYS: [u64; 6] = [0, 20, 50, 100, 200, 400];
     let system = System::open()?;
     let mut nimble = Nimble::start_managed_with_bar()?;
     let _windows = nimble.open_windows(&system, 2)?;
@@ -3412,15 +3413,30 @@ fn x11_overview_after_switch() -> Result<(), String> {
     wait_until("the sent window is hidden", || {
         Ok(!shown(&system, 2)? && shown(&system, 1)?)
     })?;
-    for (workspace, there, away) in [("2", 2, 1), ("1", 1, 2), ("2", 2, 1), ("1", 1, 2)] {
-        nimble.cli(&["workspace-switch", workspace])?;
+    let rounds = [false, true]
+        .into_iter()
+        .flat_map(|clicked| DELAYS.into_iter().map(move |delay| (clicked, delay)));
+    for (round, (clicked, delay)) in rounds.enumerate() {
+        let (workspace, selector, there, away) = if round % 2 == 0 {
+            ("2", SECOND_WORKSPACE, 2, 1)
+        } else {
+            ("1", FIRST_WORKSPACE, 1, 2)
+        };
+        let how = if clicked {
+            click_part(&system, &mut nimble, "capsules", selector)?;
+            "a click on"
+        } else {
+            nimble.cli(&["workspace-switch", workspace])?;
+            "a command for"
+        };
+        std::thread::sleep(Duration::from_millis(delay));
         nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
         let opened = Instant::now();
         while opened.elapsed() < HELD {
             let panel = bar_panel(&mut nimble)?;
             if panel != json!("overview") {
                 return Err(format!(
-                    "The Overview opened after switching to Workspace {workspace} closed again after {:?}: the panel is {panel}. {}",
+                    "The Overview opened {delay} ms after {how} Workspace {workspace} closed again after {:?}: the panel is {panel}. {}",
                     opened.elapsed(),
                     system.keyboard_focus()?
                 ));
@@ -3488,6 +3504,17 @@ fn x11_bar_click_beside_panel() -> Result<(), String> {
                 "No part of the bar's window beside its panel covers {second}: {bar}, {behind:?}."
             )
         })?;
+    wait_until(
+        &format!("{second} shows at {beside:?}, beside the panel"),
+        || {
+            let pixel = system.capture()?.pixel(beside.0, beside.1);
+            if pixel.is_some_and(|colour| colour.iter().any(|channel| *channel > 40)) {
+                Ok(true)
+            } else {
+                Err(format!("The bar's window paints {pixel:?} over it."))
+            }
+        },
+    )?;
     system.click(beside)?;
     expect_returned(
         &system,

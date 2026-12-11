@@ -337,17 +337,6 @@ impl Connected {
     }
 
     pub(super) fn set_input_region(&self, window: u32, hits: &[Rect]) -> Option<()> {
-        let size = |value: i32| u16::try_from(value.max(0)).unwrap_or(u16::MAX);
-        let place = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
-        let rectangles: Vec<Rectangle> = hits
-            .iter()
-            .map(|hit| Rectangle {
-                x: place(hit.x),
-                y: place(hit.y),
-                width: size(hit.width),
-                height: size(hit.height),
-            })
-            .collect();
         self.conn
             .shape_rectangles(
                 SO::SET,
@@ -356,11 +345,44 @@ impl Connected {
                 window,
                 0,
                 0,
-                &rectangles,
+                &rectangles(hits),
             )
             .ok()?;
         self.conn.flush().ok()
     }
+
+    pub(super) fn set_painted_region(&self, window: u32, painted: Option<&[Rect]>) -> Option<()> {
+        match painted {
+            Some(painted) => self.conn.shape_rectangles(
+                SO::SET,
+                SK::BOUNDING,
+                ClipOrdering::UNSORTED,
+                window,
+                0,
+                0,
+                &rectangles(painted),
+            ),
+            None => self
+                .conn
+                .shape_mask(SO::SET, SK::BOUNDING, window, 0, 0, x11rb::NONE),
+        }
+        .ok()?;
+        self.conn.flush().ok()
+    }
+}
+
+fn rectangles(areas: &[Rect]) -> Vec<Rectangle> {
+    let size = |value: i32| u16::try_from(value.max(0)).unwrap_or(u16::MAX);
+    let place = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
+    areas
+        .iter()
+        .map(|area| Rectangle {
+            x: place(area.x),
+            y: place(area.y),
+            width: size(area.width),
+            height: size(area.height),
+        })
+        .collect()
 }
 
 fn distinct(mut outputs: Vec<Output>) -> Vec<Output> {
