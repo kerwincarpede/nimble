@@ -265,7 +265,7 @@ impl Access {
         match self {
             Self::Accessibility => format!("{subject} needs Accessibility permission."),
             Self::GnomeExtension => format!(
-                "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app."
+                "{subject} needs Nimble's GNOME extension, which is off. Turn it on in Settings → Permissions or in GNOME's Extensions app."
             ),
             Self::Compositor(name) => format!(
                 "{subject} needs {name}, which is not answering Nimble. Nimble tries again every few seconds."
@@ -4136,6 +4136,14 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
+    #[test]
+    fn a_missing_gnome_extension_points_to_settings_permissions() {
+        assert_eq!(
+            Access::GnomeExtension.needed_by("Workspace recovery"),
+            "Workspace recovery needs Nimble's GNOME extension, which is off. Turn it on in Settings → Permissions or in GNOME's Extensions app."
+        );
+    }
+
     #[test]
     fn capture_requires_exactly_one_equal_retained_element() {
         use core_foundation::{base::TCFType, string::CFString};

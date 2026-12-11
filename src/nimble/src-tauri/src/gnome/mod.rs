@@ -17,8 +17,7 @@ use serde::Serialize;
 use crate::tiling::Rect;
 use crate::wayland::model::{Display, Window};
 
-pub(crate) const EXTENSION_OFF: &str =
-    "Nimble's GNOME extension is off. Turn it on in Nimble's Settings or GNOME's Extensions app.";
+pub(crate) const EXTENSION_OFF: &str = "Nimble's GNOME extension is off. Turn it on in Settings → Permissions or in GNOME's Extensions app.";
 /// The extension's UUID and the folder name it installs into.
 pub const UUID: &str = "nimble@kerwincarpede.github.io";
 /// The session bus name Nimble owns. The extension answers only its owner.
