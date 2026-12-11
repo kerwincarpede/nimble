@@ -28,7 +28,7 @@ use tauri::AppHandle;
 use crate::runtime::action::AppId;
 use crate::tiling::WindowHandle;
 
-use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess};
+use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess, managed};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -231,10 +231,6 @@ pub(crate) fn display_uuid(raw_id: u32) -> Option<String> {
     }
 }
 
-fn explain(reason: String) -> String {
-    crate::manager::ownership_reason(&reason).map_or(reason.clone(), |text| format!("{text}."))
-}
-
 fn auto_hiding_bottom_dock() -> bool {
     let domain = CFString::from_static_string("com.apple.dock");
     let domain = domain.as_concrete_TypeRef();
@@ -433,19 +429,7 @@ impl WindowAccess for Desktop {
         &self,
         (element, _, _): &Self::Handle,
     ) -> (super::CapturedAssignment, Option<Rect>) {
-        let (assignment, logical) =
-            crate::manager::capture_bench_window(&WindowHandle::new(element.clone()));
-        let assignment = match assignment {
-            Ok((desk, order)) => super::CapturedAssignment::Managed { desk, order },
-            Err(reason) => super::CapturedAssignment::Skipped { reason },
-        };
-        let logical = logical.map(|frame| Rect {
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-        });
-        (assignment, logical)
+        managed::capture(&WindowHandle::new(element.clone()))
     }
 
     fn routes_desks(&self) -> bool {
@@ -473,24 +457,19 @@ impl WindowAccess for Desktop {
     }
 
     fn desk_note(&self, desk: Option<&str>) -> Option<String> {
-        desk.map(|desk| {
-            let reason = crate::manager::desks_unavailable().unwrap_or("another Bench is running");
-            format!("Workspace '{desk}' unchanged: {reason}.")
-        })
+        managed::note(desk)
     }
 
     fn send_to_desk(&self, (element, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
-        crate::manager::send_bench_window(*pid, &WindowHandle::new(element.clone()), desk)
-            .map_err(explain)
+        managed::send(*pid, &WindowHandle::new(element.clone()), desk)
     }
 
     fn select_desk(&self, desk: &str) -> Result<(), String> {
-        crate::manager::select_bench_desk(desk)
-            .map_err(|reason| format!("Landing Workspace '{desk}' unchanged: {}", explain(reason)))
+        managed::select(desk)
     }
 
     fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
-        crate::manager::set_bench_layout(desk, mode).map_err(explain)
+        managed::set_layout(desk, mode)
     }
 
     fn focus_visible(&self) {
@@ -498,7 +477,7 @@ impl WindowAccess for Desktop {
     }
 
     fn manages_desks(&self) -> bool {
-        crate::manager::desks_unavailable().is_none()
+        managed::available()
     }
 
     fn place_bench_frame(
@@ -507,19 +486,9 @@ impl WindowAccess for Desktop {
         app: &AppId,
         rect: Rect,
     ) -> Result<(), String> {
-        let frame = crate::tiling::Rect {
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-        };
-        crate::manager::place_bench_frame(
-            window.1,
-            &WindowHandle::new(window.0.clone()),
-            frame,
-            || self.place(window, app, rect),
-        )
-        .map_err(explain)
+        managed::place(window.1, &WindowHandle::new(window.0.clone()), rect, || {
+            self.place(window, app, rect)
+        })
     }
 
     type Handle = (CFType, i32, String);

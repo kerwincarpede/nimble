@@ -493,6 +493,13 @@ fn set_minimised(
     }
 }
 
+const MOVED_IN_PREFLIGHT: &str = "A desk window changed during preflight.";
+const MOVED_BEFORE_CHANGE: &str = "A desk window changed before it could be moved.";
+
+pub(crate) fn window_moved(error: &str) -> bool {
+    [MOVED_IN_PREFLIGHT, MOVED_BEFORE_CHANGE].contains(&error)
+}
+
 fn change_verified(
     desktop: &mut dyn Desktop,
     change: &Transition,
@@ -503,11 +510,11 @@ fn change_verified(
     if visibility == Visibility::Restore {
         set_minimised(desktop, &change.identity, false)?;
     }
-    let actual = move_verified(desktop, change, frame, topology)?;
     if visibility == Visibility::Minimise {
         set_minimised(desktop, &change.identity, true)?;
+        return Ok(frame);
     }
-    Ok(actual)
+    move_verified(desktop, change, frame, topology)
 }
 
 fn restored_title_bar_in_reach(frame: Rect, expected: Rect, screens: &[Screen]) -> bool {
@@ -973,7 +980,7 @@ impl Isolation {
                 Err(error) => return Err(error.into()),
             };
             if before != window.frame || (parks && hidden(before, &topology)) {
-                return Err("A desk window changed during preflight.".into());
+                return Err(MOVED_IN_PREFLIGHT.into());
             }
             let after = if visible {
                 transfer
@@ -1047,11 +1054,11 @@ impl Isolation {
         let verify_frames =
             |desktop: &mut dyn Desktop, changes: &[Transition], target: fn(&Transition) -> Rect| {
                 for change in changes {
-                    if desktop
+                    let frame = desktop
                         .resolve_isolation(&change.identity)?
-                        .map(|(_, frame)| frame)
-                        != Some(target(change))
-                    {
+                        .map(|(_, frame)| frame);
+                    let hides = change.visibility == Visibility::Minimise && frame.is_some();
+                    if !hides && frame != Some(target(change)) {
                         return Err("A desk window changed frame during the desk move.".to_owned());
                     }
                 }
@@ -1062,7 +1069,7 @@ impl Isolation {
                 let resolved = desktop
                     .resolve_isolation(&change.identity)?
                     .filter(|&(_, frame)| frame == change.before)
-                    .ok_or("A desk window changed before it could be moved.")?;
+                    .ok_or(MOVED_BEFORE_CHANGE)?;
                 attempted += 1;
                 change.after = if change.visibility == Visibility::Unchanged {
                     move_from(desktop, change, change.after, &topology, resolved)?
@@ -1114,14 +1121,21 @@ impl Isolation {
                     )
                     .is_ok();
                 }
+                let touched = if parks {
+                    &changes[..]
+                } else {
+                    &changes[..attempted]
+                };
                 if undone
-                    && verify_frames(desktop, &changes, |change| change.before).is_ok()
+                    && verify_frames(desktop, touched, |change| change.before).is_ok()
                     && desktop
                         .isolation_topology()
                         .is_ok_and(|now| now == topology)
                     && store(path, &self.journal).is_ok()
                 {
-                    self.require_recovery();
+                    if parks || !window_moved(&error) {
+                        self.require_recovery();
+                    }
                     return Err(error);
                 }
             }

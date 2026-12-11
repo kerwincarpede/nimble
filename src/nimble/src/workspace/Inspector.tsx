@@ -28,7 +28,7 @@ import {
 import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
 import { Activity, LeaderCutsSection } from "./Sections";
-import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup } from "./layouts";
+import { benchWorkspaceLayout, benchWorkspaces, chooseSetupDisplay, closestSetup, connectedSetup, displayLabel, sameSavedSetup, savedWorkspace, withWorkspaceLayout, workspaceControls } from "./layouts";
 import { isExcludedItem, useExcludedApps } from "./rules";
 import { useBenchDrag } from "./useBenchDrag";
 import type { SaveState } from "./useWorkspaces";
@@ -118,10 +118,10 @@ export default function Inspector(props: Props) {
   const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || save.state !== "saved" || !!props.damaged;
   const runnable = enabledProfile(profile);
   const allOff = profile.items.length > 0 && !runnable.items.length;
-  const managed = platform === "macos" && displays?.managesWorkspaces !== false;
+  const { available, managed } = workspaceControls(platform, displays);
   const rearrange = canRearrange(runnable, platform, wayland);
-  const runningSetup = runSetup === null ? [] : (runnable.layouts ?? []).filter((setup) => setup.platform === "macos").slice(runSetup, runSetup + 1);
-  const changesWorkspaceLayout = managed && benchWorkspaces({ ...runnable, layouts: runningSetup })
+  const runningSetup = runSetup === null ? [] : (runnable.layouts ?? []).filter((setup) => setup.platform === platform).slice(runSetup, runSetup + 1);
+  const changesWorkspaceLayout = managed && benchWorkspaces({ ...runnable, layouts: runningSetup }, platform)
     .some((name) => benchWorkspaceLayout(runnable, name) !== "unchanged");
   const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state !== "saved" ? "Save your changes before running the Bench." : null);
   const apps = runnable.items.some((item) => item.targets[platform].type === "app");
@@ -237,7 +237,7 @@ export default function Inspector(props: Props) {
   const showWindow = (placementId: string) => {
     const window = layout?.placements.find(({ id }) => id === placementId);
     if (!window) return;
-    if (mapLayer !== null && (window.desk ?? "") !== mapLayer) setMapLayer(null);
+    if (mapLayer !== null && savedWorkspace(window.desk) !== mapLayer) setMapLayer(null);
     setMapFocus({ itemId: window.itemId, placementId });
     if (props.compact) {
       setSelected(null);
@@ -382,10 +382,10 @@ export default function Inspector(props: Props) {
             <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={props.deskNames ?? null} value={profile.landingDesk}
               onChange={(landingDesk) => props.onChange({ ...profile, landingDesk })} />
             <p className="bench-help">{managed ? "After a launch or switch, Nimble shows this Workspace. Each window still goes to its own place."
-              : platform === "macos" ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used on macOS, where Nimble manages Workspaces."}</p>
+              : available ? "Nimble isn't managing Workspaces now, so runs leave the Workspace as it is." : "Used where Nimble can manage Workspaces. It can't on this computer."}</p>
           </section>
-          {platform === "macos" && <WorkspaceLayouts profile={profile} onChange={(name, layout) => {
-            props.onEdit((current) => ({ ...current, workspaceLayouts: { ...current.workspaceLayouts, [name]: layout } }));
+          {available && (platform === "macos" || displays) && <WorkspaceLayouts profile={profile} platform={platform} onChange={(name, layout) => {
+            props.onEdit((current) => withWorkspaceLayout(current, name, layout));
           }} />}
           <LeaderCutsSection profile={profile} onShowLeader={props.onShowLeader} />
           {!props.compact && <section className="row">

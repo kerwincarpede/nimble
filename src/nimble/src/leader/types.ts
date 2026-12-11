@@ -7,7 +7,7 @@ export type WorkspaceMode = "activate" | "switch" | "restore";
 export type BenchRun = "back" | "reapply";
 
 export type MenuItem = { autoLabel?: boolean } & (
-  | { type: "action"; key: string; action: Action; /** The ID of the Workspace an Open app item opens its app on, on macOS. Absent is the focused Workspace. */ opensOn?: string }
+  | { type: "action"; key: string; action: Action; /** The ID of the Workspace an Open app item opens its app on. Absent is the focused Workspace. */ opensOn?: string }
   | { type: "workspace"; key: string; label: string; profileId: string; mode: WorkspaceMode }
   | { type: "bench"; key: string; label: string; run: BenchRun }
   | { type: "submenu"; key: string; label: string; items: MenuItem[] });

@@ -1,6 +1,7 @@
 import { useContext, useId, useState } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import { Icon } from "../app/icons";
+import type { Platform } from "../runtime/types";
 import { LAYOUT_CHOICES } from "../live-workspaces/tiling";
 import { plateStyle } from "../live-workspaces/presentation";
 import type { Displays, Placement, PreferredDisplay, Profile, SavedLayout, WorkspaceLayoutChoice } from "./api";
@@ -42,9 +43,9 @@ const BENCH_LAYOUTS: (DropdownOption & { value: WorkspaceLayoutChoice })[] = [
   })),
 ];
 
-export function WorkspaceLayouts({ profile, onChange }: { profile: Profile; onChange: (name: string, layout: WorkspaceLayoutChoice) => void }) {
+export function WorkspaceLayouts({ profile, platform, onChange }: { profile: Profile; platform: Platform; onChange: (name: string, layout: WorkspaceLayoutChoice) => void }) {
   const id = useId();
-  const names = benchWorkspaces(profile);
+  const names = benchWorkspaces(profile, platform);
   return (
     <section aria-labelledby={id}>
       <h2 id={id}>Workspace layouts</h2>

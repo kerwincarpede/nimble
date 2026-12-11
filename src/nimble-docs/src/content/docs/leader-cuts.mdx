@@ -42,12 +42,13 @@ Choose **Shortcut** and approve the registration in your desktop's prompt. Check
 
 On macOS, Windows and X11, an app cut can bring an open window forward. If the app has no open window, the cut opens it. On GNOME with [Nimble's GNOME extension](/nimble/gnome/), app cuts work as they do on X11. On other Wayland desktops, app cuts launch apps through the desktop.
 
-- **macOS:** while Nimble manages windows, the cut switches to the window's Workspace first.
-- **Windows and X11:** the cut brings forward the window you used last, switching virtual desktop if needed. Cuts with a folder open the app too, as do cuts with arguments on Windows.
+While Nimble manages windows, the cut switches to the window's Workspace first.
+
+On Windows and X11, the cut brings forward the window you used last, switching virtual desktop if needed. A window you can see comes before one in a hidden Workspace. Cuts with a folder open the app too, as do cuts with arguments on Windows.
 
 ### Open an app on a Workspace
 
-On macOS, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When the app is already running, the cut switches to where it is, as before.
+On macOS, Windows and X11, and on GNOME with the extension, an app cut can choose where its app opens while Nimble manages windows. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When the app is already running, the cut switches to where it is, as before.
 
 In your configuration, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
 
@@ -56,6 +57,6 @@ In your configuration, the choice is saved as the Workspace's [ID](/nimble/works
 t = { app = "com.mitchellh.ghostty", opensOn = "dev-tools" }
 ```
 
-If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. Windows and Linux ignore `opensOn`.
+If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. While Nimble isn't managing windows, cuts ignore `opensOn`. Cuts that open a folder always ignore it.
 
 Turn on **Hide apps already in front** in **Settings → Leader menu** to use the same cut to put an app away. On a Mac it hides the app if its window is visible and focused. On Windows and X11 it minimises the app's windows, and pressing it again brings them back.

@@ -1532,6 +1532,9 @@ pub trait Desktop: Send {
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         Vec::new()
     }
+    fn settle(&mut self) -> bool {
+        false
+    }
     fn windows(&mut self) -> Result<Vec<Observed>, String>;
     fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {
         self.windows()
@@ -1839,7 +1842,7 @@ impl Tiler {
         self.engine.layout_change.take()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn has_workspace_mode(&self, key: &str) -> bool {
         self.engine.workspace_modes.contains_key(key)
     }
@@ -1865,7 +1868,6 @@ impl Tiler {
         self.change_workspace_mode(screens, config, &key, Some(next))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
         self.engine.floating_frames.contains_key(&id)
             || self
@@ -1874,7 +1876,6 @@ impl Tiler {
                 .any(|window| window.id == id && config.floats_app(window.app()))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn set_workspace_mode(&mut self, key: &str, mode: tree::Mode) -> Result<(), String> {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
@@ -1968,7 +1969,6 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
         self.desktop.identify(pid, window)
     }
@@ -2049,7 +2049,6 @@ impl Tiler {
         self.engine.release_window(screens, id);
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn capture_order(&self) -> Vec<(WindowId, String, usize)> {
         let stale = self.desktop.stale();
         self.engine
@@ -2070,12 +2069,10 @@ impl Tiler {
             .collect()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         self.desktop.window_handles()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn capture_windows(&self) -> Vec<(WindowHandle, String, usize)> {
         let order = self.capture_order();
         self.desktop
@@ -2471,7 +2468,6 @@ impl Tiler {
         }
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn acknowledge_placement(&mut self, id: WindowId) {
         if let Some(window) = self.observed.iter().find(|w| w.id == id) {
             if self

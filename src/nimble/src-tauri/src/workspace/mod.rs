@@ -221,15 +221,6 @@ fn last_app() -> Option<apps::InstalledApp> {
     crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
 }
 
-fn manages_workspaces() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        crate::manager::desks_unavailable().is_none()
-    }
-    #[cfg(not(target_os = "macos"))]
-    false
-}
-
 #[tauri::command]
 pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Result<Value, String> {
     match request {
@@ -245,7 +236,9 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
             let handle = app.clone();
             let displays = blocking(move || {
                 let mut displays = json!(layout::inspect(&handle));
-                displays["managesWorkspaces"] = json!(manages_workspaces());
+                displays["supportsWorkspaces"] = json!(crate::manager::supports_workspaces());
+                displays["managesWorkspaces"] =
+                    json!(crate::manager::desks_unavailable().is_none());
                 Ok(displays)
             })
             .await?;
@@ -603,15 +596,8 @@ fn begin_activate(
                 }
                 let cancelled = cancelled || check().is_err();
                 drop(reserved.take());
-                let layout_note = apply_desk_layout(
-                    &ACTIVATIONS,
-                    &profile,
-                    platform,
-                    &plan,
-                    run_id,
-                    generation,
-                    cancelled,
-                );
+                let layout_note =
+                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
                 let landing_note = focus_switch_target(
                     &ACTIVATIONS,
                     &plan,
@@ -829,15 +815,8 @@ fn begin_switch(
                 }
                 let mut collected = kept.take();
                 collected.extend(late.results());
-                let layout_note = apply_desk_layout(
-                    &ACTIVATIONS,
-                    &profile,
-                    platform,
-                    &plan,
-                    run_id,
-                    generation,
-                    cancelled,
-                );
+                let layout_note =
+                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
                 let landing_note = focus_switch_target(
                     &ACTIVATIONS,
                     &plan,
@@ -866,12 +845,19 @@ fn begin_switch(
     Ok(progress)
 }
 
-fn bench_desks<'a, D>(profile: &'a Profile, plan: &'a LayoutPlan<'_, D>) -> Vec<&'a str> {
-    let placements = match plan {
-        LayoutPlan::Selected { placements, .. } => *placements,
-        _ => &[],
+fn bench_desks<'a, D: WindowAccess>(
+    profile: &'a Profile,
+    plan: &'a LayoutPlan<'_, D>,
+) -> Vec<(&'a str, [String; 2])> {
+    let LayoutPlan::Selected {
+        desktop,
+        placements,
+        ..
+    } = plan
+    else {
+        return Vec::new();
     };
-    let mut names = Vec::new();
+    let mut desks: Vec<(&str, [String; 2])> = Vec::new();
     for name in placements
         .iter()
         .filter_map(|placement| placement.desk.as_deref())
@@ -879,11 +865,12 @@ fn bench_desks<'a, D>(profile: &'a Profile, plan: &'a LayoutPlan<'_, D>) -> Vec<
         .map(str::trim)
         .filter(|name| !name.is_empty())
     {
-        if !names.contains(&name) {
-            names.push(name);
+        let keys = desktop.desk_keys(name);
+        if !desks.iter().any(|(_, seen)| *seen == keys) {
+            desks.push((name, keys));
         }
     }
-    names
+    desks
 }
 
 fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> bool {
@@ -894,7 +881,6 @@ fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> 
 fn apply_desk_layout<D: WindowAccess>(
     activations: &Activations,
     profile: &Profile,
-    platform: Platform,
     plan: &LayoutPlan<'_, D>,
     run_id: u32,
     generation: u64,
@@ -906,29 +892,28 @@ fn apply_desk_layout<D: WindowAccess>(
     }
     activations
         .with_current_run(run_id, generation, || {
-            if platform != Platform::Macos {
+            if matches!(plan, LayoutPlan::Wayland { .. }) {
                 return legacy
                     .then(|| "Workspace layout is not supported on this platform.".into());
             }
             if let LayoutPlan::Unavailable(reason) = plan {
-                let landing_mode = profile
-                    .landing_desk
-                    .as_deref()
-                    .and_then(|name| profile.workspace_mode_for(name.trim()));
+                let landing_mode = profile.landing_desk.as_deref().and_then(|name| {
+                    profile.workspace_mode_for(&crate::manager::workspace_keys(name.trim()))
+                });
                 return (legacy || landing_mode.is_some())
                     .then(|| format!("Workspace layout unchanged: {reason}"));
             }
-            let names = bench_desks(profile, plan);
             let LayoutPlan::Selected { desktop, .. } = plan else {
                 return legacy.then(|| NO_LAYOUT_DESK.into());
             };
-            if names.is_empty() {
+            let desks = bench_desks(profile, plan);
+            if desks.is_empty() {
                 return legacy.then(|| NO_LAYOUT_DESK.into());
             }
-            let failed: Vec<String> = names
+            let failed: Vec<String> = desks
                 .into_iter()
-                .filter_map(|desk| {
-                    let mode = profile.workspace_mode_for(desk)?;
+                .filter_map(|(desk, keys)| {
+                    let mode = profile.workspace_mode_for(&keys)?;
                     let reason = desktop.set_desk_layout(desk, mode).err()?;
                     Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
                 })
@@ -1033,15 +1018,8 @@ async fn begin_restore(
             |cancelled, collected| {
                 let cancelled = cancelled || check().is_err();
                 drop(reserved.take());
-                let layout_note = apply_desk_layout(
-                    &ACTIVATIONS,
-                    &profile,
-                    platform,
-                    &plan,
-                    run_id,
-                    generation,
-                    cancelled,
-                );
+                let layout_note =
+                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
                 // Reapply and Restore never land on the Landing Workspace.
                 keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
                 let state = app.state::<RuntimeState>();
@@ -1185,6 +1163,8 @@ pub fn run_cli(app: &AppHandle, command: &str, target: Option<&str>) -> Result<(
 const CUT_REUSE: Duration = Duration::from_millis(1500);
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const CUT_START: Duration = Duration::from_secs(20);
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const FOREGROUND_CHECKS: usize = 5;
 
 /// The windows an app has before a cut opens it.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1198,6 +1178,21 @@ pub(crate) fn cut_windows(app: &AppHandle, target: &AppId) -> Vec<usize> {
         .iter()
         .map(|window| desktop.cut_key(&window.handle))
         .collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn settled_foreground(app: &AppHandle) -> Option<usize> {
+    let desktop = layout::Desktop::open(app).ok()?;
+    let mut last = desktop.foreground().unwrap_or_default();
+    for _ in 0..FOREGROUND_CHECKS {
+        std::thread::sleep(layout::POLL);
+        let now = desktop.foreground().unwrap_or_default();
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    Some(last)
 }
 
 /// Brings the app a cut opened to the front, unless the user moves on first.
@@ -1230,7 +1225,14 @@ pub(crate) fn focus_cut_app(
         }
         if !reused && started.elapsed() >= CUT_REUSE {
             reused = true;
-            if let Some(window) = windows.first() {
+            let shown = windows
+                .iter()
+                .find(|window| !desktop.hidden_by_nimble(&window.handle));
+            if let Some(window) = shown.or(windows.first()) {
+                if shown.is_none() {
+                    let id = desktop.cut_key(&window.handle) as crate::tiling::WindowId;
+                    let _ = crate::manager::show_leader_app(target, &[id]);
+                }
                 let _ = desktop.focus(&window.handle, target);
                 std::thread::sleep(layout::POLL);
                 foreground = desktop.foreground().unwrap_or(foreground);
@@ -1475,7 +1477,7 @@ pub(crate) fn app_of_pid(pid: u32) -> Option<AppId> {
 }
 
 /// The key that recovery stores for an app, the same one Bench uses.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn app_key(app: &AppId) -> String {
     apps::identity_key(app)
 }

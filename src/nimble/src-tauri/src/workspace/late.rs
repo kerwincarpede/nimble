@@ -3,7 +3,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::runtime::action::{Action, AppId, Platform, Target};
+use crate::{
+    manager::WINDOW_MOVING,
+    runtime::action::{Action, AppId, Platform, Target},
+};
 
 use super::{
     activation::{ItemResult, LayoutPlan, restore_item_placements, with_unambiguous},
@@ -38,7 +41,7 @@ fn missing(result: &PlacementResult) -> bool {
     let PlacementResult::Skipped { message } = result else {
         return false;
     };
-    [NO_WINDOW, WINDOW_CHANGED].contains(&message.as_str())
+    [NO_WINDOW, WINDOW_CHANGED, WINDOW_MOVING].contains(&message.as_str())
         || message.starts_with(NO_FOLDER_WINDOW)
         || message.starts_with(NO_TITLED_WINDOW)
         || message.starts_with("macOS Accessibility could not read")

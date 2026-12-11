@@ -1026,3 +1026,22 @@ it("edits the Workspace key from the gear on its row", async () => {
   await user.click(dialog.getByRole("button", { name: "Done" }));
   expect(screen.getByRole("button", { name: /Workspace shortcuts/ })).toHaveTextContent("Off");
 });
+
+it.each<Host["platform"]>(["windows", "linux"])("offers Opens on for an app cut on %s only where Nimble can manage windows", async (platform) => {
+  const user = userEvent.setup();
+  const app = platform === "windows" ? { kind: "exe", path: "C:/Apps/Terminal.exe" } as const : { kind: "desktopId", id: "term.desktop" } as const;
+  const item: MenuItem = { type: "action", key: "t", action: { id: "term", label: "Terminal", targets: { ...unavailableTargets(), [platform]: { type: "app", app } } } };
+  const row = (id: string, name: string) => ({ id, name, color: "blue", display: "", enter: [], leave: [], keys: [], benches: [], commands: [] });
+  const live = (management: boolean): WorkspaceSnapshot => ({
+    folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "", tiling: null, leaderKeys: [],
+    workspaces: [row("code", "Code"), row("mail", "Post")], status: { ownership: management ? "manager" : "unsupported", displays: [], capabilities: { management } },
+  });
+  const options = { host: { platform, wayland: false }, config: { leaders: [{ ...main, items: [item] }] }, focus: { leaderId: "main", keys: ["t"] } };
+  const { latest } = show({ ...options, live: live(true) });
+  await choose(user, await within(inspector()).findByRole("combobox", { name: "Opens on" }), "Post");
+  expect(latest()[0].items).toEqual([{ ...item, opensOn: "mail" }]);
+  cleanup();
+  show({ ...options, live: live(false) });
+  await screen.findAllByText("Terminal");
+  expect(within(inspector()).queryByRole("combobox", { name: "Opens on" })).not.toBeInTheDocument();
+});

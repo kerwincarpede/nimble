@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { unavailableTargets } from "../runtime/types";
+import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import type { OpenWindow, OpenWindows, Profile, SavedLayout, WorkspaceDisplay } from "./api";
 import {
   appItemsForPlatform,
   ambiguousPlacements,
+  benchWorkspaceLayout,
+  benchWorkspaces,
   captureAssignmentProblem,
   mergeCapturedWindows,
   buildDisplayPreview,
@@ -28,6 +31,7 @@ import {
   sameTopology,
   sameSavedSetup,
   updateRectField,
+  withWorkspaceLayout,
   namesFolder,
 } from "./layouts";
 
@@ -723,6 +727,31 @@ describe("captureItems", () => {
     const captured = captureItems(managed, chosen, "linux", true);
     expect(captured.layouts[0].placements.map((p) => [p.title, p.desk])).toEqual([["General", "Code"], ["Notes", "Code"], ["Docs", "Code"]]);
     expect(captured.items).toHaveLength(2);
+  });
+
+  it("saves a captured Workspace by ID", () => {
+    rememberWorkspaceIds([{ id: "code", name: "Deep work" }]);
+    const managed: OpenWindows = { ...open, windows: [{ ...open.windows[0], assignment: { state: "managed", desk: "Deep work", order: 0 } }] };
+    const chosen = new Set([managed.windows[0].id]);
+    expect(captureItems(managed, chosen, "windows", true).layouts[0].placements[0].desk).toBe("code");
+    const merged = mergeCapturedWindows({ id: "work", name: "Work", items: [] }, managed, chosen, "windows", true);
+    expect(merged.layouts![0].placements[0].desk).toBe("code");
+    rememberWorkspaceIds([]);
+  });
+
+  it("keeps a Workspace's layout, and lists it once, when only some windows are captured again by ID", () => {
+    rememberWorkspaceIds([{ id: "code", name: "Code" }, { id: "post", name: "Mail" }]);
+    const managed: OpenWindows = { ...open, windows: open.windows.slice(0, 3).map((window, i) => ({ ...window, assignment: { state: "managed", desk: "Code", order: i } })) };
+    const all = new Set(managed.windows.map(({ id }) => id));
+    const saved = mergeCapturedWindows({ id: "work", name: "Work", items: [] }, managed, all, "macos", true);
+    for (const placement of saved.layouts![0].placements) placement.desk = "Code";
+    const bench: Profile = { ...saved, landingDesk: "Mail", workspaceLayouts: { Code: "tiles", Mail: "zones" } };
+    const merged = mergeCapturedWindows(bench, managed, new Set([managed.windows[0].id]), "macos", true);
+    expect(merged.layouts![0].placements.map(({ desk }) => desk).sort()).toEqual(["Code", "Code", "code"]);
+    expect(benchWorkspaces(merged, "macos")).toEqual(["code", "post"]);
+    expect(benchWorkspaces(merged, "macos").map((name) => benchWorkspaceLayout(merged, name))).toEqual(["tiles", "zones"]);
+    expect(withWorkspaceLayout(merged, "code", "accordion").workspaceLayouts).toEqual({ code: "accordion", Mail: "zones" });
+    rememberWorkspaceIds([]);
   });
 
   it("reports unmanaged, unavailable, blank and duplicate same-app rows without assigning them", () => {
