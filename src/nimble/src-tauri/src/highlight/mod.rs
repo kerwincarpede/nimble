@@ -455,6 +455,7 @@ fn relative(rect: Rect, display: Display) -> Rect {
 
 /// Where the window manager put an overlay, which keeps ordinary windows
 /// out of a panel's reserved space, so it can land off the spot asked for.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn landed(inner: &mut Inner, label: &str, origin: (f64, f64)) {
     match inner.landed.iter_mut().find(|(l, _)| l == label) {
         Some((_, at)) => *at = origin,
