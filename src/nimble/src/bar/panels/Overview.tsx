@@ -100,9 +100,20 @@ function CurrentLayout({ workspace, onLayout }: {
   workspace: BarOverviewWorkspace;
   onLayout: (name: string, layout: WorkspaceLayout | null) => void;
 }) {
+  const options = useRef<HTMLDivElement>(null);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (workspace.layoutOverride || !returning.current) return;
+    returning.current = false;
+    options.current?.querySelector<HTMLButtonElement>("[aria-pressed='true']")?.focus({ preventScroll: true });
+  }, [workspace.layoutOverride]);
+  const restoreDefault = () => {
+    returning.current = true;
+    onLayout(workspace.name, null);
+  };
   return (
     <div className="bar-overview-layout">
-      <div role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
+      <div ref={options} role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
         {LAYOUT_ORDER.map((layout) => (
           <button key={layout} type="button" aria-pressed={workspace.layout === layout}
             onClick={() => onLayout(workspace.name, layout)}>{layoutTitle(layout)}</button>
@@ -110,7 +121,7 @@ function CurrentLayout({ workspace, onLayout }: {
       </div>
       <div className="bar-overview-layout-detail">
         <span role="status">{workspace.layout === "zones" ? workspace.zoneLayoutName ?? "Zones" : layoutTitle(workspace.layout ?? "tiles")}</span>
-        {workspace.layoutOverride && <button type="button" onClick={() => onLayout(workspace.name, null)}>Use default layout</button>}
+        {workspace.layoutOverride && <button type="button" onClick={restoreDefault}>Use default layout</button>}
       </div>
     </div>
   );

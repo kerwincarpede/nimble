@@ -1140,6 +1140,8 @@ describe("Workspaces overview", () => {
     expect(calls).toContainEqual({ cmd: "bar_set_workspace_layout", payload: { workspace: "Code", layout: "zones" } });
     await user.click(screen.getByRole("button", { name: "Use default layout" }));
     await waitFor(() => expect(tiles).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.queryByRole("button", { name: "Use default layout" })).not.toBeInTheDocument();
+    expect(tiles).toHaveFocus();
   });
 
   it("offers every layout and moves between them and the cards with the arrow keys", async () => {
