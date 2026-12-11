@@ -63,7 +63,7 @@ use super::{
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
     win32::{self, Candidate, Insets},
-    win32_drag::picked_up,
+    win32_drag::{carried_frame, picked_up},
     win32_glide::{Flying, Landed, Win32Glider, reduced_motion},
 };
 use crate::{
@@ -498,6 +498,10 @@ impl Desktop for Win32Desktop {
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         self.frame(self.handle(id)?)
             .ok_or_else(|| "Window frame is unavailable.".into())
+    }
+
+    fn drag_frame(&self, id: WindowId) -> Option<Rect> {
+        self.live_frame(id).ok().map(|live| carried_frame(id, live))
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {

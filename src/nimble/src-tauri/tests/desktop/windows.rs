@@ -25,12 +25,14 @@ use windows::{
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, FindWindowW, GUITHREADINFO, GetClassNameW, GetClientRect,
-                GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowRect,
-                GetWindowTextW, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
-                SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SPI_SETCLIENTAREAANIMATION,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-                SetCursorPos, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WM_CLOSE,
+                AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO,
+                GetClassNameW, GetClientRect, GetForegroundWindow, GetGUIThreadInfo,
+                GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+                IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
+                SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS, SPI_SETCLIENTAREAANIMATION,
+                SPI_SETDRAGFULLWINDOWS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursorPos, SetForegroundWindow,
+                SetWindowPos, SystemParametersInfoW, WM_CLOSE,
             },
         },
     },
@@ -459,6 +461,38 @@ impl System {
         animate(on)
     }
 
+    pub fn held(&self, title: &str) -> Result<bool, String> {
+        let thread = unsafe { GetWindowThreadProcessId(self.require(title)?, None) };
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..GUITHREADINFO::default()
+        };
+        unsafe { GetGUIThreadInfo(thread, &raw mut info) }.map_err(text)?;
+        Ok(info.flags.contains(GUI_INMOVESIZE))
+    }
+
+    pub fn show_contents_while_dragging(&self, on: bool) -> Result<(), String> {
+        let mut before = windows::core::BOOL::default();
+        unsafe {
+            SystemParametersInfoW(
+                SPI_GETDRAGFULLWINDOWS,
+                0,
+                Some((&raw mut before).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        }
+        .map_err(text)?;
+        let mut saved = DRAG_CONTENTS.lock().map_err(|error| error.to_string())?;
+        if saved.is_none() {
+            println!(
+                "Show window contents while dragging was {} before this case.",
+                if before.as_bool() { "on" } else { "off" }
+            );
+            *saved = Some(before.as_bool());
+        }
+        drag_contents(on)
+    }
+
     /// Moves the pointer without clicking, as a person resting on a widget.
     pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }.map_err(text)
@@ -825,6 +859,20 @@ fn animate(on: bool) -> Result<(), String> {
     .map_err(text)
 }
 
+static DRAG_CONTENTS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+fn drag_contents(on: bool) -> Result<(), String> {
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETDRAGFULLWINDOWS,
+            u32::from(on),
+            None,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .map_err(text)
+}
+
 /// Lets go of the mouse button and keys a case that ran out of time still
 /// holds, and puts back the setting it changed, so this desktop stays usable.
 pub fn let_go() -> Result<(), String> {
@@ -841,8 +889,14 @@ pub fn let_go() -> Result<(), String> {
             send(keyboard(key, KEYEVENTF_KEYUP))?;
         }
     }
-    let before = ANIMATIONS.lock().map_err(|error| error.to_string())?.take();
-    before.map_or(Ok(()), animate)
+    let animations = ANIMATIONS.lock().map_err(|error| error.to_string())?.take();
+    let contents = DRAG_CONTENTS
+        .lock()
+        .map_err(|error| error.to_string())?
+        .take();
+    animations
+        .map_or(Ok(()), animate)
+        .and(contents.map_or(Ok(()), drag_contents))
 }
 
 /// A console window the case opened, closed when dropped.

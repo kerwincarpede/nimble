@@ -1,14 +1,15 @@
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, Stdio},
-    sync::{Mutex, MutexGuard},
+    process::{Child, ChildStdout, Command, Output, Stdio},
+    sync::{
+        Mutex, MutexGuard,
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     time::{Duration, Instant},
 };
 
-#[cfg(target_os = "windows")]
-use std::process::Output;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::{
     sync::{
@@ -28,6 +29,12 @@ const CLOSE_WAIT: Duration = Duration::from_secs(20);
 const REMOVE_WAIT: Duration = Duration::from_secs(20);
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const BENCH_WAIT: Duration = Duration::from_secs(30);
+#[cfg(target_os = "windows")]
+const STEP_WAIT: Duration = Duration::from_secs(20);
+#[cfg(target_os = "linux")]
+const STEP_WAIT: Duration = Duration::from_secs(40);
+#[cfg(target_os = "macos")]
+const STEP_WAIT: Duration = Duration::from_secs(70);
 const STAYS_REMOVED: Duration = Duration::from_millis(500);
 const STALE_ATTEMPTS: usize = 5;
 const STALE_RUN: &str = "The configuration changed. Reload the Benches before running one.";
@@ -229,16 +236,79 @@ pub fn nimble_cli(home: &Path, args: &[&str]) -> Result<Value, String> {
     cli_for(Path::new(env!("CARGO_BIN_EXE_nimble")), home, args)
 }
 
+fn lines(output: ChildStdout) -> Receiver<String> {
+    let (send, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines() {
+            let Ok(line) = line else { break };
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+    let (send, bytes) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut read = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut read);
+        }
+        let _ = send.send(read);
+    });
+    bytes
+}
+
+fn too_slow(step: &str, problem: &str) -> String {
+    format!("{step} {problem} within {} seconds.", STEP_WAIT.as_secs())
+}
+
+fn output_within(command: &mut Command, step: &str) -> Result<Output, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not run {step}. {error}"))?;
+    let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + STEP_WAIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(too_slow(step, "did not finish"));
+            }
+            Err(error) => return Err(format!("Could not wait for {step}. {error}")),
+        }
+    };
+    let rest = |bytes: Receiver<Vec<u8>>| {
+        bytes
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| too_slow(step, "finished without closing its output"))
+    };
+    Ok(Output {
+        status,
+        stdout: rest(stdout)?,
+        stderr: rest(stderr)?,
+    })
+}
+
 fn cli_for(binary: &Path, home: &Path, args: &[&str]) -> Result<Value, String> {
     let mut command = Command::new(binary);
     command.args(args);
     #[cfg(target_os = "linux")]
     isolate(&mut command, home);
-    let output = command
+    command
         .env("HOME", home)
         .env("USERPROFILE", home)
-        .output()
-        .map_err(|error| format!("Could not run nimble {}: {error}", args.join(" ")))?;
+        .stdin(Stdio::null());
+    let output = output_within(&mut command, &format!("nimble {}", args.join(" ")))?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if !output.status.success() {
@@ -491,7 +561,7 @@ pub struct TestWindows {
     #[cfg(target_os = "macos")]
     _output: ChildStdout,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    output: BufReader<ChildStdout>,
+    output: Receiver<String>,
 }
 
 impl TestWindows {
@@ -522,18 +592,22 @@ impl TestWindows {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn field(&mut self, number: usize) -> Result<Value, String> {
         self.tell(&format!("field {number}"))?;
-        let mut line = String::new();
+        let deadline = Instant::now() + STEP_WAIT;
         loop {
-            match self.output.read_line(&mut line) {
-                Ok(0) => return Err("The test app closed before reporting its field.".into()),
-                Err(error) => return Err(error.to_string()),
-                Ok(_) => {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            match self.output.recv_timeout(wait) {
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("The test app closed before reporting its field.".into());
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(too_slow("The test app", "did not report its field"));
+                }
+                Ok(line) => {
                     if let Some(field) = line.strip_prefix("field ") {
                         return serde_json::from_str(field).map_err(|error| error.to_string());
                     }
                 }
             }
-            line.clear();
         }
     }
 
@@ -560,7 +634,8 @@ impl TestWindows {
 
 pub struct Nimble {
     pub pid: u32,
-    output: BufReader<ChildStdout>,
+    output: Receiver<String>,
+    stalled: Option<String>,
     home: PathBuf,
     #[cfg(target_os = "macos")]
     binary: PathBuf,
@@ -588,16 +663,16 @@ impl Terminal {
     pub fn nimble(&self, args: &[&str]) -> Result<Output, String> {
         let mut command = Command::new(self.folder.join("nimble.com"));
         command.args(args);
-        self.output(command)
+        self.output(command, &format!("nimble {} in a terminal", args.join(" ")))
     }
 
     pub fn powershell(&self, script: &str) -> Result<Output, String> {
         let mut command = Command::new("powershell.exe");
         command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
-        self.output(command)
+        self.output(command, &format!("PowerShell running {script:?}"))
     }
 
-    fn output(&self, mut command: Command) -> Result<Output, String> {
+    fn output(&self, mut command: Command, step: &str) -> Result<Output, String> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let folders = std::iter::once(self.folder.clone()).chain(std::env::split_paths(&path));
         isolate(&mut command, &self.home);
@@ -607,9 +682,8 @@ impl Terminal {
                 std::env::join_paths(folders).map_err(|e| e.to_string())?,
             )
             .current_dir(&self.home)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("Could not run {command:?}. {error}"))
+            .stdin(Stdio::null());
+        output_within(&mut command, step)
     }
 
     pub fn written(&self, name: &str) -> Result<String, String> {
@@ -725,16 +799,17 @@ impl Nimble {
         // the console running the suite out of the cases' layouts. The X11
         // suite runs on its own display, where no other window is open.
         #[cfg(target_os = "windows")]
-        let minimised = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 500",
-            ])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("Could not minimise the other windows. {error}"))?;
+        let minimised = output_within(
+            Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 500",
+                ])
+                .stdin(Stdio::null()),
+            "Minimising the other windows",
+        )?;
         #[cfg(target_os = "windows")]
         if !minimised.status.success() {
             return Err(format!(
@@ -878,10 +953,11 @@ impl Nimble {
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
-            output: BufReader::new(output),
+            output: lines(output),
+            stalled: None,
             home,
         };
-        nimble.reply()?;
+        nimble.reply("say it had started")?;
         Ok(nimble)
     }
 
@@ -950,12 +1026,13 @@ impl Nimble {
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
-            output: BufReader::new(output),
+            output: lines(output),
+            stalled: None,
             home,
         };
         // Nimble says it is ready once its CLI host accepts connections, so
         // the first CLI command cannot find the host stopped.
-        let ready = nimble.reply()?;
+        let ready = nimble.reply("say it was ready")?;
         if ready != "ready" {
             return Err(format!("Nimble started with an unexpected answer: {ready}"));
         }
@@ -1018,7 +1095,7 @@ impl Nimble {
             #[cfg(target_os = "macos")]
             _output: output,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            output: BufReader::new(output),
+            output: lines(output),
         })
     }
 
@@ -1055,19 +1132,33 @@ impl Nimble {
 
     pub fn request(&mut self, request: &Value) -> Result<Value, String> {
         tell(self.pid, &request.to_string())?;
-        self.reply()
+        let name = ["probe", "kind"]
+            .iter()
+            .find_map(|key| request[*key].as_str())
+            .map_or_else(|| request.to_string(), str::to_owned);
+        self.reply(&format!("answer the {name} request"))
     }
 
-    fn reply(&mut self) -> Result<Value, String> {
+    fn reply(&mut self, step: &str) -> Result<Value, String> {
+        if let Some(stalled) = &self.stalled {
+            return Err(stalled.clone());
+        }
+        let deadline = Instant::now() + STEP_WAIT;
         loop {
-            let mut line = String::new();
-            match self.output.read_line(&mut line) {
-                Ok(0) => return Err("Nimble closed before it answered.".into()),
-                Ok(_) => {}
-                Err(error) => return Err(format!("Could not read Nimble's answer. {error}")),
-            }
+            let wait = deadline.saturating_duration_since(Instant::now());
+            let line = match self.output.recv_timeout(wait) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("Nimble closed before it answered.".into());
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let stalled = too_slow("Nimble", &format!("did not {step}"));
+                    self.stalled = Some(stalled.clone());
+                    return Err(stalled);
+                }
+            };
             let Some(reply) = line.strip_prefix(test_build::PROBE_PREFIX) else {
-                print!("{line}");
+                println!("{line}");
                 continue;
             };
             let mut reply: Value = serde_json::from_str(reply).map_err(|e| e.to_string())?;
@@ -1259,11 +1350,12 @@ impl Nimble {
         let (pid, output) = start("Nimble", command)?;
         let mut nimble = Self {
             pid,
-            output: BufReader::new(output),
+            output: lines(output),
+            stalled: None,
             home,
             binary: binary.to_owned(),
         };
-        nimble.reply()?;
+        nimble.reply("say it had started")?;
         Ok(nimble)
     }
 
