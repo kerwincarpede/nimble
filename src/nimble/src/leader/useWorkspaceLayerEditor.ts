@@ -198,7 +198,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (!name) return;
     change(without(key));
     reset();
-    toast(autosave ? `Deleted ${name}.` : `Deleted ${name}. Save to keep it deleted.`, "info");
+    toast(autosave ? `Deleted ${name}` : `Deleted ${name}. Save to keep it deleted.`, "info");
   };
   const copy = (key: string, cut = false) => {
     const { binding, item, name } = at(key);
@@ -211,7 +211,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       change(without(key));
       reset();
     }
-    toast(cut ? `Cut ${name}. Right-click a key and choose Paste to put it there.` : `Copied ${name}.`, "info");
+    toast(cut ? `Cut ${name}. Right-click a key and choose Paste to put it there.` : `Copied ${name}`, "info");
   };
   const canPaste = copiedShortcut !== null ? !path.length : !!clipboard && !shifted;
   const paste = (wanted: string | null) => {
@@ -224,7 +224,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (!replaced && refuse(keyProblem(key))) return;
     place(replaced ? without(key) : settings, key, copiedShortcut ?? pasted(value as MenuItem, key));
     const name = copiedShortcut !== null ? shortcutName(copiedShortcut) : labelOf(value as MenuItem);
-    toast(replaced ? `Replaced ${replaced} with ${name}.` : `Pasted ${name} on ${keyText(key, platform)}.`, "info");
+    toast(replaced ? `Replaced ${replaced} with ${name}` : `Pasted ${name} on ${keyText(key, platform)}`, "info");
   };
   const moveKey = (from: string, to: string) => {
     const moved = at(from);
@@ -235,7 +235,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       changeItems(next.items);
     } else if (!apply(moveWorkspaceKey(settings, from, to, shifted, leaderKeys, platform))) return;
     setSelected(moved.binding ? { chord: directChord(layer.modifier, to, shifted) } : { path: [...path, to] });
-    toast(target ? `Swapped ${moved.name} and ${target}.` : `Moved ${moved.name} to ${keyText(to, platform)}.`, "info");
+    toast(target ? `Swapped ${moved.name} and ${target}` : `Moved ${moved.name} to ${keyText(to, platform)}`, "info");
   };
   const moveItem = (from: string[], drop: Drop) => {
     const moved = moveTo(layer.items, from, drop.menu, drop.index);

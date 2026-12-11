@@ -163,7 +163,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (dialog?.mode === "add") {
       edit({ leaders: [...leaders, normalizedNext] });
       chooseLeader(normalizedNext.id);
-      toast(autosave ? `Added ${normalizedNext.name}.` : `Added ${normalizedNext.name}. Save to keep it.`, "info");
+      toast(autosave ? `Added ${normalizedNext.name}` : `Added ${normalizedNext.name}. Save to keep it.`, "info");
     } else {
       const current = leaders.find(({ id }) => id === next.id);
       if (!current) {
@@ -193,7 +193,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setSelected("root");
       setLevel([]);
     }
-    toast(autosave ? `Removed ${which.name}.` : `Removed ${which.name}. Save to keep it removed.`, "info");
+    toast(autosave ? `Removed ${which.name}` : `Removed ${which.name}. Save to keep it removed.`, "info");
   };
   const addItem = (kind: Kind, key?: string) => {
     if (!leader) return;
@@ -223,7 +223,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (!removed) return;
     setItems(items);
     setSelected(level.length ? level : "root");
-    toast(autosave ? `Deleted ${labelOf(removed)}.` : `Deleted ${labelOf(removed)}. Save to keep it deleted.`, "info");
+    toast(autosave ? `Deleted ${labelOf(removed)}` : `Deleted ${labelOf(removed)}. Save to keep it deleted.`, "info");
   };
   const copyKey = (key: string, cut = false) => {
     if (!leader) return;
@@ -235,7 +235,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setSelected(level.length ? level : "root");
       toast(`Cut ${labelOf(item)}. Right-click a key and choose Paste to put it there.`, "info");
     } else {
-      toast(`Copied ${labelOf(item)}.`, "info");
+      toast(`Copied ${labelOf(item)}`, "info");
     }
   };
   const pasteKeyAt = (key: string | null) => {
@@ -246,7 +246,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       setItems(updateAt(leader.items, [...level, key], pasted(clipboard, key)));
       setSelected([...level, key]);
       setAdding(null);
-      toast(`Replaced ${labelOf(replaced)} with ${labelOf(clipboard)}.`, "info");
+      toast(`Replaced ${labelOf(replaced)} with ${labelOf(clipboard)}`, "info");
       return;
     }
     const free = pasteKey(siblings, clipboard, key);
@@ -257,7 +257,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setItems(insertAt(leader.items, level, pasted(clipboard, free)));
     setSelected([...level, free]);
     setAdding(null);
-    toast(`Pasted ${labelOf(clipboard)} on ${keyText(free, platform)}.`, "info");
+    toast(`Pasted ${labelOf(clipboard)} on ${keyText(free, platform)}`, "info");
   };
   const moveKey = (from: string, to: string) => {
     if (!leader) return;
@@ -268,8 +268,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setSelected([...level, to]);
     if (item) {
       toast(moved.swapped
-        ? `Swapped ${labelOf(item)} and ${labelOf(moved.swapped)}.`
-        : `Moved ${labelOf(item)} to ${keyText(to, platform)}.`, "info");
+        ? `Swapped ${labelOf(item)} and ${labelOf(moved.swapped)}`
+        : `Moved ${labelOf(item)} to ${keyText(to, platform)}`, "info");
     }
   };
   const fill = (idea: IdeaName) => {
@@ -521,7 +521,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                   if (selected.slice(0, -1).join(" ") === level.join(" ")) {
                     centre.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(selected[selected.length - 1])}"]`)?.focus();
                   }
-                  toast(autosave ? `Deleted ${labelOf(selectedItem)}.` : `Deleted ${labelOf(selectedItem)}. Save to keep it deleted.`, "info");
+                  toast(autosave ? `Deleted ${labelOf(selectedItem)}` : `Deleted ${labelOf(selectedItem)}. Save to keep it deleted.`, "info");
                 }}
                 onOpen={() => goTo(selected)}
               />
