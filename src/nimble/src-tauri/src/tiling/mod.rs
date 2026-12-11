@@ -1536,7 +1536,7 @@ pub trait Desktop: Send {
     fn reread_windows(&mut self) -> Result<Vec<Observed>, String> {
         self.windows()
     }
-    fn away(&self) -> bool {
+    fn away(&mut self) -> bool {
         false
     }
     fn still_open(&self, _: WindowId) -> bool {
@@ -1730,6 +1730,7 @@ enum NoFocus {
     Unsettled(String),
 }
 
+const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
 const RETURN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 const FOCUS_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
@@ -1770,10 +1771,12 @@ impl Tiler {
                 until
             }
         };
+        let stale = self.desktop.stale();
         let missing = |id: &WindowId| {
             !self.engine.parked.contains(id)
-                && !windows.iter().any(|window| window.id == *id)
-                && self.desktop.still_open(*id)
+                && (stale.contains(id)
+                    || (!windows.iter().any(|window| window.id == *id)
+                        && self.desktop.still_open(*id)))
         };
         if now < until && self.engine.windows.keys().any(missing) {
             return true;
@@ -1786,6 +1789,21 @@ impl Tiler {
             }
         }
         false
+    }
+
+    pub(crate) fn check_returned(&mut self) -> Result<(), String> {
+        if self.returning.is_none() {
+            return Ok(());
+        }
+        if self.away() {
+            return Err(RETURNING.into());
+        }
+        let windows = self.desktop.reread_windows()?;
+        let windows = self.logical_windows(windows)?;
+        if self.still_returning(&windows) {
+            return Err(RETURNING.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn workspace_mode(
@@ -2686,6 +2704,7 @@ impl Tiler {
         if screens.is_empty() {
             return Err("No displays available.".into());
         }
+        self.check_returned()?;
         if matches!(
             action,
             actions::Action::Focus(_) | actions::Action::Next | actions::Action::Previous
@@ -6294,6 +6313,7 @@ mod tests {
     struct Session {
         windows: Vec<Observed>,
         missing: BTreeSet<WindowId>,
+        stale: BTreeSet<WindowId>,
         away: bool,
         focused: Option<WindowId>,
         cached: Option<Vec<Observed>>,
@@ -6324,8 +6344,11 @@ mod tests {
             }
             self.windows()
         }
-        fn away(&self) -> bool {
+        fn away(&mut self) -> bool {
             self.0.lock().unwrap().away
+        }
+        fn stale(&self) -> BTreeSet<WindowId> {
+            self.0.lock().unwrap().stale.clone()
         }
         fn still_open(&self, id: WindowId) -> bool {
             let state = self.0.lock().unwrap();
@@ -6411,6 +6434,46 @@ mod tests {
             tick();
         }
         assert_eq!(columns(&state), before);
+    }
+
+    #[test]
+    fn a_shortcut_pressed_before_every_window_is_back_changes_nothing() {
+        use actions::{Action, Direction};
+        let (state, mut tiler, screens) = session();
+        let before = columns(&state);
+        {
+            let mut state = state.lock().unwrap();
+            state.away = true;
+            state.missing = [1].into();
+        }
+        tiler
+            .run(Command::Tick { active: true }, &screens, &no_gaps())
+            .unwrap();
+        state.lock().unwrap().away = false;
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Right), &screens, &no_gaps()),
+            Err(RETURNING.into())
+        );
+        {
+            let mut state = state.lock().unwrap();
+            state.missing.clear();
+            state.stale = [1].into();
+        }
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Right), &screens, &no_gaps()),
+            Err(RETURNING.into())
+        );
+        state.lock().unwrap().stale.clear();
+        for _ in 0..3 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &no_gaps())
+                .unwrap();
+        }
+        assert_eq!(columns(&state), before);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &no_gaps())
+            .unwrap();
+        assert_eq!(columns(&state), [(1, 0, 300), (2, 300, 300), (3, 600, 300)]);
     }
 
     #[test]

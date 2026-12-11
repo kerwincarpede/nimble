@@ -1496,6 +1496,9 @@ impl Manager {
         });
         let target = resolved_target.as_deref();
         let mut tiler = self.tiler.lock().unwrap();
+        if let Err(error) = tiler.check_returned() {
+            return request.unavailable(error);
+        }
         #[cfg(target_os = "macos")]
         let _early_change =
             matches!(request, DeskRequest::Window { .. }).then(|| tiler.desktop().layout_change());
@@ -1580,7 +1583,13 @@ impl Manager {
             }
             return request.unavailable(error);
         }
-        desks.prune(tiler.known_ids());
+        let known_windows = tiler.known_ids();
+        if let Some(known) = &known_windows
+            && state.isolation.forget_closed(tiler.desktop(), known)
+        {
+            tiler.set_parked(&state.isolation);
+        }
+        desks.prune(known_windows);
         desks.update_exclusions(&tiler.observed, &effective_config);
         let focused = tiler.focused();
         if bench && sent.is_some_and(|id| desks.is_excluded(id)) {
@@ -2299,7 +2308,13 @@ impl Manager {
                 if state.paused {
                     let _ = tiler.sample()?;
                 }
-                state.desks.prune(tiler.known_ids());
+                let known = tiler.known_ids();
+                if let Some(known) = &known
+                    && state.isolation.forget_closed(tiler.desktop(), known)
+                {
+                    tiler.set_parked(&state.isolation);
+                }
+                state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
                 for (id, desk) in tiler.take_reassigned() {
                     state.desks.assign(id, &desk);
@@ -5327,7 +5342,7 @@ mod tests {
             Ok(())
         }
 
-        fn away(&self) -> bool {
+        fn away(&mut self) -> bool {
             self.0.lock().unwrap().away
         }
 
@@ -5756,6 +5771,36 @@ mod tests {
         assert!(journey.parked(2));
         assert!(!journey.parked(1));
         assert!(!journey.parked(3));
+    }
+
+    #[test]
+    fn a_window_closed_in_a_hidden_workspace_leaves_no_gap_there() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command("desk-send", Some("2"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && journey.parked(3));
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .windows
+            .retain(|w| w.id != 2);
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        journey
+            .manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        let alone = journey.desktop.lock().unwrap().windows[1].clone();
+        assert_eq!(alone.id, 3);
+        assert_eq!(alone.frame.width, 1000);
     }
 
     #[test]
