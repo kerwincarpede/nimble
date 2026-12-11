@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
+import { keyLabel } from "../app/keys";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import { useHost } from "../app/platform";
 import { displayPreference } from "./presentation";
@@ -125,7 +126,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
                 aria-label={free.includes(value) ? value : `${value}, in use`} onClick={() => setDigit(value)}>{value}</button>
             ))}
           </div>
-          <p className="ws-muted">{digit ? `⌥${digit} switches to it; ⌥⇧${digit} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
+          <p className="ws-muted">{digit ? `${keyLabel(`Alt+${digit}`, platform)} switches to it; ${keyLabel(`Alt+Shift+${digit}`, platform)} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
           <label><input type="checkbox" checked={!digit} onChange={(event) => setDigit(event.currentTarget.checked ? null : free[0] ?? null)} /> No keys for now</label>
         </fieldset>}
         {kind === "create" && (step === null || step === 1) && <>
