@@ -499,3 +499,50 @@ fn both_sockets_speak_hyprlands_format() {
     );
     assert_eq!(server.join().unwrap(), "j/cursorpos");
 }
+
+#[test]
+fn a_workspace_switch_takes_its_windows_away_and_back_together() {
+    use crate::{
+        backoff::fake::FakeClock,
+        tiling::{Desktop, Observed},
+        wayland::desktop::WaylandDesktop,
+    };
+
+    let mut clients: Vec<Value> = (1..=4)
+        .map(|number| {
+            let mut tiled = client(number, workspace(1), false, &[]);
+            tiled["at"] = json!([10 + 300 * (number as i32 - 1), 40]);
+            tiled["size"] = json!([280 + 20 * number as i32, 500]);
+            tiled
+        })
+        .collect();
+    clients.push(client(5, workspace(2), false, &[]));
+    let fake = Arc::new(fake(clients));
+    let mut desktop = WaylandDesktop::with_clock(
+        Arc::new(Hyprland::new(fake.clone(), PathBuf::from("/nowhere"), 77)),
+        Box::new(FakeClock::new()),
+    );
+    let read = |desktop: &mut WaylandDesktop| -> Vec<(WindowId, Rect)> {
+        let windows: Vec<Observed> = desktop.windows().unwrap();
+        windows
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect()
+    };
+    let show_on_edp = |number: i64| {
+        fake.monitors.lock().unwrap()[1]["activeWorkspace"] = workspace(number);
+    };
+
+    let before = read(&mut desktop);
+    assert_eq!(
+        before.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5].map(id)
+    );
+
+    show_on_edp(3);
+    let away = read(&mut desktop);
+    assert_eq!(away.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [id(5)]);
+
+    show_on_edp(1);
+    assert_eq!(read(&mut desktop), before);
+}
