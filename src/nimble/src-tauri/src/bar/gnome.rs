@@ -831,11 +831,7 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             Ok::<_, String>(())
         })?;
         handle
-            .emit_to(
-                label,
-                super::FOCUS_EVENT,
-                choose_layout.then_some("layout"),
-            )
+            .emit_to(label, super::FOCUS_EVENT, choose_layout.then_some("layout"))
             .map_err(|error| error.to_string())
     })?
 }

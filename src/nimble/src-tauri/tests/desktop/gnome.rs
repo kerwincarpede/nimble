@@ -96,16 +96,16 @@ fn on_gnome(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), S
     wait_within(Duration::from_secs(30), "GNOME Shell has started", || {
         run("return !Main.layoutManager._startingUp;").map(|started| started == true)
     })?;
-    run("global.nimbleTestPointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);\n\
+    run(
+        "global.nimbleTestPointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);\n\
          global.nimbleTestKeys ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);\n\
          for (const window of all) window.delete(global.get_current_time());\n\
          Main.overview.hide();\n\
-         global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());")?;
+         global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());",
+    )?;
     wait_until("the desktop is empty", || {
-        let left = run(
-            "global.stage.queue_redraw();\n\
-             return { windows: all.map(window => window.get_title()), overview: Main.overview.visible, hiding: Main.overview.animationInProgress, modal: Main.modalCount, starting: Main.layoutManager._startingUp };",
-        )?;
+        let left = run("global.stage.queue_redraw();\n\
+             return { windows: all.map(window => window.get_title()), overview: Main.overview.visible, hiding: Main.overview.animationInProgress, modal: Main.modalCount, starting: Main.layoutManager._startingUp };")?;
         if left
             == json!({ "windows": [], "overview": false, "hiding": false, "modal": 0, "starting": false })
         {
@@ -138,7 +138,9 @@ fn run(body: &str) -> Result<Value, String> {
         .and_then(|reply| reply.body().deserialize())
         .map_err(|error| format!("GNOME Shell did not run a test script. {error}"))?;
     if !ran {
-        return Err(format!("GNOME Shell refused a test script: {answer} {body}"));
+        return Err(format!(
+            "GNOME Shell refused a test script: {answer} {body}"
+        ));
     }
     if answer.is_empty() {
         return Ok(Value::Null);
@@ -290,10 +292,12 @@ fn top_bar_height() -> Result<i32, String> {
 }
 
 fn focused_title() -> Result<String, String> {
-    Ok(run("return global.display.focus_window?.get_title() ?? '';")?
-        .as_str()
-        .unwrap_or_default()
-        .to_owned())
+    Ok(
+        run("return global.display.focus_window?.get_title() ?? '';")?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    )
 }
 
 fn bar_frame(bar: &str) -> Result<Option<Frame>, String> {
@@ -378,13 +382,15 @@ fn part_point(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(i32, i3
     let mut point = (0, 0);
     wait_until(&format!("{bar} shows {selector}"), || {
         let window = bar_frame(bar)?.ok_or_else(|| format!("{bar} has no window."))?;
-        let at =
-            nimble.request(&json!({ "probe": "barPoint", "label": label, "selector": selector }))?;
+        let at = nimble
+            .request(&json!({ "probe": "barPoint", "label": label, "selector": selector }))?;
         let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else {
             return Err(format!("{selector} is at {at}"));
         };
         if at["moving"] != json!(false) || at["page"] != json!([window.width, window.height]) {
-            return Err(format!("{selector} is still settling at {at} in {window:?}"));
+            return Err(format!(
+                "{selector} is still settling at {at} in {window:?}"
+            ));
         }
         point = (
             window.x + (x * f64::from(window.width)) as i32,
@@ -437,9 +443,12 @@ fn highlight_keeps_the_space(shell: &dyn Shell) -> Result<(), String> {
     )
     .map_err(|error| wayland::explain(shell, &error))?;
     nimble.cli(&["cycle-layout"])?;
-    wayland::settled(shell, &wayland::numbers(2), "Accordion stacks the windows", |now| {
-        now[0].x < now[1].x + now[1].width && now[1].x < now[0].x + now[0].width
-    })?;
+    wayland::settled(
+        shell,
+        &wayland::numbers(2),
+        "Accordion stacks the windows",
+        |now| now[0].x < now[1].x + now[1].width && now[1].x < now[0].x + now[0].width,
+    )?;
     let after = space_at_the_top()?;
     if after != reserved {
         return Err(format!(
@@ -462,9 +471,10 @@ fn bar_workspaces(shell: &dyn Shell) -> Result<(), String> {
     let row = bar_frame(FIRST_BAR)?.ok_or("The bar has no window.")?;
 
     click_part(&mut nimble, FIRST_BAR, SECOND_WORKSPACE)?;
-    wait_until("clicking Workspace 2 hides the windows in Workspace 1", || {
-        wayland::all_hidden(shell, &names)
-    })
+    wait_until(
+        "clicking Workspace 2 hides the windows in Workspace 1",
+        || wayland::all_hidden(shell, &names),
+    )
     .map_err(|error| wayland::explain(shell, &error))?;
     click_part(&mut nimble, FIRST_BAR, FIRST_WORKSPACE)?;
     wait_until("clicking Workspace 1 brings its windows back", || {
@@ -482,7 +492,9 @@ fn bar_workspaces(shell: &dyn Shell) -> Result<(), String> {
     part_point(&mut nimble, FIRST_BAR, OVERVIEW)?;
     let open = bar_frame(FIRST_BAR)?.ok_or("The bar has no window.")?;
     if open.height <= row.height {
-        return Err(format!("The open Overview is {open:?}, the bar was {row:?}."));
+        return Err(format!(
+            "The open Overview is {open:?}, the bar was {row:?}."
+        ));
     }
     if wayland::frames(shell, &names)? != tiles {
         return Err("Opening the Overview moved the windows.".into());
@@ -508,7 +520,11 @@ fn bar_workspaces(shell: &dyn Shell) -> Result<(), String> {
         shell,
         &names,
         "Tiles in the Overview puts them side by side again",
-        |now| now.iter().zip(&tiles).all(|(now, before)| now.near(*before, 3)),
+        |now| {
+            now.iter()
+                .zip(&tiles)
+                .all(|(now, before)| now.near(*before, 3))
+        },
     )?;
     escape()?;
     wait_until("Escape closes the Overview", || {
@@ -639,14 +655,18 @@ fn bar_focus(shell: &dyn Shell) -> Result<(), String> {
     };
     let towards = if second.x < first.x { "right" } else { "left" };
     nimble.cli(&["focus", towards])?;
-    keys_with("a window shortcut takes the keyboard from the bar", &title(1))
+    keys_with(
+        "a window shortcut takes the keyboard from the bar",
+        &title(1),
+    )
 }
 
 fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     let (mut nimble, _windows) = start_with_bar(shell, 2)?;
     let label = label_of(&mut nimble, FIRST_BAR)?;
     let row = bar_frame(FIRST_BAR)?.ok_or("The bar has no window.")?;
-    let notice = json!({ "probe": "barLabel", "label": label, "selector": ".bar-notice[data-open]" });
+    let notice =
+        json!({ "probe": "barLabel", "label": label, "selector": ".bar-notice[data-open]" });
     let space = space_at_the_top()?;
     let tiles = wayland::frames(shell, &wayland::numbers(2))?;
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
