@@ -100,6 +100,13 @@ pub(crate) fn reason(
 
 /// The support report with its reason, for the settings page.
 pub(crate) fn report() -> Report {
+    #[cfg(target_os = "linux")]
+    if let Some(unavailable) = super::session::gnome_report() {
+        return Report {
+            support: support(),
+            unavailable,
+        };
+    }
     let support = support();
     let layer_shell = if support.shows_bar {
         Ok(())

@@ -126,6 +126,7 @@ pub fn reaction(event: client::Event) -> (bool, bool) {
     use client::Event;
     match event {
         Event::FocusChanged(_) => (true, false),
+        Event::ExtensionChanged => (false, false),
         Event::WindowsChanged => (true, true),
         // The manager leaves windows alone while the screen is locked. Its next
         // pass after an unlock puts back anything that moved meanwhile.
@@ -143,7 +144,13 @@ pub fn start() {
         let Ok(shell) = client::Shell::shared() else {
             return;
         };
+        let following =
+            shell.follow_extension(|| crate::bar::gnome_changed(client::Event::ExtensionChanged));
+        if let Err(error) = following {
+            eprintln!("{error}");
+        }
         let listening = shell.listen(|event| {
+            crate::bar::gnome_changed(event);
             let (highlight, manager) = reaction(event);
             if highlight {
                 crate::highlight::gnome_changed();
@@ -282,7 +289,6 @@ pub const BAR_VERSION: u32 = 3;
 /// Whether the running extension, by its protocol and version, can place a
 /// Workspace bar. Tiling works with older copies, which know no bar.
 #[cfg(any(target_os = "linux", test))]
-#[allow(dead_code)]
 pub fn places_bars(running: Option<(u32, u32)>) -> bool {
     running.is_some_and(|(protocol, version)| protocol == PROTOCOL && version >= BAR_VERSION)
 }
