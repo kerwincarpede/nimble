@@ -141,6 +141,7 @@ impl Desktop {
                 primary: display.primary,
                 screen: Screen {
                     built_in: false,
+                    bounds: Some(rect(display.frame)),
                     resolution: Some((
                         (f64::from(display.frame.width) * display.scale).round() as i32,
                         (f64::from(display.frame.height) * display.scale).round() as i32,
@@ -370,6 +371,12 @@ mod tests {
         }
         fn pointer(&self) -> Result<(i32, i32), String> {
             Ok((0, 0))
+        }
+        fn button_held(&self) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn raise(&self, _: WindowId) -> Result<(), String> {
+            Ok(())
         }
         fn locked(&self) -> Result<bool, String> {
             Ok(false)

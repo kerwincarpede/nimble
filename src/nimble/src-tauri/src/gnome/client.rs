@@ -196,6 +196,12 @@ impl Shell {
         self.call("Pointer", &())
     }
 
+    /// A mouse button is held. An extension from before Scrolling does not
+    /// know this call; Nimble then acts as if none is.
+    pub fn button_held(&self) -> Result<bool, String> {
+        self.call("ButtonHeld", &())
+    }
+
     /// The lock screen is up.
     pub fn locked(&self) -> Result<bool, String> {
         self.call("Locked", &())
@@ -207,6 +213,10 @@ impl Shell {
 
     pub fn focus(&self, id: WindowId) -> Result<(), String> {
         self.call("Focus", &(id,))
+    }
+
+    pub fn raise(&self, id: WindowId) -> Result<(), String> {
+        self.call("Raise", &(id,))
     }
 
     pub fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
@@ -285,9 +295,11 @@ pub trait Extension: Send + Sync {
     fn windows(&self) -> Result<Vec<Window>, String>;
     fn focused(&self) -> Result<WindowId, String>;
     fn pointer(&self) -> Result<(i32, i32), String>;
+    fn button_held(&self) -> Result<bool, String>;
     fn locked(&self) -> Result<bool, String>;
     fn move_window(&self, id: WindowId, frame: Rect) -> Result<(), String>;
     fn focus(&self, id: WindowId) -> Result<(), String>;
+    fn raise(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
     fn close(&self, id: WindowId) -> Result<(), String>;
     /// Minimises a window for the user without marking it hidden by Nimble.
@@ -312,6 +324,9 @@ impl Extension for Shell {
     fn pointer(&self) -> Result<(i32, i32), String> {
         Shell::pointer(self)
     }
+    fn button_held(&self) -> Result<bool, String> {
+        Shell::button_held(self)
+    }
     fn locked(&self) -> Result<bool, String> {
         Shell::locked(self)
     }
@@ -320,6 +335,9 @@ impl Extension for Shell {
     }
     fn focus(&self, id: WindowId) -> Result<(), String> {
         Shell::focus(self, id)
+    }
+    fn raise(&self, id: WindowId) -> Result<(), String> {
+        Shell::raise(self, id)
     }
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
         Shell::set_minimised(self, id, minimised)
