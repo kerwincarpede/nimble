@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Dialog from "../app/Dialog";
 import Disclosure from "../app/Disclosure";
 import Dropdown from "../app/Dropdown";
@@ -152,6 +152,16 @@ export function AiUsageChoices() {
   const { accounts, intervalMinutes, display } = stored;
   const [problem, setProblem] = useState<string | null>(null);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const openFrom = (event: MouseEvent<HTMLElement>, next: Dialogue) => {
+    opener.current = event.currentTarget;
+    setDialogue(next);
+  };
+  useEffect(() => {
+    if (dialogue || !opener.current) return;
+    if (opener.current.isConnected) opener.current.focus();
+    opener.current = null;
+  }, [dialogue]);
   const toast = useToast();
   const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
@@ -198,8 +208,8 @@ export function AiUsageChoices() {
           return (
             <RowSplit key={account.id} as="li" title={name} hint={state}>
               <span className="ws-actions">
-                {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={() => setDialogue({ kind: "codex", reconnect: account })}>Reconnect</button>}
-                <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={() => setDialogue({ kind: "account", id: account.id })}>Configure</button>
+                {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={(event) => openFrom(event, { kind: "codex", reconnect: account })}>Reconnect</button>}
+                <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={(event) => openFrom(event, { kind: "account", id: account.id })}>Configure</button>
               </span>
             </RowSplit>
           );
@@ -207,7 +217,7 @@ export function AiUsageChoices() {
       </ul>
       <div className="wp-row-split">
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
-        <button type="button" className="btn sm" onClick={() => setDialogue({ kind: "add" })}>Add account</button>
+        <button type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
       </div>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {dialogue?.kind === "add" && (

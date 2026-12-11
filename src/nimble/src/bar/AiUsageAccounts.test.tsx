@@ -178,3 +178,24 @@ it("gives an account without an identity a distinct fallback name", () => {
   expect(distinctName("Codex", accounts)).toBe("Codex 3");
   expect(distinctName("Codex · me@example.com", accounts)).toBe("Codex · me@example.com");
 });
+
+it("returns focus to the button that started a Codex sign-in once its dialog closes", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup({ signIn: () => personal });
+  render(<AiUsageChoices />);
+
+  const add = screen.getByRole("button", { name: "Add account" });
+  await user.click(add);
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add a Codex account" })).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(add).toHaveFocus();
+
+  const configure = screen.getByRole("button", { name: `Configure ${personal.name}` });
+  await user.click(configure);
+  await user.click(within(screen.getByRole("dialog", { name: personal.name })).getByRole("button", { name: "Reconnect" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(configure).toHaveFocus();
+});
