@@ -180,7 +180,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
         </div>
         <p className="lp-sub">{plural(profiles.length, "Bench", "Benches")} · recipes you run</p>
         {attention.length > 0 && (
-          <button type="button" className="health-sum" onClick={() => setSelected(attention[0].id)}>
+          <button type="button" className="health-sum" onClick={() => setSelected(attention[(attention.findIndex(({ id }) => id === current?.id) + 1) % attention.length].id)}>
             <Icon name="warn" />
             {plural(attention.length, "Bench", "Benches")} {attention.length === 1 ? "needs" : "need"} attention
           </button>

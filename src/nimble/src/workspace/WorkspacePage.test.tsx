@@ -728,6 +728,22 @@ describe("WorkspacePage", () => {
     expect(within(inspector()).getByText("Not installed")).toBeInTheDocument();
   });
 
+  it("steps through each Bench that needs attention", async () => {
+    const user = userEvent.setup();
+    const design: Profile = { id: "design", name: "Design", items: [{ ...slack, id: "slack-2" }] };
+    backend({ profiles: [clientWork, writing, design], installed: (a) => a.kind !== "bundleId" || a.id !== "com.tinyspeck.slackmacgap" });
+    renderPage();
+    await loaded();
+    const health = await screen.findByRole("button", { name: "2 Benches need attention" });
+    await user.click(row("Writing"));
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Design. Rename" })).toBeInTheDocument();
+    await user.click(health);
+    expect(within(inspector()).getByRole("button", { name: "Client work. Rename" })).toBeInTheDocument();
+  });
+
   it("re-reads the displays on focus without capturing open windows", async () => {
     const calls = backend();
     renderPage();
