@@ -109,6 +109,20 @@ describe("NewWorkspace", () => {
     await user.click(within(marks).getByRole("radio", { name: "Diamond" }));
     expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveAttribute("aria-checked", "true");
 
+    expect(within(colours).getByRole("radio", { name: "Ochre" })).toHaveAttribute("tabindex", "0");
+    expect(within(colours).getByRole("radio", { name: "Teal" })).toHaveAttribute("tabindex", "-1");
+    within(colours).getByRole("radio", { name: "Ochre" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(colours).getByRole("radio", { name: "Brick" })).toHaveAttribute("aria-checked", "true");
+    expect(within(colours).getByRole("radio", { name: "Brick" })).toHaveFocus();
+    await user.tab();
+    expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(within(marks).getByRole("radio", { name: "Diamond" })).toHaveAttribute("aria-checked", "false");
+    expect(within(marks).getByRole("radio", { checked: true })).toHaveFocus();
+    await user.click(within(colours).getByRole("radio", { name: "Ochre" }));
+    await user.click(within(marks).getByRole("radio", { name: "Diamond" }));
+
     name.focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("heading", { name: "What should open?" })).toBeInTheDocument();

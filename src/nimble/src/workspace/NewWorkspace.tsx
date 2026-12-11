@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
+import { moveRadio } from "../app/radioGroup";
 import CaptureWindows from "./CaptureWindows";
 import { workspace, type Displays, type OpenWindows, type Profile } from "./api";
 import { Adder } from "./AddItem";
@@ -216,17 +217,17 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
             </div>
             <div className="field">
               <span className="label" id={`${ids}-colour`}>Colour</span>
-              <div className="swatches" role="radiogroup" aria-labelledby={`${ids}-colour`}>
+              <div className="swatches" role="radiogroup" aria-labelledby={`${ids}-colour`} onKeyDown={moveRadio}>
                 {COLOURS.map((colour, index) => (
-                  <button key={colour} type="button" className={`swatch c${index + 1}`} role="radio" aria-checked={profile.color === index + 1} aria-label={colour} onClick={() => setProfile({ ...profile, color: index + 1 })} />
+                  <button key={colour} type="button" className={`swatch c${index + 1}`} role="radio" aria-checked={profile.color === index + 1} tabIndex={profile.color === index + 1 ? 0 : -1} aria-label={colour} onClick={() => setProfile({ ...profile, color: index + 1 })} />
                 ))}
               </div>
             </div>
             <div className="field">
               <span className="label" id={`${ids}-mark`}>Mark</span>
-              <div className="glyphs" role="radiogroup" aria-labelledby={`${ids}-mark`}>
+              <div className="glyphs" role="radiogroup" aria-labelledby={`${ids}-mark`} onKeyDown={moveRadio}>
                 {GLYPHS.map(({ shape, name: label }) => (
-                  <button key={shape} type="button" className="glyph-btn" role="radio" aria-checked={(profile.glyph ?? "ring") === shape} aria-label={label} onClick={() => setProfile({ ...profile, glyph: shape })}>
+                  <button key={shape} type="button" className="glyph-btn" role="radio" aria-checked={(profile.glyph ?? "ring") === shape} tabIndex={(profile.glyph ?? "ring") === shape ? 0 : -1} aria-label={label} onClick={() => setProfile({ ...profile, glyph: shape })}>
                     <Glyph shape={shape} />
                   </button>
                 ))}
