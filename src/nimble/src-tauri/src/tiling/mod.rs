@@ -24,6 +24,10 @@ pub(crate) mod win32;
 #[cfg(windows)]
 mod win32_desktop;
 #[cfg(windows)]
+mod win32_drag;
+#[cfg(windows)]
+mod win32_glide;
+#[cfg(windows)]
 pub(crate) mod win32_watch;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod x11;

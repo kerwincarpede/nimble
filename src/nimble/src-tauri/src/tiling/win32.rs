@@ -159,16 +159,7 @@ pub(crate) fn elevated_note<'a>(apps: impl IntoIterator<Item = &'a str>) -> Opti
 /// Windows 10 and 11 draw invisible resize borders outside the visible frame,
 /// and `SetWindowPos` places the outer rectangle.
 pub(crate) fn outer_for(target: Rect, outer: Rect, visible: Rect) -> Rect {
-    let left = visible.x - outer.x;
-    let top = visible.y - outer.y;
-    let right = (outer.x + outer.width) - (visible.x + visible.width);
-    let bottom = (outer.y + outer.height) - (visible.y + visible.height);
-    Rect {
-        x: target.x - left,
-        y: target.y - top,
-        width: (target.width + left + right).max(1),
-        height: (target.height + top + bottom).max(1),
-    }
+    Insets::between(outer, visible).outer(target)
 }
 
 /// Tiling window managers that already move every window on Windows.
@@ -206,6 +197,16 @@ impl Insets {
             top: visible.y - outer.y,
             right: (outer.x + outer.width) - (visible.x + visible.width),
             bottom: (outer.y + outer.height) - (visible.y + visible.height),
+        }
+    }
+
+    /// The outer rectangle that puts the visible frame on `visible`.
+    pub(crate) fn outer(self, visible: Rect) -> Rect {
+        Rect {
+            x: visible.x - self.left,
+            y: visible.y - self.top,
+            width: (visible.width + self.left + self.right).max(1),
+            height: (visible.height + self.top + self.bottom).max(1),
         }
     }
 
@@ -279,6 +280,12 @@ pub(crate) fn start_time(filetime: u64) -> (u64, u64) {
     (filetime / 10_000_000, (filetime % 10_000_000) * 100)
 }
 
+/// Whether a window drag ended without a drop. Escape ends it with the
+/// button still down, and puts the window back where it started.
+pub(crate) fn drag_cancelled(button_down: bool, start: Option<Rect>, end: Option<Rect>) -> bool {
+    button_down || end.is_none() || start == end
+}
+
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
 const EVENT_SYSTEM_MOVESIZEEND: u32 = 0x000B;
 const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
@@ -324,6 +331,55 @@ mod tests {
             class: "Notepad".into(),
             ..Candidate::default()
         }
+    }
+
+    #[test]
+    fn insets_put_the_visible_frame_where_it_is_wanted() {
+        let outer = Rect {
+            x: 100,
+            y: 50,
+            width: 614,
+            height: 407,
+        };
+        let visible = Rect {
+            x: 107,
+            y: 50,
+            width: 600,
+            height: 400,
+        };
+        let insets = Insets::between(outer, visible);
+        assert_eq!(insets.outer(visible), outer);
+        let wanted = Rect {
+            x: 0,
+            y: 8,
+            width: 500,
+            height: 704,
+        };
+        let placed = insets.outer(wanted);
+        assert_eq!((placed.x, placed.y), (-7, 8));
+        assert_eq!((placed.width, placed.height), (514, 711));
+        assert_eq!(insets.visible(placed), wanted);
+    }
+
+    #[test]
+    fn a_drag_is_a_drop_only_when_released_somewhere_new() {
+        let start = Rect {
+            x: 8,
+            y: 8,
+            width: 500,
+            height: 704,
+        };
+        let moved = Rect { x: 300, ..start };
+        let resized = Rect {
+            width: 620,
+            ..start
+        };
+        assert!(!drag_cancelled(false, Some(start), Some(moved)));
+        assert!(!drag_cancelled(false, Some(start), Some(resized)));
+        assert!(drag_cancelled(true, Some(start), Some(start)));
+        assert!(drag_cancelled(true, Some(start), Some(moved)));
+        assert!(drag_cancelled(false, Some(start), Some(start)));
+        assert!(drag_cancelled(false, Some(start), None));
     }
 
     #[test]

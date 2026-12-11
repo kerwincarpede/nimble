@@ -8,7 +8,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     convert::Infallible,
     mem::size_of,
-    time::Duration,
+    sync::LazyLock,
+    time::{Duration, Instant},
 };
 
 use windows::{
@@ -30,6 +31,7 @@ use windows::{
                 CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
                 CoUninitialize,
             },
+            LibraryLoader::{GetModuleHandleW, GetProcAddress},
             Threading::{
                 GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
                 PROCESS_QUERY_LIMITED_INFORMATION,
@@ -43,21 +45,26 @@ use windows::{
                 GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow,
                 GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
                 GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                PostMessageW, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+                PostMessageW, SET_WINDOW_POS_FLAGS, SW_RESTORE, SW_SHOWMINNOACTIVE,
+                SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
                 WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW,
             },
         },
     },
-    core::BOOL,
+    core::{BOOL, s, w},
 };
 
 use super::{
-    Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, WindowHandle,
+    Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, TOLERANCE, WindowHandle,
+    animation::AnimationConfig,
+    glide::Glides,
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
-    win32::{self, Candidate},
+    win32::{self, Candidate, Insets},
+    win32_drag::picked_up,
+    win32_glide::{Flying, Landed, Win32Glider, reduced_motion},
 };
 use crate::{
     backoff::{self, Rest, SystemClock},
@@ -93,6 +100,9 @@ pub(crate) struct Win32Desktop {
     insets: std::cell::RefCell<BTreeMap<WindowId, win32::Insets>>,
     /// Windows the last scan found filling their monitor without a frame.
     covering: BTreeSet<WindowId>,
+    glides: Glides<Win32Glider>,
+    /// The tile each window was last seen on right after Nimble put it there.
+    placed: BTreeMap<WindowId, Rect>,
 }
 
 /// The documented virtual desktop manager, opened for one scan on the calling
@@ -136,6 +146,8 @@ impl Win32Desktop {
             elevated_note: None,
             insets: std::cell::RefCell::new(BTreeMap::new()),
             covering: BTreeSet::new(),
+            glides: Glides::new(Win32Glider),
+            placed: BTreeMap::new(),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
         }
     }
@@ -302,8 +314,8 @@ impl Desktop for Win32Desktop {
         Support {
             management: true,
             layout: true,
-            drag: false,
-            animation: false,
+            drag: true,
+            animation: true,
             automation: true,
         }
     }
@@ -329,6 +341,7 @@ impl Desktop for Win32Desktop {
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
         let window = self.handle(id)?;
+        drop(self.glides.stop([id]));
         // Skip the animation for this window only. The system-wide setting
         // would stay changed if Nimble were killed.
         let off = BOOL::from(true);
@@ -368,6 +381,7 @@ impl Desktop for Win32Desktop {
     }
 
     fn settle(&mut self) -> Result<bool, String> {
+        self.glides.land(SETTLE.limit);
         let shown: Vec<HWND> = self
             .scan(false)
             .into_iter()
@@ -408,6 +422,7 @@ impl Desktop for Win32Desktop {
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
+        self.placed.retain(|id, _| live.contains(id));
         self.covering = windows
             .iter()
             .map(|(window, _)| *window)
@@ -420,6 +435,11 @@ impl Desktop for Win32Desktop {
                 Some(Self::observed(id_of(window), &known, self.frame(window)?))
             })
             .collect())
+    }
+
+    fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.glides.land(SETTLE.limit);
+        self.windows()
     }
 
     fn focused(&self) -> Result<WindowId, String> {
@@ -460,6 +480,19 @@ impl Desktop for Win32Desktop {
         [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
             .into_iter()
             .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
+    }
+
+    fn window_number(&self, id: WindowId) -> Option<u32> {
+        self.known.get(&id).and_then(|_| u32::try_from(id).ok())
+    }
+
+    fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        let mut windows: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
+        windows
+            .into_iter()
+            .map(id_of)
+            .find(|id| candidates.contains(id))
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
@@ -586,34 +619,148 @@ impl Desktop for Win32Desktop {
         }
     }
 
-    fn apply(&mut self, moves: &[Move]) {
+    fn gliding(&self) -> BTreeSet<WindowId> {
+        self.glides.gliding()
+    }
+
+    fn land_glides(&mut self, _: &[Move]) {
+        self.glides.land(SETTLE.limit);
+    }
+
+    fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
+        let mut finished = self.glides.finished_glides();
+        // Windows can report a drag once the window has already left its tile.
+        finished.extend(
+            picked_up().map(|(id, frame)| (id, self.placed.get(&id).copied().unwrap_or(frame))),
+        );
+        finished
+    }
+
+    fn apply_animated(&mut self, moves: &[Move], animation: &AnimationConfig) {
+        if moves.is_empty() {
+            return;
+        }
+        if !animation.enabled() || reduced_motion() {
+            self.apply(moves);
+            return;
+        }
+        let now = Instant::now();
+        let mut instant = Vec::new();
         for change in moves {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
-            if unsafe { IsZoomed(window) }.as_bool() {
-                let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+            restore(window);
+            let gliding =
+                outer_frame(window)
+                    .zip(visible_frame(window))
+                    .is_some_and(|(outer, visible)| {
+                        self.glides.begin(
+                            change.id,
+                            Flying::new(change.id, Insets::between(outer, visible)),
+                            (visible, change.frame),
+                            animation,
+                            now,
+                        )
+                    });
+            if gliding {
+                self.placed.remove(&change.id);
+            } else {
+                instant.push(*change);
             }
+        }
+        if !instant.is_empty() {
+            self.apply(&instant);
+        }
+        self.glides.run(Landed);
+    }
+
+    fn apply(&mut self, moves: &[Move]) {
+        let gliding = self.glides.gliding();
+        drop(self.glides.stop(moves.iter().map(|change| change.id)));
+        for change in moves {
+            let Ok(window) = self.handle(change.id) else {
+                continue;
+            };
+            restore(window);
             let Some(outer) = outer_frame(window) else {
                 continue;
             };
             let visible = visible_frame(window).unwrap_or(outer);
             let target = win32::outer_for(change.frame, outer, visible);
-            // Nimble runs unelevated, so Windows refuses to move an
-            // administrator's window; that window stays where it is.
-            let _ = unsafe {
-                SetWindowPos(
-                    window,
-                    None,
-                    target.x,
-                    target.y,
-                    target.width,
-                    target.height,
-                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
-                )
-            };
+            if gliding.contains(&change.id) {
+                // The glide's last step may still be on its way to the
+                // window, and one sent directly would overtake it.
+                move_outer(window, target, Post::Queued);
+                crate::backoff::wait_until(
+                    || outer_frame(window) == Some(target),
+                    STOPPED,
+                    crate::backoff::FIRST_STEP,
+                );
+            } else {
+                move_outer(window, target, Post::Now);
+            }
+            if visible_frame(window).is_some_and(|seen| seen.near(change.frame, TOLERANCE)) {
+                self.placed.insert(change.id, change.frame);
+            } else {
+                self.placed.remove(&change.id);
+            }
         }
     }
+}
+
+/// The longest to wait for a window stopped mid-glide to reach its tile.
+const STOPPED: Duration = Duration::from_millis(100);
+
+/// Takes a window out of the maximised or snapped state before Nimble places
+/// it. A snapped window would go back to its old size at the next drag.
+fn restore(window: HWND) {
+    if unsafe { IsZoomed(window) }.as_bool() || snapped(window) {
+        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    }
+}
+
+/// Whether Windows Snap holds the window. Early versions of Windows 10 lack
+/// this call, so it is looked up by name.
+fn snapped(window: HWND) -> bool {
+    type IsWindowArranged = unsafe extern "system" fn(HWND) -> BOOL;
+    static ARRANGED: LazyLock<Option<IsWindowArranged>> = LazyLock::new(|| unsafe {
+        let module = GetModuleHandleW(w!("user32.dll")).ok()?;
+        let found = GetProcAddress(module, s!("IsWindowArranged"))?;
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            IsWindowArranged,
+        >(found))
+    });
+    ARRANGED.is_some_and(|arranged| unsafe { arranged(window) }.as_bool())
+}
+
+/// How a move reaches the window.
+pub(super) enum Post {
+    /// Moved before the call returns, which waits for the window's app.
+    Now,
+    /// Left for the window's app to pick up.
+    Queued,
+}
+
+/// Places a window's outer rectangle. Nimble runs unelevated, so Windows
+/// refuses to move an administrator's window; that window stays where it is.
+pub(super) fn move_outer(window: HWND, outer: Rect, post: Post) {
+    let queued = match post {
+        Post::Now => SET_WINDOW_POS_FLAGS(0),
+        Post::Queued => SWP_ASYNCWINDOWPOS,
+    };
+    let _ = unsafe {
+        SetWindowPos(
+            window,
+            None,
+            outer.x,
+            outer.y,
+            outer.width,
+            outer.height,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | queued,
+        )
+    };
 }
 
 /// The normal windows on the zone editor's display, front to back, so the
@@ -634,11 +781,11 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
         .collect()
 }
 
-fn id_of(window: HWND) -> WindowId {
+pub(super) fn id_of(window: HWND) -> WindowId {
     window.0 as usize as WindowId
 }
 
-fn hwnd(id: WindowId) -> HWND {
+pub(super) fn hwnd(id: WindowId) -> HWND {
     HWND(id as usize as *mut _)
 }
 
@@ -701,13 +848,13 @@ fn covers_monitor(window: HWND) -> bool {
     }
 }
 
-fn outer_frame(window: HWND) -> Option<Rect> {
+pub(super) fn outer_frame(window: HWND) -> Option<Rect> {
     let mut bounds = RECT::default();
     unsafe { GetWindowRect(window, &raw mut bounds) }.ok()?;
     Some(rectangle(bounds))
 }
 
-fn visible_frame(window: HWND) -> Option<Rect> {
+pub(super) fn visible_frame(window: HWND) -> Option<Rect> {
     let mut bounds = RECT::default();
     unsafe {
         DwmGetWindowAttribute(

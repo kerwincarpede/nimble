@@ -9,7 +9,7 @@ mod cases;
 #[cfg(target_os = "macos")]
 #[path = "macos_cases.rs"]
 mod cases;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod drag_cases;
 #[cfg(target_os = "linux")]
 mod hyprland;
@@ -147,6 +147,8 @@ mod runner {
                 let (result, timed_out) = limited(CASE_LIMIT, *case);
                 let seconds = started.elapsed().as_secs_f32();
                 let screenshot = screenshot(&folder, name);
+                #[cfg(target_os = "windows")]
+                let result = result.and(crate::system::let_go());
                 let (closed, left) = session::close_everything();
                 let result = match (result, closed) {
                     (Err(error), Err(killed)) => Err(format!("{error} {killed}")),

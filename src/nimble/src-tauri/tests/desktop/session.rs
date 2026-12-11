@@ -652,7 +652,6 @@ impl Nimble {
 
     /// Starts Nimble managing two Workspaces with more `tiling.toml`
     /// settings, and optionally with animations off in the desktop.
-    #[cfg(target_os = "linux")]
     pub fn start_tiling(settings: &str, reduced_motion: bool) -> Result<Self, String> {
         Self::managed("", &format!("{settings}{WORKSPACES}"), reduced_motion, &[])
     }
