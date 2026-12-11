@@ -486,7 +486,7 @@ fn bench_resizing_window() -> Result<(), String> {
     nimble.run_bench("activate")?;
     expect_workspace(&system, &nimble, "First", &[&first, &second], &[&third])?;
 
-    nimble.save_workspace_bench("first", &[(&second, "second"), (&third, "second")])?;
+    nimble.save_workspace_bench("first", &[(&second, "second")])?;
     let resizing = system.keep_resizing(&second)?;
     let before = frame(&system, 2)?;
     wait_until("the window resizes itself", || {
