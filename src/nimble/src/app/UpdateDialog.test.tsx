@@ -73,6 +73,7 @@ describe("UpdateDialog", () => {
     expect(within(newest).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Choose a text size", "See an update's progress"]);
     expect(within(box).getByRole("region", { name: "Changes in 0.5.0" })).toHaveTextContent("Also included");
     expect(within(box).queryByRole("region", { name: "Changes in 0.4.5" })).not.toBeInTheDocument();
+    expect(within(box).getByText("Nimble restarts to finish. Your Workspaces, Benches and Leader Cuts stay as they are.")).toBeInTheDocument();
     await user.click(within(box).getByRole("button", { name: "Later" }));
     expect(updates.closeDialog).toHaveBeenCalledOnce();
     await user.click(within(box).getByRole("button", { name: "Install and restart" }));

@@ -114,7 +114,7 @@ export default function UpdateDialog({ updates }: { updates: Updates }) {
     );
     footer = (
       <>
-        <span className="upd-note">Nimble restarts to finish. Your leaders and benches stay as they are.</span>
+        <span className="upd-note">Nimble restarts to finish. Your Workspaces, Benches and Leader Cuts stay as they are.</span>
         <button type="button" className="btn" onClick={closeDialog}>Later</button>
         <button type="button" className="btn ink" data-autofocus onClick={() => void updates.install()}>Install and restart</button>
       </>
