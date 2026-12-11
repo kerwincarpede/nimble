@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
@@ -236,6 +236,14 @@ export default function BenchDetails({ heading, ...props }: Props) {
   const last = profile.items.length - 1;
   const off = isOff(profile, item.id);
   const titleProblem = props.layout && placement && ambiguousPlacements(profile, props.layout).has(placement.id);
+  const later = useRef<HTMLButtonElement>(null);
+  const earlier = useRef<HTMLButtonElement>(null);
+  const toFirst = useRef<HTMLButtonElement>(null);
+  const toLast = useRef<HTMLButtonElement>(null);
+  const move = (to: number, end: RefObject<HTMLButtonElement | null>, other: RefObject<HTMLButtonElement | null>) => {
+    props.onMove(to);
+    if (to === 0 || to === last) requestAnimationFrame(() => (end.current?.disabled ? other : end).current?.focus({ preventScroll: true }));
+  };
   const pick = (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus();
     setPicking(true);
@@ -291,13 +299,13 @@ export default function BenchDetails({ heading, ...props }: Props) {
         <h3>Order</h3>
         {props.orderFiltered && <p className="bench-help">Clear the search to reorder.</p>}
         <div className="row bench-move">
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => props.onMove(index - 1)}><Icon name="up" />Earlier</button>
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => props.onMove(index + 1)}><Icon name="down" />Later</button>
+          <button ref={earlier} type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => move(index - 1, earlier, later)}><Icon name="up" />Earlier</button>
+          <button ref={later} type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => move(index + 1, later, earlier)}><Icon name="down" />Later</button>
           <span role="status">{nth(index + 1)} of {last + 1}</span>
         </div>
         {last > 7 && <div className="row">
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => props.onMove(0)}>Move to first</button>
-          <button type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => props.onMove(last)}>Move to last</button>
+          <button ref={toFirst} type="button" className="btn sm" disabled={props.orderFiltered || index <= 0} onClick={() => move(0, toFirst, toLast)}>Move to first</button>
+          <button ref={toLast} type="button" className="btn sm" disabled={props.orderFiltered || index === last} onClick={() => move(last, toLast, toFirst)}>Move to last</button>
         </div>}
       </section>}
       {!app && <section>

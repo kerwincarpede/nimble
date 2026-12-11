@@ -408,6 +408,22 @@ describe("WorkspacePage", () => {
     expect(orderItem("Notes")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("keeps focus on the order buttons when a move reaches either end", async () => {
+    const user = userEvent.setup();
+    const extra = Array.from({ length: 6 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
+    backend({ profiles: [{ ...clientWork, items: [slack, notes, figma, ...extra] }] });
+    renderPage();
+    await loaded();
+    await user.click(orderItem("Notes"));
+    const order = within(itemDetails()).getByRole("region", { name: "Opening order" });
+    await user.click(within(order).getByRole("button", { name: "Earlier" }));
+    expect(within(order).getByRole("status")).toHaveTextContent("1st of 9");
+    await waitFor(() => expect(within(order).getByRole("button", { name: "Later" })).toHaveFocus());
+    await user.click(within(order).getByRole("button", { name: "Move to last" }));
+    expect(within(order).getByRole("status")).toHaveTextContent("9th of 9");
+    await waitFor(() => expect(within(order).getByRole("button", { name: "Move to first" })).toHaveFocus());
+  });
+
   it("prefers the connected setup and keeps other saved layouts as previews", async () => {
     const user = userEvent.setup();
     const studio: SavedLayout = { ...desk, displays: ["d2"], displayNames: { d2: "Studio Display" },
