@@ -1044,7 +1044,7 @@ async fn begin_restore(
     started
         .recv()
         .await
-        .ok_or("The layout restore stopped before it started.")?
+        .ok_or("Rearrange stopped before it started.")?
 }
 
 pub async fn run_saved(
