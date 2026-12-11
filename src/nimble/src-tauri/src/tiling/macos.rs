@@ -399,6 +399,31 @@ fn adopt<E>(
     }
 }
 
+/// Finds a window by its element. A window whose number macOS could not read
+/// when it was first seen, such as one from an app too busy to answer, asks
+/// again, so it does not stay without a number for good.
+fn known_element<E: PartialEq>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    pid: i32,
+    element: &E,
+    read_number: impl FnOnce(&E) -> Option<u32>,
+) -> Option<WindowId> {
+    let id = known
+        .values()
+        .find(|known| known.pid == pid && known.element == *element)?
+        .id;
+    if known[&id].number.is_none()
+        && let Some(number) = read_number(element)
+        && !known
+            .values()
+            .any(|other| other.pid == pid && other.number == Some(number))
+        && let Some(found) = known.get_mut(&id)
+    {
+        found.number = Some(number);
+    }
+    Some(id)
+}
+
 fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
     windows.any(|window| window == *app)
 }
@@ -889,12 +914,8 @@ impl AxDesktop {
     }
 
     fn identify(&mut self, pid: i32, element: CFType) -> WindowId {
-        if let Some(known) = self
-            .known
-            .values()
-            .find(|known| known.pid == pid && known.element == element)
-        {
-            return known.id;
+        if let Some(id) = known_element(&mut self.known, pid, &element, window_number) {
+            return id;
         }
         let number = window_number(&element);
         let element = match adopt(&mut self.known, pid, element, number) {
@@ -2373,6 +2394,54 @@ mod tests {
         assert_eq!(adopt(&mut known, 10, "new", Some(197)), Err("new"));
         assert_eq!(adopt(&mut known, 10, "new", None), Err("new"));
         assert_eq!(known.len(), 3);
+    }
+
+    #[test]
+    fn a_window_first_seen_without_a_number_learns_it_on_the_next_read() {
+        let window = |id, pid, element, number| Known {
+            pid,
+            element,
+            id,
+            number,
+            settable: true,
+        };
+        let mut known = BTreeMap::from([
+            (1, window(1, 10, "busy", None)),
+            (2, window(2, 10, "numbered", Some(62))),
+        ]);
+        assert_eq!(known_element(&mut known, 10, &"busy", |_| None), Some(1));
+        assert_eq!(known[&1].number, None);
+        assert_eq!(
+            known_element(&mut known, 10, &"busy", |_| Some(70)),
+            Some(1)
+        );
+        assert_eq!(known[&1].number, Some(70));
+        assert_eq!(
+            known_element(&mut known, 10, &"numbered", |_| Some(99)),
+            Some(2)
+        );
+        assert_eq!(known[&2].number, Some(62));
+        assert_eq!(known_element(&mut known, 20, &"busy", |_| Some(5)), None);
+    }
+
+    #[test]
+    fn a_number_another_window_holds_is_not_taken() {
+        let window = |id, pid, element, number| Known {
+            pid,
+            element,
+            id,
+            number,
+            settable: true,
+        };
+        let mut known = BTreeMap::from([
+            (1, window(1, 10, "busy", None)),
+            (2, window(2, 10, "numbered", Some(62))),
+        ]);
+        assert_eq!(
+            known_element(&mut known, 10, &"busy", |_| Some(62)),
+            Some(1)
+        );
+        assert_eq!(known[&1].number, None);
     }
 
     #[test]
