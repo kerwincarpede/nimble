@@ -14,7 +14,7 @@
 //!   so the engine waits for a glide and learns from where it ended.
 //!
 //! `support().animation` turns the glides and the **Animate retiling**
-//! setting on. A window that falls [`SLOW_WRITE`] behind jumps to its tile,
+//! setting on. A window that falls [`Glider::SLOW`] behind jumps to its tile,
 //! and pressing the mouse button finishes every glide.
 
 use std::{
@@ -28,8 +28,6 @@ use super::{
     animation::{Action, AnimationConfig, Animator},
 };
 
-/// How far a window may fall behind before it jumps to its tile.
-const SLOW_WRITE: Duration = Duration::from_millis(40);
 const FRAME: Duration = Duration::from_millis(16);
 
 pub(super) trait Glider: Send + Sync + 'static {
@@ -37,6 +35,9 @@ pub(super) trait Glider: Send + Sync + 'static {
     type Window: Send + 'static;
     /// Kept until every window has landed.
     type Hold: Send + 'static;
+
+    /// How far a window may fall behind before it jumps to its tile.
+    const SLOW: Duration = Duration::from_millis(40);
 
     fn button_down(&self) -> bool;
 
@@ -211,7 +212,7 @@ impl<G: Glider> Shared<G> {
             };
             match step.action {
                 Action::Write(frame) => {
-                    if self.glider.write(window, frame) > SLOW_WRITE {
+                    if self.glider.write(window, frame) > G::SLOW {
                         machine.jump(step.id, step.generation);
                     }
                 }
@@ -346,7 +347,7 @@ mod tests {
     #[test]
     fn a_slow_window_jumps_to_its_tile_on_the_next_frame() {
         let (glides, now) = started(Recorder {
-            lag: Mutex::new(SLOW_WRITE + Duration::from_millis(1)),
+            lag: Mutex::new(Recorder::SLOW + Duration::from_millis(1)),
             ..Recorder::default()
         });
         glides.0.frame(at(now, 10), false);

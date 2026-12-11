@@ -117,8 +117,8 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
-    /// The size Nimble last asked each window to take.
-    asked: BTreeMap<WindowId, (i32, i32)>,
+    /// The frame Nimble last asked each window to take.
+    asked: BTreeMap<WindowId, Rect>,
     glides: Glides<X11Glider>,
 }
 
@@ -630,7 +630,8 @@ impl X11Desktop {
 
     fn reported(&self, id: WindowId, frame: Rect) -> Rect {
         let steps = self.known.get(&id).map_or((1, 1), |known| known.steps);
-        x11::rounded_up(frame, self.asked.get(&id).copied(), steps)
+        let asked = self.asked.get(&id).map(|asked| (asked.width, asked.height));
+        x11::rounded_up(frame, asked, steps)
     }
 
     fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
@@ -987,8 +988,7 @@ impl Desktop for X11Desktop {
                 .glides
                 .begin(change.id, flying, (live, change.frame), animation, now)
             {
-                self.asked
-                    .insert(change.id, (change.frame.width, change.frame.height));
+                self.asked.insert(change.id, change.frame);
             } else {
                 instant.push(*change);
             }
@@ -1009,9 +1009,17 @@ impl Desktop for X11Desktop {
                 continue;
             };
             x.unmaximise(window);
-            x.move_to(window, change.frame, x.extents(window));
-            self.asked
-                .insert(change.id, (change.frame.width, change.frame.height));
+            let extents = x.extents(window);
+            // Openbox ignores a request it thinks it has already met, as it
+            // does after Escape puts a dragged window back a little off.
+            if self.asked.insert(change.id, change.frame) == Some(change.frame) {
+                let beside = Rect {
+                    y: change.frame.y + 1,
+                    ..change.frame
+                };
+                x.move_to(window, beside, extents);
+            }
+            x.move_to(window, change.frame, extents);
         }
     }
 }

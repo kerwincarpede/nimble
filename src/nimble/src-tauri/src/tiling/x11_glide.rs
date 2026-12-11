@@ -82,6 +82,10 @@ impl Glider for X11Glider {
     type Window = Flying;
     type Hold = ();
 
+    /// Moves don't wait for the window, so a late one holds up no other, and
+    /// a busy window manager can take a few frames to make one.
+    const SLOW: Duration = Duration::from_millis(120);
+
     fn button_down(&self) -> bool {
         self.with(Connected::pointer)
             .is_some_and(|(_, state)| x11::button_down(state))
