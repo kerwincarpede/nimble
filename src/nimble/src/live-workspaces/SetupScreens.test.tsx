@@ -97,7 +97,8 @@ describe("Keys", () => {
     await open(user, /^Keys/);
     await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
     expect(screen.getByText("Remove 1 Workspace key? Window keys stay.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.getByRole("button", { name: "Clear Workspace keys" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
     expect(screen.queryByRole("button", { name: "Clear all keys" })).toBeNull();

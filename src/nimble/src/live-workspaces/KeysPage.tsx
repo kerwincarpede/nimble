@@ -296,7 +296,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           focusOn(TITLE_ID);
           void apply((current) => clearAll(current, names));
         }}>Clear {plural(bound, "key")}</button>
-        <button type="button" className="btn ghost" onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Cancel</button>
+        <button type="button" className="btn ghost" autoFocus onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Keep</button>
       </section>}
       {skipped.length > 0 && <section className="notice info" role="status">
         <Icon name="info" />
