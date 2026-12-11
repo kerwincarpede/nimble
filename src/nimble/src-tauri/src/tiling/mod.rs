@@ -757,9 +757,7 @@ impl Engine {
                 }
             }
             if previous.as_ref().is_none_or(|p| {
-                p.float != config.float
-                    || p.layout != config.layout
-                    || p.display_layouts() != config.display_layouts()
+                p.layout != config.layout || p.display_layouts() != config.display_layouts()
             }) {
                 self.leave_strips();
                 self.trees.clear();
@@ -970,6 +968,10 @@ impl Engine {
                 tracked.target = None;
                 tracked.settled = false;
                 if let Some(key) = current {
+                    if !self.float_overrides.contains_key(&id) {
+                        // A float rule now covers it, so bring it back onto its display.
+                        self.leave_strip(id, &key);
+                    }
                     self.leave(screens, id, &key);
                     dirty.insert(key);
                 }
@@ -5239,6 +5241,47 @@ mod tests {
         config.displays[0].layout = Some(tree::Mode::Tiles);
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.trees["A"].mode, tree::Mode::Tiles);
+    }
+
+    #[test]
+    fn a_new_float_rule_floats_its_app_and_keeps_the_other_windows_in_place() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+            window(3, "Terminal", rect(20, 20, 100, 100)),
+            window(4, "Calculator", rect(30, 30, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let area = scenario.engine.areas["A"].1;
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(
+                Action::Move(Direction::Right),
+                1,
+                area,
+                tree::InnerGaps::all(0),
+                0,
+            )
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), [2, 1, 3, 4]);
+
+        scenario.config.float = vec![rules::FloatRule {
+            app_name: Some("Calculator".into()),
+            ..Default::default()
+        }];
+        scenario.step();
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), [2, 1, 3]);
+        let (moves, _) = scenario.step();
+        assert!(moves.is_empty());
     }
 
     #[test]
