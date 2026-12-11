@@ -31,4 +31,16 @@ describe("BenchOrder", () => {
     renderOrder(profile, "fig");
     expect(screen.getByRole("button", { name: "Move Figma" })).toBeEnabled();
   });
+
+  it("only offers the reorder shortcut on an item when it reorders", () => {
+    const profile: Profile = { id: "work", name: "Client work", items: [notes, app("mail", "Mail")] };
+    renderOrder(profile, "");
+    expect(screen.getByRole("button", { name: /^1\. Notes/ })).toHaveAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    cleanup();
+    renderOrder(profile, "notes");
+    expect(screen.getByRole("button", { name: /^1\. Notes/ })).not.toHaveAttribute("aria-keyshortcuts");
+    cleanup();
+    renderOrder({ id: "work", name: "Client work", items: [notes] }, "");
+    expect(screen.getByRole("button", { name: /^1\. Notes/ })).not.toHaveAttribute("aria-keyshortcuts");
+  });
 });
