@@ -239,7 +239,10 @@ pub(crate) fn admit(topology: &Topology, screens: &[Screen]) -> Result<Option<St
     }
     let blocked: Vec<&str> = usable
         .iter()
-        .filter(|&&(id, bounds)| !corner_free(bounds, (id, bounds), topology))
+        .filter(|&&(id, bounds)| {
+            parking_frame(bounds, (id, bounds), topology)
+                .is_none_or(|parked| !clear_of_others(parked, id, topology))
+        })
         .filter_map(|&(_, bounds)| {
             screens
                 .iter()
@@ -340,16 +343,43 @@ fn corner_free(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> b
         .any(|parked| clear_of_others(*parked, id, topology))
 }
 
+fn side_frames(frame: Rect, bounds: Rect) -> Vec<Rect> {
+    let y = (i64::from(bounds.y) + i64::from(bounds.height) - i64::from(frame.height))
+        .max(i64::from(bounds.y));
+    corner_frames(frame, bounds)
+        .into_iter()
+        .filter_map(|corner| {
+            let parked = Rect {
+                y: i32::try_from(y).ok()?,
+                ..corner
+            };
+            parked.y.checked_add(parked.height).map(|_| parked)
+        })
+        .collect()
+}
+
 fn parking_frame(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> Option<Rect> {
+    let clear = |parked: &Rect| clear_of_others(*parked, id, topology);
     let corners = corner_frames(frame, bounds);
     corners
         .iter()
         .copied()
-        .find(|parked| clear_of_others(*parked, id, topology))
+        .find(clear)
+        .or_else(|| side_frames(frame, bounds).into_iter().find(clear))
         .or_else(|| {
             corners
                 .into_iter()
                 .min_by_key(|parked| blocked_area(*parked, id, topology))
+        })
+}
+
+fn near_parking(frame: Rect, display: (u32, Rect), topology: &Topology, corner: bool) -> bool {
+    let corner_y = i64::from(display.1.y) + i64::from(display.1.height) - 1;
+    !corner_free(frame, display, topology)
+        && parking_frame(frame, display, topology).is_some_and(|parked| {
+            (corner || i64::from(parked.y) != corner_y)
+                && (i64::from(parked.x) - i64::from(frame.x)).abs() <= SLIVER
+                && (i64::from(parked.y) - i64::from(frame.y)).abs() <= SLIVER
         })
 }
 
@@ -361,22 +391,21 @@ fn in_corner(frame: Rect, (id, bounds): (u32, Rect), topology: &Topology) -> boo
     let bottom_edge = i64::from(bounds.y) + i64::from(bounds.height);
     let bottom_right = (right_edge - SLIVER..right_edge).contains(&x) && right > right_edge;
     let bottom_left = (left_edge + 1..=left_edge + SLIVER).contains(&right) && x < left_edge;
-    if !(bottom > bottom_edge && y < bottom_edge && (bottom_right || bottom_left)) {
+    if !(bottom_right || bottom_left) {
         return false;
     }
-    let shown_width = right.min(right_edge) - x.max(left_edge);
-    let shown_height = bottom_edge - y;
-    let clamped_strip = y >= bottom_edge - i64::from(bounds.height) / 4
-        && shown_width * shown_height <= SLIVER * SLIVER;
-    if shown_height > SLIVER && !clamped_strip {
-        return false;
+    let in_bottom_corner = bottom > bottom_edge && y < bottom_edge && {
+        let shown_width = right.min(right_edge) - x.max(left_edge);
+        let shown_height = bottom_edge - y;
+        let clamped_strip = y >= bottom_edge - i64::from(bounds.height) / 4
+            && shown_width * shown_height <= SLIVER * SLIVER;
+        shown_height <= SLIVER || clamped_strip
+    };
+    if in_bottom_corner {
+        clear_of_others(frame, id, topology) || near_parking(frame, (id, bounds), topology, true)
+    } else {
+        near_parking(frame, (id, bounds), topology, false)
     }
-    clear_of_others(frame, id, topology)
-        || (!corner_free(frame, (id, bounds), topology)
-            && parking_frame(frame, (id, bounds), topology).is_some_and(|parked| {
-                (i64::from(parked.x) - x).abs() <= SLIVER
-                    && (i64::from(parked.y) - y).abs() <= SLIVER
-            }))
 }
 
 pub(crate) fn hidden(frame: Rect, topology: &Topology) -> bool {
@@ -2764,6 +2793,83 @@ mod tests {
         assert!(!hidden(rect(2055, 1225, 2008, 90), &topology));
         let adjacent = vec![topology[0], (2, rect(2056, 1000, 1920, 1080))];
         assert!(!hidden(rect(2055, 1225, 2008, 1194), &adjacent));
+    }
+
+    fn display_above_and_beside() -> Topology {
+        vec![
+            (1, rect(0, 0, 5120, 1440)),
+            (2, rect(1296, -1890, 3360, 1890)),
+            (3, rect(-2056, 0, 2056, 1329)),
+        ]
+    }
+
+    #[test]
+    fn a_window_on_a_display_with_both_bottom_corners_blocked_parks_off_its_side() {
+        let topology = display_above_and_beside();
+        let window = rect(2000, -1500, 1600, 1000);
+        let parked = parking_frame(window, topology[1], &topology).unwrap();
+        assert_eq!(parked, rect(4655, -1000, 1600, 1000));
+        assert!(clear_of_others(parked, 2, &topology));
+        assert_eq!(blocked_area(parked, 2, &topology), 0);
+    }
+
+    #[test]
+    fn every_parked_window_check_accepts_a_window_parked_off_the_side() {
+        let topology = display_above_and_beside();
+        let parked = rect(4655, -1000, 1600, 1000);
+        let nudged = rect(4650, -996, 1600, 1000);
+        for frame in [parked, nudged] {
+            assert!(in_corner(frame, topology[1], &topology), "{frame:?}");
+            assert!(hidden(frame, &topology), "{frame:?}");
+            assert!(hidden_everywhere(frame, Some(&topology)), "{frame:?}");
+        }
+        for visible in [rect(2000, -1500, 1600, 1000), rect(4455, -1000, 1600, 1000)] {
+            assert!(!in_corner(visible, topology[1], &topology), "{visible:?}");
+            assert!(!hidden(visible, &topology), "{visible:?}");
+            assert!(!hidden_everywhere(visible, Some(&topology)), "{visible:?}");
+        }
+        let screens = vec![
+            screen("Main", rect(0, 25, 5120, 1415), true),
+            screen("Above", rect(1296, -1890, 3360, 1890), false),
+            screen("Built-in", rect(-2056, 0, 2056, 1329), false),
+        ];
+        let note = admit(&topology, &screens).unwrap().unwrap_or_default();
+        assert!(!note.contains("Above"), "{note}");
+    }
+
+    #[test]
+    fn a_display_with_a_clear_bottom_corner_parks_in_that_corner_as_before() {
+        let topology = display_above_and_beside();
+        let window = rect(100, 100, 1600, 1000);
+        assert_eq!(
+            parking_frame(window, topology[0], &topology),
+            Some(rect(5119, 1439, 1600, 1000))
+        );
+        let window = rect(-2000, 100, 1600, 1000);
+        assert_eq!(
+            parking_frame(window, topology[2], &topology),
+            Some(rect(-3655, 1328, 1600, 1000))
+        );
+        assert!(hidden(rect(5119, 1439, 1600, 1000), &topology));
+        assert!(!hidden(rect(5119, 600, 1600, 1000), &topology));
+    }
+
+    #[test]
+    fn a_window_larger_than_its_blocked_display_parks_off_its_side_or_in_the_least_blocked_corner()
+    {
+        let topology = display_above_and_beside();
+        let wide = rect(1296, -1500, 4000, 1000);
+        let parked = parking_frame(wide, topology[1], &topology).unwrap();
+        assert_eq!(parked, rect(4655, -1000, 4000, 1000));
+        assert!(clear_of_others(parked, 2, &topology));
+        assert!(hidden(parked, &topology));
+        assert!(!hidden(wide, &topology));
+        let tall = rect(1296, -1890, 1600, 2400);
+        assert_eq!(side_frames(tall, topology[1].1)[0].y, -1890);
+        let parked = parking_frame(tall, topology[1], &topology).unwrap();
+        assert_eq!(parked.y, -1);
+        assert!(hidden(parked, &topology));
+        assert!(!hidden(tall, &topology));
     }
 
     #[test]
