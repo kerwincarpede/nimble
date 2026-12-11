@@ -4135,7 +4135,6 @@ mod tests {
         manager.state.lock().unwrap().snapshot()
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_missing_gnome_extension_points_to_settings_permissions() {
         assert_eq!(
@@ -4144,6 +4143,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn capture_requires_exactly_one_equal_retained_element() {
         use core_foundation::{base::TCFType, string::CFString};

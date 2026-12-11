@@ -2640,7 +2640,7 @@ fn leader_reports_failed_bench() -> Result<(), String> {
         if shown
             && view["status"]
                 .as_str()
-                .is_some_and(|text| text.contains("Every item in this bench is off"))
+                .is_some_and(|text| text.contains("Every item in this Bench is off"))
         {
             Ok(true)
         } else {
