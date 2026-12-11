@@ -173,7 +173,7 @@ fn read(path: &Path) -> Result<Journal, String> {
                 && valid_frame(change.after)
         })
     {
-        return Err("The desk recovery journal is invalid.".into());
+        return Err("The Workspace recovery journal is invalid.".into());
     }
     Ok(journal)
 }
@@ -409,7 +409,7 @@ fn parking_display(
 
 fn restore_frame(entry: &Entry, screens: &[Screen]) -> Result<Rect, String> {
     if screens.is_empty() {
-        return Err("No display is available for desk recovery.".into());
+        return Err("No display is available for Workspace recovery.".into());
     }
     if let Some(screen) = screens.iter().find(|screen| screen.id == entry.display)
         && (screen.work_area == entry.original_area || fits(entry.original, screen.work_area))
@@ -442,7 +442,7 @@ fn move_verified(
 ) -> Result<Rect, String> {
     let resolved = desktop
         .resolve_isolation(&change.identity)?
-        .ok_or("The window closed during the desk change.")?;
+        .ok_or("The window closed during the Workspace switch.")?;
     move_from(desktop, change, frame, topology, resolved)
 }
 
@@ -479,7 +479,7 @@ fn set_minimised(
 ) -> Result<(), String> {
     let (id, _) = desktop
         .resolve_isolation(identity)?
-        .ok_or("The window closed during the desk change.")?;
+        .ok_or("The window closed during the Workspace switch.")?;
     if desktop.minimised(id)? == minimise {
         return Ok(());
     }
@@ -493,8 +493,9 @@ fn set_minimised(
     }
 }
 
-const MOVED_IN_PREFLIGHT: &str = "A desk window changed during preflight.";
-const MOVED_BEFORE_CHANGE: &str = "A desk window changed before it could be moved.";
+const MOVED_IN_PREFLIGHT: &str =
+    "A Workspace window changed before the Workspace switch could start.";
+const MOVED_BEFORE_CHANGE: &str = "A Workspace window changed before it could be moved.";
 
 pub(crate) fn window_moved(error: &str) -> bool {
     [MOVED_IN_PREFLIGHT, MOVED_BEFORE_CHANGE].contains(&error)
@@ -930,7 +931,7 @@ impl Isolation {
             }
         }
         if !desktop.fresh_isolation_snapshot() {
-            return Err("The desk's Accessibility sample is incomplete.".into());
+            return Err("The Workspace’s Accessibility sample is incomplete.".into());
         }
         let stale = desktop.stale();
         let mut new_entries = Vec::new();
@@ -959,7 +960,7 @@ impl Isolation {
                 continue;
             }
             if stale.contains(&window.id) {
-                return Err("A desk window did not provide fresh Accessibility data.".into());
+                return Err("A Workspace window did not provide fresh Accessibility data.".into());
             }
             let (identity, before) = match preflight_window(desktop, window.id) {
                 Ok(pair) => pair,
@@ -1036,7 +1037,9 @@ impl Isolation {
         }
         let now = desktop.isolation_topology()?;
         if now != topology {
-            return Err("The display arrangement changed during desk preflight.".into());
+            return Err(
+                "The display arrangement changed before the Workspace switch could start.".into(),
+            );
         }
         if changes.is_empty() && next.len() == self.parked.len() && !reassigned {
             self.skipped.extend(skipped);
@@ -1052,19 +1055,20 @@ impl Isolation {
         let mut committed = Journal::default();
         let mut attempted = 0;
         let mut finalizing = false;
-        let verify_frames =
-            |desktop: &mut dyn Desktop, changes: &[Transition], target: fn(&Transition) -> Rect| {
-                for change in changes {
-                    let frame = desktop
-                        .resolve_isolation(&change.identity)?
-                        .map(|(_, frame)| frame);
-                    let hides = change.visibility == Visibility::Minimise && frame.is_some();
-                    if !hides && frame != Some(target(change)) {
-                        return Err("A desk window changed frame during the desk move.".to_owned());
-                    }
+        let verify_frames = |desktop: &mut dyn Desktop,
+                             changes: &[Transition],
+                             target: fn(&Transition) -> Rect| {
+            for change in changes {
+                let frame = desktop
+                    .resolve_isolation(&change.identity)?
+                    .map(|(_, frame)| frame);
+                let hides = change.visibility == Visibility::Minimise && frame.is_some();
+                if !hides && frame != Some(target(change)) {
+                    return Err("A Workspace window moved during the Workspace switch.".to_owned());
                 }
-                Ok(())
-            };
+            }
+            Ok(())
+        };
         let result = (|| {
             for change in &mut changes {
                 let resolved = desktop
@@ -1084,7 +1088,7 @@ impl Isolation {
             };
             verify_frames(desktop, &changes[..read_back], |change| change.after)?;
             if desktop.isolation_topology()? != topology {
-                return Err("The display arrangement changed during the desk move.".into());
+                return Err("The display arrangement changed during the Workspace switch.".into());
             }
             for entry in next.values_mut() {
                 if let Some(change) = changes
@@ -1207,7 +1211,7 @@ impl Isolation {
         if let Some(error) = &self.load_error {
             self.pending = true;
             return Err(block_all(
-                format!("Could not read the desk recovery journal: {error}"),
+                format!("Could not read the Workspace recovery journal: {error}"),
                 &matching,
             ));
         }
@@ -1431,7 +1435,9 @@ impl Isolation {
             return Ok(());
         }
         if let Some(error) = &self.load_error {
-            return Err(format!("Could not read the desk recovery journal: {error}"));
+            return Err(format!(
+                "Could not read the Workspace recovery journal: {error}"
+            ));
         }
         self.pending = true;
         let topology = desktop.recovery_topology()?;
@@ -1500,8 +1506,7 @@ impl Isolation {
         if desktop.recovery_topology()? != topology {
             return Err(changed());
         }
-        let remaining =
-            "Some desk windows still need to be restored. Choose Bring all windows back to retry.";
+        let remaining = "Some Workspace windows still need to be restored. Choose Bring all windows back to retry.";
         if !unresolved.is_empty() && unresolved.len() == self.journal.entries.len() {
             return Err(remaining.into());
         }
@@ -2037,7 +2042,10 @@ mod tests {
         let (mut fake, windows, screens) = window_setup();
         fake.stale.insert(2);
         let error = switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap_err();
-        assert!(error.contains("fresh Accessibility"));
+        assert_eq!(
+            error,
+            "A Workspace window did not provide fresh Accessibility data."
+        );
         assert!(fake.written.is_empty());
         assert!(!path.exists());
         fake.stale.clear();
@@ -2146,10 +2154,9 @@ mod tests {
         let (mut fake, windows, screens) = window_setup();
         let before = fake.frames.clone();
         fake.disturb = Some((2, 1, rect(-40, 20, 90, 80)));
-        assert!(
-            switch(&mut isolation, &mut fake, &windows, &screens, &view())
-                .unwrap_err()
-                .contains("changed frame")
+        assert_eq!(
+            switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap_err(),
+            "A Workspace window moved during the Workspace switch."
         );
         assert_eq!(fake.frames, before);
         assert!(read(&path).unwrap().entries.is_empty());
