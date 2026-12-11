@@ -237,10 +237,7 @@ pub fn schema(name: &str) -> Value {
             let mut body = builder.part(schemars::schema_for!(crate::tiling::TilingConfig));
             let mut desks = builder.part(crate::manager::desks_schema());
             if let Some(fields) = desks.as_object_mut() {
-                fields.insert(
-                    "description".into(),
-                    json!("Persistent workspaces on macOS, in order."),
-                );
+                fields.insert("description".into(), json!("Your Workspaces, in order."));
             }
             if let Some(properties) = body
                 .as_object_mut()
@@ -468,6 +465,10 @@ mod tests {
         assert!(axes["properties"].get("horizontal").is_some());
         assert!(axes["properties"].get("vertical").is_some());
         assert!(axes.get("required").is_none());
+        assert_eq!(
+            tiling["properties"]["workspaces"]["description"],
+            "Your Workspaces, in order."
+        );
         let tiling_text = tiling.to_string();
         assert!(tiling_text.contains("workspaceChanged"));
         assert!(tiling_text.contains("deskChanged"));
