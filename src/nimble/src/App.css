@@ -511,6 +511,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .tb-status::-webkit-scrollbar { display: none; }
 .tb-lead { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 5px; border: 0; border-radius: 11px; background: transparent; transition: background var(--d1); }
 .tb-lead:hover { background: var(--fill-hover); }
+.tb-lead:focus-visible { outline-offset: -2px; }
 .tb-lead .kc { box-shadow: 0 1px 0 var(--key-edge); }
 .tb-label { font-size: 12.5px; color: var(--ink-2); padding: 0 4px 0 6px; white-space: nowrap; }
 .gear { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: grid; place-items: center; color: var(--ink-2); transition: color var(--d1), background var(--d1); flex: none; }
