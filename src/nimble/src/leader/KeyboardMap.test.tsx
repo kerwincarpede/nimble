@@ -401,6 +401,18 @@ describe("KeyboardMap's keyboard picker", () => {
   const cols = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--cols");
   const rows = () => screen.getByRole("group", { name: "Keys in this menu" }).style.getPropertyValue("--rows");
 
+  it("closes the keyboard menu when Tab leaves it", async () => {
+    const user = userEvent.setup();
+    show();
+    const chip = screen.getByRole("button", { name: /^Keyboard: / });
+    await user.click(chip);
+    await user.tab();
+    expect(screen.queryByRole("menu", { name: "Keyboard" })).not.toBeInTheDocument();
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(chip).not.toHaveFocus();
+  });
+
   it("shows the full-size keyboard until another is picked, and remembers the pick", async () => {
     const user = userEvent.setup();
     show();
