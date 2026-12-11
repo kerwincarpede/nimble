@@ -372,7 +372,7 @@ export default function Inspector(props: Props) {
           <button type="button" className="btn sm" onClick={closeDetails}>Done</button>
         </header>}
         {!props.compact && <div className="bench-details-top">
-          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to ${profile.name} settings`} onClick={closeDetails}><Icon name="back" />Bench settings</button></>
+          {selectedItem ? <><button type="button" className="btn sm ghost" aria-label={`Back to Bench settings for ${profile.name}`} onClick={closeDetails}><Icon name="back" />Bench settings</button></>
             : <p className="bench-eyebrow">Bench settings</p>}
         </div>}
         {selectedItem ? <BenchDetails key={selectedItem.id} item={selectedItem} profile={profile} platform={platform} wayland={wayland} layout={layout} placement={placement}

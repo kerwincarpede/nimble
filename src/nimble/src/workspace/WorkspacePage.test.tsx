@@ -1490,7 +1490,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls)[0].layouts![0].placements[0].desk).toBe("Code"));
     expect(lastSaved(calls)[0].layouts![0].placements[1]).toEqual(untouched);
     expect(lastSaved(calls)[0].landingDesk).toBe("Code");
-    await user.click(within(itemDetails()).getByRole("button", { name: "Back to Client work settings" }));
+    await user.click(within(itemDetails()).getByRole("button", { name: "Back to Bench settings for Client work" }));
     await waitFor(() => expect(orderItem("Figma")).toHaveFocus());
     await choose(user, screen.getByLabelText("Landing Workspace"), "Stay where you are");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());

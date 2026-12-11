@@ -73,7 +73,7 @@ export default function AwayDisplay({ display, info, known, rows, tiling, mainNa
           {rows.map((row, index) => display.workspaces.includes(row.name) && (
             <RowSplit key={row.name} as="li" hint={`On ${mainName} for now`}
               title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</>}>
-              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep ${row.name} on ${mainName}`} onClick={() => settle(() => onKeep(row.name))}>Keep it there</button>
+              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep it there: ${row.name} stays on ${mainName}`} onClick={() => settle(() => onKeep(row.name))}>Keep it there</button>
             </RowSplit>
           ))}
         </ul>
