@@ -65,7 +65,7 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
   };
   return (
     <Dialog top title={reconnect ? `Reconnect ${accountName(reconnect)}` : "Add a Codex account"} onClose={cancel}
-      footer={<button type="button" className="btn" onClick={cancel}>Cancel</button>}>
+      footer={<button type="button" className="btn ghost" onClick={cancel}>Cancel</button>}>
       <div className="dlg-body">
         <p>{waiting ? "Finish signing in in your browser. Nimble keeps this sign-in apart from your Codex CLI." : "Sign in with ChatGPT in your browser. Nimble keeps this sign-in apart from your Codex CLI."}</p>
         <div className="row-actions ai-account-actions">
