@@ -9,9 +9,10 @@ use x11rb::{
             DeviceType, InputStateData,
         },
         xproto::{
-            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, GrabMode,
-            GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, Window, WindowClass,
+            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
+            ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+            GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, NotifyDetail,
+            NotifyMode, PropMode, Window, WindowClass,
         },
         xtest::ConnectionExt as _,
     },
@@ -38,7 +39,13 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_MAXIMIZED_VERT,
+        _NET_WM_STATE_FULLSCREEN,
+        _NET_WM_STRUT_PARTIAL,
+        _NET_WM_WINDOW_TYPE,
+        _NET_WM_WINDOW_TYPE_DOCK,
         UTF8_STRING,
+        WM_DELETE_WINDOW,
+        WM_PROTOCOLS,
     }
 }
 
@@ -150,6 +157,218 @@ impl System {
     pub fn window_count(&self) -> usize {
         self.values(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW)
             .len()
+    }
+
+    fn find_any(&self, title: &str) -> Vec<Window> {
+        let children = |window: Window| {
+            self.conn
+                .query_tree(window)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|tree| tree.children)
+                .unwrap_or_default()
+        };
+        children(self.root)
+            .into_iter()
+            .flat_map(|window| std::iter::once(window).chain(children(window)))
+            .filter(|window| self.title(*window) == title)
+            .collect()
+    }
+
+    pub fn struts(&self, title: &str) -> Vec<Vec<u32>> {
+        self.find_any(title)
+            .into_iter()
+            .map(|window| self.values(window, self.atoms._NET_WM_STRUT_PARTIAL, AtomEnum::CARDINAL))
+            .filter(|strut| strut.len() == 12)
+            .collect()
+    }
+
+    pub fn frames(&self, title: &str) -> Vec<Frame> {
+        self.find_any(title)
+            .into_iter()
+            .filter_map(|window| {
+                let attributes = self.conn.get_window_attributes(window).ok()?.reply().ok()?;
+                let size = self.conn.get_geometry(window).ok()?.reply().ok()?;
+                let place = self
+                    .conn
+                    .translate_coordinates(window, self.root, 0, 0)
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                (attributes.map_state == MapState::VIEWABLE).then(|| Frame {
+                    x: i32::from(place.dst_x),
+                    y: i32::from(place.dst_y),
+                    width: i32::from(size.width),
+                    height: i32::from(size.height),
+                })
+            })
+            .collect()
+    }
+
+    pub fn open_panel(&self, edge: Edge, thickness: u16) -> Result<Panel, String> {
+        let (conn, screen) = RustConnection::connect(None).map_err(text)?;
+        let screen = &conn.setup().roots[screen];
+        let (width, height) = (screen.width_in_pixels, screen.height_in_pixels);
+        let (root, visual, pixel) = (screen.root, screen.root_visual, screen.white_pixel);
+        let window = conn.generate_id().map_err(text)?;
+        let y = match edge {
+            Edge::Top => 0,
+            Edge::Bottom => height - thickness,
+        };
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            window,
+            root,
+            0,
+            y as i16,
+            width,
+            thickness,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            visual,
+            &CreateWindowAux::new().background_pixel(pixel),
+        )
+        .map_err(text)?;
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            self.atoms._NET_WM_WINDOW_TYPE,
+            AtomEnum::ATOM,
+            &[self.atoms._NET_WM_WINDOW_TYPE_DOCK],
+        )
+        .map_err(text)?;
+        let mut strut = [0u32; 12];
+        let side = match edge {
+            Edge::Top => 2,
+            Edge::Bottom => 3,
+        };
+        strut[side] = u32::from(thickness);
+        strut[5 + 2 * side] = u32::from(width) - 1;
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            self.atoms._NET_WM_STRUT_PARTIAL,
+            AtomEnum::CARDINAL,
+            &strut,
+        )
+        .map_err(text)?;
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            AtomEnum::WM_HINTS,
+            AtomEnum::WM_HINTS,
+            &[1, 0, 0, 0, 0, 0, 0, 0, 0],
+        )
+        .map_err(text)?;
+        conn.map_window(window).map_err(text)?;
+        conn.sync().map_err(text)?;
+        wait_until("the desktop's own panel opens", || {
+            Ok(self
+                .conn
+                .get_window_attributes(window)
+                .map_err(text)?
+                .reply()
+                .map_err(text)?
+                .map_state
+                == MapState::VIEWABLE)
+        })?;
+        Ok(Panel { _conn: conn })
+    }
+
+    pub fn watch(&self, title: &str) -> Result<Watch, String> {
+        let window = self.require(title)?;
+        let (conn, _) = RustConnection::connect(None).map_err(text)?;
+        conn.change_window_attributes(
+            window,
+            &ChangeWindowAttributesAux::new()
+                .event_mask(EventMask::FOCUS_CHANGE | EventMask::STRUCTURE_NOTIFY),
+        )
+        .map_err(text)?;
+        conn.sync().map_err(text)?;
+        Ok(Watch { conn })
+    }
+
+    pub fn typing_in(&self) -> Result<String, String> {
+        let mut window = self
+            .conn
+            .get_input_focus()
+            .map_err(text)?
+            .reply()
+            .map_err(text)?
+            .focus;
+        while window > 1 && window != self.root {
+            let title = self.title(window);
+            if !title.is_empty() {
+                return Ok(title);
+            }
+            window = self
+                .conn
+                .query_tree(window)
+                .map_err(text)?
+                .reply()
+                .map_err(text)?
+                .parent;
+        }
+        Ok(String::new())
+    }
+
+    pub fn ask_to_close(&self, title: &str) -> Result<(), String> {
+        let window = self.require(title)?;
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            self.atoms.WM_PROTOCOLS,
+            [self.atoms.WM_DELETE_WINDOW, CURRENT_TIME, 0, 0, 0],
+        );
+        self.conn
+            .send_event(false, window, EventMask::NO_EVENT, event)
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
+    pub fn input_heights(&self, title: &str) -> Vec<(u16, u16)> {
+        use x11rb::protocol::shape::{ConnectionExt as _, SK};
+        self.find_any(title)
+            .into_iter()
+            .filter_map(|window| {
+                let height = self.conn.get_geometry(window).ok()?.reply().ok()?.height;
+                let shape = self
+                    .conn
+                    .shape_get_rectangles(window, SK::INPUT)
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                let input = shape
+                    .rectangles
+                    .iter()
+                    .map(|rect| rect.y.max(0) as u16 + rect.height)
+                    .max()
+                    .unwrap_or(0);
+                Some((height, input))
+            })
+            .collect()
+    }
+
+    pub fn viewable(&self, title: &str) -> bool {
+        self.find_any(title).into_iter().any(|window| {
+            self.conn
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .is_some_and(|attributes| attributes.map_state == MapState::VIEWABLE)
+        })
+    }
+
+    pub fn set_fullscreen(&self, title: &str, on: bool) -> Result<(), String> {
+        let window = self.require(title)?;
+        let fullscreen = self.atoms._NET_WM_STATE_FULLSCREEN;
+        self.message(
+            window,
+            self.atoms._NET_WM_STATE,
+            [u32::from(on), fullscreen, 0, 1, 0],
+        )?;
+        self.conn.flush().map_err(text)
     }
 
     fn require(&self, title: &str) -> Result<Window, String> {
@@ -300,8 +519,7 @@ impl System {
         self.lift(point)
     }
 
-    /// Moves to the point and holds the mouse button down there.
-    pub fn press(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(
                 MOTION_NOTIFY_EVENT,
@@ -314,7 +532,12 @@ impl System {
             )
             .map_err(text)?
             .check()
-            .map_err(text)?;
+            .map_err(text)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)?;
         self.button(BUTTON_PRESS_EVENT)
     }
 
@@ -704,6 +927,49 @@ impl System {
                 .flat_map(|[blue, green, red, _]| [*red, *green, *blue])
                 .collect(),
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Edge {
+    Top,
+    Bottom,
+}
+
+pub struct Panel {
+    _conn: RustConnection,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    pub lost_focus: usize,
+    pub heights: Vec<u16>,
+}
+
+pub struct Watch {
+    conn: RustConnection,
+}
+
+impl Watch {
+    pub fn seen(&self) -> Result<Seen, String> {
+        use x11rb::protocol::Event;
+        self.conn.sync().map_err(text)?;
+        let mut seen = Seen::default();
+        while let Some(event) = self.conn.poll_for_event().map_err(text)? {
+            match event {
+                Event::FocusOut(lost)
+                    if matches!(lost.mode, NotifyMode::NORMAL | NotifyMode::WHILE_GRABBED)
+                        && lost.detail != NotifyDetail::INFERIOR
+                        && lost.detail != NotifyDetail::POINTER =>
+                {
+                    seen.lost_focus += 1;
+                }
+                Event::ConfigureNotify(moved) => seen.heights.push(moved.height),
+                _ => {}
+            }
+        }
+        seen.heights.dedup();
+        Ok(seen)
     }
 }
 

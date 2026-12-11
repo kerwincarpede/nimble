@@ -37,6 +37,14 @@ impl Rect {
         x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
     }
 
+    pub const fn right(self) -> i32 {
+        self.x + self.width
+    }
+
+    pub const fn bottom(self) -> i32 {
+        self.y + self.height
+    }
+
     pub fn centre(self) -> (i32, i32) {
         (self.x + self.width / 2, self.y + self.height / 2)
     }

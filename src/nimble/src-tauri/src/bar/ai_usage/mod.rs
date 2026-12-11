@@ -9,15 +9,13 @@ mod view;
 mod worker;
 
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use tauri::Manager;
 
 pub(super) use state::Changes;
 pub(crate) use state::Usage;
-#[cfg(target_os = "macos")]
-pub(super) use worker::{catch_up_panel, send_current};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) use worker::{configured, start};
+pub(super) use worker::{catch_up_panel, configured, send_current, start};
 pub(super) use worker::{needs_catch_up, set_visible, shows_widget};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -173,14 +171,18 @@ const WIDGET: &str = "ai";
 
 #[tauri::command]
 pub(crate) fn ai_usage(window: tauri::WebviewWindow) -> Result<Usage, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
+        #[cfg(target_os = "linux")]
+        if !worker::started(window.app_handle()) {
+            return Err(crate::bar::window::UNSUPPORTED.into());
+        }
         if !window.label().starts_with("bar-") && window.label() != "main" {
             return Err("This window has no Workspace bar.".into());
         }
         Ok(worker::current_with_providers(window.app_handle()))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = window;
         Err(crate::bar::window::UNSUPPORTED.into())
@@ -189,15 +191,19 @@ pub(crate) fn ai_usage(window: tauri::WebviewWindow) -> Result<Usage, String> {
 
 #[tauri::command]
 pub(crate) fn ai_usage_refresh(window: tauri::WebviewWindow) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
+        #[cfg(target_os = "linux")]
+        if !worker::started(window.app_handle()) {
+            return Err(crate::bar::window::UNSUPPORTED.into());
+        }
         let app = window.app_handle().clone();
         if !super::registry::has_detail(&app, window.label(), super::panels::PanelId::AiUsage) {
             return Err("Open the AI usage panel to refresh it.".into());
         }
         worker::refresh(&app)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = window;
         Err(crate::bar::window::UNSUPPORTED.into())

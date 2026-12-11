@@ -1,5 +1,5 @@
 pub(crate) mod ai_usage;
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
 mod appbar;
 pub(crate) mod bench;
 pub(crate) mod device;
@@ -23,6 +23,8 @@ mod placement;
 pub(crate) mod preset;
 mod registry;
 mod screens;
+#[cfg(target_os = "linux")]
+mod session;
 pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
@@ -32,6 +34,8 @@ pub(crate) mod window;
 #[cfg(target_os = "windows")]
 mod windows;
 mod wing;
+#[cfg(target_os = "linux")]
+mod x11;
 
 use serde::Serialize;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -187,11 +191,17 @@ pub(crate) use macos::{
     showing_bench_progress,
 };
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub(crate) use registry::has_visible_panels;
 
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{
+    announce_layout, open_sessions, publish, publish_bench, publish_overview,
+    showing_bench_progress,
+};
+
+#[cfg(target_os = "linux")]
+pub(crate) use session::{
     announce_layout, open_sessions, publish, publish_bench, publish_overview,
     showing_bench_progress,
 };
@@ -208,7 +218,7 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
 
 #[cfg(target_os = "linux")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
-    linux::connected(app)
+    session::connected(app)
 }
 
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -221,10 +231,10 @@ pub(crate) fn start(app: &AppHandle) {
     macos::start(app);
     #[cfg(target_os = "windows")]
     windows::start(app);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    system::start(app);
     #[cfg(target_os = "linux")]
-    linux::start(app);
+    session::start(app);
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    system::start(app);
 }
 
 /// Gives back what the bar holds from the system before Nimble exits.
@@ -240,10 +250,15 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
         macos::on_close(window.app_handle(), window.label());
     }
     #[cfg(target_os = "linux")]
-    if matches!(event, WindowEvent::Focused(false))
-        && registry::display_label_is_bar(window.label())
-    {
-        linux::on_focus_lost(window.app_handle(), window.label());
+    match event {
+        WindowEvent::Destroyed => session::on_close(window.app_handle(), window.label()),
+        _ if !window.label().starts_with("bar-") => {}
+        WindowEvent::CloseRequested { api, .. } => session::on_close_request(api),
+        WindowEvent::Focused(false) => {
+            session::on_focus_lost(window.app_handle(), window.label());
+        }
+        WindowEvent::ScaleFactorChanged { .. } => session::on_scale_change(window.app_handle()),
+        _ => {}
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = (window, event);
@@ -258,23 +273,27 @@ pub(crate) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::t
         windows::reservation(id).as_ref(),
         window::support(),
     );
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    return session::reservation(id).map_or(visible, |rest| layout::reserve(visible, &rest));
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = id;
         visible
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const FOCUS_EVENT: &str = "bar://focus";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const RESIGNED_EVENT: &str = "bar://resigned";
 
 pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return macos::focus(app, choose_layout);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return session::focus(app, choose_layout);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, choose_layout);
         Err(window::UNSUPPORTED.into())
@@ -284,7 +303,12 @@ pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
 pub(crate) fn release_keyboard() {
     #[cfg(target_os = "macos")]
     macos::release_keyboard();
+    #[cfg(target_os = "linux")]
+    session::release_keyboard();
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use x11::app_behind as x11_app_behind;
 
 /// Why a bar command found no bar: this window has none, or this system
 /// has no bar backend at all.
@@ -303,7 +327,11 @@ pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
         macos::release(window.app_handle(), window.label());
         return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    if session::release(window.app_handle(), window.label()) {
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = window;
     Err(no_bar())
 }
@@ -312,7 +340,9 @@ pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
 pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     return macos::pass_keyboard(window.app_handle(), window.label(), forward);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return session::pass_keyboard(window.app_handle(), window.label(), forward);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (window, forward);
         Ok(false)
@@ -330,37 +360,12 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
         return Ok(snapshot);
     }
     #[cfg(target_os = "linux")]
-    if let Some(snapshot) = linux::snapshot(window.app_handle(), window.label()) {
+    if let Some(snapshot) = session::snapshot(window.app_handle(), window.label()) {
         return Ok(snapshot);
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = window;
     Err(no_bar())
-}
-
-#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
-pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
-    let handle = app.clone();
-    app.run_on_main_thread(move || linux::probe_close_panel(&handle))
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
-pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
-    linux::probe_state(app)
-}
-
-#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
-pub(crate) fn probe_open_panel(app: &AppHandle, id: panels::PanelId) -> Result<(), String> {
-    let (reply, received) = std::sync::mpsc::channel();
-    let handle = app.clone();
-    app.run_on_main_thread(move || {
-        let _ = reply.send(linux::probe_open_panel(&handle, id));
-    })
-    .map_err(|error| error.to_string())?;
-    received
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())?
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
@@ -407,6 +412,9 @@ pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
     macos::close_detail_command(app, &label)
 }
 
+#[cfg(all(feature = "desktop-tests", target_os = "linux"))]
+pub(crate) use session::{probe_close_panel, probe_expand, probe_open_panel, probe_state};
+
 #[tauri::command]
 pub(crate) async fn bar_wing_update(
     window: WebviewWindow,
@@ -418,7 +426,9 @@ pub(crate) async fn bar_wing_update(
     }
     #[cfg(target_os = "macos")]
     return macos::wing_update(window.app_handle(), window.label(), presentation, width);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return session::wing_update(window.app_handle(), window.label(), presentation, width);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (presentation, width);
         Ok(())
@@ -444,7 +454,11 @@ pub(crate) async fn bar_close(window: WebviewWindow) -> Result<(), String> {
             .await
             .map_err(|error| error.to_string());
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    if let Some(closed) = session::close(window.app_handle(), window.label()) {
+        return closed;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = window;
     Err(no_bar())
 }
@@ -471,7 +485,15 @@ pub(crate) async fn bar_set_workspace_layout(
         .await
         .map_err(|error| error.to_string())?;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    if session::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::set_bar_workspace_layout(&workspace, layout)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = (window, workspace, layout);
     Err(no_bar())
 }
@@ -497,7 +519,15 @@ pub(crate) async fn bar_switch_workspace(
         .await
         .map_err(|error| error.to_string())?;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    if session::snapshot(window.app_handle(), window.label()).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::manager::editor::switch_workspace(&workspace)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = (window, workspace);
     Err(no_bar())
 }
@@ -516,7 +546,14 @@ pub(crate) async fn bar_bench_expand(window: WebviewWindow, expanded: bool) -> R
     );
     #[cfg(target_os = "windows")]
     return windows::expand(window.app_handle(), window.label(), true, expanded);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    return session::expand(
+        window.app_handle(),
+        window.label(),
+        session::Expansion::Bench,
+        expanded,
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = expanded;
         Ok(())
@@ -537,7 +574,14 @@ pub(crate) async fn bar_notice_expand(window: WebviewWindow, expanded: bool) -> 
     );
     #[cfg(target_os = "windows")]
     return windows::expand(window.app_handle(), window.label(), false, expanded);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    return session::expand(
+        window.app_handle(),
+        window.label(),
+        session::Expansion::Notice,
+        expanded,
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = expanded;
         Ok(())
@@ -596,7 +640,16 @@ fn open_main_at<P: Serialize + Clone>(
             .emit_to(crate::background::MAIN, event, payload)
             .map_err(|error| error.to_string());
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    if session::snapshot(window.app_handle(), window.label()).is_some() {
+        use tauri::Emitter;
+        let app = window.app_handle();
+        crate::background::reopen(app);
+        return app
+            .emit_to(crate::background::MAIN, event, payload)
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = (window, event, payload);
     Err(no_bar())
 }

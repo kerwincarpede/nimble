@@ -532,7 +532,6 @@ mod tests {
         let total = last_ping.duration_since(start) + Duration::from_millis(QUIET_LIMIT_MS + 100);
         assert!(total < Duration::from_secs(1), "{total:?}");
         assert!(asked.load(Ordering::Relaxed) > 0);
-        drop(read);
         drop(reader);
         drop(helper);
         running.join().unwrap();

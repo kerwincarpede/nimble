@@ -26,6 +26,8 @@ mod update;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod wayland;
 pub mod workspace;
+#[cfg(target_os = "linux")]
+mod x11_displays;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AppInfo {

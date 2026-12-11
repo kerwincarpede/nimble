@@ -418,7 +418,6 @@ fn isolate(command: &mut Command, home: &Path) {
         .env("XDG_STATE_HOME", home.join(".local/state"))
         .env("XDG_SESSION_TYPE", "x11")
         .env("GDK_BACKEND", "x11")
-        .env("MESA_SHADER_CACHE_DISABLE", "true")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("APPIMAGE");
     #[cfg(target_os = "linux")]
@@ -430,6 +429,10 @@ fn isolate(command: &mut Command, home: &Path) {
                 "WAYLAND_DISPLAY",
                 std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default(),
             );
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("MESA_SHADER_CACHE_DIR").is_none() {
+        command.env("MESA_SHADER_CACHE_DISABLE", "true");
     }
 }
 
@@ -638,35 +641,42 @@ impl Terminal {
 pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tiles\"\nzoneLayout = \"thirds\"\naccordionPadding = 30\n\n[workspaces]\noverlay = \"\"\n\n[[workspaces.named]]\nname = \"1\"\n\n[[workspaces.named]]\nname = \"2\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+const BAR_ON: &str = "\n[bar]\nenabled = true\n";
+
 impl Nimble {
     /// Starts Nimble with two Workspaces and turns window management on.
     pub fn start_managed() -> Result<Self, String> {
-        Self::managed("", WORKSPACES)
+        Self::managed("", WORKSPACES, &[])
     }
 
     /// Starts Nimble managing two Workspaces in Scrolling.
     pub fn start_managed_scrolling() -> Result<Self, String> {
-        Self::managed(
-            "",
-            &WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\""),
-        )
+        Self::managed("", &scrolling(), &[])
     }
 
     #[cfg(target_os = "linux")]
     pub fn start_managed_with(settings: &str) -> Result<Self, String> {
-        Self::managed(settings, WORKSPACES)
+        Self::managed(settings, WORKSPACES, &[])
     }
 
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
-    #[cfg(target_os = "windows")]
     pub fn start_managed_with_bar() -> Result<Self, String> {
-        Self::managed("\n[bar]\nenabled = true\n", WORKSPACES)
+        Self::managed(BAR_ON, WORKSPACES, &[])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_managed_with_bars_on(displays: &str) -> Result<Self, String> {
+        Self::managed(
+            BAR_ON,
+            WORKSPACES,
+            &[("NIMBLE_TEST_X11_DISPLAYS", displays)],
+        )
     }
 
     pub fn start_with_workspaces(second: &str) -> Result<Self, String> {
         let home = new_home()?;
         write_workspaces(&home, &named_workspaces(second))?;
-        Self::manage(home)
+        Self::manage(home, &[])
     }
 
     pub fn rename_second_workspace(&self, name: &str) -> Result<(), String> {
@@ -679,14 +689,14 @@ impl Nimble {
         })
     }
 
-    fn managed(extra: &str, workspaces: &str) -> Result<Self, String> {
+    fn managed(extra: &str, workspaces: &str, env: &[(&str, &str)]) -> Result<Self, String> {
         let home = new_home()?;
         add_settings(&home, extra)?;
         write_workspaces(&home, workspaces)?;
-        Self::manage(home)
+        Self::manage(home, env)
     }
 
-    fn manage(home: PathBuf) -> Result<Self, String> {
+    fn manage(home: PathBuf, env: &[(&str, &str)]) -> Result<Self, String> {
         // Minimised windows are left alone, so minimising everything keeps
         // the console running the suite out of the cases' layouts. The X11
         // suite runs on its own display, where no other window is open.
@@ -708,7 +718,7 @@ impl Nimble {
                 String::from_utf8_lossy(&minimised.stderr)
             ));
         }
-        let nimble = Self::start_in(home)?;
+        let nimble = Self::start_home(home, env)?;
         let enabled = nimble.cli(&["enable"])?;
         if enabled["ownership"] != "manager" {
             return Err(format!("Nimble did not manage windows: {enabled}"));
@@ -722,7 +732,7 @@ impl Nimble {
 
     /// Starts Nimble in a home an earlier Nimble used, as a relaunch would.
     pub fn start_in(home: PathBuf) -> Result<Self, String> {
-        Self::start_home(home)
+        Self::start_home(home, &[])
     }
 
     pub fn cli(&self, args: &[&str]) -> Result<Value, String> {
@@ -746,6 +756,11 @@ impl Nimble {
         }
         Ok(home)
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn scrolling() -> String {
+    WORKSPACES.replace("layout = \"tiles\"", "layout = \"scrolling\"")
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -848,14 +863,14 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
-        Self::start_home(new_home()?)
+        Self::start_home(new_home()?, &[])
     }
 
     #[cfg(target_os = "linux")]
     pub fn start_with_settings(extra: &str) -> Result<Self, String> {
         let home = new_home()?;
         add_settings(&home, extra)?;
-        Self::start_home(home)
+        Self::start_home(home, &[])
     }
 
     /// Starts Nimble with the Workspace bar turned on.
@@ -866,11 +881,21 @@ impl Nimble {
         let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
         fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
             .map_err(|error| error.to_string())?;
-        Self::start_home(home)
+        Self::start_home(home, &[])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_with_bar(env: &[(&str, &str)]) -> Result<Self, String> {
+        let home = new_home()?;
+        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
+            .map_err(|error| error.to_string())?;
+        Self::start_home(home, env)
     }
 
     /// The settings file this Nimble reads.
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn settings_path(&self) -> PathBuf {
         self.home
             .join(".config")
@@ -890,9 +915,10 @@ impl Nimble {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    fn start_home(home: PathBuf) -> Result<Self, String> {
+    fn start_home(home: PathBuf, env: &[(&str, &str)]) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
+        command.envs(env.iter().copied());
         command
             .env(test_build::PROBE_VAR, "1")
             .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")

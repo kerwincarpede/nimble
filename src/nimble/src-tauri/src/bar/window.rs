@@ -6,7 +6,7 @@ use super::layout::{self, Frame, Reservation};
 use crate::tiling::Rect;
 
 /// What bar commands return on a system without a bar backend.
-pub(crate) const UNSUPPORTED: &str = "The Workspace bar is only available on macOS and Windows.";
+pub(crate) const UNSUPPORTED: &str = "The Workspace bar isn’t available on this desktop.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +23,10 @@ pub(crate) struct Support {
 }
 
 impl Support {
-    #[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+    #[cfg_attr(
+        any(target_os = "macos", target_os = "windows", target_os = "linux"),
+        allow(dead_code)
+    )]
     pub(crate) const NONE: Self = Self {
         shows_bar: false,
         reserves_space: false,
@@ -60,11 +63,7 @@ pub(crate) fn support() -> Support {
         menu_bar: false,
     };
     #[cfg(target_os = "linux")]
-    return if crate::layer_shell::available().is_ok() {
-        LAYER_SHELL
-    } else {
-        Support::NONE
-    };
+    return super::session::support();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     Support::NONE
 }
@@ -219,7 +218,7 @@ pub(super) fn apply_levels<'a, B: BarWindows>(
     }
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 /// Shows a window at `frame`, or hides it when its bar is not shown.
 pub(super) fn show_or_hide<B: BarWindows>(
     backend: &mut B,
@@ -369,12 +368,15 @@ mod tests {
     }
 
     #[test]
-    fn macos_and_windows_show_the_bar_and_only_windows_reserves_its_space() {
-        assert_eq!(
-            support().shows_bar,
-            cfg!(any(target_os = "macos", target_os = "windows"))
-        );
-        assert_eq!(support().reserves_space, cfg!(target_os = "windows"));
+    fn macos_and_windows_always_show_the_bar_and_only_macos_leaves_its_space_to_tiling() {
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
+            assert!(support().shows_bar);
+        }
+        if cfg!(target_os = "macos") {
+            assert!(!support().reserves_space);
+        } else {
+            assert_eq!(support().reserves_space, support().shows_bar);
+        }
         assert_eq!(support().notch, cfg!(target_os = "macos"));
         assert_eq!(support().menu_bar, cfg!(target_os = "macos"));
     }

@@ -471,7 +471,10 @@ impl Activations {
         self.update(|state| state.active.clone())
     }
 
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
     pub(super) fn bench_snapshot(&self) -> Option<(BenchProgress, Option<AppId>)> {
         self.update(|state| {
             let active = state.active.as_ref()?;
@@ -490,7 +493,10 @@ impl Activations {
         })
     }
 
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
     pub(super) fn is_current_sequence(&self, sequence: u64) -> bool {
         self.update(|state| state.sequence == sequence)
     }

@@ -295,6 +295,20 @@ fn workspace_switch(criterion: &mut Criterion) {
     group.finish();
 }
 
+fn bar_rows(criterion: &mut Criterion) {
+    let names = ["Code", "Review", "Mail", "Chat", "Web", "Notes"];
+    let mut group = criterion.benchmark_group("bar-rows");
+    for count in [10, 50] {
+        let rows = nimble_lib::manager::bar_rows_to_measure(&names, count, vec![screen()])
+            .expect("Workspaces for the bar");
+        assert_eq!(rows() as u64, count, "every window is counted once");
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| black_box(rows()));
+        });
+    }
+    group.finish();
+}
+
 fn configuration() -> (tempfile::TempDir, ConfigStore) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
@@ -398,6 +412,7 @@ criterion_group!(
     window_actions,
     scrolling_focus,
     workspace_switch,
+    bar_rows,
     config_load,
     tiling_config_read
 );

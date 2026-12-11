@@ -915,7 +915,7 @@ describe("Settings › About", () => {
       platform: "linux",
       wayland: false,
       pill: "Linux · X11",
-      statement: "Benches, Leader Cuts, Workspaces and the focus highlight work on X11. The Workspace bar runs on macOS.",
+      statement: "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight work on X11.",
     },
     {
       platform: "linux",
