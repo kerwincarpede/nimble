@@ -105,6 +105,21 @@ describe("NewWorkspace", () => {
     await waitFor(() => expect(command).toHaveFocus());
   });
 
+  it("closes only the add form when Escape is pressed in it", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onClose } = show("blank");
+    await user.type(screen.getByLabelText("Name"), "Writing{Enter}");
+    const website = screen.getByRole("button", { name: /Website/ });
+    await user.click(website);
+    await user.type(screen.getByLabelText("Address"), "https://linear");
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Writing" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
+    await waitFor(() => expect(website).toHaveFocus());
+  });
+
   it("walks a blank bench through Name, What opens and Arrange windows", async () => {
     const user = userEvent.setup();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");

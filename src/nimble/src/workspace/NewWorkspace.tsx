@@ -262,15 +262,22 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               ))}
             </div>
             {adding && (
-              <Adder
-                kind={adding}
-                taken={appsOf(profile.items, platform)}
-                onClose={closeAdder}
-                onAdd={(item) => {
-                  setProfile({ ...profile, items: [...profile.items, item] });
-                  closeAdder();
-                }}
-              />
+              <div onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeAdder();
+              }}>
+                <Adder
+                  kind={adding}
+                  taken={appsOf(profile.items, platform)}
+                  onClose={closeAdder}
+                  onAdd={(item) => {
+                    setProfile({ ...profile, items: [...profile.items, item] });
+                    closeAdder();
+                  }}
+                />
+              </div>
             )}
             <Items
               items={profile.items}
