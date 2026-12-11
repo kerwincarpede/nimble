@@ -642,7 +642,7 @@ pub(super) fn validate(profile: &Profile) -> Result<(), String> {
                         Target::App { .. }
                     )
             }) {
-                return Err("Each placement needs a Bench app on its platform.".into());
+                return Err("Each placement needs a Bench application on its platform.".into());
             }
             if placement.preferred_displays.is_empty()
                 && !layout.displays.contains(&placement.display_id)
