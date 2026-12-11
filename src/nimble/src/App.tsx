@@ -9,7 +9,8 @@ import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
 import Settings from "./app/Settings";
 import Toolbar, { type View } from "./app/Toolbar";
 import { ToastProvider } from "./app/toasts";
-import { textSizeStep } from "./app/textSize";
+import { useToast } from "./app/toast";
+import { textSizeStep, type TextSizeStep } from "./app/textSize";
 import UpdateDialog from "./app/UpdateDialog";
 import { useTextSize } from "./app/useTextSize";
 import { useUpdates } from "./app/useUpdates";
@@ -31,6 +32,24 @@ import { WorkspacesContext, useWorkspaceStore } from "./workspace/useWorkspaces"
 import WorkspacePage from "./workspace/WorkspacePage";
 
 const ORDER: View[] = ["live-workspaces", "workspaces", "leaders"];
+
+function TextSizeKeys({ macos, step }: { macos: boolean; step: (step: TextSizeStep) => Promise<string | null> }) {
+  const toast = useToast();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const which = textSizeStep(event, macos);
+      if (!which) return;
+      event.preventDefault();
+      void step(which).then((problem) => {
+        if (problem) toast(`Couldn't change the text size: ${problem}`, "warn");
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [macos, step, toast]);
+  return null;
+}
 
 function App() {
   const [host, setHost] = useState<Host>({ platform: "macos", wayland: false });
@@ -78,7 +97,6 @@ function App() {
     return () => window.removeEventListener("focus", readDisplays);
   }, [waiting, readDisplays]);
 
-  const stepText = textSize.step;
   const updateDialog = updates.dialog;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -90,15 +108,10 @@ function App() {
         if (!updateDialog) setSettings((current) => current ?? "general");
         return;
       }
-      const step = textSizeStep(event, macos);
-      if (step) {
-        event.preventDefault();
-        void stepText(step);
-      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [host.platform, stepText, updateDialog]);
+  }, [host.platform, updateDialog]);
 
   const go = useCallback((next: View) => {
     setFocusBench(null);
@@ -175,6 +188,7 @@ function App() {
           <OpenAppRulesContext.Provider value={openAppRules}>
           <div className={`app${leaders.dirty || workspaceLayerDraft[0] ? " dirty" : ""}`}>
             <ToastProvider>
+              <TextSizeKeys macos={host.platform === "macos"} step={textSize.step} />
               <ConflictNotice show={showWorkspaces} />
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
               <main className="content">

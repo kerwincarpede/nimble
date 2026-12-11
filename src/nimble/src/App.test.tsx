@@ -37,6 +37,7 @@ interface Backend {
   leaders?: LeaderConfig;
   benches?: WorkspaceSnapshot;
   textScale?: number;
+  textScaleFails?: boolean;
   saveFails?: boolean;
   excluded?: boolean;
   bar?: BarSettingsStatus;
@@ -49,7 +50,7 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -62,7 +63,10 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
     text_scale: () => scale,
     set_text_scale: (args) => (scale = args.scale),
     theme: () => "system",
-    step_text_scale: ({ step }) => (scale = step === "reset" ? 110 : Math.max(85, Math.min(130, scale + (step === "bigger" ? 5 : -5)))),
+    step_text_scale: ({ step }) => {
+      if (textScaleFails) throw new Error("settings.toml is read-only");
+      return (scale = step === "reset" ? 110 : Math.max(85, Math.min(130, scale + (step === "bigger" ? 5 : -5))));
+    },
     fake_update: () => null,
     check_update: () => (update ? offer(update) : null),
     update_channel: () => "stable",
@@ -664,6 +668,15 @@ describe("App", () => {
       { step: "smaller" },
       { step: "reset" },
     ]);
+  });
+
+  it("says why a text size key couldn't save the new size", async () => {
+    const user = userEvent.setup();
+    backend({ platform: "linux", textScaleFails: true });
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.keyboard("{Control>}={/Control}");
+    expect(await screen.findByText(/Couldn't change the text size: .*settings\.toml is read-only/)).toBeVisible();
   });
 
   it("offers nothing when Nimble is up to date", async () => {
