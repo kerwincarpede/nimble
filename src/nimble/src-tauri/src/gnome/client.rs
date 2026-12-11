@@ -1,10 +1,13 @@
 //! The session bus connection to the extension. Nimble owns [`OWNER`] on this
 //! connection; the extension refuses callers that do not own it.
 
-use std::sync::{Arc, Mutex};
+use std::future::Future;
+use std::sync::{Arc, LazyLock, Mutex};
 
+use futures_util::StreamExt;
 use serde::{Serialize, de::DeserializeOwned};
-use zbus::blocking::Connection;
+use tokio::runtime::Runtime;
+use zbus::Connection;
 
 use super::{Display, INTERFACE, OWNER, PATH, SHELL, Window, parse_displays, parse_windows};
 use crate::tiling::{Rect, WindowId};
@@ -31,13 +34,31 @@ impl Event {
     }
 }
 
-/// Runs zbus's blocking API on its own thread. zbus blocks on its tokio
-/// runtime, which panics on a thread already inside an async runtime, and
-/// Nimble's callers may be async commands or spawn_blocking tasks.
-fn off_runtime<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+/// Reads the extension's replies. zbus's blocking API shares one runtime with
+/// every other user in the process, and `nimble --leader` arrives on it: the
+/// single-instance plugin calls Nimble from a worker there. Were the extension
+/// on it too, a Leader Cut could wait on the very thread that reads its reply,
+/// and Nimble would stop for good.
+static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("nimble-gnome")
+        .enable_all()
+        .build()
+        .expect("the GNOME extension's runtime starts")
+});
+
+/// Waits for `work` on the extension's runtime. It waits on a thread of its
+/// own, as tokio refuses to block a thread already inside an async runtime and
+/// Nimble's callers may be async commands or D-Bus callbacks.
+fn wait<F>(work: F) -> F::Output
+where
+    F: Future + Send,
+    F::Output: Send,
+{
     std::thread::scope(|scope| {
         scope
-            .spawn(work)
+            .spawn(|| RUNTIME.block_on(work))
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
@@ -84,14 +105,18 @@ impl Shell {
         if let Some(shell) = shared.as_ref() {
             return Ok(shell.clone());
         }
-        let connection = off_runtime(|| {
+        let connection = wait(async {
+            let unreachable = |error| format!("Could not reach the session bus. {error}");
             // A reply that never comes must not hold Nimble's locks for good.
-            let connection = zbus::blocking::connection::Builder::session()
-                .map(|builder| builder.method_timeout(CALL_TIMEOUT))
-                .and_then(zbus::blocking::connection::Builder::build)
-                .map_err(|error| format!("Could not reach the session bus. {error}"))?;
+            let connection = zbus::connection::Builder::session()
+                .map_err(unreachable)?
+                .method_timeout(CALL_TIMEOUT)
+                .build()
+                .await
+                .map_err(unreachable)?;
             connection
                 .request_name(OWNER)
+                .await
                 .map_err(|error| format!("Another program owns {OWNER}. {error}"))?;
             Ok::<_, String>(connection)
         })?;
@@ -105,10 +130,13 @@ impl Shell {
         B: Serialize + zbus::zvariant::DynamicType + Sync,
         R: DeserializeOwned + zbus::zvariant::Type,
     {
-        let reply = off_runtime(|| {
-            self.connection
-                .call_method(Some(SHELL), PATH, Some(INTERFACE), method, body)
-        })
+        let reply = wait(self.connection.call_method(
+            Some(SHELL),
+            PATH,
+            Some(INTERFACE),
+            method,
+            body,
+        ))
         .map_err(|error| format!("Nimble's GNOME extension did not answer {method}. {error}"))?;
         reply.body().deserialize().map_err(|error| {
             format!("Nimble's GNOME extension sent an unreadable {method} reply. {error}")
@@ -133,10 +161,14 @@ impl Shell {
             .and_then(|rule| rule.path(PATH))
             .map_err(|error| error.to_string())?
             .build();
-        let messages =
-            zbus::blocking::MessageIterator::for_match_rule(rule, &self.connection, Some(64))
-                .map_err(|error| format!("Could not follow GNOME's changes. {error}"))?;
+        let mut messages = wait(zbus::MessageStream::for_match_rule(
+            rule,
+            &self.connection,
+            Some(64),
+        ))
+        .map_err(|error| format!("Could not follow GNOME's changes. {error}"))?;
         std::thread::spawn(move || {
+            let messages = std::iter::from_fn(|| RUNTIME.block_on(messages.next()));
             let events = messages.flatten().filter_map(|message| {
                 let header = message.header();
                 let member = header.member()?;
@@ -333,6 +365,33 @@ mod tests {
             .expect("the reader stopped behind a stuck listener");
         assert_eq!(read.load(Ordering::SeqCst), 1000);
         drop(release);
+    }
+
+    #[test]
+    fn a_busy_zbus_runtime_does_not_hold_up_the_extension() {
+        // `nimble --leader` runs on a worker of zbus's shared runtime. Wait for
+        // the extension from more tasks there than it has workers.
+        let (done, finished) = std::sync::mpsc::channel();
+        let tasks = 2 * std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::spawn(move || {
+            zbus::block_on(async move {
+                for _ in 0..tasks {
+                    let done = done.clone();
+                    tokio::spawn(async move {
+                        // Like a call's timeout, the timer starts where it is awaited.
+                        wait(async {
+                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        });
+                        let _ = done.send(());
+                    });
+                }
+            });
+        });
+        for _ in 0..tasks {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the extension's reply waited for a busy zbus worker");
+        }
     }
 
     #[test]

@@ -2545,6 +2545,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
  "toml",
  "toml_edit",
  "url",

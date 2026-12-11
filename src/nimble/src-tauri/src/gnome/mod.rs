@@ -300,8 +300,7 @@ pub fn current_state() -> ExtensionState {
     ExtensionState::NotNeeded
 }
 
-/// Runs blocking session-bus and file work off the async runtime: zbus's
-/// blocking API must not run on a tokio worker thread.
+/// Runs blocking session-bus and file work off the async runtime's workers.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
