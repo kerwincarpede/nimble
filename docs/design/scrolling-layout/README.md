@@ -11,7 +11,7 @@ Open [index.html](index.html) in a browser to try how it behaves. Its settings c
 - The side windows keep the main window's size, so scrolling moves windows without resizing them. Apps don't redraw their content on every step.
 - The main area can hold one window or several in zones. The whole group scrolls together.
 - Clicking a side window centres it once the mouse button is up.
-- **Shrink** and **Grow** change how much of the sides shows on that Workspace, without changing the saved default.
+- **Grow** makes the main area 50 points longer along the strip, the step Nimble uses today, taking it evenly from both sides. **Shrink** does the opposite. Each side stays between 0 and 40%. The change belongs to that Workspace, survives a restart like resized tiles, and leaves the saved amount alone. **Even out sizes** goes back to the saved amount. (The prototype moves in steps of 2% and changes the display's amount, to keep it simple.)
 
 ## Settings
 
@@ -28,6 +28,10 @@ Open [index.html](index.html) in a browser to try how it behaves. Its settings c
 | Include in `⌥ T` | A checkbox each for Tiles, Accordion, Scrolling and Zones; one always stays on | All on | Everywhere |
 
 A percentage suits a laptop and an ultrawide better than points would. `[[tiling.workspaces.named]] layout = "scrolling"` gives one Workspace the layout, as for the others.
+
+A display's own amount is `scrolling = { peek = 18 }`, or `{ peek = { left = 12, right = 25 } }`, in its `[[tiling.displays]]` entry. On a portrait display `left` is above and `right` is below.
+
+`cycleLayouts` says which layouts are included, not their order, which is always Tiles, Accordion, Scrolling, Zones. An empty list or an unknown name is a configuration problem, like any other bad value in `[tiling]`.
 
 ## On the Workspaces page
 
@@ -59,7 +63,7 @@ Other tools hit this limit:
 
 Nimble can avoid asking users to rearrange displays with three rules:
 
-1. **Only the right side ever leaves the display, and only when no display is there.** `clear_of_others` in `tiling/isolation.rs` already answers that for a frame. The left window tucks, so a display on the left never matters. (**Run off the edge** sends the left window past the edge too, unless a display is there.)
+1. **Only the right side ever leaves the display, and only when no display is there.** `clear_of_others` in `tiling/isolation.rs` already answers that for a frame. The left window tucks, so a display on the left never matters. (**Run off the edge** sends the left window past the edge too. With a display on the left it tucks instead.)
 2. **Windows further along wait exactly behind the main window.** They have the same frame, so nothing shows and nothing has to be fully off-screen. A translucent main window would show them, as it does in Accordion today.
 3. **Nothing goes above the top of the display.** macOS keeps title bars below the menu bar, so on a portrait display the window above always tucks. You see the top of both side windows.
 
@@ -68,6 +72,8 @@ Nimble can avoid asking users to rearrange displays with three rules:
 The right window can't run off the edge, and tucking it would show its right side. So it narrows to the space instead, and you see all of it. This resizes a window twice as it passes through, once on the way in and once on the way out.
 
 Apps have a smallest width, often around 400 pt. On a wide display 15 to 20% is enough room. On a laptop 12% is about 200 pt, which isn't. Then the window goes as narrow as the app allows, stays against the right edge, and the rest of it sits behind the main window. Users can show more on the right to fit all of it.
+
+A portrait display scrolls up and down, so there the display that matters is the one below. **Narrow it** then shortens the window below to its space, or to the app's smallest height, and **Tuck it behind** tucks it. The prototypes don't draw this.
 
 There may be a better answer on macOS. With **Displays have separate Spaces** on, macOS draws a window on one display only. If a narrowed window has more than half its width on this display, its left side could stay in view and macOS would cut off the rest. This is untested and needs two displays, so the first version leaves it out. Windows and X11 draw a window across displays, so they keep the rule above.
 
