@@ -3,10 +3,11 @@ import type { ManagementStatus, NamedWorkspace } from "../api";
 import { gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
 import { displayState, matchDisplay, plateStyle } from "../presentation";
+import { scrollingFor, WINDOWS_IN_MAIN } from "../scrolling";
 import { allDisplays, effectiveGaps, type TilingSettings } from "../tiling";
 import { layoutTitle, resolveZones } from "../zones/settings";
 import {
-  accordionOffset, AWAY_SIZE, BAR_POINTS, displaySize, fitDisplays, freeArea, inOrder, mapZones, MAX_DRAWN, NOTCHED_BAR_POINTS, windowFrames, type Rect, type Size,
+  accordionOffset, AWAY_SIZE, BAR_POINTS, besideDisplay, displaySize, fitDisplays, freeArea, inOrder, mapZones, MAX_DRAWN, NOTCHED_BAR_POINTS, scrollingFrames, windowFrames, type Rect, type Size,
 } from "./layout";
 import { readingsOn, type MapBar } from "./readings";
 import type { NotConnected } from "./remembered";
@@ -67,6 +68,13 @@ function Windows({ display, area, showing, live, focused, paused, status, rows, 
     });
   }
   if (!count) return <span className="dd-empty">{showing ? `No windows on ${showing.row.name}` : "No windows"}</span>;
+  if (layout === "scrolling") {
+    const scrolling = scrollingFor(tiling, display, known);
+    return scrollingFrames({
+      area, scrolling, gaps: effectiveGaps(tiling ?? {}, display, known), centred: state?.centredApp,
+      windows: apps ? count : 3 * WINDOWS_IN_MAIN[scrolling.zones], ...besideDisplay(display, status.displays),
+    }).map(({ window, main, frame }) => drawn(String(window), frame, apps?.[window], 0, main));
+  }
   const frames = windowFrames(area, layout, effectiveGaps(tiling ?? {}, display, known), accordionOffset(tiling), count);
   return frames.map((frame, index) => drawn(String(index), frame, apps?.[index], index === frames.length - 1 ? Math.max(0, count - MAX_DRAWN) : 0, index === 0)).reverse();
 }

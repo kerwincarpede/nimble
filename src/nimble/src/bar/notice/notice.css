@@ -131,7 +131,7 @@
 
 .bar-notice[data-style="all"] .bar-notice-body {
   display: grid;
-  grid-template-columns: repeat(3, 76px);
+  grid-template-columns: repeat(4, 76px);
   padding: 4px 10px 0;
 }
 

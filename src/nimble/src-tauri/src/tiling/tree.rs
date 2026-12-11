@@ -18,6 +18,21 @@ impl Rect {
             && (self.height - other.height).abs() <= tolerance
     }
 
+    pub fn shared(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Self {
+            x,
+            y,
+            width: ((self.x + self.width).min(other.x + other.width) - x).max(0),
+            height: ((self.y + self.height).min(other.y + other.height) - y).max(0),
+        }
+    }
+
+    pub fn overlap(self, other: Self) -> i64 {
+        let shared = self.shared(other);
+        i64::from(shared.width) * i64::from(shared.height)
+    }
+
     pub fn contains(self, x: i32, y: i32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
     }
@@ -73,7 +88,12 @@ pub enum Mode {
     #[default]
     Tiles,
     Accordion,
+    Scrolling,
     Zones,
+}
+
+impl Mode {
+    pub const CYCLE: [Self; 4] = [Self::Tiles, Self::Accordion, Self::Scrolling, Self::Zones];
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -237,6 +257,10 @@ impl Container {
             Node::Window(window) => *window == id,
             Node::Container(inner) => inner.holds(id),
         })
+    }
+
+    pub fn follows_focus(&self) -> bool {
+        self.mode == Mode::Scrolling || self.has_accordion()
     }
 
     pub fn has_accordion(&self) -> bool {
@@ -614,6 +638,7 @@ fn child_areas(
             });
             accordion_areas(count, focused, orientation, area, padding)
         }
+        Mode::Scrolling => vec![area; count],
     }
 }
 

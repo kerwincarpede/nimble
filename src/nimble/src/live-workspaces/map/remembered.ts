@@ -12,6 +12,7 @@ export interface NotConnected extends KnownDisplay {
   layout: boolean;
   gaps: boolean;
   zones?: boolean;
+  scrolling?: boolean;
   bar: boolean;
 }
 
@@ -97,10 +98,11 @@ export function notConnected(known: KnownDisplay[], status: ManagementStatus, ti
         layout: rule?.layout !== undefined,
         gaps: rule?.inner !== undefined || rule?.outer !== undefined,
         ...(rule?.zoneLayout || rows.some((row) => row.displayLayouts?.[display.id]) ? { zones: true } : {}),
+        ...(rule?.scrolling?.peek !== undefined ? { scrolling: true } : {}),
         bar: barKept.includes(display.id),
       };
     })
-    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.bar);
+    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.scrolling || display.bar);
 }
 
 export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, tiling: TilingSettings | null, rows: NamedWorkspace[], barKept: string[] = []): NotConnected[] {

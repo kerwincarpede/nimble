@@ -90,6 +90,7 @@ it("compares saved runs through the CLI, grouped by area, and writes a Markdown 
     writeFileSync(join(output, "snapshot-before.json"), snapshot("before", [
       { benchmark: "rust/tiling-step/50", medianMs: 0.1, noiseMs: 0.0001 },
       { benchmark: "rust/focus-move/50", medianMs: 0.002, noiseMs: 0.00001 },
+      { benchmark: "rust/scrolling-focus-move/50", medianMs: 0.004, noiseMs: 0.00001 },
       { benchmark: "frontend/bar/200", medianMs: 50, noiseMs: 0.75 },
       { benchmark: "frontend/highlight/follow-focus", medianMs: 1, noiseMs: 0.5 },
       { benchmark: "rust/config-load", medianMs: 0.07, noiseMs: 0.001 },
@@ -97,6 +98,7 @@ it("compares saved runs through the CLI, grouped by area, and writes a Markdown 
     writeFileSync(join(output, "snapshot-after.json"), snapshot("after", [
       { benchmark: "rust/tiling-step/50", medianMs: 0.125, noiseMs: 0.0001 },
       { benchmark: "rust/focus-move/50", medianMs: 0.001, noiseMs: 0.00001 },
+      { benchmark: "rust/scrolling-focus-move/50", medianMs: 0.004, noiseMs: 0.00001 },
       { benchmark: "frontend/bar/200", medianMs: 49, noiseMs: 0.5 },
       { benchmark: "frontend/highlight/follow-focus", medianMs: 1.3, noiseMs: 0.5 },
       { benchmark: "frontend/desktop-map/200", medianMs: 2, noiseMs: 0.1 },
@@ -111,19 +113,20 @@ it("compares saved runs through the CLI, grouped by area, and writes a Markdown 
     ]);
     expect(row("Tile 50 windows")).toEqual(["Tile 50 windows", "100 µs", "125 µs", "+25.0%", "▲ slower"]);
     expect(row("Move focus right and back, 50 windows")).toEqual(["Move focus right and back, 50 windows", "2.00 µs", "1.00 µs", "-50.0%", "▼ faster"]);
+    expect(row("Scroll focus right and back, 50 windows")).toEqual(["Scroll focus right and back, 50 windows", "4.00 µs", "4.00 µs", "0.0%", "≈ same"]);
     expect(row("Open the bar, 200 windows")).toEqual(["Open the bar, 200 windows", "50.0 ms", "49.0 ms", "-2.0%", "≈ same"]);
     expect(row("Follow 12 focus changes")).toEqual(["Follow 12 focus changes", "1.00 ms", "1.30 ms", "+30.0%", "≈ same"]);
     expect(row("Draw the map, 200 windows")).toEqual(["Draw the map, 200 windows", "—", "2.00 ms", "—", "+ new"]);
     expect(row("Load the configuration")).toEqual(["Load the configuration", "70.0 µs", "—", "—", "− removed"]);
-    expect(result.stdout).toContain("✖ A benchmark is slower: 1 slower, 1 faster, 2 the same, 1 new, 1 removed");
+    expect(result.stdout).toContain("✖ A benchmark is slower: 1 slower, 1 faster, 3 the same, 1 new, 1 removed");
     expect(result.stdout).not.toContain("different machines");
 
     const report = readFileSync(join(output, "report.md"), "utf8");
     expect(report).toBe(readFileSync(join(output, "compare-before.after.md"), "utf8"));
     expect(report).toContain("| Window management | Tile 50 windows<br><sub>`rust/tiling-step/50`</sub> | 100 µs | 125 µs | +25.0% | **▲ slower** |");
-    expect(report).toContain("**1 slower, 1 faster, 2 the same.**");
+    expect(report).toContain("**1 slower, 1 faster, 3 the same.**");
     const json = JSON.parse(readFileSync(join(output, "compare-before.after.json"), "utf8"));
-    expect(json.summary).toEqual({ slower: 1, faster: 1, same: 2, new: 1, removed: 1 });
+    expect(json.summary).toEqual({ slower: 1, faster: 1, same: 3, new: 1, removed: 1 });
     expect(json.benchmarks[0]).toEqual({
       benchmark: "rust/tiling-step/50", area: "Window management", label: "Tile 50 windows",
       beforeMs: 0.1, afterMs: 0.125, changePercent: expect.closeTo(25), beyondNoise: true, verdict: "slower",

@@ -479,6 +479,7 @@ struct Glide {
 struct Flying {
     pid: i32,
     element: CFType,
+    last: Rect,
 }
 
 unsafe impl Send for Glide {}
@@ -498,7 +499,14 @@ impl Glide {
             .retarget(id, live, to, &self.config, now)
             .is_some()
         {
-            self.windows.insert(id, Flying { pid, element });
+            self.windows.insert(
+                id,
+                Flying {
+                    pid,
+                    element,
+                    last: live,
+                },
+            );
         } else {
             self.windows.remove(&id);
         }
@@ -565,7 +573,10 @@ impl Glide {
                 match step.action {
                     Action::Write(frame) => {
                         let wrote = Instant::now();
-                        write_frame(&element, frame);
+                        if let Some(flying) = now.windows.get_mut(&step.id) {
+                            let last = std::mem::replace(&mut flying.last, frame);
+                            write_frame(&element, last, frame);
+                        }
                         if wrote.elapsed() > SLOW_WRITE {
                             now.machine.jump(step.id, step.generation);
                         }
@@ -586,12 +597,20 @@ impl Glide {
     }
 }
 
-fn write_frame(element: &CFType, frame: Rect) {
+fn write_frame(element: &CFType, last: Rect, frame: Rect) {
     let position = CGPoint::new(f64::from(frame.x), f64::from(frame.y));
     let size = CGSize::new(f64::from(frame.width), f64::from(frame.height));
-    set_geometry(element, "AXPosition", POSITION, &position);
-    if settable(element, "AXSize") {
-        set_geometry(element, "AXSize", SIZE, &size);
+    let resize = || {
+        if settable(element, "AXSize") {
+            set_geometry(element, "AXSize", SIZE, &size);
+        }
+    };
+    if frame.width < last.width || frame.height < last.height {
+        resize();
+        set_geometry(element, "AXPosition", POSITION, &position);
+    } else {
+        set_geometry(element, "AXPosition", POSITION, &position);
+        resize();
     }
 }
 
@@ -1989,8 +2008,10 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
     let current = || geometry::<CGSize>(element, "AXSize", SIZE).ok().flatten();
     let mut resized = 0;
     let mut reposition = 0;
-    let sized = resizable && current().is_some_and(|now| same_size(now, &size));
-    if sized {
+    let now = resizable.then(current).flatten();
+    let sized = now.is_some_and(|now| same_size(now, &size));
+    let grows = now.is_some_and(|now| now.width < size.width || now.height < size.height);
+    if sized || grows {
         reposition = set_geometry(element, "AXPosition", POSITION, &position);
     }
     if !sized || !current().is_some_and(|now| same_size(now, &size)) {

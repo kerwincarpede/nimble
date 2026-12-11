@@ -521,10 +521,11 @@ fn restored_title_bar_in_reach(frame: Rect, expected: Rect, screens: &[Screen]) 
     if frame.x == expected.x && frame.y == expected.y && frame.width >= expected.width {
         return true;
     }
-    let title_bar_x = frame.x.saturating_add(frame.width / 2);
+    let title_bar = Rect { height: 1, ..frame };
+    let reach = i64::from(frame.width / 2).min(SLIVER);
     screens
         .iter()
-        .any(|screen| screen.work_area.contains(title_bar_x, frame.y))
+        .any(|screen| screen.work_area.overlap(title_bar) >= reach)
 }
 
 fn window_in_view(desktop: &dyn Desktop, id: WindowId, frame: Rect, topology: &Topology) -> bool {
@@ -1559,6 +1560,7 @@ mod tests {
             built_in: primary,
             app_kit_screen_index: None,
             dpi: None,
+            bounds: None,
         }
     }
 

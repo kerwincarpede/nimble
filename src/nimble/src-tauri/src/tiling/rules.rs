@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::runtime::action::{AppId, Platform};
 
 use super::animation::AnimationConfig;
+use super::scrolling::{DisplayScrolling, Peek, PeekInput, ScrollingConfig};
 use super::tree::{InnerGaps, Mode, Rect};
 use super::zones::{ZoneLayout, ZoneSpacing, preset};
 
@@ -161,6 +162,7 @@ pub struct DisplayRule {
     pub outer: EdgeOverrides,
     pub layout: Option<Mode>,
     pub zone_layout: Option<String>,
+    pub scrolling: DisplayScrolling,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -500,11 +502,14 @@ pub struct TilingConfig {
     pub inner: InnerGapInput,
     pub outer: Edges,
     pub layout: Mode,
+    #[schemars(length(min = 1))]
+    pub cycle_layouts: Vec<Mode>,
     pub zone_layout: Option<String>,
     pub zone_layouts: Vec<ZoneLayout>,
     pub zone_drag_modifier: super::zones::DragModifier,
     pub desktop_zone_drag_modifier: super::zones::DesktopDragModifier,
     pub accordion_padding: i32,
+    pub scrolling: ScrollingConfig,
     pub animation: AnimationConfig,
     pub displays: Vec<DisplayRule>,
     pub float: Vec<AppRule>,
@@ -522,11 +527,13 @@ impl Default for TilingConfig {
             inner: InnerGapInput::All(DEFAULT_INNER),
             outer: Edges::all(10),
             layout: Mode::Tiles,
+            cycle_layouts: Mode::CYCLE.to_vec(),
             zone_layout: None,
             zone_layouts: Vec::new(),
             zone_drag_modifier: super::zones::DragModifier::default(),
             desktop_zone_drag_modifier: super::zones::DesktopDragModifier::default(),
             accordion_padding: 30,
+            scrolling: ScrollingConfig::default(),
             animation: AnimationConfig::default(),
             displays: Vec::new(),
             float: Vec::new(),
@@ -576,6 +583,9 @@ impl TilingConfig {
         let mut config: Self = serde_json::from_value(value)
             .map_err(|error| format!("The tiling settings are not valid: {error}"))?;
         ZoneLayout::validate_all(&config.zone_layouts)?;
+        if config.cycle_layouts.is_empty() {
+            return Err("`cycleLayouts` needs at least one layout.".into());
+        }
         config.exclude = tables.pop().unwrap_or_default();
         config.float = tables.pop().unwrap_or_default();
         config.problems = problems;
@@ -700,6 +710,32 @@ impl TilingConfig {
             .unwrap_or(self.layout)
     }
 
+    pub fn next_layout(&self, current: Mode) -> Mode {
+        let order = Mode::CYCLE;
+        let at = order.iter().position(|mode| *mode == current).unwrap_or(0);
+        (1..=order.len())
+            .map(|step| order[(at + step) % order.len()])
+            .find(|mode| self.cycle_layouts.contains(mode))
+            .unwrap_or(current)
+    }
+
+    pub fn peek_for(&self, id: &str, name: &str) -> Peek {
+        self.scrolling
+            .peek_for(self.rule(id, name).and_then(|rule| rule.scrolling.peek))
+    }
+
+    pub(super) fn display_peeks(
+        &self,
+    ) -> impl Iterator<Item = (Option<&str>, Option<&str>, PeekInput)> {
+        self.displays.iter().filter_map(|rule| {
+            Some((
+                rule.id.as_deref(),
+                rule.name.as_deref(),
+                rule.scrolling.peek?,
+            ))
+        })
+    }
+
     pub fn zone_layout_id(&self, id: &str, name: &str) -> Option<&str> {
         self.rule(id, name)
             .and_then(|rule| rule.zone_layout.as_deref())
@@ -804,6 +840,7 @@ mod tests {
             built_in: false,
             app_kit_screen_index: None,
             dpi,
+            bounds: None,
         };
         set_display_dpi(&[screen("dpi-200", Some(192)), screen("dpi-none", None)]);
         let config = TilingConfig {
@@ -978,6 +1015,52 @@ mod tests {
         assert_eq!(
             config.display_layouts(),
             [(Some("UUID-1"), None, Mode::Accordion)]
+        );
+    }
+
+    #[test]
+    fn scrolling_settings_read_with_an_amount_for_one_display() {
+        use super::super::scrolling::{Ends, MainZones, Peek, Shared, Sides, Single};
+        let config = TilingConfig::from_namespace(Some(&json!({
+            "layout": "scrolling",
+            "scrolling": {
+                "peek": {"left": 12, "right": 25}, "sides": "edge", "shared": "tuck",
+                "zones": "main-and-two", "ends": "wrap", "single": "fill",
+                "animate": false, "duration": 300
+            },
+            "displays": [{"id": "UUID-1", "scrolling": {"peek": 18}}]
+        })))
+        .unwrap();
+        let amounts = |left, right| Peek { left, right };
+        assert_eq!(config.layout, Mode::Scrolling);
+        assert_eq!(config.peek_for("UUID-1", "LG"), amounts(18.0, 18.0));
+        assert_eq!(config.peek_for("UUID-2", "DELL"), amounts(12.0, 25.0));
+        let scrolling = &config.scrolling;
+        assert_eq!(scrolling.sides, Sides::Edge);
+        assert_eq!(scrolling.shared, Shared::Tuck);
+        assert_eq!(scrolling.zones, MainZones::MainAndTwo);
+        assert_eq!(scrolling.ends, Ends::Wrap);
+        assert_eq!(scrolling.single, Single::Fill);
+        assert_eq!((scrolling.animate, scrolling.duration), (false, 300));
+        let missing = TilingConfig::from_namespace(Some(&json!({}))).unwrap();
+        assert_eq!(missing.peek_for("UUID-1", "LG"), amounts(12.0, 12.0));
+        assert_eq!(missing.scrolling, ScrollingConfig::default());
+    }
+
+    #[test]
+    fn the_cycle_keeps_its_order_and_refuses_an_empty_list_or_an_unknown_layout() {
+        let read = |layouts| TilingConfig::from_namespace(Some(&json!({"cycleLayouts": layouts})));
+        let some = read(json!(["zones", "tiles"])).unwrap();
+        assert_eq!(some.next_layout(Mode::Tiles), Mode::Zones);
+        assert_eq!(some.next_layout(Mode::Zones), Mode::Tiles);
+        assert_eq!(some.next_layout(Mode::Scrolling), Mode::Zones);
+        let one = read(json!(["scrolling"])).unwrap();
+        assert_eq!(one.next_layout(Mode::Scrolling), Mode::Scrolling);
+        assert!(read(json!([])).is_err());
+        assert!(read(json!(["tiles", "columns"])).is_err());
+        assert_eq!(
+            TilingConfig::default().next_layout(Mode::Accordion),
+            Mode::Scrolling
         );
     }
 

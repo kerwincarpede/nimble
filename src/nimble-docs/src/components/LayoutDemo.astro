@@ -1,10 +1,10 @@
 <figure class="demo not-content">
-	<div class="seg" role="group" aria-label="Layout"><button type="button" aria-pressed="true">Tiles</button><button type="button" aria-pressed="false">Accordion</button><button type="button" aria-pressed="false">Zones</button></div>
+	<div class="seg" role="group" aria-label="Layout"><button type="button" aria-pressed="true">Tiles</button><button type="button" aria-pressed="false">Accordion</button><button type="button" aria-pressed="false">Scrolling</button><button type="button" aria-pressed="false">Zones</button></div>
 	<div class="room" aria-hidden="true"></div>
 </figure>
 
 <script>
-	import { $, $$, appWindow, tiles, accordion, zones, Spring, loop } from '../landing/kit.js';
+	import { $, $$, appWindow, tiles, accordion, scrolling, zones, Spring, loop } from '../landing/kit.js';
 
 	const room = $('.room');
 	const wins = ['editor', 'browser', 'chat', 'notes'].map((id) => {
@@ -12,10 +12,10 @@
 		room.append(el);
 		return { el, s: new Spring({ x: 0, y: 0, w: 300, h: 200 }, 200, 22) };
 	});
-	let mode = 0, front = 0;
+	let mode = 0, front = 1;
 	const place = (jump = false) => {
 		const a = { x: 12, y: 12, w: room.clientWidth - 24, h: room.clientHeight - 24 };
-		const rects = [tiles(a, 4, 10), accordion(a, 4, front, a.w < 420 ? 22 : 38), zones(a, 4, 10)][mode];
+		const rects = [tiles(a, 4, 10), accordion(a, 4, front, a.w < 420 ? 22 : 38), scrolling(a, 4, front, 10), zones(a, 4, 10)][mode];
 		wins.forEach((w, i) => {
 			const { z, ...to } = rects[i];
 			w.el.style.zIndex = z;

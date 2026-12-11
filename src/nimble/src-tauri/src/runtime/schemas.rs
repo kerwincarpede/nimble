@@ -422,6 +422,8 @@ mod tests {
             "zoneLayout",
             "zoneLayouts",
             "accordionPadding",
+            "cycleLayouts",
+            "scrolling",
             "animation",
             "displays",
             "float",
@@ -447,6 +449,15 @@ mod tests {
         }
         assert_eq!(animation["properties"]["duration"]["maximum"], 500);
         assert!(tiling.to_string().contains("ease-in-out"));
+        assert_eq!(tiling["properties"]["cycleLayouts"]["minItems"], 1);
+        let scrolling = &tiling["$defs"]["ScrollingConfig"];
+        for field in [
+            "peek", "sides", "shared", "zones", "ends", "single", "animate", "duration",
+        ] {
+            assert!(scrolling["properties"].get(field).is_some(), "{field}");
+        }
+        assert_eq!(scrolling["properties"]["duration"]["maximum"], 500);
+        assert_eq!(tiling["$defs"]["PeekInput"]["anyOf"][0]["maximum"], 40);
         assert_eq!(
             tiling["properties"]["inner"]["$ref"],
             "#/$defs/InnerGapInput"

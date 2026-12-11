@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fitDisplays, freeArea, inOrder, MAX_DRAWN, windowFrames } from "./layout";
+import { scrollingSettings } from "../scrolling";
+import { besideDisplay, fitDisplays, freeArea, inOrder, MAX_DRAWN, scrollingFrames, windowFrames } from "./layout";
 
 const screen = (id: string, x: number, width: number, height: number) => ({ id, name: id, primary: false, workArea: { x, y: 0, width, height } });
 const gaps = { horizontal: 10, vertical: 10, top: 10, bottom: 10, left: 10, right: 10 };
@@ -42,6 +43,40 @@ describe("windowFrames", () => {
     const accordion = windowFrames(area, "accordion", gaps, 30, 3);
     expect(accordion.map(({ x }) => x)).toEqual([1, 4, 7]);
     expect(accordion[2].x + accordion[2].width).toBeCloseTo(99);
+  });
+});
+
+describe("Scrolling on the map", () => {
+  const none = { horizontal: 0, vertical: 0, top: 0, bottom: 0, left: 0, right: 0 };
+  const scene = { area: { width: 1000, height: 500 }, scrolling: scrollingSettings({ scrolling: { peek: 10 } }), gaps: none, windows: 4, before: false, after: false };
+
+  it("puts the centred window last, in front of its neighbours, and leaves out the windows behind it", () => {
+    expect(scrollingFrames({ ...scene, centred: 2 })).toEqual([
+      { window: 1, main: false, frame: { x: 0, y: 0, width: 80, height: 100 } },
+      { window: 3, main: false, frame: { x: 90, y: 0, width: 80, height: 100 } },
+      { window: 2, main: true, frame: { x: 10, y: 0, width: 80, height: 100 } },
+    ]);
+    expect(scrollingFrames(scene).find(({ main }) => main)?.window).toBe(1);
+    expect(scrollingFrames({ ...scene, windows: 1 }).map(({ window }) => window)).toEqual([0]);
+    expect(scrollingFrames({ ...scene, windows: 0 })).toEqual([]);
+  });
+
+  it("narrows the right window where another display is beside it, and marks the focused window in a split main area", () => {
+    expect(scrollingFrames({ ...scene, after: true }).find(({ window }) => window === 2)?.frame).toEqual({ x: 90, y: 0, width: 10, height: 100 });
+    const halves = scrollingFrames({ ...scene, scrolling: { ...scene.scrolling, zones: "halves" }, centred: 3 });
+    expect(halves.map(({ window, main }) => [window, main])).toEqual([[0, false], [1, false], [2, false], [3, true]]);
+  });
+
+  it("finds a display on each side, or above and below a portrait one", () => {
+    const left = screen("A", 0, 1000, 800);
+    const right = screen("B", 1000, 1000, 800);
+    expect(besideDisplay(left, [left, right])).toEqual({ before: false, after: true });
+    expect(besideDisplay(right, [left, right])).toEqual({ before: true, after: false });
+    const portrait = screen("P", 0, 600, 1000);
+    expect(besideDisplay(portrait, [portrait, screen("B", 600, 1000, 800)])).toEqual({ before: false, after: false });
+    const below = { ...left, workArea: { ...left.workArea, y: 1000 } };
+    expect(besideDisplay(portrait, [portrait, below])).toEqual({ before: false, after: true });
+    expect(besideDisplay({ id: "Z", name: "Z" }, [left])).toEqual({ before: false, after: false });
   });
 });
 

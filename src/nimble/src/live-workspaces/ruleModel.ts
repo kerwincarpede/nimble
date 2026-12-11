@@ -50,7 +50,7 @@ export const SHORT_RULE_NAMES: Record<RuleChoice, string> = {
 };
 
 export const RULE_HINTS: Record<RuleChoice, string> = {
-  layout: "Tiles or Accordion, like any app. Same as no rule.",
+  layout: "Placed by the layout, like any app. Same as no rule.",
   float: "Stays where you put it, hides with its Workspace.",
   exclude: "Skips automatic placement.",
 };

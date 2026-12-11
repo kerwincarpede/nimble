@@ -254,6 +254,7 @@ impl Desktop {
                 screen: super::Screen {
                     built_in,
                     resolution: Some((bounds.width, bounds.height)),
+                    bounds: Some(bounds),
                 },
             });
         }

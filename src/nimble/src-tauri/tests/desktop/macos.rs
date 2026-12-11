@@ -632,13 +632,35 @@ impl System {
         out.join("; ")
     }
 
-    pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn click(&self, point: (i32, i32)) -> Result<(), String> {
+        self.press(point)?;
+        std::thread::sleep(Duration::from_millis(40));
+        self.lift(point)
+    }
+
+    /// Moves to the point and holds the mouse button down there.
+    pub fn press(&self, (x, y): (i32, i32)) -> Result<(), String> {
         post_mouse(CGEventType::MouseMoved, x, y, CGEventFlags::empty())?;
         std::thread::sleep(Duration::from_millis(150));
-        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())?;
-        std::thread::sleep(Duration::from_millis(40));
-        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())?;
-        Ok(())
+        post_mouse(CGEventType::LeftMouseDown, x, y, CGEventFlags::empty())
+    }
+
+    pub fn lift(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        post_mouse(CGEventType::LeftMouseUp, x, y, CGEventFlags::empty())
+    }
+
+    /// The titles of the test windows on screen, front to back.
+    pub fn stacking(&self) -> Result<Vec<String>, String> {
+        let known = self.windows.borrow();
+        Ok(window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .filter_map(window_identity)
+            .filter_map(|id| {
+                known
+                    .iter()
+                    .find_map(|(title, window)| (*window == id).then(|| title.clone()))
+            })
+            .collect())
     }
 
     pub fn focus(&self, title: &str) -> Result<(), String> {

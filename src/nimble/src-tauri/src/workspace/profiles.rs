@@ -72,6 +72,7 @@ pub struct Profile {
 enum WorkspaceLayoutChoice {
     Tiles,
     Accordion,
+    Scrolling,
     Zones,
     Unchanged,
 }
@@ -80,6 +81,7 @@ fn layout_mode(name: &str) -> Option<Mode> {
     match name {
         "tiles" => Some(Mode::Tiles),
         "accordion" => Some(Mode::Accordion),
+        "scrolling" => Some(Mode::Scrolling),
         "zones" => Some(Mode::Zones),
         _ => None,
     }
@@ -165,14 +167,14 @@ impl Profile {
             return Err("Choose one of the glyph shapes.".into());
         }
         if self.workspace_layout.is_some() && self.workspace_mode().is_none() {
-            return Err("Choose tiles, accordion or zones for workspaceLayout.".into());
+            return Err("Choose tiles, accordion, scrolling or zones for workspaceLayout.".into());
         }
         if self.workspace_layouts.iter().any(|(name, choice)| {
             name.is_empty()
                 || name.trim() != name
                 || (choice != "unchanged" && layout_mode(choice).is_none())
         }) {
-            return Err("Give each workspaceLayouts entry a workspace name and choose tiles, accordion, zones or unchanged.".into());
+            return Err("Give each workspaceLayouts entry a workspace name and choose tiles, accordion, scrolling, zones or unchanged.".into());
         }
         if self
             .landing_desk

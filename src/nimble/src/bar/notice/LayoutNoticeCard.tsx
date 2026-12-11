@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import type { LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
@@ -18,7 +19,6 @@ interface Props {
 }
 
 const HANG_OVERLAP = 1;
-const LAYOUTS: WorkspaceLayout[] = ["tiles", "accordion", "zones"];
 
 function Mini({ layout }: { layout?: WorkspaceLayout }) {
   return (
@@ -114,8 +114,8 @@ export function LayoutNoticeCard(props: Props) {
       <div className="bar-notice-skin" />
       <div className="bar-notice-body" aria-hidden="true">
         {style === "all" ? <>
-          <span className="bar-notice-marker" style={{ transform: `translateX(${LAYOUTS.indexOf(layout) * 100}%)` }} />
-          {LAYOUTS.map((choice) => (
+          <span className="bar-notice-marker" style={{ transform: `translateX(${LAYOUT_ORDER.indexOf(layout) * 100}%)` }} />
+          {LAYOUT_ORDER.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
               <Mini layout={choice} />{layoutTitle(choice)}
             </span>

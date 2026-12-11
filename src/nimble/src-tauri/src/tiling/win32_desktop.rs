@@ -34,6 +34,7 @@ use windows::{
             },
         },
         UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
@@ -429,6 +430,12 @@ impl Desktop for Win32Desktop {
         let mut point = POINT::default();
         unsafe { GetCursorPos(&raw mut point) }.ok()?;
         Some((point.x, point.y))
+    }
+
+    fn button_down(&self) -> bool {
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .into_iter()
+            .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
