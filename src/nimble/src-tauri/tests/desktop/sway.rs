@@ -93,6 +93,10 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(fullscreen_and_back),
     ),
     (
+        "Sway: a fullscreen window stays fullscreen after a Workspace switch and back",
+        || on_sway(fullscreen_after_switch),
+    ),
+    (
         "Sway: sending a window away and straight back keeps it tiled",
         || on_sway(wayland::send_and_back),
     ),
@@ -315,6 +319,29 @@ fn fullscreen_and_back(shell: &dyn Shell) -> Result<(), String> {
             .all(|(now, before)| now.near(*before, 3))
     })
     .map(drop)
+}
+
+fn fullscreen_after_switch(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    wayland::tiled(shell, &nimble, 3)?;
+    let covering = title(3);
+    let fullscreen = || Ok(find(&covering)?.0["fullscreen_mode"] == 1);
+    tell(&covering, "fullscreen enable")?;
+    wait_until("Sway makes window 3 fullscreen", fullscreen)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 2 hides window 1", || {
+        Ok(shell.require(&title(1))?.hidden)
+    })?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("Workspace 1 shows window 1 and focuses window 3", || {
+        Ok(!shell.require(&title(1))?.hidden && shell.require(&covering)?.focused)
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    if !fullscreen()? {
+        return Err("Window 3 left fullscreen after the switch back.".into());
+    }
+    Ok(())
 }
 
 fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
