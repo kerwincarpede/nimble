@@ -19,9 +19,9 @@ use windows::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
-                MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D,
-                VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
+                KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
+                MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput,
+                VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -52,6 +52,18 @@ fn send(event: INPUT) -> Result<(), String> {
             windows::core::Error::from_thread()
         ))
     }
+}
+
+fn mouse(flags: MOUSE_EVENT_FLAGS) -> Result<(), String> {
+    send(INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..MOUSEINPUT::default()
+            },
+        },
+    })
 }
 
 fn claim_last_input() -> Result<(), String> {
@@ -343,6 +355,7 @@ impl System {
         const CREATE_NEW_CONSOLE: u32 = 0x10;
         let child = std::process::Command::new("cmd.exe")
             .args(["/k", "title", name])
+            .stdin(std::process::Stdio::piped())
             .creation_flags(CREATE_NEW_CONSOLE)
             .spawn()
             .map_err(|error| error.to_string())?;
@@ -374,18 +387,19 @@ impl System {
     pub fn click(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }.map_err(text)?;
         for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
-            send(INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        dwFlags: flags,
-                        ..MOUSEINPUT::default()
-                    },
-                },
-            })?;
+            mouse(flags)?;
             std::thread::sleep(Duration::from_millis(30));
         }
         Ok(())
+    }
+
+    pub fn hover_then_click(&self, point: (i32, i32), hover: Duration) -> Result<(), String> {
+        self.point_at(point)?;
+        claim_last_input()?;
+        std::thread::sleep(hover);
+        mouse(MOUSEEVENTF_LEFTDOWN)?;
+        std::thread::sleep(Duration::from_millis(20));
+        mouse(MOUSEEVENTF_LEFTUP)
     }
 
     pub fn chord(&self, leader: &str, cut: &str) -> Result<(), String> {

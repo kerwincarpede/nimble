@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{
     AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -26,11 +26,11 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MONITORINFOF_PRIMARY,
-    SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
+    MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -120,6 +120,8 @@ struct Desktop {
     ai_configured: bool,
     measured: Vec<Monitor>,
     bars: BTreeMap<String, Bar>,
+    /// When a bar or overlay came to the front without a clicked panel.
+    in_front: Option<Instant>,
 }
 
 impl Desktop {
@@ -130,6 +132,7 @@ impl Desktop {
             ai_configured: false,
             measured: Vec::new(),
             bars: BTreeMap::new(),
+            in_front: None,
         }
     }
 }
@@ -510,6 +513,12 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
     // the registry, so taking them in the opposite order can deadlock.
     let desktop = desktop();
     let enabled = desktop.enabled;
+    let clicked: Vec<String> = desktop
+        .bars
+        .iter()
+        .filter(|(_, bar)| bar.clicked)
+        .map(|(label, _)| label.clone())
+        .collect();
     let strips: Vec<Probed> = desktop
         .bars
         .iter()
@@ -589,6 +598,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                 "strip": strip.map(|strip| [strip.left, strip.top, strip.right, strip.bottom]),
                 "window": window.map(|rect| [rect.left, rect.top, rect.right, rect.bottom]),
                 "panel": registry.details.get(label).map(|detail| detail.id),
+                "clicked": clicked.contains(label),
                 "overview": registry
                     .details
                     .get(label)
@@ -1117,7 +1127,7 @@ pub(super) fn open_detail(
     for other in others {
         close_detail_command(app, &other).ok();
     }
-    let detail = {
+    {
         let mut desktop = desktop();
         let measured = desktop.measured.clone();
         if !hover {
@@ -1137,9 +1147,10 @@ pub(super) fn open_detail(
             hold_keyboard(app, bar, &measured);
         }
         resize(bar, frame, &measured, Some(&detail));
-        detail
-    };
-    commit_detail(&state.registry, label, detail, |_| {});
+        // Under the desktop lock, as closing is, so a panel closed on
+        // another thread is never recorded as open again.
+        commit_detail(&state.registry, label, detail, |_| {});
+    }
     emit_snapshot(app, label);
     crate::manager::bar_changed();
     Ok(())
@@ -1216,6 +1227,9 @@ pub(super) fn fit_detail(
         return Err("The panel height must be a number.".into());
     }
     let state = app.state::<State>();
+    // Held from reading the open panel to recording its new size, so a panel
+    // closed meanwhile does not come back.
+    let desktop = desktop();
     let (layout, open, rows) = {
         let registry = state.registry.lock().unwrap();
         let Some(open) = registry.details.get_session(label, session).cloned() else {
@@ -1230,36 +1244,33 @@ pub(super) fn fit_detail(
             workspace_rows(&registry),
         )
     };
-    let detail = {
-        let desktop = desktop();
-        let Some(bar) = desktop.bars.get(label) else {
-            return Ok(());
-        };
-        let Some((closed, visible)) = bar.closed_frame.zip(bar.visible_frame) else {
-            return Ok(());
-        };
-        // The Overview grows to its cards here too, keeping the cards it has.
-        let (frame, detail) = placement::fitted_frame(
-            closed,
-            visible,
-            layout,
-            open.id,
-            open.session,
-            rows,
-            Some(height),
-            true,
-        );
-        let detail = OpenPanel {
-            overview: open.overview.clone(),
-            ..detail
-        };
-        if detail == open {
-            return Ok(());
-        }
-        resize(bar, frame, &desktop.measured, Some(&detail));
-        detail
+    let Some(bar) = desktop.bars.get(label) else {
+        return Ok(());
     };
+    let Some((closed, visible)) = bar.closed_frame.zip(bar.visible_frame) else {
+        return Ok(());
+    };
+    // The Overview grows to its cards here too, keeping the cards it has.
+    let (frame, detail) = placement::fitted_frame(
+        closed,
+        visible,
+        layout,
+        open.id,
+        open.session,
+        rows,
+        Some(height),
+        true,
+    );
+    let detail = OpenPanel {
+        overview: open.overview.clone(),
+        ..detail
+    };
+    if detail == open {
+        return Ok(());
+    }
+    resize(bar, frame, &desktop.measured, Some(&detail));
     commit_detail(&state.registry, label, detail, |_| {});
+    drop(desktop);
     emit_snapshot(app, label);
     Ok(())
 }
@@ -1312,14 +1323,21 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
 /// The app window that last had the keyboard, outside Nimble's bars.
 static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
+/// How long a click on the bar may take to open or pin its panel before the
+/// keyboard goes back to the app.
+const CLICK_GRACE: Duration = Duration::from_millis(500);
+/// The longest to wait for the app to come back to the front.
+const HAND_BACK: Duration = Duration::from_millis(100);
+
 /// A bar only holds the keyboard while a clicked panel is open, and Nimble's
 /// click-through overlays, such as the focus highlight, never do. If anything
 /// brings one to the front, such as the webview focusing itself as it loads or
 /// an overlay shown as Nimble restarts, the keyboard goes straight back to the
 /// app that had it. `front` must be read while `desktop` is held, so a panel
 /// opening on another thread is never judged against an older foreground.
-fn keep_app_in_front(desktop: &Desktop, front: isize) {
+fn keep_app_in_front(desktop: &mut Desktop, front: isize) {
     if front == 0 || remember_app_in_front(desktop, front) {
+        desktop.in_front = None;
         return;
     }
     let panel_open = desktop.bars.values().any(|bar| bar.clicked);
@@ -1327,9 +1345,19 @@ fn keep_app_in_front(desktop: &Desktop, front: isize) {
     if panel_open || app == 0 {
         return;
     }
+    // A click brings the bar forward before its page asks for the panel.
+    let since = *desktop.in_front.get_or_insert_with(Instant::now);
+    if desktop.bars.values().any(pointer_on) && since.elapsed() < CLICK_GRACE {
+        return;
+    }
+    let app = HWND(app as *mut core::ffi::c_void);
     crate::foreground::claim();
-    unsafe {
-        let _ = SetForegroundWindow(HWND(app as *mut core::ffi::c_void));
+    let asked = unsafe { SetForegroundWindow(app) }.as_bool();
+    // Windows brings the app forward in its own time. Waiting here, with the
+    // desktop locked, keeps it from landing on top of a panel that has just
+    // taken the keyboard.
+    if asked {
+        crate::backoff::wait_until(|| crate::foreground::is_front(app), HAND_BACK, HAND_BACK);
     }
 }
 
@@ -1379,7 +1407,7 @@ fn close_on_click_away(app: &AppHandle) {
     let away: Vec<String> = {
         let mut desktop = desktop();
         let front = unsafe { GetForegroundWindow() }.0 as isize;
-        keep_app_in_front(&desktop, front);
+        keep_app_in_front(&mut desktop, front);
         let measured = desktop.measured.clone();
         desktop
             .bars
@@ -1413,7 +1441,6 @@ fn pressed_away(bar: &Bar) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
     };
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     // The high bit is down now; the low bit is down since the last call.
     let pressed = |key: u16| ((unsafe { GetAsyncKeyState(i32::from(key)) } as u16) & 0x8001) != 0;
     if !bar.armed.replace(true) {
@@ -1428,6 +1455,11 @@ fn pressed_away(bar: &Bar) -> bool {
     if !(pressed(VK_LBUTTON.0) | pressed(VK_RBUTTON.0)) {
         return false;
     }
+    !pointer_on(bar)
+}
+
+/// Whether the pointer is over a part of the bar that takes clicks.
+fn pointer_on(bar: &Bar) -> bool {
     let Ok(raw) = bar.window.hwnd() else {
         return false;
     };
@@ -1438,10 +1470,13 @@ fn pressed_away(bar: &Bar) -> bool {
     {
         return false;
     }
-    !appbar::inside_hits(
-        (point.x - window.left, point.y - window.top),
-        &bar.hits.borrow(),
-    )
+    let point = (point.x - window.left, point.y - window.top);
+    let hits = bar.hits.borrow();
+    if hits.is_empty() {
+        let (width, height) = (window.right - window.left, window.bottom - window.top);
+        return (0..width).contains(&point.0) && (0..height).contains(&point.1);
+    }
+    appbar::inside_hits(point, &hits)
 }
 
 /// Registers `hwnd` as an app bar on `monitor` when `new`, then asks for a
