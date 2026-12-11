@@ -48,7 +48,10 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
   const primaryButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const stepped = useRef(false);
-  useEffect(() => { if (confirm) primaryButton.current?.focus(); }, [confirm]);
+  useEffect(() => {
+    if (confirm) primaryButton.current?.focus();
+    else if (stepped.current) form.current?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
+  }, [confirm]);
   useEffect(() => {
     if (!stepped.current) return;
     form.current?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
@@ -75,6 +78,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         {kind === "create" && step === null && <button type="button" className="btn" disabled={saving} onClick={() => goTo(0)}>Step by step…</button>}
         {kind === "create" && step === 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(null)}>All on one page</button>}
         {kind === "create" && step !== null && step > 0 && <button type="button" className="btn" disabled={saving} onClick={() => goTo(step - 1)}>Back</button>}
+        {kind === "rename" && confirm && <button type="button" className="btn" disabled={saving} onClick={() => { stepped.current = true; setConfirm(false); }}>Back</button>}
         <button ref={primaryButton} type="submit" form={formId} className="btn ink" disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
       </>}>
       <form ref={form} id={formId} className="dlg-body ws-form" onSubmit={(event) => {

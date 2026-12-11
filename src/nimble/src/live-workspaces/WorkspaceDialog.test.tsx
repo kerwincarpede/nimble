@@ -126,6 +126,25 @@ describe("New Workspace keys", () => {
   });
 });
 
+describe("Rename Workspace", () => {
+  it("goes back from the summary to change the name", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<WorkspaceDialog dialogue={{ kind: "rename", row: snapshot.workspaces[0] }} snapshot={snapshot} saving={false} error={null}
+      onSave={onSave} onClose={vi.fn()} onReload={vi.fn()} onRecover={vi.fn()} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Cdoe{Enter}");
+    expect(screen.getByRole("heading", { name: "Code → Cdoe" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    await user.clear(screen.getByRole("textbox", { name: "Name" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Coding{Enter}");
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    expect(onSave).toHaveBeenCalledWith({ kind: "rename", name: "Code", target: "Coding" });
+  });
+});
+
 describe("Workspace links", () => {
   it("counts one Bench placement without a plural", () => {
     render(<WorkspaceLinks row={{ ...snapshot.workspaces[0], benches: [{ name: "Morning", landing: false, placements: 1 }] }} />);
