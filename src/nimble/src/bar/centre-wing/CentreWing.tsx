@@ -90,7 +90,7 @@ export function CentreWing({ leading, trailing, workspaces, limit, notched, pres
           <div className="centre-wing-scroller">
             {leading}
             {workspaces && (
-              <nav aria-label="Workspaces, left" className="bar-workspace-row">{workspaces[0]}</nav>
+              <nav aria-label={workspaces[1] ? "Workspaces, left" : "Workspaces"} className="bar-workspace-row">{workspaces[0]}</nav>
             )}
           </div>
         </div>
@@ -99,7 +99,7 @@ export function CentreWing({ leading, trailing, workspaces, limit, notched, pres
       <div className="centre-wing-track centre-wing-right">
         <div className="centre-wing-half">
           <div className="centre-wing-scroller">
-            {workspaces && (
+            {workspaces?.[1] && (
               <nav aria-label="Workspaces, right" className="bar-workspace-row">{workspaces[1]}</nav>
             )}
             {trailing}

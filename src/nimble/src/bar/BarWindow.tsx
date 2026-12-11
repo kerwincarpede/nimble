@@ -627,7 +627,7 @@ function Bar() {
               trailing={<div className="bar-trailing">{rightWidgets}</div>}
               workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
                 workspaces.managing ? left : <ManagementOff />,
-                workspaces.managing && right,
+                workspaces.managing && right.length > 0 ? right : null,
               ] : null}
               notched={notched}
               limit={display.wingLimit ?? 1}

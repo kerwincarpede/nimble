@@ -957,6 +957,21 @@ describe("Centre wing", () => {
     return { ...state, display: { ...state.display, narrow, wingLimit: narrow ? 520 : 1400 }, wing: reveal };
   }
 
+  it.each([
+    { name: "one Workspace", state: () => {
+      const state = wingState(1, true);
+      return { ...state, workspaces: { managing: true, rows: [{ ...state.workspaces.rows[0], displayId: "local" }] } };
+    } },
+    { name: "window management off", state: () => ({ ...wingState(3, true), workspaces: { managing: false, rows: [] } }) },
+  ])("leaves out the empty right Workspaces group with $name", async ({ state }) => {
+    mockCommands({ bar_state: state, bar_wing_update: () => null });
+    render(<BarWindow />);
+    await screen.findByRole("main");
+    expect(await screen.findByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Workspaces, right" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("navigation")).toHaveLength(1);
+  });
+
   it("measures before growing from the camera, then folds on cue and waits for both halves", async () => {
     const state = { ...wingState(7, true), wing: { ...reveal, appeared: false } };
     let width = 622;
