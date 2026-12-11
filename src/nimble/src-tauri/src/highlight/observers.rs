@@ -204,12 +204,15 @@ impl<T> Default for LastWatched<T> {
 }
 
 impl<T: PartialEq> LastWatched<T> {
-    pub(crate) fn replace(&mut self, next: T) -> bool {
+    /// Registers `next` unless it is already watched. A window whose app
+    /// refused, such as one too busy to answer, is not kept, so the next
+    /// read asks again.
+    pub(crate) fn watch(&mut self, next: T, register: impl FnOnce(&T) -> i32) {
         if self.0.as_ref() == Some(&next) {
-            return false;
+            return;
         }
-        self.0 = Some(next);
-        true
+        let accepted = REGISTERED.contains(&register(&next));
+        self.0 = accepted.then_some(next);
     }
 }
 
@@ -467,10 +470,33 @@ mod tests {
     #[test]
     fn a_window_is_watched_once_until_focus_moves_to_another() {
         let mut watched = LastWatched::default();
-        assert!(watched.replace(10));
-        assert!(!watched.replace(10));
-        assert!(watched.replace(11));
-        assert!(watched.replace(10));
+        let mut asked = Vec::new();
+        for window in [10, 10, 11, 10] {
+            watched.watch(window, |window| {
+                asked.push(*window);
+                0
+            });
+        }
+        assert_eq!(asked, [10, 11, 10]);
+    }
+
+    #[test]
+    fn a_window_whose_app_refused_is_asked_again() {
+        let mut watched = LastWatched::default();
+        let mut asked = 0;
+        watched.watch(10, |_| {
+            asked += 1;
+            -25204
+        });
+        watched.watch(10, |_| {
+            asked += 1;
+            0
+        });
+        watched.watch(10, |_| {
+            asked += 1;
+            0
+        });
+        assert_eq!(asked, 2);
     }
 
     #[cfg(unix)]
