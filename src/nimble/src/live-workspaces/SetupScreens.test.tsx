@@ -657,7 +657,7 @@ describe("Layout", () => {
     expect(await screen.findByText("Applied zones for Web")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Delete Focus" }));
     expect(await screen.findByText("Deleted Focus")).toBeVisible();
-    await user.click(screen.getAllByRole("button", { name: "Undo" }).at(-1)!);
+    await user.click(screen.getAllByRole("button", { name: "Undo" }).slice(-1)[0]);
     expect(await screen.findByText("Zone changes undone")).toBeVisible();
   });
 
