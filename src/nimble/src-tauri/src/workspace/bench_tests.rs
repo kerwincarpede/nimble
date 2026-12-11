@@ -308,7 +308,10 @@ fn stale_late_windows_route_but_do_not_finish_the_old_switch() {
     );
     let current = activations.current().unwrap();
     activations.cancel(current.id);
-    assert!(check_switch_placement(&activations, current.id, generation + 1, || Ok(())).is_err());
+    assert_eq!(
+        check_switch_placement(&activations, current.id, generation + 1, || Ok(())),
+        Err("The run was cancelled.".into())
+    );
 }
 
 #[test]

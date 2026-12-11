@@ -2460,14 +2460,14 @@ mod tests {
             Duration::from_millis(10),
             || {
                 checks.set(checks.get() + 1);
-                Err("Activation was cancelled.".into())
+                Err("The run was cancelled.".into())
             },
         );
         assert_eq!(checks.get(), 1);
         assert_eq!(
             aborted,
             vec![PlacementResult::Skipped {
-                message: "Activation was cancelled.".into()
+                message: "The run was cancelled.".into()
             }]
         );
     }

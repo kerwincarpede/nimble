@@ -50,7 +50,7 @@ const NO_LAYOUT_DESK: &str =
     "Workspace layout unchanged: choose a Workspace for a window, or a landing Workspace.";
 const MAX_ICONS: usize = 64;
 const MOVED: &str = "The configuration folder changed. Reload Benches before continuing.";
-const CANCELLED: &str = "Activation was cancelled.";
+const CANCELLED: &str = "The run was cancelled.";
 const REMOVED: &str =
     "The Bench this item opens was removed. Choose another Bench for it in the leader menu.";
 const REMOVED_PREVIOUS: &str = "The previous Bench in this session was removed.";
