@@ -76,6 +76,18 @@ describe("FocusSettings", () => {
     expect(within(screen.getByTestId("focus-preview")).getByTestId("highlight-dim")).toBeInTheDocument();
   });
 
+  it("moves through the presets with the arrow keys, one tab stop for the group", async () => {
+    const user = userEvent.setup();
+    const { saved } = start(undefined, { enabled: true });
+    const presets = screen.getByRole("radiogroup", { name: "Presets" });
+    expect(within(presets).getAllByRole("radio").filter((card) => card.tabIndex === 0)).toEqual([within(presets).getByRole("radio", { name: "Frame" })]);
+    within(presets).getByRole("radio", { name: "Frame" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(presets).getByRole("radio", { name: "Aura" })).toHaveFocus();
+    await waitFor(() => expect(within(presets).getByRole("radio", { name: "Aura" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(lastSaved(saved)).toMatchObject({ mark: "aura" }));
+  });
+
   it("keeps your changes as Custom while you try presets, and goes back to them", async () => {
     const user = userEvent.setup();
     const { saved } = start(undefined, { enabled: true });

@@ -3,6 +3,7 @@ import "../app/settings.css";
 import { Segmented, Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
+import { moveRadio } from "../app/radioGroup";
 import type { Platform } from "../runtime/types";
 import { useToast } from "../app/toast";
 import { Card } from "../live-workspaces/PageParts";
@@ -193,7 +194,7 @@ interface CardProps {
 function PresetCard({ name, hint, look, settings, platform, checked, badge, onChoose, onDelete }: CardProps) {
   return (
     <div className="focus-preset" data-checked={checked || undefined}>
-      <button type="button" role="radio" aria-checked={checked} aria-label={name} title={hint} onClick={onChoose}>
+      <button type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1} aria-label={name} title={hint} onClick={onChoose}>
         <Thumb settings={applyLook(settings, look)} platform={platform} />
         <span className="name">
           <span>{name}</span>
@@ -376,7 +377,7 @@ export default function FocusSettings() {
       </section>
 
         <Card id="ws-focus-presets" title="Presets">
-          <div ref={presetCards} className="focus-presets" role="radiogroup" aria-label="Presets">
+          <div ref={presetCards} className="focus-presets" role="radiogroup" aria-label="Presets" onKeyDown={moveRadio}>
             {PRESETS.map((preset) => (
               <PresetCard
                 key={preset.id}
