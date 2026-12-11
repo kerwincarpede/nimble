@@ -67,6 +67,23 @@ describe("workspace destinations", () => {
     expect(within(preferences).getByText("Wherever the app opens it")).toBeInTheDocument();
   });
 
+  it("returns focus to Add preferred display after adding or cancelling a display name", async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [saved, setSaved] = useState<Placement | undefined>(placement);
+      return <DisplayPreferences layout={layout} displays={null} placement={saved} onChange={(preferredDisplays) => setSaved({ ...placement, preferredDisplays })} />;
+    }
+    render(<Harness />);
+    const preferences = screen.getByRole("group", { name: "Preferred displays" });
+    await choose(user, within(preferences).getByLabelText("Add preferred display"), "Enter a display name…");
+    await user.keyboard("{Escape}");
+    expect(within(preferences).getByLabelText("Add preferred display")).toHaveFocus();
+    await choose(user, within(preferences).getByLabelText("Add preferred display"), "Enter a display name…");
+    await user.keyboard("HISENSE{Enter}");
+    expect(within(preferences).getByText("HISENSE")).toBeInTheDocument();
+    expect(within(preferences).getByLabelText("Add preferred display")).toHaveFocus();
+  });
+
   it("keeps targets when names or displays are unavailable and does not diagnose another platform", () => {
     const { rerender } = render(<PlacementDestination placement={placement} layout={layout} displays={null} names={null} onChange={() => {}} onRemove={() => {}} />);
     expect(screen.getByText(/Workspace names are unavailable/)).toBeInTheDocument();

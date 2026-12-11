@@ -71,6 +71,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
 }) {
   const id = useId();
   const [entering, setEntering] = useState(false);
+  const [returned, setReturned] = useState(false);
   const [draft, setDraft] = useState("");
   const live = displays?.platform === layout.platform ? displays.displays : [];
   const preferences = preferredDisplays(placement);
@@ -88,6 +89,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
   const canAdd = !!offlineName && !duplicate;
   const cancel = () => {
     setEntering(false);
+    setReturned(true);
     setDraft("");
   };
   const addOffline = () => {
@@ -123,7 +125,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
         </ol>
       ) : <p className="bench-help">Wherever the app opens it</p>}
       {!entering ? (
-        <Dropdown label="Add preferred display" value="" options={[
+        <Dropdown label="Add preferred display" value="" autoFocus={returned} options={[
           { value: "", label: "Add preferred display…" },
           ...candidates.map((candidate, index) => ({
             value: String(index), label: label(candidate) ?? "",
