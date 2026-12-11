@@ -9,11 +9,11 @@ afterEach(cleanup);
 
 function backend(start: GnomeExtensionState, after: GnomeExtensionState = { state: "signInNeeded" }) {
   let current = start;
-  return mockCommands({
+  return Object.assign(mockCommands({
     gnome_extension: () => current,
     gnome_extension_install: () => (current = after),
     gnome_extension_remove: () => (current = { state: "notInstalled" }),
-  });
+  }), { set: (next: GnomeExtensionState) => (current = next) });
 }
 
 describe("GNOME extension row", () => {
@@ -23,6 +23,16 @@ describe("GNOME extension row", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Install the GNOME extension" }));
     expect(await screen.findByText(/Sign out and in again to load the extension/)).toBeTruthy();
     expect(calls.some((call) => call.cmd === "gnome_extension_install")).toBe(true);
+  });
+
+  it("shows the extension's new state when you come back from GNOME's Extensions app", async () => {
+    const calls = backend({ state: "ready" });
+    render(<GnomeExtensionRow />);
+    expect(await screen.findByText("On")).toBeTruthy();
+    calls.set({ state: "off" });
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByRole("button", { name: "Turn on the GNOME extension" })).toBeTruthy();
+    expect(screen.queryByText("On")).toBeNull();
   });
 
   it("offers an update when this Nimble bundles a newer copy", async () => {

@@ -30,8 +30,22 @@ export default function GnomeExtensionRow() {
   const [message, setMessage] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
+  const running = useRef(false);
   useEffect(() => {
-    gnomeExtension().then(setExtension).catch(() => setExtension(null));
+    // GNOME's Extensions app can turn the extension on or off while Settings is open, so check again when Nimble comes back.
+    const check = () => {
+      if (running.current || document.visibilityState === "hidden") return;
+      gnomeExtension()
+        .then((next) => { if (!running.current) setExtension(next); })
+        .catch(() => { if (!running.current) setExtension(null); });
+    };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, []);
   useEffect(() => {
     if (busy || !refocus.current) return;
@@ -41,12 +55,16 @@ export default function GnomeExtensionRow() {
   if (!extension || extension.state === "notNeeded") return null;
   const run = (action: () => Promise<GnomeExtensionState>) => {
     refocus.current = true;
+    running.current = true;
     setBusy(true);
     setMessage(null);
     action()
       .then(setExtension)
       .catch((e: unknown) => setMessage(String(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   };
   const installed = extension.state !== "notInstalled" && extension.state !== "unsupported";
   const install =
