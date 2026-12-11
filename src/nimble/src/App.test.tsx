@@ -453,6 +453,18 @@ describe("App", () => {
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
+  it("leaves Ctrl , to a key being recorded instead of opening Settings", async () => {
+    const user = userEvent.setup();
+    backend({ firstRun: true });
+    render(<App />);
+    await ready("Ctrl ,");
+    await user.click(await screen.findByRole("button", { name: "Get started" }));
+    await user.click(await screen.findByRole("button", { name: /^Main leader: / }));
+    await screen.findByRole("button", { name: /^Listening/ });
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
   it("opens Settings with ⌘ , on macOS, keeping the section already open", async () => {
     const user = userEvent.setup();
     backend({ platform: "macos" });

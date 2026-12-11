@@ -81,6 +81,7 @@ function App() {
   const stepText = textSize.step;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const macos = host.platform === "macos";
       const modifier = macos ? event.metaKey : event.ctrlKey;
       if (modifier && event.key === ",") {
@@ -88,7 +89,7 @@ function App() {
         setSettings((current) => current ?? "general");
         return;
       }
-      const step = event.defaultPrevented ? null : textSizeStep(event, macos);
+      const step = textSizeStep(event, macos);
       if (step) {
         event.preventDefault();
         void stepText(step);
