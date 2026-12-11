@@ -105,7 +105,7 @@ impl State {
             }
             Err(Error::SignIn) if managed => {
                 provider.error = Some(format!(
-                    "Reconnect {} in Workspace bar settings to check limits.",
+                    "Reconnect {} on the Workspace bar page to check limits.",
                     provider.name.as_deref().unwrap_or(id.name())
                 ));
             }
@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(
             work.message.as_deref(),
             Some(
-                "Reconnect Codex · me@example.com (Team) in Workspace bar settings to check limits."
+                "Reconnect Codex · me@example.com (Team) on the Workspace bar page to check limits."
             )
         );
         let personal = providers.iter().find(|view| view.id == "codex").unwrap();
