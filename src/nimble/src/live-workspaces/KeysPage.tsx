@@ -96,7 +96,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
     <span className="ws-chord">
       <button ref={button} type="button" disabled={disabled} data-cell={cellId(cell)}
         className={`kc sm${recording ? " listening" : ""}${chords.length ? "" : " empty"}${refused ? " bad" : ""}`}
-        aria-label={recording ? `${cellName(cell)}: listening. Press keys, Esc cancels, Backspace clears.` : `${cellName(cell)}: ${label}. Press to record a new key.`}
+        aria-label={recording ? `${cellName(cell)}: listening. Press keys, Esc cancels, ${platform === "macos" ? "Delete" : "Backspace"} clears.` : `${cellName(cell)}: ${label}. Press to record a new key.`}
         onClick={(event) => {
           setHeld("");
           event.currentTarget.focus();
@@ -261,7 +261,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   return (
     <div className="wp-page wp-keys">
       <PageHead title="Keys" scope="Everywhere" saveStatus={saveStatus}
-        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; Backspace clears.`}
+        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; ${platform === "macos" ? "Delete" : "Backspace"} clears.`}
         tools={<>
           {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
             setSkipped(renumber(tiling, names).skipped);
@@ -269,7 +269,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             void apply((current) => renumber(current, names).settings);
           }}>Match digit keys to the order</button>}
           <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
-          <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
+          <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
         </>} />
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
@@ -354,7 +354,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           </Card>
         </div>
         <Card id="ws-window-keys" title="Windows"
-          tools={<button type="button" className="btn sm" disabled={disabled} onClick={() => suggest("window")}>Use suggested window keys…</button>}>
+          tools={<button type="button" className="btn sm" disabled={disabled} onClick={() => suggest("window")}>Use the suggested window keys…</button>}>
           <div className="ws-key-table ws-direction-table">
             <table>
               <thead><tr><th scope="col"><span className="ws-hidden">Action</span></th>{DIRECTIONS.map((direction) => <th key={direction} scope="col">{DIRECTION_NAMES[direction]}</th>)}</tr></thead>

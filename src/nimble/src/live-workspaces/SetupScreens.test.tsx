@@ -95,12 +95,12 @@ describe("Keys", () => {
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+H": "focus left" } } } });
     page();
     await open(user, /^Keys/);
-    await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys…" }));
     expect(screen.getByText("Remove 1 Workspace key? Window keys stay.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Keep" }));
-    expect(screen.getByRole("button", { name: "Clear Workspace keys" })).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Clear Workspace keys" }));
+    expect(screen.getByRole("button", { name: "Clear Workspace keys…" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys…" }));
     expect(screen.queryByRole("button", { name: "Clear all keys" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Clear 1 key" }));
     await waitFor(() => expect(saves).toHaveLength(1));
@@ -112,7 +112,7 @@ describe("Keys", () => {
     backend({ status: { capabilities: { management: true, automation: true } } });
     page(platform, platform === "linux");
     await open(user, /^Keys/);
-    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toBeVisible();
+    expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toHaveTextContent("Esc cancels; Backspace clears.");
     expect(screen.getByText("Works with management off")).toBeVisible();
     expect(screen.queryByText(/Built in on macOS/)).toBeNull();
     expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
@@ -124,6 +124,7 @@ describe("Keys", () => {
     const { unmount } = page();
     await open(user, /^Keys/);
     expect(screen.getByRole("heading", { name: "Keys" })).toBeVisible();
+    expect(screen.getByText(/Esc cancels; Delete clears\./)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Use the suggested keys…" }));
     const dialog = screen.getByRole("dialog", { name: "Suggested keys" });
     expect(within(within(dialog).getByRole("region", { name: "Workspaces" })).getAllByRole("row")).toHaveLength(9);
@@ -609,7 +610,7 @@ describe("Layout", () => {
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
     page();
     await open(user, /^Keys/);
-    await user.click(screen.getByRole("button", { name: "Use suggested window keys…" }));
+    await user.click(screen.getByRole("button", { name: "Use the suggested window keys…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Suggested window keys" }));
     expect(dialog.queryByRole("region", { name: "Workspaces" })).not.toBeInTheDocument();
     expect(dialog.getByRole("rowheader", { name: "Previous window" })).toBeVisible();

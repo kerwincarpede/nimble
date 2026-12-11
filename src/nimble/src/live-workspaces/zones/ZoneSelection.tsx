@@ -136,7 +136,7 @@ export default function ZoneSelection({ layout, zones, selected, edited, geometr
         <button type="button" className="icon-btn" aria-label="Fill earlier" title="Fill earlier" disabled={n === 1} onClick={() => onOrder(zone.id, -1)}><Icon name="back" /></button>
         <button type="button" className="icon-btn" aria-label="Fill later" title="Fill later" disabled={n === zones.length} onClick={() => onOrder(zone.id, 1)}><Icon name="chev" /></button>
       </span>}
-      <button type="button" className="btn ghost danger" title="Backspace" disabled={!adjacent.length} onClick={() => onRemove(zone.id)}><Icon name="trash" /> Remove</button>
+      <button type="button" className="btn ghost danger" title={macos ? "Delete" : "Backspace"} disabled={!adjacent.length} onClick={() => onRemove(zone.id)}><Icon name="trash" /> Remove</button>
     </div>
   </div>;
 }
