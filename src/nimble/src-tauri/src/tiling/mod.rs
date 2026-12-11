@@ -681,7 +681,10 @@ impl Engine {
         if self.fullscreen.get(key) == Some(&id) {
             self.fullscreen.remove(key);
         }
-        let orientation = self.orientation(screens, key);
+        let orientation = self.areas.get(key).map_or_else(
+            || self.orientation(screens, key),
+            |(_, area, _)| Orientation::automatic(*area),
+        );
         self.pass_centre_on(id, key);
         if let Some(tree) = self.trees.get_mut(key) {
             tree.remove(id, orientation);
@@ -5449,6 +5452,39 @@ mod tests {
                 .targets(2, &scenario.screens, &scenario.config, (100, 100))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn closing_a_window_keeps_joined_windows_stacked_when_side_gaps_turn_the_area_upright() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1000, 1000), true)];
+        let windows = (1..=4)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 100, 100)))
+            .collect();
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": {"top": 0, "bottom": 0, "left": 100, "right": 100}
+        }))
+        .unwrap();
+        let mut scenario = Scenario::new(screens, windows, config);
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        assert!(area.height > area.width);
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(Action::Join(Direction::Down), 2, area, gaps, 0)
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, joined) = scenario.step();
+        assert_eq!(joined[&2].y, joined[&3].y);
+        scenario.windows.retain(|window| window.id != 4);
+        scenario.step();
+        let (_, after) = scenario.step();
+        assert_eq!(after[&2].y, after[&3].y, "{after:?}");
+        assert_ne!(after[&2].x, after[&3].x, "{after:?}");
     }
 
     #[test]
