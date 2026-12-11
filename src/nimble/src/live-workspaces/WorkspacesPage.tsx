@@ -56,6 +56,13 @@ import "./scrolling.css";
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
+/** Sentences for the codes the backend refuses a management change with. */
+const MANAGEMENT_REFUSALS: Record<string, string> = {
+  permissionRequired: "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions.",
+  unsupported: "Window management isn’t available on this system.",
+  quitting: "Nimble is quitting.",
+};
+
 export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
   request?: number;
@@ -250,7 +257,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         void reload();
         return;
       }
-      setFailure({ message: String(error), kind: "management" });
+      const code = String(error);
+      const access = latest.current?.status?.access;
+      const message = code === "permissionRequired" && access && access !== "accessibility"
+        ? (access === "gnomeExtension" ? "Window management needs Nimble’s GNOME extension, which is off. Turn it on in Settings or GNOME’s Extensions app." : "Window management needs your desktop, which isn’t answering Nimble. Nimble tries again every few seconds.")
+        : MANAGEMENT_REFUSALS[code] ?? code;
+      setFailure({ message, kind: "management" });
     }
   }, false);
   const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {

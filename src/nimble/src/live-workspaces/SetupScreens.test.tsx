@@ -946,6 +946,19 @@ describe("Management strip", () => {
     expect(stillRunning.calls.some((call) => JSON.stringify(call.payload).includes('"action":"enable"'))).toBe(true);
     conflict.unmount();
 
+    for (const [code, sentence] of [
+      ["permissionRequired", "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions."],
+      ["unsupported", "Window management isn’t available on this system."],
+      ["quitting", "Nimble is quitting."],
+    ]) {
+      backend({ status: { ownership: "disabled", enabled: false }, manageError: code });
+      const refused = render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+      await user.click(await screen.findByRole("button", { name: "Turn on" }));
+      expect(await screen.findByText(sentence)).toBeVisible();
+      expect(screen.queryByText(code)).toBeNull();
+      refused.unmount();
+    }
+
     backend({ status: { workspaceMode: "focus", workspaceFallbackReason: "A window on an inactive Workspace came back into view." } });
     const fallback = page();
     expect(await screen.findByText("A window on an inactive Workspace came back into view.")).toBeVisible();
