@@ -501,8 +501,8 @@ export function freeDigits(settings: TilingSettings | null, leaderKeys: { name: 
 }
 
 /** Binds a Workspace's switch and send keys to one digit. */
-export function bindDigit(settings: TilingSettings | null, workspace: string, digit: string): TilingSettings {
-  return bind(bind(settings, { kind: "switch", workspace }, `Alt+${digit}`), { kind: "send", workspace }, `Alt+Shift+${digit}`);
+export function bindDigit(settings: TilingSettings | null, workspace: string, digit: string, platform: Platform): TilingSettings {
+  return bind(bind(settings, { kind: "switch", workspace }, `Alt+${digit}`, true, platform), { kind: "send", workspace }, `Alt+Shift+${digit}`, true, platform);
 }
 
 export function bindingAt(settings: TilingSettings | null, chord: string): ShortcutValue | null {
@@ -511,8 +511,8 @@ export function bindingAt(settings: TilingSettings | null, chord: string): Short
   return found ? found[1] : null;
 }
 
-export function unbindDigit(settings: TilingSettings | null, workspace: string): TilingSettings {
-  return unbind(unbind(settings, { kind: "switch", workspace }), { kind: "send", workspace });
+export function unbindDigit(settings: TilingSettings | null, workspace: string, platform: Platform): TilingSettings {
+  return unbind(unbind(settings, { kind: "switch", workspace }, platform), { kind: "send", workspace }, platform);
 }
 
 export function switchDigit(tiling: TilingSettings | null, workspace: string): string | null {

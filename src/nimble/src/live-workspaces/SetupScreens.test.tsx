@@ -114,6 +114,19 @@ describe("Keys", () => {
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+H": "focus left" });
   });
 
+  it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key when a Workspace gets number keys on %s", async (platform) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout" } } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform, false);
+    await user.click((await menu()).getByRole("button", { name: /^Code, Workspace/ }));
+    await choose(user, screen.getByRole("combobox", { name: "Keys" }), /^Alt\+3 switches/);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+3": "workspace-switch Code", "Alt+Shift+3": "workspace-send-and-follow Code" });
+    await choose(user, screen.getByRole("combobox", { name: "Keys" }), "No number keys");
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout" });
+  });
+
   it("refuses a Shift key that would stop a capital letter from typing", async () => {
     const user = userEvent.setup();
     const { saves } = backend();

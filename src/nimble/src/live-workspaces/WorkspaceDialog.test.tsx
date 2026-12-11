@@ -116,7 +116,7 @@ describe("New Workspace", () => {
 describe("free digits", () => {
   it("skips digits in use and binds both keys", () => {
     expect(freeDigits(snapshot.tiling, [], "macos")[0]).toBe("2");
-    const bound = bindDigit(null, "Mail", "3");
+    const bound = bindDigit(null, "Mail", "3", "macos");
     expect(chordsFor(bound, { kind: "switch", workspace: "Mail" })).toEqual(["Alt+3"]);
     expect(chordsFor(bound, { kind: "send", workspace: "Mail" })).toEqual(["Alt+Shift+3"]);
     expect(freeDigits(bound, [], "macos")).not.toContain("3");

@@ -245,6 +245,6 @@ describe("Workspace IDs in bindings", () => {
     expect(workspaceName("gone")).toBe("gone");
     expect(workspaceRef("Tools")).toBe("dev-tools");
     expect(workspaceRef("Mail")).toBe("Mail");
-    expect(Object.values(bindDigit(null, "Tools", "3").shortcuts?.direct ?? {})).toContain("workspace-switch dev-tools");
+    expect(Object.values(bindDigit(null, "Tools", "3", "macos").shortcuts?.direct ?? {})).toContain("workspace-switch dev-tools");
   });
 });
