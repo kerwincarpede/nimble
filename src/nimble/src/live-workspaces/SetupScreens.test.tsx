@@ -502,7 +502,7 @@ describe("Events", () => {
     page();
     await open(user, /^Events/);
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
-    expect(focus.getByText(/Failed · exit 127/)).toBeVisible();
+    expect(focus.getByText(/Failed · exit 127/, { selector: ".ws-warn" })).toBeVisible();
     const output = focus.getByText("sh: sketchybr: command not found");
     expect(output).toBeVisible();
     expect(output.closest(".notice")).toHaveClass("bad");
@@ -536,6 +536,17 @@ describe("Events", () => {
     expect(saves[2].hooks).toEqual({ focusChanged: "sketchybar --trigger front_app_switched" });
 
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
+  });
+
+  it("announces a new event result without reading out the time as it ticks", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { hooks: { focusChanged: "echo hi" } }, status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: true, code: 0, message: "" } } } });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    expect(focus.getByText(/Ran \d+ s ago · exit 0/)).toBeVisible();
+    expect(focus.getByRole("status")).toHaveTextContent("Ran · exit 0");
+    expect(focus.getByRole("status")).not.toHaveTextContent(/ago/);
   });
 
   it("runs only where Nimble manages windows", async () => {

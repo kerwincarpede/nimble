@@ -104,7 +104,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     <section className={`ws-card wp-card ws-hook${last && !last.ok ? " bad" : ""}`} aria-labelledby={`${id}-title`}>
       <header className="ws-hook-head">
         <h2 id={`${id}-title`}>{title}</h2>
-        <span role="status"><LastResult result={last} /></span>
+        <LastResult result={last} />
+        <span className="visually-hidden" role="status">{last ? `${last.ok ? "Ran" : "Failed"}${last.code === null ? "" : ` · exit ${last.code}`}` : ""}</span>
       </header>
       <label className="ws-field" htmlFor={`${id}-command`}><span>Command</span></label>
       <textarea id={`${id}-command`} ref={input} className="ws-command" rows={2} spellCheck={false} value={draft} disabled={disabled}
