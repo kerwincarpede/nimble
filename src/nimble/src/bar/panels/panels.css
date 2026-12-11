@@ -86,6 +86,8 @@
 }
 
 .bar-panel.bar-panel-moving { overflow: hidden; }
+.bar-panel :focus-visible { outline-color: var(--p-accent); }
+.bar-panel input[type="range"]:focus-visible::-webkit-slider-thumb { outline-color: var(--p-accent); }
 
 @keyframes bar-panel-grow {
   from { transform: translateY(-4px); opacity: 0; }
