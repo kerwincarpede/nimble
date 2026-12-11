@@ -903,7 +903,7 @@ describe("System panel", () => {
     await user.click(await screen.findByRole("button", { name: "CPU: 18%" }));
     const panel = await screen.findByRole("dialog", { name: "CPU" });
     await user.click(within(panel).getByRole("button", { name: "Open Activity Monitor" }));
-    expect(await within(panel).findByRole("alert")).toHaveTextContent("Could not open Activity Monitor");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("Couldn't open Activity Monitor");
   });
 });
 

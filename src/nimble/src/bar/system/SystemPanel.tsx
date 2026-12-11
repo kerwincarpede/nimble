@@ -192,7 +192,7 @@ function SystemMonitorFooter({ monitor }: { monitor: string | null | undefined }
   };
   return (
     <footer className="bar-system-footer">
-      {launchFailed && <span role="alert">Could not open {name}.</span>}
+      {launchFailed && <span role="alert">Couldn't open {name}.</span>}
       <button type="button" onClick={launch}>Open {name} <span aria-hidden="true">↗</span></button>
     </footer>
   );
