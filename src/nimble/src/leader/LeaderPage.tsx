@@ -304,7 +304,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
       <PanelRow panel="leaders" first={
         <aside className="lc-left" aria-label="Leaders">
           <div className="lp-head">
-            <h1>Leader Cuts</h1>
+            <h1 tabIndex={-1}>Leader Cuts</h1>
           </div>
           <p className="lc-intro">Each leader is a key that opens its own menu. {hyperSupported && "Hold Hyper with a key to run a shortcut."}</p>
           {recoveredFrom && <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>}

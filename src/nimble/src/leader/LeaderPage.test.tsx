@@ -93,7 +93,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
         <WorkspacesContext.Provider value={workspaces}>
           <LeadersContext.Provider value={leaders}>
             <ToastProvider>
-              <LeaderPage focus={focus} />
+              <main><LeaderPage focus={focus} /></main>
               {outside && (
                 <button type="button" onClick={() => {
                   setBase(outside);
@@ -601,6 +601,7 @@ describe("LeaderPage", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Removed Apps")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Leader Cuts" })).toHaveFocus();
     expect(latest().map((leader) => leader.id)).toEqual(["code"]);
     expectLeader("Code");
   });
