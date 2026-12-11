@@ -391,6 +391,8 @@ describe("FirstRun", () => {
     await next(user, "Get started");
     expect(rail("Step 2 of 5: Shortcuts")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
+    expect(screen.getByText(/Tap, Hold and Hyper need the keyboard helper/)).toBeInTheDocument();
+    expect(screen.queryByText(/need an X11 session/)).not.toBeInTheDocument();
   });
 
   it("explains shortcut approval on GNOME with Nimble's extension", async () => {

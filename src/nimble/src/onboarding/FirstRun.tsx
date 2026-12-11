@@ -196,7 +196,7 @@ export default function FirstRun({ existing, onDone }: Props) {
       ) : (
         <div className="ob-card">
           {title("Approve one shortcut")}
-          <p>On Wayland, your desktop asks before Nimble registers a shortcut. Approve it when the prompt appears. Tap and Hold need an X11 session.</p>
+          <p>On Wayland, your desktop asks before Nimble registers a shortcut. Approve it when the prompt appears. Tap, Hold and Hyper need the keyboard helper, which you can turn on in Settings → Permissions.</p>
           <p className="faint small">You can check the shortcut later in Settings → Permissions.</p>
         </div>
       );
