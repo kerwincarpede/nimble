@@ -212,7 +212,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     void started.then((results) => {
       if (gone) return;
       if (results.some(({ status }) => status === "rejected")) {
-        setError("Could not pause shortcuts for recording. Try again.");
+        setError("Couldn't pause shortcuts for recording. Try again.");
         setRecording(false);
       } else setReady(true);
     });

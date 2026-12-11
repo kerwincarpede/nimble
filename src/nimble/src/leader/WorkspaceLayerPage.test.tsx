@@ -15,7 +15,7 @@ import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspac
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
-function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"]) {
+function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [{ name: "Mail", color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
@@ -28,6 +28,7 @@ function backend(saveError?: string, capabilities?: ManagementStatus["capabiliti
     live_workspace_request: ({ request }) => {
       if (request.kind === "recordKeys") {
         recording.push(`workspace:${request.recording}`);
+        if (recordFails && request.recording) throw new Error("busy");
         return null;
       }
       return snapshot;
@@ -107,6 +108,15 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
     }));
+  });
+
+  it("says when it couldn't pause shortcuts to record one", async () => {
+    const user = userEvent.setup();
+    backend(undefined, undefined, true);
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    expect(await screen.findByText("Couldn't pause shortcuts for recording. Try again.")).toBeInTheDocument();
   });
 
   it("changes, turns off and restores the Workspace key", async () => {
