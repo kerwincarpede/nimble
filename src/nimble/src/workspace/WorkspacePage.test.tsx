@@ -1016,6 +1016,17 @@ describe("WorkspacePage", () => {
     expect(await within(dialog).findByRole("status")).toHaveTextContent(/Figma is excluded/);
   });
 
+  it("moves focus to the Bench that is shown after a delete", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "More for Client work" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(lastSaved(calls).map((p) => p.name)).toEqual(["Writing"]));
+    await waitFor(() => expect(row("Writing")).toHaveFocus());
+  });
+
   it("returns focus to the More button when a delete is kept, with Keep or Escape", async () => {
     const user = userEvent.setup();
     const calls = backend();
