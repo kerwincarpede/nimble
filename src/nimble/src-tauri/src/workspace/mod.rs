@@ -445,9 +445,9 @@ impl Hooks {
 }
 
 fn run_response(app: &AppHandle, run: Option<activation::Activation>) -> Value {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let in_bar = crate::bar::showing_bench_progress(app);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let in_bar = {
         let _ = app;
         false
@@ -461,7 +461,7 @@ fn run_response(app: &AppHandle, run: Option<activation::Activation>) -> Value {
 
 fn announce(app: &AppHandle) {
     let _ = app.emit(ACTIVATION_EVENT, ());
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
         progress.current_icon = current_app.as_ref().and_then(crate::app_icon::cached);
         if ACTIVATIONS.is_current_sequence(progress.sequence) {
@@ -471,14 +471,14 @@ fn announce(app: &AppHandle) {
 }
 
 fn publish_bench_blocking(app: &AppHandle) {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if let Some((mut progress, current_app)) = ACTIVATIONS.bench_snapshot() {
         progress.current_icon = current_app.as_ref().and_then(crate::app_icon::of);
         if ACTIVATIONS.is_current_sequence(progress.sequence) {
             crate::bar::publish_bench(app, progress);
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = app;
 }
 
@@ -1402,6 +1402,17 @@ pub(crate) fn zone_overlay_area(app: &AppHandle, id: &str) -> Result<crate::tili
         width: area.width,
         height: area.height,
     })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn is_wayland_session() -> bool {
+    layout::session_wayland()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn icon_of_pid(pid: u32) -> Option<String> {
+    let id = apps::linux::desktop_entry_of_pid(pid)?;
+    crate::app_icon::of(&AppId::DesktopId { id })
 }
 
 pub(crate) fn manager_observation(app: &AppHandle, supported: bool) -> crate::manager::Observation {

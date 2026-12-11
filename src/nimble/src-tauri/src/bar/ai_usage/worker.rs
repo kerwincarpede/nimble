@@ -52,6 +52,11 @@ fn shared(app: &AppHandle) -> Arc<Shared> {
     Arc::clone(&app.state::<Arc<Shared>>())
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn started(app: &AppHandle) -> bool {
+    app.try_state::<Arc<Shared>>().is_some()
+}
+
 pub(in crate::bar) fn start(app: &AppHandle) {
     let (messages, inbox) = channel();
     let shared = Arc::new(Shared {

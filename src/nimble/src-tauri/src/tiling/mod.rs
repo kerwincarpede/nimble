@@ -2091,7 +2091,6 @@ impl Tiler {
         self.engine.layout_change.take()
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn has_workspace_mode(&self, key: &str) -> bool {
         self.engine.workspace_modes.contains_key(key)
     }
@@ -2164,7 +2163,7 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
+    #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub(crate) fn overview_tiles(
         &self,
         desk: &str,

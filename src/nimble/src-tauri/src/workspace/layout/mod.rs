@@ -359,7 +359,7 @@ fn wayland_reason() -> String {
         .unwrap_or_else(|| WAYLAND_GUIDANCE.into())
 }
 
-fn session_wayland() -> bool {
+pub(super) fn session_wayland() -> bool {
     #[cfg(target_os = "linux")]
     {
         std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")

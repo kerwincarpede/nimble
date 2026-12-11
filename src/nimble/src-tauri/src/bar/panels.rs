@@ -8,7 +8,9 @@ use tauri::WebviewWindow;
 pub(crate) fn is_open(app: &tauri::AppHandle, id: PanelId) -> bool {
     #[cfg(target_os = "macos")]
     return super::macos::is_detail_open(app, id);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return super::session::is_panel_open(app, id);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, id);
         false
@@ -136,23 +138,13 @@ pub(crate) async fn bar_panel_open(
     #[cfg(target_os = "linux")]
     {
         use tauri::Manager;
-        let app = window.app_handle().clone();
-        let label = window.label().to_owned();
-        let (reply, mut received) = tauri::async_runtime::channel(1);
-        let handle = app.clone();
-        app.run_on_main_thread(move || {
-            let _ = reply.try_send(super::linux::open_panel(
-                &handle,
-                &label,
-                id,
-                hover.unwrap_or(false),
-            ));
-        })
-        .map_err(|error| error.to_string())?;
-        received
-            .recv()
-            .await
-            .unwrap_or_else(|| Err("The Workspace bar closed.".into()))
+        super::session::open_panel(
+            window.app_handle(),
+            window.label(),
+            id,
+            hover.unwrap_or(false),
+        )
+        .await
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -177,7 +169,12 @@ pub(crate) async fn bar_panel_fit(
         use tauri::Manager;
         super::windows::fit_detail(window.app_handle(), window.label(), session, height)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::fit_panel(window.app_handle(), window.label(), session, height)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, session, height);
         Err(crate::bar::window::UNSUPPORTED.into())
@@ -199,16 +196,7 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
     #[cfg(target_os = "linux")]
     {
         use tauri::Manager;
-        let app = window.app_handle().clone();
-        let label = window.label().to_owned();
-        if super::linux::snapshot(&app, &label).is_none() {
-            return Err("This window has no Workspace bar.".into());
-        }
-        let handle = app.clone();
-        app.run_on_main_thread(move || {
-            super::linux::close_panel(&handle, &label);
-        })
-        .map_err(|error| error.to_string())
+        super::session::close_panel(window.app_handle(), window.label())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -217,7 +205,7 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
     }
 }
 
-/// The page reports where it put the open panel's card. Only Windows needs
+/// The page reports where it put the open panel's card. Windows and X11 need
 /// it, to let clicks beside the card through; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_place(
@@ -230,14 +218,19 @@ pub(crate) async fn bar_panel_place(
         use tauri::Manager;
         super::windows::place_card(window.app_handle(), window.label(), session, start)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_card(window.app_handle(), window.label(), session, start)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, session, start);
         Ok(())
     }
 }
 
-/// The page reports where it drew the Workspace tab. Only Windows needs it,
+/// The page reports where it drew the Workspace tab. Windows and X11 need it,
 /// to let clicks on the rest of the tab's window through.
 #[tauri::command]
 pub(crate) async fn bar_tab_place(
@@ -251,16 +244,21 @@ pub(crate) async fn bar_tab_place(
         use tauri::Manager;
         super::windows::place_tab(window.app_handle(), window.label(), (left, width, height))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_tab(window.app_handle(), window.label(), (left, width, height))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, left, width, height);
         Ok(())
     }
 }
 
-/// A click pins a panel the pointer opened. Windows has no pointer watch to
-/// close a pinned panel, so the bar takes the keyboard as a clicked panel
-/// does and closes on Escape or click-away; elsewhere it does nothing.
+/// A click pins a panel the pointer opened. Windows and X11 have no pointer
+/// watch to close a pinned panel, so the bar takes the keyboard as a clicked
+/// panel does and closes on Escape or click-away; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -268,7 +266,12 @@ pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
         use tauri::Manager;
         super::windows::pin_detail(window.app_handle(), window.label())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::pin_panel(window.app_handle(), window.label())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = window;
         Ok(())

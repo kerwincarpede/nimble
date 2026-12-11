@@ -95,7 +95,7 @@ impl Desk {
 
     fn pick_up_at(&self, name: &str, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
         let frame = self.frame(name)?;
-        self.system.point(from)?;
+        self.system.point_at(from)?;
         self.system.button(true)?;
         self.glide(from, to)?;
         wait_until(&format!("{name} follows the pointer"), || {
@@ -108,7 +108,7 @@ impl Desk {
     fn glide(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
         const STEPS: i32 = 14;
         for step in 1..=STEPS {
-            self.system.point((
+            self.system.point_at((
                 from.0 + (to.0 - from.0) * step / STEPS,
                 from.1 + (to.1 - from.1) * step / STEPS,
             ))?;
@@ -389,7 +389,7 @@ fn resize_left(mut desk: Desk) -> Result<(), String> {
     const BY: i32 = 120;
     let (left, right) = (desk.left, desk.right);
     let edge = (left.x + left.width - 1, left.y + left.height / 2);
-    desk.system.point(edge)?;
+    desk.system.point_at(edge)?;
     desk.system.button(true)?;
     desk.glide(edge, (edge.0 - BY, edge.1))?;
     let on_left = desk.on_left.clone();

@@ -112,7 +112,7 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
   flash: number;
   onOpen: (page: Page) => void;
 }) {
-  const { platform } = useHost();
+  const { platform, wayland } = useHost();
   const drag = useRef<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const settings = bar.status?.displays.find((entry) => entry.id === display.id);
@@ -134,9 +134,9 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
   const save = (change: Partial<Pick<BarDisplayStatus, "layout" | "widgets">>) => void bar.save({ display: { id: display.id, ...change } });
   return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar"
-      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={settings.layout} options={barLayouts(platform)}
+      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={settings.layout} options={barLayouts(platform, wayland)}
         onChange={(value) => {
-          const layout = barLayouts(platform).find((entry) => entry.value === value)?.value;
+          const layout = barLayouts(platform, wayland).find((entry) => entry.value === value)?.value;
           if (layout) save({ layout });
         }} />}>
       {glow}

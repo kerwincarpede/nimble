@@ -142,9 +142,7 @@ impl Missing {
     pub const fn reason(self) -> &'static str {
         match self {
             Self::NotLinux => "The bar uses layer-shell, which only Linux desktops provide.",
-            Self::NotWayland => {
-                "On X11 the bar isn’t available yet. Sign in to a Wayland session such as Sway, Hyprland or KDE."
-            }
+            Self::NotWayland => "Nimble can’t find an X11 or Wayland desktop to show the bar on.",
             Self::Library => {
                 "Install gtk-layer-shell (package gtk-layer-shell or libgtk-layer-shell0) and restart Nimble to use the bar."
             }

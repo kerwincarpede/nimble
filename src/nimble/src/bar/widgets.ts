@@ -83,6 +83,6 @@ export const BAR_LAYOUTS: { value: BarDisplayStatus["layout"]; label: string }[]
   { value: "rail-right", label: "Right rail" },
 ];
 
-export function barLayouts(platform: Platform): typeof BAR_LAYOUTS {
-  return platform === "linux" ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;
+export function barLayouts(platform: Platform, wayland: boolean): typeof BAR_LAYOUTS {
+  return platform === "linux" && wayland ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;
 }
