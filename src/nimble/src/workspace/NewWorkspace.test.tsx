@@ -56,6 +56,22 @@ const create = () => screen.getByRole("button", { name: "Create Bench" });
 const tab = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 
 describe("NewWorkspace", () => {
+  it("keeps a started Bench open when you click outside the dialog", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onClose } = show("blank");
+    await user.click(screen.getByTestId("scrim"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+    await user.click(screen.getByTestId("scrim"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Writing" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("offers both starts and counts what is open now", async () => {
     const user = userEvent.setup();
     backend();

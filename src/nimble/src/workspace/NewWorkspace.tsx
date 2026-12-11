@@ -175,6 +175,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
       title={name || "Untitled Bench"}
       eyebrow="New Bench"
       onClose={onClose}
+      scrimCloses={!profile.name.trim() && !profile.items.length}
       below={
         <nav className="steptabs" aria-label="Steps">
           {STEPS.map((label, index) => (
