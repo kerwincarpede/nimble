@@ -491,6 +491,7 @@ describe("LeaderPage", () => {
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Deleted Chat.")).toBeInTheDocument();
+    expect(within(map()).getByRole("button", { name: "Z, free" })).toHaveFocus();
     expect(latest()[0].items.map((item) => item.key)).toEqual(["m", "d"]);
     expectLeader("Main");
 
@@ -498,6 +499,7 @@ describe("LeaderPage", () => {
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     await user.click(within(inspector()).getByRole("button", { name: "Delete" }));
     expect(latest()[0].items[0]).toMatchObject({ key: "m", items: [{ key: "e" }] });
+    expect(within(map()).getByRole("button", { name: "T, free" })).toHaveFocus();
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
 

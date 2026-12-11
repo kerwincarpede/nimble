@@ -76,6 +76,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [clipboard, setClipboard] = useKeyClipboard();
   const addRoot = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
   const clashing = conflicts(leaders);
   const hyperLeader = leaders.find((other) => other.trigger.mode === "hyper");
@@ -391,7 +392,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <SaveStatus />
         </aside>
       } second={
-        <section className="lc-centre" aria-label="Keyboard map">
+        <section ref={centre} className="lc-centre" aria-label="Keyboard map">
           {showingWorkspaceLayer ? <WorkspaceMap editor={layerEditor} leaders={leaders} onEditKey={() => setWorkspaceKeyOpen(true)} /> : leader ? (
             <KeyboardMap
               leader={leader}
@@ -515,6 +516,9 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 onDelete={() => {
                   setItems(removeAt(leader.items, selected)[0]);
                   setSelected(level.length ? level : "root");
+                  if (selected.slice(0, -1).join(" ") === level.join(" ")) {
+                    centre.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(selected[selected.length - 1])}"]`)?.focus();
+                  }
                   toast(autosave ? `Deleted ${labelOf(selectedItem)}.` : `Deleted ${labelOf(selectedItem)}. Save to keep it deleted.`, "info");
                 }}
                 onOpen={() => goTo(selected)}
