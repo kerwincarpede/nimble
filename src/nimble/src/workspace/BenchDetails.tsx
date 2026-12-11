@@ -221,7 +221,9 @@ export function EditAppDialog({ item, target, platform, startPicking, onClose, o
         }} /> : <>
           <div className="field">
             <label htmlFor={id}>Name</label>
-            <input id={id} data-autofocus type="text" value={item.label} autoComplete="off" onChange={(event) => onName(event.target.value)} />
+            <input id={id} data-autofocus type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+              aria-describedby={item.label.trim() ? undefined : `${id}-problem`} onChange={(event) => onName(event.target.value)} />
+            {!item.label.trim() && <p className="msg bad" id={`${id}-problem`}>Give it a name.</p>}
           </div>
           <AppField item={item} platform={platform} target={target} changeButton={changeButton} onPick={() => setPicking(true)} onTarget={onTarget} />
         </>}
@@ -282,7 +284,9 @@ export default function BenchDetails({ heading, ...props }: Props) {
       {!app && <section aria-label="Item target">
         <div className="field">
           <label htmlFor={id}>Name</label>
-          <input id={id} type="text" value={item.label} autoComplete="off" onChange={(event) => props.onName(event.target.value)} />
+          <input id={id} type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+            aria-describedby={item.label.trim() ? undefined : `${id}-problem`} onChange={(event) => props.onName(event.target.value)} />
+          {!item.label.trim() && <p className="msg bad" id={`${id}-problem`}>Give it a name.</p>}
         </div>
         {target.type === "unavailable" ? <div className="field" role="group" aria-labelledby={`${id}-set-up`}>
             <span className="label" id={`${id}-set-up`}>Set up on {hereName(platform)}</span>

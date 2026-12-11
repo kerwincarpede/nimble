@@ -1420,7 +1420,10 @@ describe("WorkspacePage", () => {
     renderPage();
     await loaded();
     await user.click(orderItem("Slack"));
-    await replaceText(user, within(await editApp(user, "Slack")).getByLabelText("Name"), "");
+    const name = within(await editApp(user, "Slack")).getByLabelText("Name");
+    await replaceText(user, name, "");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give it a name.");
     expect(await within(inspector()).findByText("not saved yet: Give each thing a name.", undefined, { timeout: 2000 })).toBeInTheDocument();
     expect(requests(calls, "save")).toHaveLength(0);
     expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveAttribute("aria-description", "Give each thing a name. Fix that, then run the Bench.");
