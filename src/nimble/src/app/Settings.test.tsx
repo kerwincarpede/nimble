@@ -948,6 +948,7 @@ describe("Settings › About", () => {
     expect(screen.getByText("Linux · Wayland")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Updates…" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("button", { name: "Updates" })).toHaveFocus();
   });
 
   it("names macOS, Windows and X11", () => {

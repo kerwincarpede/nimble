@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import CompositorRow from "./CompositorRow";
@@ -64,13 +64,18 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
   }, []);
 
   const needs = permissions && (permissions.accessibility === "needed" || permissions.inputMonitoring === "needed");
+  const navRef = useRef<HTMLElement>(null);
+  const jump = (to: SettingsSection) => {
+    onSection(to);
+    navRef.current?.querySelector<HTMLButtonElement>(`[data-section="${to}"]`)?.focus();
+  };
 
   return (
     <Dialog title="Settings" onClose={onClose} className="set" top>
       <div className="set-grid">
-        <nav className="set-nav" aria-label="Settings sections">
+        <nav ref={navRef} className="set-nav" aria-label="Settings sections">
           {SECTIONS.map(({ id, label, icon }) => (
-            <button key={id} type="button" className="sn" aria-current={id === section} onClick={() => onSection(id)}>
+            <button key={id} type="button" className="sn" data-section={id} aria-current={id === section} onClick={() => onSection(id)}>
               <Icon name={icon} />
               {label}
               {id === "permissions" && needs && <span className="pip" title="Needs attention"><span className="visually-hidden">, needs attention</span></span>}
@@ -84,7 +89,7 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
           {section === "permissions" && <PermissionsSection permissions={permissions} onChange={setPermissions} />}
           {section === "configuration" && <Configuration />}
           {section === "updates" && <UpdatesSection updates={updates} />}
-          {section === "about" && <About version={version} updates={updates} onUpdates={() => onSection("updates")} />}
+          {section === "about" && <About version={version} updates={updates} onUpdates={() => jump("updates")} />}
         </div>
       </div>
     </Dialog>
