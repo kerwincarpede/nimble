@@ -295,13 +295,23 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   const dragFrom = useRef<number | null>(null);
   const section = useRef<HTMLElement>(null);
   const returnFocus = useRef(false);
+  const removedAt = useRef<number | null>(null);
   const { platform } = useHost();
   const hint = actions.length > 1 ? reorderHint(platform) : undefined;
   useEffect(() => {
-    if (adding || disabled || !returnFocus.current) return;
+    if (adding || disabled) return;
+    const addButton = section.current?.querySelector<HTMLButtonElement>(".wp-card-h button");
+    if (removedAt.current !== null) {
+      const rows = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li") ?? [];
+      const next = rows[Math.min(removedAt.current, rows.length - 1)];
+      removedAt.current = null;
+      (next ?? addButton)?.focus();
+      return;
+    }
+    if (!returnFocus.current) return;
     returnFocus.current = false;
-    section.current?.querySelector<HTMLButtonElement>(".wp-card-h button")?.focus();
-  }, [adding, disabled]);
+    addButton?.focus();
+  }, [adding, disabled, actions]);
   const closeAdder = () => {
     returnFocus.current = true;
     setAdding(null);
@@ -355,7 +365,10 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
                 setDropIndex(null);
               }}
               onMove={(to) => reorder(index, to)}
-              onRemove={() => removeAction({ kind: "removeAction", name: workspace, trigger, index })}
+              onRemove={() => {
+                removedAt.current = index;
+                removeAction({ kind: "removeAction", name: workspace, trigger, index });
+              }}
             />
           ))}
         </ol>

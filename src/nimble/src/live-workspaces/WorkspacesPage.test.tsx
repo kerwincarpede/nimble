@@ -605,6 +605,18 @@ describe("Workspaces", () => {
     expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
   });
 
+  it("keeps focus in the list after removing an action", async () => {
+    const user = userEvent.setup();
+    backend([{ ...first, enter: [{ command: "echo one" }, { url: "https://example.com" }] }]);
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Code");
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+    await user.click(enter.getByRole("button", { name: "Remove Run a command" }));
+    await waitFor(() => expect(enter.getByRole("listitem", { name: "Open a URL, action 1 of 1" })).toHaveFocus());
+    await user.click(enter.getByRole("button", { name: "Remove Open a URL" }));
+    await waitFor(() => expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus());
+  });
+
   it("explains why a Bench action is unavailable when there are no Benches", async () => {
     const user = userEvent.setup();
     backend([first], { benches: [] });
