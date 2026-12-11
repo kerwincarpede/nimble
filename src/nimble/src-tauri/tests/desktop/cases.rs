@@ -2489,7 +2489,6 @@ fn click_workspace(
     let point = bar_part(nimble, layout, selector)?;
     system.click(point)?;
     wait_until(what, done).map_err(|error| {
-        let _ = std::process::Command::new("import").status();
         format!(
             "{error} {selector} was clicked at {point:?}. {:?} has focus. The bar state is {:?}.",
             system.focused(),
@@ -2531,16 +2530,22 @@ fn x11_bar_workspaces() -> Result<(), String> {
     )?;
 
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
-    let mut state = Value::Null;
-    wait_until("the Overview gets its Workspace cards", || {
-        state = nimble.request(&json!({ "probe": "barState" }))?;
-        Ok(state["panels"].as_array().is_some_and(|panels| {
-            panels
-                .iter()
-                .any(|panel| panel["panel"] == "overview" && panel["overview"].as_u64() > Some(0))
-        }))
-    })
-    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "capsules",
+        ".bar-overview-layout-options button:nth-child(2)",
+        "Accordion in the Overview stacks the windows",
+        || Ok(tiled(&system)?.is_none()),
+    )?;
+    click_workspace(
+        &system,
+        &mut nimble,
+        "capsules",
+        ".bar-overview-layout-options button:nth-child(1)",
+        "Tiles in the Overview puts them side by side again",
+        || Ok(tiled(&system)?.is_some()),
+    )?;
     nimble.request(&json!({ "probe": "barClosePanel" }))?;
     wait_until("the Overview closes", || {
         Ok(bar_panel(&mut nimble)?.is_null())

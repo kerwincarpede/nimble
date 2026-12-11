@@ -1558,6 +1558,9 @@ pub(super) fn fit_detail(
                 workspace_rows(&registry),
             )
         };
+        if open.id == PanelId::Overview {
+            return;
+        }
         lock(&FITTED).insert(open.id, height);
         let detail = desktop(|desktop| {
             let bar = desktop.bars.get_mut(&label)?;
