@@ -32,7 +32,7 @@ use super::{
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
     x11::{self, Candidate},
-    x11_glide::{Flying, X11Glider, reduced_motion},
+    x11_glide::{Flying, Landed, X11Glider, reduced_motion},
 };
 use crate::runtime::action::AppId;
 

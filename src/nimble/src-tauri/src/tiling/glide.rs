@@ -25,7 +25,7 @@ use std::{
 
 use super::{
     Rect, WindowId,
-    animation::{Action, AnimationConfig, Animator},
+    animation::{Action, AnimationConfig, Animator, Step},
 };
 
 const FRAME: Duration = Duration::from_millis(16);
