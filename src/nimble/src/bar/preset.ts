@@ -189,10 +189,13 @@ export function capsuleRow(values: PresetValues, notched: boolean): number {
   return Math.ceil(notched ? capsules : Math.max(capsules, values.extH));
 }
 
+const NAME_LIMIT = 40;
+
 export function copyName(name: string, taken: string[]): string {
-  const base = `${name} copy`;
+  const fit = (suffix: string) => `${Array.from(name).slice(0, NAME_LIMIT - suffix.length).join("").trimEnd()}${suffix}`;
+  const base = fit(" copy");
   if (!taken.includes(base)) return base;
   let index = 2;
-  while (taken.includes(`${base} ${index}`)) index += 1;
-  return `${base} ${index}`;
+  while (taken.includes(fit(` copy ${index}`))) index += 1;
+  return fit(` copy ${index}`);
 }
