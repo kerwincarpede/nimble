@@ -705,7 +705,7 @@ export function captureItems(open: OpenWindows, chosen: Set<string>, platform: S
 }
 
 export function workspaceControls(platform: Platform, displays: Displays | null): { available: boolean; managed: boolean } {
-  const available = platform === "macos" || !!displays?.supportsWorkspaces;
+  const available = platform === "macos" || !displays || !!displays.supportsWorkspaces;
   return { available, managed: available && displays?.managesWorkspaces !== false };
 }
 

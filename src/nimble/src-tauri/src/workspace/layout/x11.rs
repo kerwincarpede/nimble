@@ -480,6 +480,12 @@ impl Desktop {
             .copied()
     }
 
+    pub(super) fn leader_owner(&self, window: LeaderWindow) -> u64 {
+        self.transient_for(window.id as u32)
+            .filter(|owner| *owner != 0 && *owner != self.root)
+            .map_or(window.id, u64::from)
+    }
+
     pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
         let window = selected.id as u32;
         if self.pid(window).unwrap_or_default() != selected.pid {
@@ -748,7 +754,9 @@ fn managed_handle(window: u32) -> WindowHandle {
 }
 
 fn hidden_by_nimble(window: u32) -> bool {
-    crate::manager::hidden_windows().contains(&WindowId::from(window))
+    crate::manager::hidden_windows()
+        .minimised
+        .contains(&WindowId::from(window))
 }
 
 fn startup_class(id: &str) -> Option<String> {

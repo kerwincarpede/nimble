@@ -543,8 +543,24 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let opens_on = match (
+        opens_on,
+        toggle::opens_on_app(&action, Platform::current()).cloned(),
+    ) {
+        (Some(opens_on), Some(target)) => {
+            let handle = app.clone();
+            let running = tauri::async_runtime::spawn_blocking(move || {
+                crate::workspace::LeaderAppWindows::any(&handle, &target)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            (!running).then_some(opens_on)
+        }
+        _ => None,
+    };
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let foreground = match opens_on {
-        Some(opens_on) if toggle::follows_opens_on(&action, Platform::current()) => {
+        Some(opens_on) => {
             switch_for_opens_on(app, opens_on, !matches!(menu, CutMenu::Closed)).await?;
             match foreground {
                 Some(_) => {
@@ -558,7 +574,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
                 None => None,
             }
         }
-        _ => foreground,
+        None => foreground,
     };
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let focus = match action.targets.for_platform(Platform::current()) {

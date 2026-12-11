@@ -1218,10 +1218,14 @@ pub(crate) fn focus_cut_app(
         }
         if !reused && started.elapsed() >= CUT_REUSE {
             reused = true;
-            if let Some(window) = windows
+            let shown = windows
                 .iter()
-                .find(|window| !desktop.hidden_by_nimble(&window.handle))
-            {
+                .find(|window| !desktop.hidden_by_nimble(&window.handle));
+            if let Some(window) = shown.or(windows.first()) {
+                if shown.is_none() {
+                    let id = desktop.cut_key(&window.handle) as crate::tiling::WindowId;
+                    let _ = crate::manager::show_leader_app(target, &[id]);
+                }
                 let _ = desktop.focus(&window.handle, target);
                 std::thread::sleep(layout::POLL);
                 foreground = desktop.foreground().unwrap_or(foreground);

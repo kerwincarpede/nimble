@@ -12,11 +12,13 @@ pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
-pub fn follows_opens_on(action: &Action, platform: Platform) -> bool {
-    matches!(
-        action.targets.for_platform(platform),
-        Target::App { folder: None, .. }
-    )
+pub fn opens_on_app(action: &Action, platform: Platform) -> Option<&AppId> {
+    match action.targets.for_platform(platform) {
+        Target::App {
+            app, folder: None, ..
+        } => Some(app),
+        _ => None,
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -131,15 +133,15 @@ mod tests {
                 folder: folder.map(str::to_owned),
                 args,
             };
-            follows_opens_on(&cut, Platform::Windows)
+            opens_on_app(&cut, Platform::Windows).is_some()
         };
         assert!(opens(None, Vec::new()));
         assert!(opens(None, vec!["--profile=Work".into()]));
         assert!(!opens(Some("C:\\Work"), Vec::new()));
-        assert!(!follows_opens_on(
-            &action(Target::Unavailable),
-            Platform::Windows
-        ));
+        assert_eq!(
+            opens_on_app(&action(Target::Unavailable), Platform::Windows),
+            None
+        );
     }
 
     #[test]

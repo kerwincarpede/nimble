@@ -184,6 +184,10 @@ impl Desktop {
             .collect())
     }
 
+    pub(super) fn leader_owner(&self, window: LeaderWindow) -> u64 {
+        window.id
+    }
+
     pub(super) fn leader_front(&self) -> Option<u64> {
         let front = front_leader_window();
         (front != 0).then_some(front)
@@ -630,7 +634,9 @@ fn managed_handle(window: HWND) -> WindowHandle {
 }
 
 fn hidden_by_nimble(window: HWND) -> bool {
-    crate::manager::hidden_windows().contains(&(window.0 as usize as WindowId))
+    crate::manager::hidden_windows()
+        .minimised
+        .contains(&(window.0 as usize as WindowId))
 }
 
 fn verify_window(window: HWND, pid: u32, app: &AppId, title: &str) -> Result<(), String> {

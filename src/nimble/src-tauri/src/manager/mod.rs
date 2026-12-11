@@ -177,6 +177,13 @@ impl LeaderApp<'_> {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct HiddenWindows {
+    pub(crate) minimised: std::collections::BTreeSet<crate::tiling::WindowId>,
+    pub(crate) elsewhere: std::collections::BTreeSet<crate::tiling::WindowId>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DeskOutcome {
     Done,
@@ -1471,6 +1478,20 @@ impl Manager {
         self.execute_desk_action(DeskRequest::App(LeaderApp::Local { app, windows }), |_| {
             Ok(None)
         })
+    }
+
+    #[cfg(any(not(target_os = "macos"), test))]
+    fn hidden_windows(&self) -> HiddenWindows {
+        let state = self.state.lock().unwrap();
+        let minimised = state.isolation.parked_ids();
+        let mut elsewhere = minimised.clone();
+        if state.tiling() {
+            elsewhere.extend(state.desks.windows_elsewhere(state.screens()));
+        }
+        HiddenWindows {
+            minimised,
+            elsewhere,
+        }
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -3565,10 +3586,10 @@ pub(crate) fn show_leader_app(
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn hidden_windows() -> std::collections::BTreeSet<crate::tiling::WindowId> {
+pub(crate) fn hidden_windows() -> HiddenWindows {
     MANAGER
         .get()
-        .map(|manager| manager.state.lock().unwrap().isolation.parked_ids())
+        .map(|manager| manager.hidden_windows())
         .unwrap_or_default()
 }
 
@@ -6201,12 +6222,19 @@ mod tests {
             .desk_command("desk-switch", Some("mail"), false)
             .unwrap();
         assert_eq!(workspace(), "Post");
+        assert_eq!(
+            manager.hidden_windows(),
+            HiddenWindows {
+                minimised: [1].into(),
+                elsewhere: [1, 2].into()
+            }
+        );
         assert_eq!(manager.show_leader_app(&app, &[2]), Ok(DeskOutcome::Done));
         assert_eq!(workspace(), "1");
     }
 
     #[test]
-    fn bench_and_opens_on_targets_follow_a_renamed_workspace_by_id() {
+    fn bench_and_opens_on_targets_find_a_workspace_by_id() {
         let (desktop, manager, _dir) = minimising_manager(vec![
             local_window(1, "terminal", 10),
             local_window(2, "browser", 20),
