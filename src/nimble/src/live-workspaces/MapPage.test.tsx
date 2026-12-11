@@ -287,6 +287,24 @@ describe("the Workspaces map", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
+  it("lists a Workspace's own zones on a display in the same case as its other parts", async () => {
+    const user = userEvent.setup();
+    const snapshot: WorkspaceSnapshot = {
+      folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
+      workspaces: [{ ...row("Docs", ""), layout: "scrolling", zoneLayout: "thirds", displayLayouts: { [builtIn.id]: { zoneLayout: "thirds" } } }],
+      tiling: { layout: "tiles" }, leaderKeys: [],
+      status: { ownership: "manager", enabled: true, permission: true, displays: [builtIn, dell] },
+    };
+    mockCommands({
+      live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
+      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
+    });
+    page();
+    await user.click(await screen.findByRole("button", { name: /^Layout and spacing/ }));
+    const own = within(screen.getByRole("region", { name: "Displays and Workspaces with their own" }));
+    expect(own.getByRole("button", { name: /^Docs/ })).toHaveTextContent("Docs Scrolling · own zones · own zones on Built-in");
+  });
+
   it("routes the Workspace-wide Zones option to the Workspace scope even with a display override", async () => {
     const user = userEvent.setup();
     const edits: WorkspaceEdit[] = [];

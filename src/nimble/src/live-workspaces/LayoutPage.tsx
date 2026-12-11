@@ -134,7 +134,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
       const own = [
         row.layout && layoutTitle(row.layout),
         row.zoneLayout && "own zones",
-        ...Object.entries(row.displayLayouts ?? {}).map(([id, settings]) => `${settings.layout ? layoutTitle(settings.layout) : "Own zones"} on ${nameOf(id)}`),
+        ...Object.entries(row.displayLayouts ?? {}).map(([id, settings]) => `${settings.layout ? layoutTitle(settings.layout) : "own zones"} on ${nameOf(id)}`),
       ].filter(Boolean).join(" · ");
       return own ? [<Pointer key={`workspace ${row.name}`} lead={<span className="ws-plate nv-plate" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span>}
         name={row.name} detail={own} onOpen={() => onOpen({ kind: "workspace", workspace: row.name, index })} />] : [];
