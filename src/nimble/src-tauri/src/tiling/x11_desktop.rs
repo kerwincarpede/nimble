@@ -875,6 +875,10 @@ impl Desktop for X11Desktop {
         x.message(window, x.atoms._NET_RESTACK_WINDOW, [2, 0, 0, 0, 0])
     }
 
+    fn raises_arrive_late(&self) -> bool {
+        true
+    }
+
     fn close(&self, id: WindowId) -> Result<(), String> {
         let window = self.handle(id)?;
         let x = self.x()?;
