@@ -303,7 +303,7 @@ export function assess(
   leaderKeys: { name: string; key: string }[],
   platform: Platform,
 ): Assessment {
-  if (!hasModifier(chord)) return { kind: "refused", message: "Keys need a modifier, such as ⌥ or Ctrl." };
+  if (!hasModifier(chord)) return { kind: "refused", message: `Keys need a modifier, such as ${platform === "macos" ? "⌥ or ⌃" : "Alt or Ctrl"}.` };
   const reserved = reservedBy(chord, platform);
   if (reserved) return { kind: "refused", message: reserved };
   const id = chordId(chord);

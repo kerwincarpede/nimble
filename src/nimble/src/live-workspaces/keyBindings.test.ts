@@ -52,7 +52,8 @@ describe("cells", () => {
 
   it("refuses chords without a modifier, reserved by the system or a Leader Cut's", () => {
     const cell = { kind: "switch" as const, workspace: "Mail" };
-    expect(assess(settings, cell, "J", [], "macos")).toMatchObject({ kind: "refused", message: expect.stringContaining("modifier") });
+    expect(assess(settings, cell, "J", [], "macos")).toEqual({ kind: "refused", message: "Keys need a modifier, such as ⌥ or ⌃." });
+    expect(assess(settings, cell, "J", [], "windows")).toEqual({ kind: "refused", message: "Keys need a modifier, such as Alt or Ctrl." });
     expect(assess(settings, cell, "Super+Tab", [], "macos")).toEqual({ kind: "refused", message: "macOS keeps ⌘ Tab. Pick another." });
     expect(reservedBy("Alt+Tab", "windows")).toContain("Windows keeps");
     expect(reservedBy("Alt+Tab", "macos")).toBeNull();
