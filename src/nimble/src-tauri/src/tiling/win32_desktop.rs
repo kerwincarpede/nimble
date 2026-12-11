@@ -451,6 +451,9 @@ impl Desktop for Win32Desktop {
         // Windows may refuse focus while another app holds the foreground
         // lock; `activate` uses the documented ways around it and reports
         // whether the window came to the front.
+        if crate::foreground::is_front(window) {
+            return self.raise(id);
+        }
         if crate::foreground::activate(window) {
             Ok(())
         } else {

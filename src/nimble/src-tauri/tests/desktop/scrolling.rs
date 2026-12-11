@@ -256,6 +256,10 @@ pub fn four_windows(
     })?;
     nimble.cli(&["workspace-switch", "1"])?;
     strip.expect_same(1, &frames, "switching back shows the strip")?;
+    #[cfg(not(target_os = "macos"))]
+    wait_until("switching back highlights the centred window", || {
+        crate::cases::highlighted(system, frames[1])
+    })?;
 
     let home = nimble.home().to_owned();
     nimble.stop()?;

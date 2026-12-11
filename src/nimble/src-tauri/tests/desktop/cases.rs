@@ -1372,7 +1372,7 @@ fn bench_placement() -> Result<(), String> {
     focused
 }
 
-fn highlighted(system: &System, around: Frame) -> Result<bool, String> {
+pub fn highlighted(system: &System, around: Frame) -> Result<bool, String> {
     let image = system.capture()?;
     let out = HIGHLIGHT_WIDTH / 2;
     let (middle, centre) = (around.x + around.width / 2, around.y + around.height / 2);
