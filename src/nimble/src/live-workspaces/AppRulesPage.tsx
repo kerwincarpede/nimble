@@ -8,6 +8,8 @@ import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../works
 import { useInstalledApps } from "../workspace/apps";
 import AddRuleDialog from "./AddRuleDialog";
 import ManualId from "./ManualId";
+import { plural } from "./page";
+import { PageHead } from "./PageParts";
 import type { AppRulesState } from "./useAppRules";
 import { useRuleNames } from "./useRuleNames";
 import type { ManagementStatus } from "./api";
@@ -33,10 +35,6 @@ const MATCHES: Record<Platform, string> = {
   windows: "Rules match this PC’s programs or app IDs.",
   linux: "Rules match this computer’s desktop entry IDs or window classes.",
 };
-
-function plural(count: number, one: string, many = `${one}s`) {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function bare(row: RuleRow) {
   return row.ids.map((id) => ({ ...id, label: undefined }));
@@ -252,15 +250,9 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
   }}><Icon name="plus" />Add rule</button>;
 
   return (
-    <div className="ar">
-      <header className="ws-inspector-head">
-        <div>
-          <h2 id="ws-rules-title" tabIndex={-1}>App rules</h2>
-          {saveStatus}
-          {rows.length > 0 && <p className="ws-muted">{plural(rows.length, "rule")} on {hereName(platform)}. Apps without a rule use the Workspace layout.</p>}
-        </div>
-        {rows.length > 0 && <span className="ws-actions">{addRule}</span>}
-      </header>
+    <div className="wp-page ar">
+      <PageHead title="App rules" scope="Every Workspace" saveStatus={saveStatus} tools={rows.length > 0 && addRule}
+        sub={rows.length > 0 ? `${plural(rows.length, "rule")} on ${hereName(platform)}. Apps without a rule use the Workspace layout.` : undefined} />
       <div className="ws-announcement" role="status">{announcement}</div>
       {error && <div className="notice bad" role="alert">
         <Icon name="warn" /><div>{error} <button type="button" className="btn" onClick={() => void reload()}>Reload</button></div>
@@ -278,7 +270,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
           </div>
         </div>
       )}
-      <OverlayCard overlay={overlay} platform={platform} apps={apps} disabled={!editable} onChange={onOverlay} />
+      <div className="wp-rules-grid"><div className="wp-col">
       {!rules && !error && <p role="status">Loading app rules…</p>}
       {rules && (
         <>
@@ -295,15 +287,15 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
           </div>}
           {unlisted.length > 0 && <Pending releases={unlisted} busy={busy} onRecover={onRecover} onRetry={onRetry} />}
           {rows.length === 0 ? (
-            <div className="ws-card ar-empty">
-              <header className="ws-card-head">
-                <h3>No app rules yet</h3>
+            <div className="ws-card wp-card ar-empty">
+              <header className="wp-card-h">
+                <h2>No app rules yet</h2>
                 {addRule}
               </header>
               <p>Every app uses its Workspace’s layout.</p>
             </div>
           ) : shown.length === 0 ? (
-            <div className="ws-card ar-empty">
+            <div className="ws-card wp-card ar-empty">
               <p>No rules match.</p>
               <button type="button" className="btn" onClick={() => {
                 setText("");
@@ -347,13 +339,12 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
             {MATCHES[platform]} Rules for other computers’ apps in the same file are kept and shown when you use Nimble there.
             {others > 0 && ` ${plural(others, "rule")} here ${others === 1 ? "is" : "are"} for another computer.`}
           </p>
-          <dl className="ar-legend">
-            {(["layout", "float", "exclude"] as const).map((option) => (
-              <div key={option}><dt><Icon name={option === "layout" ? "tiles" : option} />{RULE_NAMES[option]}</dt><dd>{ruleHint(option, platform)}</dd></div>
-            ))}
-          </dl>
         </>
       )}
+      </div>
+      <div className="wp-col">
+        <OverlayCard overlay={overlay} platform={platform} apps={apps} disabled={!editable} onChange={onOverlay} />
+      </div></div>
       {adding && rules && (
         <AddRuleDialog platform={platform} rows={rows} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
           isolated={status.workspaceMode === "isolated"} shortName={(row) => (row ? SHORT_RULE_NAMES[row.kind] : SHORT_RULE_NAMES.layout)}

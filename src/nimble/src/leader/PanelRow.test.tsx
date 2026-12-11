@@ -168,7 +168,7 @@ describe("PanelRow", () => {
     localStorage.setItem("nimble.leaderCuts.workspacesWidth", "320");
     localStorage.setItem("nimble.leaderCuts.workspacesFolded", "false");
     const { unmount } = render(<PanelRow panel="workspaces" first={(fold) => <div>List {fold}</div>} second={<p>Inspector</p>} />);
-    expect(screen.getByRole("separator", { name: "Resize Workspaces" })).toHaveAttribute("aria-valuenow", "320");
+    expect(screen.getByRole("separator", { name: "Resize menu" })).toHaveAttribute("aria-valuenow", "320");
     expect(localStorage.getItem("nimble.workspaces.listWidth")).toBe("320");
     expect(localStorage.getItem("nimble.workspaces.listFolded")).toBe("false");
     expect(localStorage.getItem("nimble.leaderCuts.workspacesWidth")).toBeNull();
@@ -177,7 +177,7 @@ describe("PanelRow", () => {
 
     localStorage.setItem("nimble.leaderCuts.workspacesWidth", "500");
     render(<PanelRow panel="workspaces" first={(fold) => <div>List {fold}</div>} second={<p>Inspector</p>} />);
-    expect(screen.getByRole("separator", { name: "Resize Workspaces" })).toHaveAttribute("aria-valuenow", "320");
+    expect(screen.getByRole("separator", { name: "Resize menu" })).toHaveAttribute("aria-valuenow", "320");
     expect(localStorage.getItem("nimble.leaderCuts.workspacesWidth")).toBeNull();
   });
 });

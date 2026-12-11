@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import "../app/settings.css";
 import { Segmented, Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { useToast } from "../app/toast";
-import { remember, remembered } from "../leader/storage";
+import { Card } from "../live-workspaces/PageParts";
 import { highlight } from "./api";
 import {
   rangeFill,
@@ -15,9 +15,9 @@ import {
   PREVIEW_SIZE,
   THUMB_RECTS,
   applyLook,
+  choiceName,
   controlsFor,
   currentChoice,
-  lookSummary,
   customLook,
   deletePreset,
   hexOf,
@@ -31,7 +31,6 @@ import {
   thumbWidth,
   tune,
   waylandSnippet,
-  whenSummary,
   type Choice,
   type HighlightRect,
   type HighlightSettings,
@@ -69,25 +68,6 @@ function Toggle({ title, hint, children }: { title: string; hint: string; childr
       </div>
       {children}
     </div>
-  );
-}
-
-function Section({ id, title, summary, open, onToggle, children }: { id: string; title: string; summary: string; open: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <section className="focus-section" data-open={open || undefined}>
-      <h3>
-        <button type="button" id={`${id}-head`} aria-expanded={open} aria-controls={`${id}-body`} onClick={onToggle}>
-          <Icon name="chev" />
-          <span>{title}</span>
-          {!open && <span className="summary">{summary}</span>}
-        </button>
-      </h3>
-      {open && (
-        <div id={`${id}-body`} role="region" aria-labelledby={`${id}-head`}>
-          {children}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -230,12 +210,6 @@ function PresetCard({ name, hint, look, settings, platform, checked, badge, onCh
   );
 }
 
-function choiceName(choice: Choice): string {
-  if (choice.kind === "preset") return PRESETS.find((preset) => preset.id === choice.id)?.name ?? "";
-  if (choice.kind === "saved") return choice.name;
-  return "Custom";
-}
-
 function choiceHint(choice: Choice): string {
   if (choice.kind === "preset") return PRESETS.find((preset) => preset.id === choice.id)?.hint ?? "";
   if (choice.kind === "saved") return "Your own preset.";
@@ -311,18 +285,6 @@ const IGNORE_HELP: Record<Platform, string> = {
   linux: "One per line: a window class. Dialogs and system prompts are always skipped.",
 };
 
-type Part = "presets" | "shape" | "colour" | "effects" | "when";
-
-const PARTS: Part[] = ["presets", "shape", "colour", "effects", "when"];
-
-export const FOCUS_OPEN_KEY = "nimble.focus.open";
-
-function rememberedParts(): Part[] {
-  const stored = remembered(FOCUS_OPEN_KEY);
-  if (stored === null) return ["presets"];
-  return stored.split(",").filter((part): part is Part => PARTS.includes(part as Part));
-}
-
 export default function FocusSettings() {
   const { platform } = useHost();
   const toast = useToast();
@@ -330,18 +292,11 @@ export default function FocusSettings() {
   const [support, setSupport] = useState<HighlightSupport | null>(null);
   const [ignoreText, setIgnoreText] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
-  const [open, setOpen] = useState<Part[]>(rememberedParts);
-  const id = useId();
 
   useEffect(() => {
     highlight({ kind: "support" }).then(setSupport).catch(() => {});
   }, []);
 
-  const toggle = (part: Part) => {
-    const next = open.includes(part) ? open.filter((entry) => entry !== part) : [...open, part];
-    setOpen(next);
-    remember(FOCUS_OPEN_KEY, next.join(","));
-  };
   const replace = (next: HighlightSettings) => {
     save(next).catch((error: unknown) => toast(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`, "warn"));
   };
@@ -351,24 +306,12 @@ export default function FocusSettings() {
   const custom = customLook(settings);
   const colour = colorChoice(settings.color);
   const shown = controlsFor(settings);
-  const summary = lookSummary(settings);
   const drawn = support?.backend !== "wayland" && support?.backend !== "none";
   const card = { settings, platform };
-  const section = (part: Part) => ({ id: `${id}-${part}`, open: open.includes(part), onToggle: () => toggle(part) });
 
   return (
     <div className="focus-settings">
-      <section className="focus-card">
-        <div className="focus-switch">
-          <div>
-            <b>Highlight the focused window</b>
-            <p>{settings.enabled ? "Marks the window you're typing into, so you always know where your keys go." : "Off. Turn it on to mark the window you're typing into."}</p>
-          </div>
-          <Switch label="Highlight the focused window" checked={settings.enabled} disabled={!drawn && support !== null} onChange={(enabled) => change({ enabled })} />
-        </div>
-        <SupportNote support={support} settings={settings} />
-      </section>
-
+      <div className="focus-side">
       <section className="focus-card" aria-label="Preview">
         <Preview settings={settings} platform={platform} />
         <div className="focus-now">
@@ -397,9 +340,20 @@ export default function FocusSettings() {
           />
         )}
       </section>
+      </div>
+      <div className="wp-col">
+      <section className="focus-card">
+        <div className="focus-switch">
+          <div>
+            <b>Highlight the focused window</b>
+            <p>{settings.enabled ? "Marks the window you're typing into." : "Off. Turn it on to mark the window you're typing into."}</p>
+          </div>
+          <Switch label="Highlight the focused window" checked={settings.enabled} disabled={!drawn && support !== null} onChange={(enabled) => change({ enabled })} />
+        </div>
+        <SupportNote support={support} settings={settings} />
+      </section>
 
-      <div className="focus-parts">
-        <Section {...section("presets")} title="Presets" summary={choiceName(choice)}>
+        <Card id="ws-focus-presets" title="Presets">
           <div className="focus-presets" role="radiogroup" aria-label="Presets">
             {PRESETS.map((preset) => (
               <PresetCard
@@ -440,9 +394,10 @@ export default function FocusSettings() {
             )}
           </div>
           <p className="focus-note">Changing any part below keeps your changes under Custom, so trying a preset never loses them.</p>
-        </Section>
+        </Card>
 
-        <Section {...section("shape")} title="Shape" summary={summary.shape}>
+        <div className="focus-parts">
+        <Card id="ws-focus-shape" title="Shape">
           <Row title="Style">
             <Segmented<MarkKind> size="sm" full label="Style" value={settings.mark} onChange={(mark) => shape({ mark })} options={[
               { value: "frame", label: "Frame" },
@@ -476,10 +431,10 @@ export default function FocusSettings() {
             </>
           )}
           {!shown.mark && <p className="focus-note">No mark: only dimming under Effects shows which window has focus.</p>}
-        </Section>
+        </Card>
 
         {shown.mark && (
-          <Section {...section("colour")} title="Colour" summary={summary.colour}>
+          <Card id="ws-focus-colour" title="Colour">
             <Row title="Colour" hint={colour === "desk" ? "Uses the Workspace colour. Windows without a Workspace use the accent." : undefined}>
               <span className="focus-color">
                 <Segmented<ColorChoice> size="sm" full label="Colour" value={colour} onChange={(next) => shape({ color: next === "custom" ? hexOf(settings.color) : next })} options={[
@@ -499,10 +454,10 @@ export default function FocusSettings() {
                 <Range label="Blend" min={0} max={100} value={settings.blend} unit="%" onChange={(blend) => shape({ blend })} />
               </Row>
             )}
-          </Section>
+          </Card>
         )}
 
-        <Section {...section("effects")} title="Effects" summary={summary.effects}>
+        <Card id="ws-focus-effects" title="Effects">
           <Row title="Dim others">
             <span className="focus-round">
               <Switch label="Dim others" checked={shown.dimming} onChange={(on) => shape({ dimOthers: on ? 30 : 0 })} />
@@ -518,9 +473,9 @@ export default function FocusSettings() {
               ]} />
             </Row>
           )}
-        </Section>
+        </Card>
 
-        <Section {...section("when")} title="When it shows" summary={whenSummary(settings)}>
+        <Card id="ws-focus-when" title="When it shows">
           <Toggle title="Signals" hint="Amber while a leader menu is open, dashed while window management is paused.">
             <Switch label="Signals" checked={settings.signals} onChange={(signals) => change({ signals })} />
           </Toggle>
@@ -546,7 +501,8 @@ export default function FocusSettings() {
               }}
             />
           </div>
-        </Section>
+        </Card>
+        </div>
       </div>
     </div>
   );

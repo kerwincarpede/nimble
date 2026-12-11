@@ -276,7 +276,9 @@ function ActionRow({ action, index, total, result, disabled, dropping, hint, onD
   );
 }
 
-function ActionSection({ heading, workspace, trigger, actions, results, benches, disabled, edit }: {
+type RemoveAction = (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => void;
+
+function ActionSection({ heading, workspace, trigger, actions, results, benches, disabled, edit, removeAction }: {
   heading: string;
   workspace: string;
   trigger: ActionTrigger;
@@ -285,6 +287,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   benches: string[];
   disabled: boolean;
   edit: (edit: WorkspaceEdit) => void;
+  removeAction: RemoveAction;
 }) {
   const [adding, setAdding] = useState<ActionKind | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -299,9 +302,9 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   };
 
   return (
-    <section className="ws-card ws-act-sec" aria-label={heading}>
-      <header className="ws-card-head">
-        <h3>{heading}</h3>
+    <section className="ws-card wp-card ws-act-sec" aria-label={heading}>
+      <header className="wp-card-h">
+        <h2>{heading}</h2>
         {!adding && (
           <Menu label="Add action" className="btn sm" align="end" disabled={disabled} items={MENU_ITEMS.map(({ kind, label, icon }) => {
             const needsBench = kind === "bench" && benches.length === 0;
@@ -340,11 +343,12 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
                 setDropIndex(null);
               }}
               onMove={(to) => reorder(index, to)}
-              onRemove={() => edit({ kind: "removeAction", name: workspace, trigger, index })}
+              onRemove={() => removeAction({ kind: "removeAction", name: workspace, trigger, index })}
             />
           ))}
         </ol>
       )}
+      {!actions.length && !adding && <p className="ws-muted">Nothing runs yet.</p>}
       {adding && (
         <ActionAdder
           kind={adding}
@@ -361,44 +365,20 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   );
 }
 
-export default function WorkspaceActions({ row, status, benches, disabled, edit }: {
+export default function WorkspaceActions({ row, status, benches, disabled, edit, removeAction }: {
   row: NamedWorkspace;
   status: ManagementStatus;
   benches: string[];
   disabled: boolean;
   edit: (edit: WorkspaceEdit) => void;
+  removeAction: RemoveAction;
 }) {
-  const { platform } = useHost();
-  const runs = platform === "macos" || !!status.capabilities?.automation;
   const results = status.actionResults?.[row.name];
+  const shared = { workspace: row.name, benches, disabled, edit, removeAction };
   return (
     <>
-      {!runs && <p className="ws-muted ws-act-note">Workspace actions run while Nimble manages windows.</p>}
-      <ActionSection
-        heading={`When you switch to ${row.name}`}
-        workspace={row.name}
-        trigger="enter"
-        actions={row.enter}
-        results={results?.enter ?? []}
-        benches={benches}
-        disabled={disabled}
-        edit={edit}
-      />
-      <ActionSection
-        heading={`When you leave ${row.name}`}
-        workspace={row.name}
-        trigger="leave"
-        actions={row.leave}
-        results={results?.leave ?? []}
-        benches={benches}
-        disabled={disabled}
-        edit={edit}
-      />
-      {runs && (
-        <p className="ws-muted ws-act-note">
-          Nimble runs each list from top to bottom, starting with the Workspace you leave. Actions run only while window management is on and unpaused.
-        </p>
-      )}
+      <ActionSection {...shared} heading={`When you switch to ${row.name}`} trigger="enter" actions={row.enter} results={results?.enter ?? []} />
+      <ActionSection {...shared} heading={`When you leave ${row.name}`} trigger="leave" actions={row.leave} results={results?.leave ?? []} />
     </>
   );
 }

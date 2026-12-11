@@ -43,7 +43,7 @@ describe("New Workspace", () => {
 
   it("goes step by step through the display cards and one keyboard", async () => {
     const user = userEvent.setup();
-    const { onSave, onKeys, name } = open({ kind: "create", digit: "5" });
+    const { onSave, onKeys, name } = open({ kind: "create" });
     await user.click(screen.getByRole("button", { name: "Step by step…" }));
     expect(screen.getByText("Step 1 of 3 · Name")).toBeInTheDocument();
     expect(name).toHaveFocus();
@@ -60,6 +60,7 @@ describe("New Workspace", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Step 3 of 3 · Keys")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "5" }));
     expect(screen.getByRole("button", { name: "5" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("checkbox", { name: "No keys for now" }));
     expect(onSave).not.toHaveBeenCalled();
@@ -91,10 +92,9 @@ describe("New Workspace", () => {
     expect(screen.getByRole("button", { name: "0" })).toBeEnabled();
   });
 
-  it("opens with a shelf's display, and Cancel creates nothing", async () => {
+  it("creates nothing on Cancel", async () => {
     const user = userEvent.setup();
-    const { onSave, onClose } = open({ kind: "create", display: "D" });
-    expect(screen.getByRole("combobox", { name: "Display" })).toHaveTextContent("DELL");
+    const { onSave, onClose } = open({ kind: "create" });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();

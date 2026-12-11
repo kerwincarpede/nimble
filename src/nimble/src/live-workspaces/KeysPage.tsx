@@ -9,8 +9,9 @@ import { liveWorkspaces } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, WINDOW_NAMES, windowHint, windowCells, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, WINDOW_HINTS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
 } from "./keyBindings";
+import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
 import type { TilingSettings } from "./tiling";
@@ -38,9 +39,10 @@ function cellName(cell: KeyCell): string {
 
 const HELD = [["ctrlKey", "Control"], ["altKey", "Alt"], ["shiftKey", "Shift"], ["metaKey", "Super"]] as const;
 
-function ChordButton({ cell, chords, platform, recording, refused, disabled, onStart, onStop, onKeep, onRecord, onClear }: {
+function ChordButton({ cell, chords, builtIn, platform, recording, refused, disabled, onStart, onStop, onKeep, onRecord, onClear }: {
   cell: KeyCell;
   chords: string[];
+  builtIn: boolean;
   platform: Platform;
   recording: boolean;
   refused: boolean;
@@ -108,6 +110,7 @@ function ChordButton({ cell, chords, platform, recording, refused, disabled, onS
         }}>
         {recording ? held || "Press keys…" : chords.length ? label : "—"}
       </button>
+      {builtIn && <small className="ws-muted">Built in</small>}
       {chords.length > 1 && <small className="ws-muted">also {chords.slice(1).map((chord) => keyLabel(chord, platform)).join(", ")}</small>}
       {refused && <small className="ws-warn"><Icon name="warn" /> Another app holds this key</small>}
     </span>
@@ -134,7 +137,7 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 
 const RECORD_FOR_MS = 14_000;
 
-export default function KeysSetup({ snapshot, disabled, save, saveStatus }: SetupProps) {
+export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const { platform, wayland } = useHost();
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
@@ -195,7 +198,7 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
         : null;
     const chords = builtIn ? [builtIn] : saved;
     return {
-      cell, chords, platform, disabled,
+      cell, chords, platform, disabled, builtIn: !!builtIn,
       recording: recording === id,
       refused: chords.some((chord) => refused.includes(chordId(chord))),
       onStart: () => {
@@ -233,7 +236,6 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   };
   const bound = names.reduce((count, name) => count + chordsFor(tiling, { kind: "switch", workspace: name }).length + chordsFor(tiling, { kind: "send", workspace: name }).length, 0)
     + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0);
-  const windowBound = windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
   const suggest = (scope: "all" | "window") => {
     setClearing(false);
     setSkipped([]);
@@ -248,24 +250,21 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
   const nextKey = chordsFor(tiling, { kind: "next" })[0];
 
   return (
-    <>
-      <header>
-        <h2>Keys</h2>
-        {saveStatus}
-      </header>
-      <p className="ws-muted">{works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."}{" "}
-        Choose a key, then press the keys you want. Esc cancels; Backspace clears.</p>
-      {works && wayland && <p className="ws-muted">On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</p>}
-      {works && !workspaceLayer(tiling).enabled && <p className="ws-muted">The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</p>}
-      <div className="ws-actions ws-wrap">
-        <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
-        {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
-          setSkipped(renumber(tiling, names).skipped);
-          void apply((current) => renumber(current, names).settings);
-        }}>Match digit keys to the order</button>}
-        <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
-      </div>
-      {snapshot.status.shortcutError && <p className="ws-clash" role="alert"><Icon name="warn" /> {snapshot.status.shortcutError}</p>}
+    <div className="wp-page wp-keys">
+      <PageHead title="Keys" scope="Everywhere" saveStatus={saveStatus}
+        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; Backspace clears.`}
+        tools={<>
+          {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
+            setSkipped(renumber(tiling, names).skipped);
+            void apply((current) => renumber(current, names).settings);
+          }}>Match digit keys to the order</button>}
+          <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
+          <button type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys</button>
+        </>} />
+      {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
+      {works && wayland && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
+      {works && !workspaceLayer(tiling).enabled && <p className="notice info" role="note"><Icon name="info" /><span>The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</span></p>}
+      {snapshot.status.shortcutError && <p className="notice warn" role="alert"><Icon name="warn" /><span>{snapshot.status.shortcutError}</span></p>}
       {plan && <Dialog title={plan.scope === "window" ? "Suggested window keys" : "Suggested keys"} className="ws-plan-dialog" onClose={() => setPlan(null)}
         footer={<>
           <button type="button" className="btn ghost" onClick={() => setPlan(null)}>Cancel</button>
@@ -281,99 +280,97 @@ export default function KeysSetup({ snapshot, disabled, save, saveStatus }: Setu
           <PlanTable title="Windows" platform={platform} plan={plan.steps.filter((step) => step.cell.kind === "window")} />
         </div>
       </Dialog>}
-      {clearing && <section className="ws-card" role="alert">
+      {clearing && <section className="confirm" role="alert">
         <p>Remove all {bound} Workspace keys? Window keys stay.</p>
-        <div className="ws-actions">
-          <button type="button" className="btn danger" disabled={disabled} onClick={() => { setClearing(false); void apply((current) => clearAll(current, names)); }}>Clear all keys</button>
-          <button type="button" className="btn ghost" onClick={() => setClearing(false)}>Cancel</button>
+        <button type="button" className="btn danger" disabled={disabled} onClick={() => { setClearing(false); void apply((current) => clearAll(current, names)); }}>Clear all keys</button>
+        <button type="button" className="btn ghost" onClick={() => setClearing(false)}>Cancel</button>
+      </section>}
+      {skipped.length > 0 && <section className="notice info" role="status">
+        <Icon name="info" />
+        <div>Some digit keys stayed as they were:
+          <ul className="ws-links">{skipped.map((step) => <li key={`${cellId(step.cell)} ${step.chord}`}>{cellName(step.cell)} · {keyLabel(step.chord, platform)} · {step.skipped}</li>)}</ul>
         </div>
       </section>}
-      {skipped.length > 0 && <section className="ws-card" role="status">
-        <p>Some digit keys stayed as they were:</p>
-        <ul className="ws-links">{skipped.map((step) => <li key={`${cellId(step.cell)} ${step.chord}`}>{cellName(step.cell)} · {keyLabel(step.chord, platform)} · {step.skipped}</li>)}</ul>
-      </section>}
-      <div className="ws-card ws-key-table">
-        {names.length ? <table>
-          <thead><tr><th scope="col">Workspace</th><th scope="col">Switch to it</th><th scope="col">Send window and follow</th></tr></thead>
-          <tbody>{snapshot.workspaces.map((row, index) => {
-            const switchCell: KeyCell = { kind: "switch", workspace: row.name };
-            const sendCell: KeyCell = { kind: "send", workspace: row.name };
-            return (
-              <tr key={row.name}>
-                <th scope="row"><span className="ws-plate small" style={plateStyle(row.color, index)}>{index + 1}</span> {row.name}</th>
-                <td><ChordButton {...cellProps(switchCell)} />{inline(switchCell)}</td>
-                <td><ChordButton {...cellProps(sendCell)} />{inline(sendCell)}</td>
-              </tr>
-            );
-          })}</tbody>
-        </table> : <p className="ws-muted">Add a Workspace to give it keys.</p>}
-      </div>
-      <section className="ws-card" aria-labelledby="ws-step-title">
-        <h3 id="ws-step-title">Step through Workspaces</h3>
-        <p className="ws-muted">In list order, on the focused display</p>
-        <div className="ws-step-keys">
-          {(["previous", "next", "back"] as const).map((kind) => (
-            <div key={kind} className="ws-step">
-              <span>{kind === "previous" ? "Previous" : kind === "next" ? "Next" : "Back"}</span>
-              <ChordButton {...cellProps({ kind })} />
-              {kind === "back" && <small className="ws-muted">Last Workspace you were on</small>}
-              {inline({ kind })}
+      <div className="wp-keys-grid">
+        <div className="wp-col">
+          <Card id="ws-workspace-keys" title="Workspaces">
+            {names.length ? <div className="ws-key-table"><table>
+              <thead><tr><th scope="col">Workspace</th><th scope="col">Switch to it</th><th scope="col">Send window and follow</th></tr></thead>
+              <tbody>{snapshot.workspaces.map((row, index) => {
+                const switchCell: KeyCell = { kind: "switch", workspace: row.name };
+                const sendCell: KeyCell = { kind: "send", workspace: row.name };
+                return (
+                  <tr key={row.name}>
+                    <th scope="row"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</th>
+                    <td><ChordButton {...cellProps(switchCell)} />{inline(switchCell)}</td>
+                    <td><ChordButton {...cellProps(sendCell)} />{inline(sendCell)}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div> : <p className="ws-muted">Add a Workspace to give it keys.</p>}
+          </Card>
+          <Card id="ws-step" title="Step through Workspaces" note="In list order, on the focused display">
+            <div className="ws-step-keys">
+              {(["previous", "next", "back"] as const).map((kind) => (
+                <div key={kind} className="ws-step">
+                  <span>{kind === "previous" ? "Previous" : kind === "next" ? "Next" : "Back"}</span>
+                  <ChordButton {...cellProps({ kind })} />
+                  {kind === "back" && <small className="ws-muted">Last Workspace you were on</small>}
+                  {inline({ kind })}
+                </div>
+              ))}
             </div>
-          ))}
+            <RowSplit title="At the ends" hint={<>
+              {wrap === null ? wrapDisabled : stop
+                ? `Stop · ${nextKey ? keyLabel(nextKey, platform) : "Next"} on ${lastName ?? "the last Workspace"} does nothing`
+                : `Wrap around · ${nextKey ? keyLabel(nextKey, platform) : "Next"} on ${lastName ?? "the last Workspace"} goes to ${names[0] ?? "the first"}`}
+              {". Leader Cuts keep their own setting."}
+            </>}>
+              <Segmented<"stop" | "wrap"> label="At the ends" size="sm" value={stop ? "stop" : "wrap"}
+                onChange={(value) => {
+                  setStopPreference(value === "stop");
+                  void apply((current) => setWrap(current, value === "stop"));
+                }}
+                options={[
+                  { value: "stop", label: "Stop", disabled: wrapDisabled },
+                  { value: "wrap", label: "Wrap around", disabled: wrapDisabled },
+                ]} />
+            </RowSplit>
+            {wrap === "mixed" && <small className="ws-warn"><Icon name="warn" /> Previous and next keys differ. Choose one for both.</small>}
+          </Card>
         </div>
-        <div className="ws-field">
-          <span>At the ends</span>
-          <Segmented<"stop" | "wrap"> label="At the ends" size="sm" value={stop ? "stop" : "wrap"}
-            onChange={(value) => {
-              setStopPreference(value === "stop");
-              void apply((current) => setWrap(current, value === "stop"));
-            }}
-            options={[
-              { value: "stop", label: "Stop", disabled: wrapDisabled },
-              { value: "wrap", label: "Wrap around", disabled: wrapDisabled },
-            ]} />
-          {wrap === "mixed" && <small className="ws-warn"><Icon name="warn" /> Previous and next keys differ. Choose one for both.</small>}
-          <small className="ws-muted">
-            {wrap === null ? wrapDisabled : stop
-              ? `Stop · ${nextKey ? keyLabel(nextKey, platform) : "Next"} on ${lastName ?? "the last Workspace"} does nothing`
-              : `Wrap around · ${nextKey ? keyLabel(nextKey, platform) : "Next"} on ${lastName ?? "the last Workspace"} goes to ${names[0] ?? "the first"}`}
-          </small>
-          <small className="ws-muted">Leader Cuts keep their own setting.</small>
-        </div>
-      </section>
-      <section className="ws-card" aria-labelledby="ws-window-keys-title">
-        <h3 id="ws-window-keys-title" tabIndex={-1}>Windows</h3>
-        <p className="ws-muted">Keys for windows, the Workspace bar and the display.{windowBound ? "" : " None set yet."}</p>
-        <button type="button" className="btn" disabled={disabled} onClick={() => suggest("window")}>Use suggested window keys…</button>
-        <div className="ws-key-table ws-direction-table">
-          <table>
-            <thead><tr><th scope="col"><span className="ws-hidden">Action</span></th>{DIRECTIONS.map((direction) => <th key={direction} scope="col">{DIRECTION_NAMES[direction]}</th>)}</tr></thead>
-            <tbody>{GRID_VERBS.map(([verb, name, hint]) => (
-              <tr key={verb}>
-                <th scope="row">{name}<small className="ws-muted">{hint}</small></th>
-                {DIRECTIONS.map((direction) => {
-                  const cell = windowCell(`${verb} ${direction}`);
-                  return <td key={direction}><ChordButton {...cellProps(cell)} />{inline(cell)}</td>;
-                })}
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        <div className="ws-step-keys ws-window-keys">
-          {SINGLE_COMMANDS.map((command) => {
-            const cell = windowCell(command);
-            return (
-              <div key={command} className="ws-step">
-                <span>{WINDOW_NAMES[command]}</span>
-                <ChordButton {...cellProps(cell)} />
-                {windowHint(command, platform) && <small className="ws-muted">{windowHint(command, platform)}</small>}
-                {inline(cell)}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </>
+        <Card id="ws-window-keys" title="Windows"
+          tools={<button type="button" className="btn sm" disabled={disabled} onClick={() => suggest("window")}>Use suggested window keys…</button>}>
+          <div className="ws-key-table ws-direction-table">
+            <table>
+              <thead><tr><th scope="col"><span className="ws-hidden">Action</span></th>{DIRECTIONS.map((direction) => <th key={direction} scope="col">{DIRECTION_NAMES[direction]}</th>)}</tr></thead>
+              <tbody>{GRID_VERBS.map(([verb, name, hint]) => (
+                <tr key={verb}>
+                  <th scope="row">{name}<small className="ws-muted">{hint}</small></th>
+                  {DIRECTIONS.map((direction) => {
+                    const cell = windowCell(`${verb} ${direction}`);
+                    return <td key={direction}><ChordButton {...cellProps(cell)} />{inline(cell)}</td>;
+                  })}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="wp-singles">
+            {SINGLE_COMMANDS.map((command) => {
+              const cell = windowCell(command);
+              const hint = WINDOW_HINTS[command];
+              return (
+                <div key={command} className="ws-step wp-single">
+                  <span>{WINDOW_NAMES[command]}</span>
+                  <ChordButton {...cellProps(cell)} />
+                  {hint && <small className="ws-muted">{hint}</small>}
+                  {inline(cell)}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+    </div>
   );
 }
-

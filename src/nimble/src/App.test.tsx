@@ -187,14 +187,31 @@ it("has no Focus or Bar tab, and opens the bar on the Workspaces page when a bar
   expect(await screen.findByRole("heading", { name: "Workspace bar" })).toBeInTheDocument();
 });
 
-it("opens a saved Focus view as Workspaces with the focus highlight selected", async () => {
+it("ignores saved Focus and Bar views and older page selections, and starts on Displays", async () => {
   localStorage.clear();
-  backend({ platform: "linux" });
+  backend({ platform: "macos" });
   localStorage.setItem("nimble.view", "focus");
+  localStorage.setItem("nimble.workspaces.selection", JSON.stringify({ kind: "setup", page: "events" }));
   render(<App />);
-  await ready("Ctrl ,");
+  await ready("⌘ ,");
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
-  expect(await screen.findByRole("heading", { name: "Focus highlight" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeInTheDocument();
+});
+
+it("keeps the open page while you visit Benches, and starts on Displays again once the window closes", async () => {
+  const user = userEvent.setup();
+  localStorage.clear();
+  backend({ platform: "macos" });
+  localStorage.setItem("nimble.view", "live-workspaces");
+  render(<App />);
+  await ready("⌘ ,");
+  const entry = async (name: RegExp) => within(await screen.findByRole("navigation", { name: "Workspaces page" })).getByRole("button", { name });
+  await user.click(await entry(/^Events/));
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+  await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
+  expect(await screen.findByRole("heading", { name: "Events", level: 1 })).toBeVisible();
+  await act(() => emit("tauri://close-requested"));
+  expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeVisible();
 });
 
 it("opens a saved Bar view as Workspaces off macOS without the bar", async () => {
@@ -226,11 +243,12 @@ describe("App", () => {
   });
 
   it("shows every focus highlight setting in its pane on the Workspaces page", async () => {
+    const user = userEvent.setup();
     backend();
-    localStorage.setItem("nimble.view", "focus");
+    localStorage.setItem("nimble.view", "live-workspaces");
     render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^Focus highlight/ }));
     expect(await screen.findByRole("heading", { name: "Focus highlight" })).toBeInTheDocument();
-    expect(localStorage.getItem("nimble.view")).toBe("live-workspaces");
     expect(screen.getByRole("switch", { name: "Highlight the focused window" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("radiogroup", { name: "Presets" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -310,7 +328,7 @@ describe("App", () => {
     await waitFor(() => expect(leaderRequests(calls, "status")).toHaveLength(1));
     await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
-    expect(await screen.findByText("No Workspaces yet")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
     expect(leaderRequests(calls, "saveConfig").length).toBeGreaterThan(0);
 
@@ -358,7 +376,7 @@ describe("App", () => {
     await user.click(await screen.findByRole("button", { name: "Not now" }));
     await user.click(await screen.findByRole("button", { name: "Go to Workspaces" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
-    expect(await screen.findByText("No Workspaces yet")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -393,12 +411,12 @@ describe("App", () => {
     const calls = backend();
     render(<App />);
     await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
-    expect(await screen.findByText("No Workspaces yet")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Add a Workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "New Workspace" }));
     const dialog = within(screen.getByRole("dialog", { name: "New Workspace" }));
     await user.type(dialog.getByRole("textbox", { name: "Name" }), "Research");
     await user.click(dialog.getByRole("button", { name: "Create" }));
-    const workspace = () => within(screen.getByRole("listbox", { name: "Workspaces" })).getByRole("option", { name: /Research/ });
+    const workspace = () => within(screen.getByRole("navigation", { name: "Workspaces page" })).getByRole("button", { name: /^Research/ });
     await waitFor(() => expect(workspace()).toBeVisible());
 
     await user.click(within(sections()).getByRole("button", { name: "Benches" }));

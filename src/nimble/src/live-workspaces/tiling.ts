@@ -252,6 +252,12 @@ export function hasOwnGaps(settings: TilingSettings | null, display: DisplayInfo
   return index >= 0 && Object.keys(ownValues(rules[index])).length > 0;
 }
 
+export function gapsText(gaps: Gaps): string {
+  const between = gaps.horizontal === gaps.vertical ? `${gaps.horizontal}` : `${gaps.horizontal} side by side and ${gaps.vertical} stacked`;
+  const edges = SIDES.every((side) => gaps[side] === gaps.top) ? `${gaps.top} around the edge` : SIDES.map((side) => `${gaps[side]} ${side}`).join(", ");
+  return `${between} between · ${edges}`;
+}
+
 export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: string }[] = [
   { value: "tiles", title: "Tiles", text: "Windows share the display side by side, splitting again as more open." },
   { value: "accordion", title: "Accordion", text: "Windows overlap, each offset so its edge stays in reach." },

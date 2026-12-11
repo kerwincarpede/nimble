@@ -28,19 +28,23 @@ You can also click the current Workspace in the bar and pick one. The Workspace 
 - Hold `⌘` while you drag to drop it in a [zone](/nimble/zones/).
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.
 
-In an Accordion, click an edge that's showing to bring that window forward.
+In an Accordion, click an edge that's showing to bring that window forward. **Previous window** and **Next window** in [Keys](/nimble/workspace-shortcuts/) also work when its windows fully overlap.
+
+**Tiles or Accordion** in **Keys** switches only the focused window's group, without changing a saved layout.
 
 ## Set the default
 
-Open **Workspaces → Layout and spacing** and pick a display under **Spacing**. Each display can have its own layout and gaps. **Accordion offset** sets how much of the windows behind peeks out.
+Open **Workspaces → Layout and spacing**. These are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
 
-Use **Preview display** and **Preview layout** to try Tiles, Accordion or Zones with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges. Use **Own spacing for** under **Each display** when a monitor needs different gaps.
+To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, grey numbers are the default; type one to give the display its own.
 
-For a window that needs to stay where you put it, use the **Float** shortcut or set an [App rule](/nimble/workspace-rules/#app-rules). In **Animation**, **Animate retiling** lets you set a duration and easing for layout changes. Workspace switches and macOS **Reduce motion** skip that animation.
+Use **Preview display** and **Preview layout** to try Tiles, Accordion or Zones with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges.
+
+For a window that needs to stay where you put it, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace. In **Animation**, **Animate retiling** lets you set a duration and easing for layout changes. Workspace switches and macOS **Reduce motion** skip that animation.
 
 <Shot name="layouts" alt="Layout and spacing, with Tiles selected" />
 
-Give one Workspace its own layout under `[tiling.workspaces]`:
+Give one Workspace its own layout on its page, or under `[tiling.workspaces]`:
 
 ```toml
 [[tiling.workspaces.named]]
