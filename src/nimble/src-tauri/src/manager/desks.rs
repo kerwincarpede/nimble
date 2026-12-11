@@ -699,6 +699,10 @@ impl Desks {
         {
             return Err("No eligible window has focus.".into());
         }
+        if stay && name == current && focused.is_some_and(|id| self.members.get(&id) == Some(&name))
+        {
+            return Ok(None);
+        }
         let mut moves = Vec::new();
         for w in windows {
             let transfer = (send && Some(w.id) == focused)
@@ -1338,6 +1342,24 @@ mod tests {
                 .switch("desk-send", Some("7"), false, &windows, Some(9), &screens)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn sending_a_window_to_the_workspace_it_is_on_keeps_it_focused() {
+        let windows = [window(1, "Editor", 10), window(2, "Editor", 20)];
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(2), &screens);
+        desks.observe(&windows, Some(1), &screens);
+        let sent = desks
+            .switch("desk-send", Some("1"), false, &windows, Some(1), &screens)
+            .unwrap();
+        assert!(sent.is_none_or(|sent| sent.focus.is_none_or(|id| id == 1)));
+        assert_eq!(desks.members[&1], "1");
+        assert_eq!(desks.last["1"].first(), Some(&1));
     }
 
     #[test]
