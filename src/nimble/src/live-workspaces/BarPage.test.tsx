@@ -170,7 +170,7 @@ it("adds and removes integrations as accounts and saves the check interval", asy
   await user.click(screen.getByRole("button", { name: "Configure GitHub Copilot" }));
   await user.click(within(screen.getByRole("dialog", { name: /GitHub Copilot/ })).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(calls).toContainEqual(saved([], 1)));
-  expect(screen.getByText("Stopped tracking GitHub Copilot. Its sign-in and profile folder are kept.")).toBeInTheDocument();
+  expect(screen.getByText("Stopped tracking GitHub Copilot. Its sign-in in GitHub CLI is untouched.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(calls.filter((call) => JSON.stringify(call) === JSON.stringify(saved([copilot], 1)))).toHaveLength(2));
 });
