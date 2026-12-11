@@ -228,3 +228,18 @@ it("starts keyboard focus on the first thing to change in the account dialogs", 
   await user.click(screen.getByRole("button", { name: "Add account" }));
   expect(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Claude" })).toHaveFocus();
 });
+
+it("only mentions a kept profile folder when the removed account had one", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }, { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup();
+  render(<ToastProvider><AiUsageChoices /></ToastProvider>);
+
+  await user.click(screen.getByRole("button", { name: "Configure Claude" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Claude" })).getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText("Stopped tracking Claude. Its sign-in in Claude Code is untouched.")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: `Configure ${personal.name}` }));
+  await user.click(within(screen.getByRole("dialog", { name: personal.name })).getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText(`Stopped tracking ${personal.name}. Its sign-in and profile folder are kept.`)).toBeInTheDocument();
+});

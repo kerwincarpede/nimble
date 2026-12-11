@@ -179,7 +179,8 @@ export function AiUsageChoices() {
     const at = accounts.findIndex(({ id }) => id === account.id);
     setDialogue(null);
     void save({ accounts: accounts.filter(({ id }) => id !== account.id) }).then((saved) => {
-      if (saved) toast(`Stopped tracking ${accountName(account)}. Its sign-in and profile folder are kept.`, "ok", { label: "Undo", run: () => undo(account, at) });
+      const kept = account.profile ? "Its sign-in and profile folder are kept." : `Its sign-in in ${providerOf(account.provider).login} is untouched.`;
+      if (saved) toast(`Stopped tracking ${accountName(account)}. ${kept}`, "ok", { label: "Undo", run: () => undo(account, at) });
     });
   };
   const undo = (account: AiAccount, at: number) => {
