@@ -21,9 +21,8 @@ use super::{
 
 /// How long a window that can't reach its tile must hold still to count as
 /// landed, and the longest to wait for any window.
-const LANDED: Duration = Duration::from_millis(40);
-const LANDING: Duration = Duration::from_millis(150);
-const POLL: Duration = Duration::from_millis(8);
+const STILL: Duration = X11Glider::SLOW;
+const LANDING: Duration = Duration::from_millis(300);
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
@@ -53,17 +52,35 @@ pub(super) struct X11Glider(Mutex<Option<Connected>>);
 pub(super) struct Flying {
     window: u32,
     extents: [i32; 4],
-    steps: (i32, i32),
     lag: Lag,
+    landing: Option<Landing>,
+}
+
+/// A window sent to its tile: when, and where it was last seen since when.
+#[derive(Clone, Copy)]
+struct Landing {
+    sent: Instant,
+    last: Rect,
+    since: Instant,
+}
+
+/// Has the manager look at the windows as soon as the last one lands, so a
+/// drag begun right after a glide is noticed.
+pub(super) struct Landed;
+
+impl Drop for Landed {
+    fn drop(&mut self) {
+        crate::manager::window_settled();
+    }
 }
 
 impl Flying {
-    pub(super) fn new(window: u32, extents: [i32; 4], steps: (i32, i32)) -> Self {
+    pub(super) fn new(window: u32, extents: [i32; 4]) -> Self {
         Self {
             window,
             extents,
-            steps,
             lag: Lag::default(),
+            landing: None,
         }
     }
 }
@@ -80,7 +97,7 @@ impl X11Glider {
 
 impl Glider for X11Glider {
     type Window = Flying;
-    type Hold = ();
+    type Hold = Landed;
 
     /// Moves don't wait for the window, so a late one holds up no other, and
     /// a busy window manager can take a few frames to make one.
@@ -100,27 +117,35 @@ impl Glider for X11Glider {
         .unwrap_or_default()
     }
 
+    fn landed(&self, flying: &mut Flying, frame: Rect) -> bool {
+        self.with(|x| {
+            let live = x.frame_within(flying.window, flying.extents)?;
+            let now = Instant::now();
+            let Some(landing) = &mut flying.landing else {
+                x.move_to(flying.window, frame, flying.extents);
+                flying.landing = Some(Landing {
+                    sent: now,
+                    last: live,
+                    since: now,
+                });
+                return Some(false);
+            };
+            if live != landing.last {
+                (landing.last, landing.since) = (live, now);
+            }
+            Some(
+                live.near(frame, super::TOLERANCE)
+                    || now.duration_since(landing.since) >= STILL
+                    || now.duration_since(landing.sent) >= LANDING,
+            )
+        })
+        .unwrap_or(true)
+    }
+
     fn finish(&self, flying: &mut Flying, frame: Rect) -> Option<Rect> {
         self.with(|x| {
-            x.move_to(flying.window, frame, flying.extents);
-            let asked = Some((frame.width, frame.height));
-            let reported = |live| x11::rounded_up(live, asked, flying.steps);
-            let mut last = x.frame_within(flying.window, flying.extents)?;
-            let mut still = Instant::now();
-            crate::backoff::wait_until(
-                || {
-                    let Some(now) = x.frame_within(flying.window, flying.extents) else {
-                        return true;
-                    };
-                    if now != last {
-                        (last, still) = (now, Instant::now());
-                    }
-                    reported(now).near(frame, super::TOLERANCE) || still.elapsed() >= LANDED
-                },
-                LANDING,
-                POLL,
-            );
-            Some(reported(last))
+            let live = x.frame_within(flying.window, flying.extents)?;
+            Some(x.reported(flying.window, live, frame))
         })
     }
 }

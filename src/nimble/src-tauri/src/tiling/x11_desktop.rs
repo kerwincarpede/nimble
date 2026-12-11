@@ -74,8 +74,6 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
-    /// The steps the app resizes in.
-    steps: (i32, i32),
 }
 
 pub(super) struct Connected {
@@ -342,6 +340,22 @@ impl Connected {
         self.conn.flush().map_err(error)
     }
 
+    /// The frame to report for a window asked to take `asked`. The steps the
+    /// app resizes in are read each time, as a terminal's follow its font,
+    /// and only for a window that is short of its size.
+    pub(super) fn reported(&self, window: u32, frame: Rect, asked: Rect) -> Rect {
+        let size = (asked.width, asked.height);
+        if (frame.width, frame.height) == size {
+            return frame;
+        }
+        let hints = self.values(
+            window,
+            AtomEnum::WM_NORMAL_HINTS.into(),
+            AtomEnum::WM_SIZE_HINTS,
+        );
+        x11::rounded_up(frame, Some(size), x11::resize_steps(&hints))
+    }
+
     pub(super) fn move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
         // The window manager clamps the size to the app's size hints; the
         // manager reads the frame back on its next check.
@@ -569,11 +583,6 @@ impl X11Desktop {
             name: x11::app_name(entry, &class),
             app,
             class,
-            steps: x11::resize_steps(&x.values(
-                window,
-                AtomEnum::WM_NORMAL_HINTS.into(),
-                AtomEnum::WM_SIZE_HINTS,
-            )),
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -629,9 +638,10 @@ impl X11Desktop {
     }
 
     fn reported(&self, id: WindowId, frame: Rect) -> Rect {
-        let steps = self.known.get(&id).map_or((1, 1), |known| known.steps);
-        let asked = self.asked.get(&id).map(|asked| (asked.width, asked.height));
-        x11::rounded_up(frame, asked, steps)
+        match (&self.x, window(id), self.asked.get(&id)) {
+            (Some(x), Some(window), Some(asked)) => x.reported(window, frame, *asked),
+            _ => frame,
+        }
     }
 
     fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
@@ -923,6 +933,8 @@ impl Desktop for X11Desktop {
         let frames = |x: &Connected| -> Vec<Option<Rect>> {
             windows.iter().map(|(window, _)| x.frame(*window)).collect()
         };
+        // A glide still moving a window would read as the window settling.
+        drop(self.glides.stop(moves.iter().map(|change| change.id)));
         let before = frames(self.x()?);
         // A window manager still settling a restored window can drop the
         // first request, so it is sent once more if the windows never move.
@@ -979,11 +991,7 @@ impl Desktop for X11Desktop {
             let Some(live) = x.frame_within(window, extents) else {
                 continue;
             };
-            let steps = self
-                .known
-                .get(&change.id)
-                .map_or((1, 1), |known| known.steps);
-            let flying = Flying::new(window, extents, steps);
+            let flying = Flying::new(window, extents);
             if self
                 .glides
                 .begin(change.id, flying, (live, change.frame), animation, now)
@@ -996,7 +1004,7 @@ impl Desktop for X11Desktop {
         if !instant.is_empty() {
             self.apply(&instant);
         }
-        self.glides.run(());
+        self.glides.run(Landed);
     }
 
     fn apply(&mut self, moves: &[Move]) {
@@ -1012,7 +1020,13 @@ impl Desktop for X11Desktop {
             let extents = x.extents(window);
             // Openbox ignores a request it thinks it has already met, as it
             // does after Escape puts a dragged window back a little off.
-            if self.asked.insert(change.id, change.frame) == Some(change.frame) {
+            let repeated = self.asked.insert(change.id, change.frame) == Some(change.frame);
+            if repeated
+                && x.frame_within(window, extents).is_some_and(|live| {
+                    !x.reported(window, live, change.frame)
+                        .near(change.frame, super::TOLERANCE)
+                })
+            {
                 let beside = Rect {
                     y: change.frame.y + 1,
                     ..change.frame

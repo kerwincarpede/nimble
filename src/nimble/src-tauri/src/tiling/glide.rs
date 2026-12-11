@@ -46,9 +46,17 @@ pub(super) trait Glider: Send + Sync + 'static {
     /// has ignored the moves where it doesn't (see [`Lag`]).
     fn write(&self, window: &mut Self::Window, frame: Rect) -> Duration;
 
-    /// Puts the window exactly on its tile. Returns the frame it ended up
-    /// with, once it has stopped moving, so the engine can tell a window
-    /// that refused its tile.
+    /// Whether the window has landed, asked once a frame from the end of the
+    /// glide until it has. A system that moves windows in its own time sends
+    /// the last move the first time, so many windows land together and none
+    /// holds up the rest. Elsewhere [`Glider::finish`] does it all.
+    fn landed(&self, _window: &mut Self::Window, _frame: Rect) -> bool {
+        true
+    }
+
+    /// Puts the window exactly on its tile, unless `landed` has. Returns the
+    /// frame it ended up with, so the engine can tell a window that refused
+    /// its tile.
     fn finish(&self, window: &mut Self::Window, frame: Rect) -> Option<Rect>;
 }
 
@@ -57,6 +65,8 @@ struct State<G: Glider> {
     config: AnimationConfig,
     windows: HashMap<WindowId, G::Window>,
     finished: Vec<(WindowId, Rect)>,
+    /// Windows at the end of their glide that have yet to land.
+    landing: Vec<Step>,
     running: bool,
     hold: Option<G::Hold>,
 }
@@ -81,6 +91,7 @@ impl<G: Glider> Glides<G> {
                 config: AnimationConfig::default(),
                 windows: HashMap::new(),
                 finished: Vec::new(),
+                landing: Vec::new(),
                 running: false,
                 hold: None,
             }),
@@ -186,7 +197,8 @@ impl<G: Glider> Shared<G> {
                 return false;
             };
             let config = state.config.clone();
-            let steps = state.machine.tick(&config, now, pressed);
+            let mut steps = std::mem::take(&mut state.landing);
+            steps.extend(state.machine.tick(&config, now, pressed));
             if steps.is_empty() && state.machine.is_empty() {
                 state.running = false;
                 state.hold = None;
@@ -202,6 +214,7 @@ impl<G: Glider> Shared<G> {
                 machine,
                 windows,
                 finished,
+                landing,
                 ..
             } = &mut *state;
             if !machine.current(step.id, step.generation) {
@@ -217,6 +230,10 @@ impl<G: Glider> Shared<G> {
                     }
                 }
                 Action::Finish(target) => {
+                    if !self.glider.landed(window, target) {
+                        landing.push(step);
+                        continue;
+                    }
                     let landed = self.glider.finish(window, target);
                     if machine.complete(step.id, step.generation) {
                         windows.remove(&step.id);
@@ -283,6 +300,7 @@ mod tests {
         writes: Mutex<Vec<(u8, Rect)>>,
         lag: Mutex<Duration>,
         refuses: bool,
+        airborne: Mutex<u32>,
     }
 
     impl Glider for Recorder {
@@ -295,6 +313,12 @@ mod tests {
         fn write(&self, window: &mut u8, frame: Rect) -> Duration {
             self.writes.lock().unwrap().push((*window, frame));
             *self.lag.lock().unwrap()
+        }
+        fn landed(&self, _window: &mut u8, _frame: Rect) -> bool {
+            let mut airborne = self.airborne.lock().unwrap();
+            let landed = *airborne == 0;
+            *airborne = airborne.saturating_sub(1);
+            landed
         }
         fn finish(&self, window: &mut u8, frame: Rect) -> Option<Rect> {
             self.writes.lock().unwrap().push((*window, frame));
@@ -373,6 +397,35 @@ mod tests {
             ..Recorder::default()
         });
         glides.0.frame(at(now, 100), false);
+        assert_eq!(glides.finished_glides(), [(7, FROM)]);
+    }
+
+    #[test]
+    fn a_window_late_to_land_holds_up_no_other() {
+        let (glides, now) = started(Recorder {
+            airborne: Mutex::new(1),
+            ..Recorder::default()
+        });
+        glides.begin(8, 2, (TO, FROM), &config(), now);
+        assert!(glides.0.frame(at(now, 100), false));
+        assert_eq!(glides.finished_glides(), [(8, FROM)]);
+        assert!(glides.gliding().contains(&7));
+        assert!(glides.0.frame(at(now, 116), false));
+        assert_eq!(glides.finished_glides(), [(7, TO)]);
+        assert!(glides.gliding().is_empty());
+    }
+
+    #[test]
+    fn a_window_aimed_elsewhere_as_it_lands_starts_a_new_glide() {
+        let (glides, now) = started(Recorder {
+            airborne: Mutex::new(1),
+            ..Recorder::default()
+        });
+        glides.0.frame(at(now, 100), false);
+        glides.begin(7, 1, (TO, FROM), &config(), at(now, 110));
+        glides.0.frame(at(now, 116), false);
+        assert!(glides.finished_glides().is_empty());
+        glides.0.frame(at(now, 210), false);
         assert_eq!(glides.finished_glides(), [(7, FROM)]);
     }
 

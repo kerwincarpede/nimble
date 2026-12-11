@@ -157,6 +157,8 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
             let mut session = Session::default();
             let mut held = false;
             let mut prepared = false;
+            let mut dragged = None;
+            let mut stepped = Instant::now();
             loop {
                 let wait = if held {
                     Some(drag::POLL)
@@ -172,6 +174,11 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
                 let mut moved = None;
                 match received {
                     Ok(window) => {
+                        // A drag moves the window far more often than the
+                        // preview needs.
+                        if held {
+                            std::thread::sleep(drag::POLL.saturating_sub(stepped.elapsed()));
+                        }
                         moved = receiver.try_iter().flatten().last().or(window);
                         quiet.note(Instant::now());
                     }
@@ -185,9 +192,10 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
                 if let Some(x) = &x
                     && (held || moved.is_some())
                 {
+                    stepped = Instant::now();
                     let was_held = std::mem::replace(
                         &mut held,
-                        follow_drag(x, &mut session, moved, &mut quiet),
+                        follow_drag(x, &mut session, moved, &mut dragged, &mut quiet),
                     );
                     if was_held != held {
                         x.watch_escape(held);
@@ -203,10 +211,13 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
 }
 
 /// Follows one reading of the pointer. Returns whether a button is down.
+/// `dragged` remembers the app's window inside the frame that moved, which
+/// takes several round trips to find, until the button is released.
 fn follow_drag(
     x: &Connected,
     session: &mut Session,
     moved: Option<u32>,
+    dragged: &mut Option<(u32, u32)>,
     quiet: &mut Quiet,
 ) -> bool {
     let Some((_, state)) = x
@@ -217,13 +228,19 @@ fn follow_drag(
         return false;
     };
     let down = x11::button_down(state);
+    if !down {
+        *dragged = None;
+    } else if let Some(frame) = moved
+        && dragged.is_none_or(|(known, _)| known != frame)
+    {
+        *dragged = x.client_in(frame).map(|client| (frame, client));
+    }
     let reading = Reading {
         down,
         moved: moved.is_some(),
-        window: moved
-            .filter(|_| down)
-            .and_then(|window| x.client_in(window))
-            .map(|client| WindowHandle::new(WindowId::from(client))),
+        window: dragged
+            .filter(|_| moved.is_some())
+            .map(|(_, client)| WindowHandle::new(WindowId::from(client))),
         cancelled: x.escape_pressed(),
     };
     if session.step(&Windows, &reading, || x11::modifiers(state)) {
