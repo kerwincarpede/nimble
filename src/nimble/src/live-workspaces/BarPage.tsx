@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Segmented, Switch } from "../app/controls";
 import { hasMenuBar, useHost } from "../app/platform";
+import { moveRadio } from "../app/radioGroup";
 import { AiUsageChoices } from "../bar/AiUsageAccounts";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../bar/api";
 import BarPreview, { type BarNumbers } from "../bar/BarPreview";
@@ -61,6 +62,7 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
   const { status, look, save } = bar;
   const on = status?.enabled ?? false;
   const presets = status?.presets?.length ? status.presets : [{ name: look.name, readOnly: look.readOnly, values: storedPreset(DEFAULT_PRESET) }];
+  const lookStop = presets.some(({ name }) => name === look.name) ? look.name : presets[0].name;
   const display = <span className="nv-icon"><Icon name="display" /></span>;
   return (
     <div className="wp-page">
@@ -80,9 +82,9 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
             </RowSplit>}
           </Card>
           {on && <Card id="ws-bar-look" title="Look" tools={<button type="button" className="btn ink sm" onClick={() => setEditing(true)}>Edit look…</button>}>
-            <div className="wp-looks" role="radiogroup" aria-label="Look">
+            <div className="wp-looks" role="radiogroup" aria-label="Look" onKeyDown={moveRadio}>
               {presets.map((preset) => (
-                <button key={preset.name} type="button" role="radio" className="wp-look" aria-checked={preset.name === look.name} aria-label={preset.name}
+                <button key={preset.name} type="button" role="radio" className="wp-look" aria-checked={preset.name === look.name} tabIndex={preset.name === lookStop ? 0 : -1} aria-label={preset.name}
                   onClick={() => { if (preset.name !== look.name) void save({ preset: { select: preset.name } }); }}>
                   <span className="wp-look-pv"><BarPreview values={presetValues(preset.values)} notched={notched} readings={readings} workspaces={workspaces} size="thumb" /></span>
                   <span className="wp-look-name">{preset.name}{preset.readOnly && <span className="badge">Read-only</span>}</span>

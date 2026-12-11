@@ -358,3 +358,25 @@ it("saves the last change when Edit look closes straight away, and brings back a
   await waitFor(() => expect(preset).toBe("Night"));
   expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400);
 });
+
+it("moves between looks with the arrow keys from one tab stop", async () => {
+  const user = userEvent.setup();
+  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
+  const values = storedPreset(DEFAULT_PRESET);
+  const presets = [{ name: "Default", readOnly: true, values }, { name: "Night", readOnly: false, values }];
+  let preset = "Default";
+  mockCommands({ bar_settings: ({ preset: change }) => {
+    if (change?.select) preset = change.select;
+    return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
+  } });
+  render(page());
+  const looks = await screen.findByRole("radiogroup", { name: "Look" });
+  const night = within(looks).getByRole("radio", { name: "Night" });
+  expect(night).toHaveAttribute("tabindex", "-1");
+  within(looks).getByRole("radio", { name: "Default" }).focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(preset).toBe("Night"));
+  expect(night).toHaveFocus();
+  await waitFor(() => expect(night).toHaveAttribute("aria-checked", "true"));
+  expect(night).toHaveAttribute("tabindex", "0");
+});
