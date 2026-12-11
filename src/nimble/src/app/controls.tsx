@@ -40,6 +40,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
   }, [value, options.length]);
 
   const className = ["seg", size, full ? "full" : "", ready ? "ready" : ""].filter(Boolean).join(" ");
+  const stop = options.find((option) => option.value === value && !option.disabled)?.value ?? options.find((option) => !option.disabled)?.value;
   const buttons = options.map((option) => {
     const on = option.value === value;
     const ids = tabIds(id, option.value);
@@ -47,7 +48,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
       ? { "aria-current": on ? ("page" as const) : undefined }
       : role === "tablist"
         ? { role: "tab", id: ids.tab, "aria-selected": on, "aria-controls": ids.panel, tabIndex: on ? 0 : -1 }
-        : { role: "radio", "aria-checked": on };
+        : { role: "radio", "aria-checked": on, tabIndex: option.value === stop ? 0 : -1 };
     return (
       <button
         key={option.value}
@@ -66,7 +67,9 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
     <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left}px)` } : undefined} />
   );
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const forward = event.key === "ArrowRight" || (role === "radiogroup" && event.key === "ArrowDown");
+    const back = event.key === "ArrowLeft" || (role === "radiogroup" && event.key === "ArrowUp");
+    const step = forward ? 1 : back ? -1 : 0;
     if (!step) return;
     const usable = options.filter((option) => !option.disabled);
     const at = usable.findIndex((option) => option.value === value);
@@ -89,7 +92,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
       {buttons}
     </nav>
   ) : (
-    <div ref={root} className={className} role="radiogroup" aria-label={label}>
+    <div ref={root} className={className} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
       {thumbEl}
       {buttons}
     </div>
