@@ -223,7 +223,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
       </button>
     </> : <>
       {error && <p className="zone-ask zone-save-error" role="alert">{error}</p>}
-      <button type="button" className="btn ghost" onClick={close} disabled={saving}>Cancel</button>
+      {overlay && <p className="zone-ask" role="status"><Icon name="display" />
+        <span>Editing on {displays.find(({ id }) => id === overlay)?.name ?? "the display"}. Finish there with Done, or press Esc to cancel.</span>
+      </p>}
+      <button type="button" className="btn ghost" onClick={close} disabled={saving || !!overlay}>Cancel</button>
       <button type="button" className="btn ink" onClick={() => void apply({})} disabled={saving || !!overlay}>{saving ? "Applying…" : "Apply"}</button>
     </>}>
     <div className="zone-editor-body" inert={saving || !!question || !!overlay}>
