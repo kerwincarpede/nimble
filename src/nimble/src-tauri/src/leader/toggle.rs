@@ -11,6 +11,16 @@ pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn opens_on_app(action: &Action, platform: Platform) -> Option<&AppId> {
+    match action.targets.for_platform(platform) {
+        Target::App {
+            app, folder: None, ..
+        } => Some(app),
+        _ => None,
+    }
+}
+
 #[cfg(any(target_os = "macos", test))]
 pub fn same_bundle(left: &str, right: &str) -> bool {
     let (left, right) = (left.trim(), right.trim());
@@ -110,6 +120,28 @@ mod tests {
             args: Vec::new(),
         };
         assert_eq!(app_of(&cut, Platform::Linux), None);
+    }
+
+    #[test]
+    fn an_app_cut_without_a_folder_follows_opens_on() {
+        let opens = |folder: Option<&str>, args: Vec<String>| {
+            let mut cut = action(Target::Unavailable);
+            cut.targets.windows = Target::App {
+                app: AppId::Exe {
+                    path: "Browser.exe".into(),
+                },
+                folder: folder.map(str::to_owned),
+                args,
+            };
+            opens_on_app(&cut, Platform::Windows).is_some()
+        };
+        assert!(opens(None, Vec::new()));
+        assert!(opens(None, vec!["--profile=Work".into()]));
+        assert!(!opens(Some("C:\\Work"), Vec::new()));
+        assert_eq!(
+            opens_on_app(&action(Target::Unavailable), Platform::Windows),
+            None
+        );
     }
 
     #[test]

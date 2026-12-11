@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
-import { unavailableTargets, type Permissions } from "../runtime/types";
+import { unavailableTargets, type Permissions, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
@@ -554,13 +554,26 @@ describe("ItemSettings", () => {
     expect(opensOn).toHaveAccessibleDescription(/No Workspace has the ID “gone”. The app opens on the focused Workspace/);
   });
 
-  it("hides Opens on outside macOS and for other kinds of item", () => {
+  it.each<[Host["platform"], Target]>([
+    ["windows", { type: "app", app: { kind: "exe", path: "C:/Apps/Ghostty.exe" } }],
+    ["linux", { type: "app", app: { kind: "desktopId", id: "ghostty.desktop" } }],
+  ])("offers Opens on for an app cut on %s where Nimble can manage windows", async (platform, target) => {
+    const user = userEvent.setup();
     forgetInstalledApps();
     mockCommands({ workspace_request: () => [] });
-    const linux = { ...ghostty, action: { ...ghostty.action, targets: { ...unavailableTargets(), linux: { type: "app", app: { kind: "desktopId", id: "ghostty.desktop" } } } } } as MenuItem;
-    const { unmount } = showItem({ item: linux, path: ["t"], workspaces: spaces });
-    expect(screen.queryByRole("combobox", { name: "Opens on" })).toBeNull();
+    const item: MenuItem = { ...ghostty, action: { id: "ghostty", label: "Ghostty", targets: { ...unavailableTargets(), [platform]: target } } };
+    const host: Host = { platform, wayland: false };
+    const { onChange, unmount } = showItem({ item, path: ["t"], workspaces: spaces }, host);
+    await choose(user, screen.getByRole("combobox", { name: "Opens on" }), "Dev tools");
+    expect(onChange).toHaveBeenLastCalledWith({ ...item, opensOn: "dev-tools" });
     unmount();
+    showItem({ item, path: ["t"] }, host);
+    expect(screen.queryByRole("combobox", { name: "Opens on" })).toBeNull();
+  });
+
+  it("hides Opens on for other kinds of item", () => {
+    forgetInstalledApps();
+    mockCommands({ workspace_request: () => [] });
     showItem({ workspaces: spaces }, mac);
     expect(screen.queryByRole("combobox", { name: "Opens on" })).toBeNull();
   });

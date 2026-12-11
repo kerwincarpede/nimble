@@ -146,8 +146,8 @@ impl Profile {
         self.workspace_layout.as_deref().and_then(layout_mode)
     }
 
-    pub(super) fn workspace_mode_for(&self, name: &str) -> Option<Mode> {
-        match self.workspace_layouts.get(name) {
+    pub(super) fn workspace_mode_for(&self, keys: &[String; 2]) -> Option<Mode> {
+        match keys.iter().find_map(|key| self.workspace_layouts.get(key)) {
             Some(choice) => layout_mode(choice),
             None => self.workspace_mode(),
         }
@@ -785,9 +785,10 @@ futureSlot = false
             Some(crate::tiling::tree::Mode::Zones)
         );
         let profile = &config.profiles[0];
-        assert_eq!(profile.workspace_mode_for("Work"), Some(Mode::Accordion));
-        assert_eq!(profile.workspace_mode_for("Home"), Some(Mode::Zones));
-        assert_eq!(profile.workspace_mode_for("Mail"), None);
+        let mode = |name: &str| profile.workspace_mode_for(&[name.into(), name.into()]);
+        assert_eq!(mode("Work"), Some(Mode::Accordion));
+        assert_eq!(mode("Home"), Some(Mode::Zones));
+        assert_eq!(mode("Mail"), None);
         assert_eq!(serde_json::to_value(&config).unwrap(), value);
     }
 

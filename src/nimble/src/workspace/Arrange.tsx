@@ -178,7 +178,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
         <h3>Arrange windows</h3>
         <p className="sub">Optional. Save where each app's window goes for a set of displays. When you launch, Nimble uses the setup that matches the displays you have connected.</p>
       </div>
-      <p className="sub">With window management on macOS, windows join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
+      <p className="sub">While Nimble manages windows, they join their assigned Workspace’s layout. If the Workspace is unavailable, Nimble uses the saved display and position.</p>
       <WorkspacePicker label="Landing Workspace" empty="Stay where you are" names={deskNames} value={profile.landingDesk} onChange={(landingDesk) => onChange({ ...profile, landingDesk })} />
       {current && ambiguousPlacements(profile, current.layout).size > 0 && <p className="msg bad">Some same-app windows need distinct, non-empty titles. Their placements are saved but skipped when running this Bench.</p>}
       <div className="setups" role="tablist" aria-label="Display setups">

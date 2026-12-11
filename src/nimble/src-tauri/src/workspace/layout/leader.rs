@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use tauri::AppHandle;
 
+use crate::manager;
 use crate::runtime::action::AppId;
 
 use super::Desktop;
@@ -142,6 +143,24 @@ fn last_used(windows: &[LeaderWindow]) -> Option<LeaderWindow> {
         .choose(windows)
 }
 
+fn next_window(
+    windows: &[LeaderWindow],
+    recent: impl Fn(&[LeaderWindow]) -> Option<LeaderWindow>,
+    elsewhere: impl Fn(LeaderWindow) -> bool,
+    minimised: impl Fn(LeaderWindow) -> bool,
+) -> Option<LeaderWindow> {
+    let last = recent(windows)?;
+    if !elsewhere(last) {
+        return Some(last);
+    }
+    let shown: Vec<_> = windows
+        .iter()
+        .copied()
+        .filter(|window| !minimised(*window))
+        .collect();
+    recent(&shown).or(Some(last))
+}
+
 fn focus_or_retry(
     mut selected: LeaderWindow,
     mut find: impl FnMut() -> Result<Vec<LeaderWindow>, String>,
@@ -168,6 +187,12 @@ fn focus_or_retry(
 }
 
 impl LeaderAppWindows {
+    pub(crate) fn any(handle: &AppHandle, app: &AppId) -> bool {
+        Desktop::open(handle)
+            .and_then(|desktop| desktop.leader_windows(app))
+            .is_ok_and(|windows| !windows.is_empty())
+    }
+
     pub(crate) fn run(
         &mut self,
         handle: &AppHandle,
@@ -176,20 +201,38 @@ impl LeaderAppWindows {
     ) -> Result<bool, String> {
         #[cfg(target_os = "linux")]
         if super::wayland() || !Desktop::has_local_display() {
-            return Ok(false);
+            return Ok(manager::show_leader_app(app, &[])? == manager::DeskOutcome::Done);
         }
         let desktop = Desktop::open(handle)?;
         let front = desktop.leader_front();
         let windows = desktop.leader_windows(app)?;
         let key = super::super::apps::identity_key(app);
-        let hidden = self.hidden.remove(&key);
+        let away = manager::hidden_windows();
+        let parked = |window: LeaderWindow| away.minimised.contains(&window.id);
+        let elsewhere =
+            |window: LeaderWindow| away.elsewhere.contains(&desktop.leader_owner(window));
+        let hidden = self
+            .hidden
+            .remove(&key)
+            .filter(|hidden| !hidden.windows.iter().any(|hidden| parked(hidden.window)));
         let own_front = windows
             .iter()
             .copied()
             .find(|window| Some(window.id) == front);
-        let selected = own_front.or_else(|| last_used(&windows));
+        let selected = own_front.or_else(|| {
+            next_window(&windows, last_used, elsewhere, |window| {
+                desktop.leader_minimised(window)
+            })
+        });
         let Some(selected) = selected else {
             return Ok(false);
+        };
+        let show_workspace = |window: LeaderWindow| {
+            if desktop.leader_minimised(window) {
+                manager::show_leader_app(app, &[desktop.leader_owner(window)]).map(drop)
+            } else {
+                Ok(())
+            }
         };
         let focus = |window| {
             focus_or_retry(
@@ -198,9 +241,14 @@ impl LeaderAppWindows {
                 |window| desktop.focus_leader_window(window),
             )
         };
+        let unparked: Vec<_> = windows
+            .iter()
+            .copied()
+            .filter(|window| !parked(*window))
+            .collect();
         if let Some(mut hidden) = hidden
             && hidden.still_hidden(
-                &windows,
+                &unparked,
                 |window| desktop.leader_minimised(window),
                 |window| desktop.leader_minimising(window),
             )
@@ -210,6 +258,10 @@ impl LeaderAppWindows {
             } else {
                 selected
             };
+            if let Err(error) = show_workspace(to_focus) {
+                self.hidden.insert(key, hidden);
+                return Err(error);
+            }
             let restored = hidden.restore(|window| desktop.set_leader_minimised(window, false));
             if !hidden.windows.is_empty() {
                 self.hidden.insert(key, hidden);
@@ -236,6 +288,7 @@ impl LeaderAppWindows {
             }
             return result.map(|()| true);
         }
+        show_workspace(selected)?;
         focus(selected)
     }
 }
@@ -317,6 +370,31 @@ mod tests {
             assert!(!hide(observed).still_hidden(&[], |_| true, |_| true));
         }
         assert!(!hide(true).still_hidden(&both, |window| window == first, |_| true));
+    }
+
+    #[test]
+    fn a_shown_window_comes_before_one_in_a_hidden_workspace() {
+        let window = |id| LeaderWindow { id, pid: 1 };
+        let windows = [window(1), window(2), window(3)];
+        let next = |elsewhere: &[u64], minimised: &[u64], order: &[u64]| {
+            next_window(
+                &windows,
+                |open| {
+                    order
+                        .iter()
+                        .find_map(|id| open.iter().find(|window| window.id == *id))
+                        .copied()
+                },
+                |window| elsewhere.contains(&window.id),
+                |window| elsewhere.contains(&window.id) || minimised.contains(&window.id),
+            )
+        };
+        assert_eq!(next(&[2], &[], &[2, 3, 1]), Some(window(3)));
+        assert_eq!(next(&[2], &[1, 3], &[2, 3, 1]), Some(window(2)));
+        assert_eq!(next(&[2], &[3], &[3, 2, 1]), Some(window(3)));
+        assert_eq!(next(&[3], &[3], &[3, 2, 1]), Some(window(2)));
+        assert_eq!(next(&[1, 2, 3], &[], &[2, 3, 1]), Some(window(2)));
+        assert_eq!(next(&[], &[], &[1, 2, 3]), Some(window(1)));
     }
 
     #[test]

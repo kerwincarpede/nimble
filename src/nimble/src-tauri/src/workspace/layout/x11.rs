@@ -24,6 +24,7 @@ use crate::workspace::apps::linux::{desktop_entry_of_pid, entry_ids, launched_en
 use super::{
     Display, Rect, RunningApp, Window, WindowAccess,
     leader::{LeaderWindow, MinimiseRequest},
+    linux::hidden_by_nimble,
     real_display_name,
 };
 
@@ -390,7 +391,7 @@ impl Desktop {
             .collect()
     }
 
-    fn pid(&self, window: u32) -> Option<u32> {
+    pub(super) fn pid(&self, window: u32) -> Option<u32> {
         self.values(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
             .ok()?
             .first()
@@ -477,6 +478,12 @@ impl Desktop {
             .ok()?
             .first()
             .copied()
+    }
+
+    pub(super) fn leader_owner(&self, window: LeaderWindow) -> u64 {
+        self.transient_for(window.id as u32)
+            .filter(|owner| *owner != 0 && *owner != self.root)
+            .map_or(window.id, u64::from)
     }
 
     pub(super) fn focus_leader_window(&self, selected: LeaderWindow) -> Result<(), String> {
@@ -607,8 +614,9 @@ impl Desktop {
         let states = self
             .values(*window, self.atoms._NET_WM_STATE, AtomEnum::ATOM)
             .unwrap_or_default();
-        if states.contains(&self.atoms._NET_WM_STATE_HIDDEN)
-            || states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR)
+        let minimised = states.contains(&self.atoms._NET_WM_STATE_HIDDEN);
+        if states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR)
+            || (minimised && !hidden_by_nimble(*window))
         {
             return None;
         }

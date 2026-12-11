@@ -1,6 +1,6 @@
 import { targetProblem, type Action, type AppId, type Platform } from "../runtime/types";
 import { workspaceName, workspaceRef } from "../live-workspaces/keyBindings";
-import type { DisplayRect, OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
+import type { DisplayRect, Displays, OpenWindow, OpenWindows, Placement, PreferredDisplay, Profile, RelativeRect, SavedLayout, WorkspaceDisplay, WorkspaceLayoutChoice } from "./api";
 import { EXCLUDED_LABEL } from "./rules";
 
 export interface LayoutPreset {
@@ -698,28 +698,42 @@ export function captureItems(open: OpenWindows, chosen: Set<string>, platform: S
       title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 || assignments ? window.title : "",
       ...destination(window.displayId),
       rect: clampRect(window.rect),
-      ...(assignments && !captureAssignmentProblem(window, open.windows) && window.assignment?.state === "managed" ? { desk: window.assignment.desk } : {}),
+      ...(assignments && !captureAssignmentProblem(window, open.windows) && window.assignment?.state === "managed" ? { desk: workspaceRef(window.assignment.desk) } : {}),
     };
   });
   return { items, layouts: [layout] };
 }
 
-export function benchWorkspaces(profile: Profile): string[] {
+export function workspaceControls(platform: Platform, displays: Displays | null): { available: boolean; managed: boolean } {
+  const available = platform === "macos" || !displays || !!displays.supportsWorkspaces;
+  return { available, managed: available && displays?.managesWorkspaces !== false };
+}
+
+export function benchWorkspaces(profile: Profile, platform: Platform): string[] {
   const names = new Set<string>();
   for (const layout of profile.layouts ?? []) {
-    if (layout.platform !== "macos") continue;
+    if (layout.platform !== platform) continue;
     for (const { desk } of layout.placements) {
-      if (desk?.trim()) names.add(desk.trim());
+      if (desk?.trim()) names.add(savedWorkspace(desk));
     }
   }
-  if (profile.landingDesk?.trim()) names.add(profile.landingDesk.trim());
+  if (profile.landingDesk?.trim()) names.add(savedWorkspace(profile.landingDesk));
   return [...names];
+}
+
+export function savedWorkspace(reference: string | null | undefined): string {
+  return reference ? workspaceRef(workspaceName(reference.trim())) : "";
 }
 
 export function benchWorkspaceLayout(profile: Profile, name: string): WorkspaceLayoutChoice {
   const overrides = profile.workspaceLayouts;
   const has = (key: string) => !!overrides && Object.prototype.hasOwnProperty.call(overrides, key);
   // The override may be saved under the Workspace's ID or its name.
-  const key = [name, workspaceRef(workspaceName(name)), workspaceName(name)].find(has);
+  const key = [savedWorkspace(name), workspaceName(name)].find(has);
   return (overrides && key !== undefined ? overrides[key] : profile.workspaceLayout) ?? "unchanged";
+}
+
+export function withWorkspaceLayout(profile: Profile, name: string, layout: WorkspaceLayoutChoice): Profile {
+  const others = Object.entries(profile.workspaceLayouts ?? {}).filter(([key]) => savedWorkspace(key) !== savedWorkspace(name));
+  return { ...profile, workspaceLayouts: { ...Object.fromEntries(others), [savedWorkspace(name)]: layout } };
 }

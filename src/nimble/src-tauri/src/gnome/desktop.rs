@@ -5,6 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
+    time::Duration,
 };
 
 use super::{
@@ -12,9 +13,13 @@ use super::{
     client::{Extension, Shell},
 };
 use crate::tiling::{
-    Desktop, FocusedWindowApp, Hiding, Move, Observed, Rect, Support, WindowId,
+    Desktop, FocusedWindowApp, Hiding, Move, Observed, Rect, Support, WindowHandle, WindowId,
     isolation::{Identity, IdentityError, Topology},
 };
+
+const SETTLE: Duration = Duration::from_millis(600);
+const SETTLE_HOLD: Duration = Duration::from_millis(60);
+const POLL: Duration = Duration::from_millis(15);
 
 pub struct GnomeDesktop {
     shell: Arc<dyn Extension>,
@@ -93,6 +98,42 @@ impl Desktop for GnomeDesktop {
             return Ok(());
         }
         self.shell.set_minimised(id, minimised)
+    }
+
+    fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
+        self.known
+            .keys()
+            .map(|&id| (id, WindowHandle::new(id)))
+            .collect()
+    }
+
+    fn identify(&mut self, pid: i32, handle: &WindowHandle) -> Result<WindowId, String> {
+        let id = *handle
+            .native::<WindowId>()
+            .ok_or("Window identity is unavailable.")?;
+        self.refresh()?
+            .get(&id)
+            .filter(|window| window.pid == pid)
+            .map(|window| window.id)
+            .ok_or_else(|| "The window closed.".into())
+    }
+
+    fn settle(&mut self) -> bool {
+        crate::backoff::wait_still(
+            || {
+                let windows = self.shell.windows().unwrap_or_default();
+                let shown = windows
+                    .into_iter()
+                    .filter(|window| window.manageable() && !window.minimised);
+                shown
+                    .map(|window| (window.id, window.frame))
+                    .collect::<Vec<_>>()
+            },
+            SETTLE_HOLD,
+            SETTLE,
+            POLL,
+        );
+        true
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
@@ -441,6 +482,30 @@ mod tests {
         *fake.locked.lock().unwrap() = false;
         tick();
         assert_eq!(frames(), tiled);
+    }
+
+    #[test]
+    fn a_bench_identifies_a_window_and_waits_for_it_to_hold_still() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor")]);
+        let handle = WindowHandle::new(WindowId::from(1u32));
+        assert_eq!(desktop.identify(40, &handle), Ok(1));
+        assert!(desktop.identify(41, &handle).is_err());
+        let gone = WindowHandle::new(WindowId::from(9u32));
+        assert!(desktop.identify(40, &gone).is_err());
+        assert_eq!(desktop.window_handles(), [(1, handle)]);
+
+        let moving = std::thread::spawn({
+            let fake = fake.clone();
+            move || {
+                for step in 1..=20 {
+                    fake.windows.lock().unwrap()[0].frame.x = step;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        });
+        assert!(desktop.settle());
+        assert_eq!(fake.windows.lock().unwrap()[0].frame.x, 20);
+        moving.join().unwrap();
     }
 
     #[test]

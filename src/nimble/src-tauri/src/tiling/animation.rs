@@ -136,6 +136,13 @@ impl Animator {
         }
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub fn jump_all(&mut self) {
+        for tween in self.tweens.values_mut() {
+            tween.jump = true;
+        }
+    }
+
     pub fn frame_at(&self, id: WindowId, config: &AnimationConfig, now: Instant) -> Option<Rect> {
         self.tweens
             .get(&id)

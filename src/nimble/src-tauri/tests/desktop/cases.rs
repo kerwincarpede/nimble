@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use crate::{
     session::{
-        Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble, OTHER_WINDOW,
-        SavedBench, TestWindows, title, wait_until, wait_within,
+        BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble,
+        OTHER_WINDOW, SavedBench, TestWindows, title, wait_until, wait_within,
     },
     system::System,
 };
@@ -110,6 +110,36 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Bench fills two Workspaces and lands in one",
+        bench_two_workspaces,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "Bench waits for a window that is still resizing",
+        bench_resizing_window,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Bench sends a late window to its Workspace",
+        bench_late_window,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Leader Cut jumps to the Workspace holding the app",
+        leader_app_workspace,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Opens on follows a renamed Workspace",
+        leader_opens_on_workspace,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Opens on leaves a running app in its Workspace",
+        leader_opens_on_running_app,
+    ),
     #[cfg(target_os = "windows")]
     ("Workspace bar gallery in light", bar_gallery_light),
     #[cfg(target_os = "windows")]
@@ -395,6 +425,238 @@ fn workspace_restored_window() -> Result<(), String> {
         return Err(format!("Workspace 1 is not shown: {status}"));
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn active_workspace(nimble: &Nimble) -> Result<String, String> {
+    let status = nimble.cli(&["status"])?;
+    status["workspaces"]
+        .as_array()
+        .and_then(|all| all.iter().find(|workspace| workspace["active"] == true))
+        .and_then(|workspace| workspace["name"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("No Workspace is shown: {status}"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn expect_workspace(
+    system: &System,
+    nimble: &Nimble,
+    name: &str,
+    shown: &[&str],
+    hidden: &[&str],
+) -> Result<(), String> {
+    wait_until(
+        &format!("Workspace {name} shows {shown:?} and hides {hidden:?}"),
+        || {
+            let active = active_workspace(nimble)?;
+            let mut minimised = Vec::new();
+            for window in shown.iter().chain(hidden) {
+                if system.minimised(window)? {
+                    minimised.push(*window);
+                }
+            }
+            if active == name && minimised == hidden {
+                return Ok(true);
+            }
+            Err(format!(
+                "Workspace {active} is shown, {minimised:?} are minimised and {:?} has focus.",
+                system.focused()?
+            ))
+        },
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn bench_two_workspaces() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let _windows = nimble.open_windows(&system, 3)?;
+    let [first, second, third] = [1, 2, 3].map(title);
+    expect_workspace(&system, &nimble, "First", &[&first, &second, &third], &[])?;
+    let displays = nimble.request(&json!({ "kind": "displays" }))?;
+    if displays["supportsWorkspaces"] != true || displays["managesWorkspaces"] != true {
+        return Err(format!("Benches cannot use Workspaces: {displays}"));
+    }
+    nimble.save_workspace_bench(
+        "second",
+        &[(&first, "first"), (&second, "second"), (&third, "second")],
+    )?;
+    let run = nimble.run_bench("activate")?;
+    expect_workspace(&system, &nimble, "Second", &[&second, &third], &[&first])
+        .map_err(|error| format!("{error} Nimble reported {run}"))?;
+    wait_until("Workspace Second uses the saved Accordion", || {
+        let (left, right) = (frame(&system, 2)?, frame(&system, 3)?);
+        let overlap = (left.x + left.width).min(right.x + right.width) - left.x.max(right.x);
+        if overlap * 2 > left.width {
+            Ok(true)
+        } else {
+            Err(format!("The windows are at {left:?} and {right:?}."))
+        }
+    })?;
+    let mut captured: Vec<(String, String)> = expect_captured(&mut nimble, &[1, 2, 3])?
+        .iter()
+        .map(|window| {
+            let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+            (text(&window["title"]), text(&window["assignment"]["desk"]))
+        })
+        .collect();
+    captured.sort();
+    let expected = [(&first, "First"), (&second, "Second"), (&third, "Second")]
+        .map(|(window, workspace)| (window.clone(), workspace.to_owned()));
+    if captured != expected {
+        return Err(format!("Nimble captured the Workspaces {captured:?}."));
+    }
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send-and-follow", "first"])?;
+    expect_workspace(&system, &nimble, "First", &[&first, &second], &[&third])?;
+    let run = nimble.run_bench("restore")?;
+    expect_workspace(&system, &nimble, "First", &[&first], &[&second, &third])
+        .map_err(|error| format!("{error} Nimble reported {run}"))
+}
+
+#[cfg(target_os = "linux")]
+fn bench_resizing_window() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let _windows = nimble.open_windows(&system, 3)?;
+    let [first, second, third] = [1, 2, 3].map(title);
+    expect_workspace(&system, &nimble, "First", &[&first, &second, &third], &[])?;
+    nimble.save_workspace_bench("first", &[(&second, "second"), (&third, "second")])?;
+    system.keep_resizing(&second, Duration::from_millis(1500))?;
+    let before = frame(&system, 2)?;
+    wait_until("the window resizes itself", || {
+        Ok(frame(&system, 2)? != before)
+    })?;
+    let run = nimble.run_bench("activate")?;
+    expect_workspace(&system, &nimble, "First", &[&first], &[&second, &third])
+        .map_err(|error| format!("{error} Nimble reported {run}"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn bench_late_window() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let late = title(1);
+    nimble.save_workspace_bench("first", &[(LAUNCHED_WINDOW, "first"), (&late, "second")])?;
+    nimble.activate_bench(BENCH)?;
+    wait_until("the Bench waits for the second window", || {
+        let run = nimble.request(&json!({ "kind": "activation" }))?;
+        let waiting = run["state"] == "running"
+            && run["items"][0]["placements"]
+                .as_array()
+                .is_some_and(|placements| placements.len() == 2);
+        if waiting {
+            Ok(true)
+        } else {
+            Err(format!("Nimble reported {run}"))
+        }
+    })?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    expect_workspace(&system, &nimble, "First", &[], &[&late])?;
+    wait_until("the Bench finishes", || {
+        Ok(nimble.request(&json!({ "kind": "activation" }))?["state"] == "finished")
+    })?;
+    nimble.cli(&["workspace-switch", "second"])?;
+    expect_workspace(&system, &nimble, "Second", &[&late], &[])
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn leader_app_workspace() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let windows = nimble.open_windows(&system, 1)?;
+    nimble.open_other_app(&system)?;
+    let target = title(1);
+    leaders_ready(&mut nimble)?;
+    expect_workspace(&system, &nimble, "First", &[&target, OTHER_WINDOW], &[])?;
+    system.focus(&target)?;
+    nimble.cli(&["workspace-send", "second"])?;
+    expect_workspace(&system, &nimble, "First", &[OTHER_WINDOW], &[&target])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    expect_workspace(&system, &nimble, "Second", &[&target], &[OTHER_WINDOW])?;
+    expect_lasting_focus(&system, &target)?;
+    expect_no_launch(&system)?;
+
+    windows.tell("minimise 1")?;
+    wait_until("you minimised the app's window", || {
+        system.minimised(&target)
+    })?;
+    nimble.cli(&["workspace-switch", "first"])?;
+    expect_workspace(&system, &nimble, "First", &[OTHER_WINDOW], &[&target])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "A")?;
+    expect_workspace(&system, &nimble, "Second", &[&target], &[OTHER_WINDOW])?;
+    expect_lasting_focus(&system, &target)?;
+    expect_no_launch(&system)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn leader_opens_on_workspace() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    nimble.open_other_app(&system)?;
+    leaders_ready(&mut nimble)?;
+    nimble.rename_second_workspace("Renamed")?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "C")?;
+    wait_until("the app opens", || system.shown(LAUNCHED_WINDOW))?;
+    expect_workspace(
+        &system,
+        &nimble,
+        "Renamed",
+        &[LAUNCHED_WINDOW],
+        &[OTHER_WINDOW],
+    )?;
+    system.close(LAUNCHED_WINDOW)?;
+
+    nimble.cli(&["workspace-switch", "first"])?;
+    expect_workspace(&system, &nimble, "First", &[OTHER_WINDOW], &[])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "D")?;
+    wait_until("the app opens for a missing Workspace", || {
+        system.shown(LAUNCHED_WINDOW)
+    })?;
+    expect_workspace(
+        &system,
+        &nimble,
+        "First",
+        &[OTHER_WINDOW, LAUNCHED_WINDOW],
+        &[],
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn leader_opens_on_running_app() -> Result<(), String> {
+    let system = System::open()?;
+    let _launches = CutLaunches(&system);
+    let mut nimble = Nimble::start_with_workspaces("Second")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    nimble.open_other_app(&system)?;
+    let running = title(1);
+    leaders_ready(&mut nimble)?;
+    expect_workspace(&system, &nimble, "First", &[&running, OTHER_WINDOW], &[])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "C")?;
+    expect_lasting_focus(&system, &running)?;
+    expect_no_launch(&system)?;
+    expect_workspace(&system, &nimble, "First", &[&running, OTHER_WINDOW], &[])?;
+    system.focus(OTHER_WINDOW)?;
+    system.chord(HELD_CUT_KEY, "E")?;
+    wait_until("the running app opens another window", || {
+        system.shown(LAUNCHED_WINDOW)
+    })?;
+    expect_workspace(
+        &system,
+        &nimble,
+        "First",
+        &[&running, OTHER_WINDOW, LAUNCHED_WINDOW],
+        &[],
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

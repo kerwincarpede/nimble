@@ -1,3 +1,4 @@
+import { workspaceName } from "../live-workspaces/keyBindings";
 import type { DisplayRect, Placement, SavedLayout, WorkspaceDisplay } from "./api";
 import { displayLabel, LAYOUT_PRESETS, matchSetupDisplays, presetOf, previewWindows, savedWorkArea } from "./layouts";
 
@@ -45,7 +46,7 @@ export function positionName(rect: Placement["rect"]) {
 export function placementLabel(placement: Placement, layout: SavedLayout, live: WorkspaceDisplay[]) {
   const preview = previewWindows(layout, live)(placement);
   const display = preview.id ? displayLabel(preview.id, layout, live) : undefined;
-  return [placement.desk, preview.fallback ? `Preview on ${display}` : display, positionName(placement.rect)].filter(Boolean).join(" · ");
+  return [placement.desk && workspaceName(placement.desk), preview.fallback ? `Preview on ${display}` : display, positionName(placement.rect)].filter(Boolean).join(" · ");
 }
 
 export function windowStacks(placements: Placement[], screenHeight: number) {

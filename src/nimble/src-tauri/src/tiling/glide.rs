@@ -10,6 +10,9 @@
 //!   whose frame could not be read, then call [`Glides::run`].
 //! - `apply` and `place`: call [`Glides::stop`] for each window first, so an
 //!   instant move always wins over a glide.
+//! - `settle` and `complete_windows`: call [`Glides::land`] first. A Bench or
+//!   a Workspace switch reads each window twice before it hides it, and gives
+//!   up on one that moved in between.
 //! - `gliding` and `finished_glides`: return the methods of the same name,
 //!   so the engine waits for a glide and learns from where it ended.
 //!
@@ -130,6 +133,22 @@ impl<G: Glider> Glides<G> {
             state.windows.remove(&id);
         }
         Some(Paused { _state: state })
+    }
+
+    /// Sends every gliding window straight to its tile, and waits for them to
+    /// land for at most this long.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub(super) fn land(&self, within: Duration) {
+        if self.gliding().is_empty() {
+            return;
+        }
+        if let Ok(mut state) = self.0.state.lock() {
+            state.machine.jump_all();
+        }
+        let deadline = Instant::now() + within;
+        while !self.gliding().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(FRAME / 2);
+        }
     }
 
     pub(super) fn gliding(&self) -> BTreeSet<WindowId> {
@@ -388,6 +407,20 @@ mod tests {
         glides.0.frame(at(now, 10), true);
         assert_eq!(writes(&glides), [(1, TO), (2, FROM)]);
         assert!(glides.gliding().is_empty());
+    }
+
+    #[test]
+    fn landing_sends_every_window_to_its_tile_and_never_waits_for_long() {
+        let (glides, now) = started(Recorder::default());
+        glides.begin(8, 2, (TO, FROM), &config(), now);
+        let waited = Instant::now();
+        glides.land(Duration::from_millis(20));
+        assert!(waited.elapsed() >= Duration::from_millis(20));
+        assert_eq!(glides.gliding().len(), 2);
+        glides.0.frame(at(now, 10), false);
+        assert_eq!(writes(&glides), [(1, TO), (2, FROM)]);
+        assert!(glides.gliding().is_empty());
+        glides.land(Duration::from_secs(60));
     }
 
     #[test]

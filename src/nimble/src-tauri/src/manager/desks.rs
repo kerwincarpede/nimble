@@ -110,6 +110,19 @@ impl Desks {
             .is_some_and(|desk| desk != self.current() && self.config.index(desk).is_some())
     }
 
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub(super) fn windows_elsewhere(&self, screens: &[Screen]) -> Vec<WindowId> {
+        let showing: BTreeSet<_> = screens
+            .iter()
+            .filter_map(|screen| self.active_on(&screen.id, screens))
+            .collect();
+        self.members
+            .iter()
+            .filter(|(_, desk)| !showing.contains(desk.as_str()))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     fn current(&self) -> &str {
         if self.config.index(&self.current).is_some() {
             &self.current
@@ -563,7 +576,6 @@ impl Desks {
             .is_some_and(|screen| self.active_on(&screen.id, screens) == Some(desk))
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub fn app_window(
         &self,
         candidates: impl Iterator<Item = (WindowId, bool)>,
@@ -762,7 +774,6 @@ impl Desks {
     /// When `focused` sits in a hidden Workspace, returns the window that sending it there
     /// with `desk-send` would focus: the most recent other window in the current Workspace.
     /// Returns `None` when `focused` is visible or the current Workspace has no other window.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn focus_away_from_hidden(
         &mut self,
         focused: WindowId,

@@ -25,7 +25,9 @@ Use `nimble uninstall-cli` to undo the registration. If you installed a package 
 
 On Linux with Wayland, `nimble --leader` can open your first leader menu from a desktop shortcut. See [Leader Cuts](/nimble/leader-cuts/#wayland-shortcuts).
 
-## Manage windows on macOS
+## Manage windows
+
+These work on macOS, Windows and X11, and on GNOME with [Nimble's GNOME extension](/nimble/gnome/).
 
 | Command | What it does |
 | --- | --- |
@@ -40,6 +42,6 @@ On Linux with Wayland, `nimble --leader` can open your first leader menu from a 
 | `nimble workspace-send-and-follow "Writing"` | Send the window and follow it. |
 | `nimble workspace-move-all-then-switch "Writing"` | Move the current Workspace's windows there and switch. |
 
-Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout` and `choose-layout`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your Mac.
+Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout` and `choose-layout`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your computer.
 
 The command talks to the running app locally, through a Unix socket on macOS and Linux or a user-only named pipe on Windows. For recent command results, open [Settings → About](/nimble/settings/#files-updates-and-logs).

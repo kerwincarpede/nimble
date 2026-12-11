@@ -4,11 +4,12 @@
 use tauri::AppHandle;
 
 use crate::runtime::action::AppId;
+use crate::tiling::{WindowHandle, WindowId};
 
 use super::{
     Display, Rect, RunningApp, Window, WindowAccess, gnome,
     leader::{LeaderWindow, MinimiseRequest},
-    x11,
+    managed, x11,
 };
 
 pub(in crate::workspace) enum Desktop {
@@ -65,6 +66,14 @@ impl Desktop {
         each!(self, d => d.leader_windows(app))
     }
 
+    pub(super) fn leader_owner(&self, window: LeaderWindow) -> u64 {
+        each!(self, d => d.leader_owner(window))
+    }
+
+    fn pid(&self, window: u32) -> Option<u32> {
+        each!(self, d => d.pid(window))
+    }
+
     pub(super) fn leader_front(&self) -> Option<u64> {
         each!(self, d => d.leader_front())
     }
@@ -98,8 +107,73 @@ impl Desktop {
     }
 }
 
+fn managed_handle(window: u32) -> WindowHandle {
+    WindowHandle::new(WindowId::from(window))
+}
+
+pub(super) fn hidden_by_nimble(window: u32) -> bool {
+    crate::manager::hidden_windows()
+        .minimised
+        .contains(&WindowId::from(window))
+}
+
 impl WindowAccess for Desktop {
     type Handle = (u32, String);
+
+    fn capture_assignment(
+        &self,
+        (window, _): &Self::Handle,
+    ) -> (super::CapturedAssignment, Option<Rect>) {
+        managed::capture(&managed_handle(*window))
+    }
+
+    fn hidden_by_nimble(&self, (window, _): &Self::Handle) -> bool {
+        hidden_by_nimble(*window)
+    }
+
+    fn send_to_desk(&self, (window, _): &Self::Handle, desk: &str) -> Result<(), String> {
+        let pid = self
+            .pid(*window)
+            .ok_or("The window does not say which app it belongs to.")?;
+        managed::send(pid as i32, &managed_handle(*window), desk)
+    }
+
+    fn place_bench_frame(
+        &self,
+        window: &Self::Handle,
+        app: &AppId,
+        rect: Rect,
+    ) -> Result<(), String> {
+        let place = || self.place(window, app, rect);
+        match self.pid(window.0) {
+            Some(pid) => managed::place(pid as i32, &managed_handle(window.0), rect, place),
+            None => place(),
+        }
+    }
+
+    fn routes_desks(&self) -> bool {
+        true
+    }
+
+    fn manages_desks(&self) -> bool {
+        managed::available()
+    }
+
+    fn desk_note(&self, desk: Option<&str>) -> Option<String> {
+        managed::note(desk)
+    }
+
+    fn select_desk(&self, desk: &str) -> Result<(), String> {
+        managed::select(desk)
+    }
+
+    fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
+        managed::set_layout(desk, mode)
+    }
+
+    fn focus_visible(&self) {
+        crate::manager::focus_visible_after_bench();
+    }
 
     fn app_identity(&self, app: &AppId) -> super::WindowIdentity {
         each!(self, d => d.app_identity(app))
