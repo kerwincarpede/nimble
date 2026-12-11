@@ -17,6 +17,7 @@ use serde::Serialize;
 use crate::tiling::Rect;
 use crate::wayland::model::{Display, Window};
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) const EXTENSION_OFF: &str = "Nimble's GNOME extension is off. Turn it on in Settings → Permissions or in GNOME's Extensions app.";
 /// The extension's UUID and the folder name it installs into.
 pub const UUID: &str = "nimble@kerwincarpede.github.io";
@@ -380,11 +381,13 @@ fn remove_now() -> Result<ExtensionState, String> {
     Err("Nimble's GNOME extension is only for Linux.".into())
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_windows(json: &str) -> Result<Vec<Window>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable window list. {error}"))
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_displays(json: &str) -> Result<Vec<Display>, String> {
     serde_json::from_str(json)
         .map_err(|error| format!("GNOME sent an unreadable display list. {error}"))
