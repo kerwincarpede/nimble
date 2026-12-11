@@ -1,0 +1,10 @@
+{
+  "uuid": "nimble@kerwincarpede.github.io",
+  "name": "Nimble",
+  "description": "Lets Nimble arrange windows, switch Workspaces, place its bar and draw the focus highlight on GNOME. Talks only to Nimble on this computer.",
+  "shell-version": ["50", "51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://kerwincarpede.github.io/nimble/",
+  "version": 2,
+  "version-name": "1"
+}

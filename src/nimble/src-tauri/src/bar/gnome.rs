@@ -849,14 +849,21 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
 pub(super) fn probe_state(app: &AppHandle) -> serde_json::Value {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
-    let open: Vec<&String> = registry
+    let panels: Vec<serde_json::Value> = registry
         .panels
-        .keys()
-        .filter(|label| registry.details.get(label).is_some())
+        .iter()
+        .map(|(label, panel)| {
+            serde_json::json!({
+                "label": label,
+                "title": format!("Workspace bar {}", panel.display.id),
+                "layout": panel.display.layout,
+                "shown": panel.shown,
+                "panel": registry.details.get(label).map(|open| open.id),
+            })
+        })
         .collect();
     serde_json::json!({
-        "bars": registry.panels.keys().collect::<Vec<_>>(),
-        "open": open,
+        "panels": panels,
         "workspaces": registry.workspaces.rows,
         "frontApp": registry.front_app.as_ref().map(|app| &app.name),
     })
