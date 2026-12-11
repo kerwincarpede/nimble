@@ -99,6 +99,17 @@ describe("Workspace bar", () => {
     expect(screen.getByRole("button", { name: "Workspace Code" })).toBeVisible();
   });
 
+  it.each(["full", "rail-left"] as const)("reads out a panel that fails to open on the %s bar", async (layout) => {
+    const user = userEvent.setup();
+    mockCommands({
+      bar_state: () => displayState(5, false, layout),
+      bar_panel_open: () => Promise.reject("The panel could not open"),
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: /^CPU/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The panel could not open");
+  });
+
   it("keeps the rail widgets visible when the display loses its last Workspace", async () => {
     const state = displayState(1, true, "rail-left");
     mockCommands({ bar_state: () => state });

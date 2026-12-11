@@ -564,7 +564,7 @@ function Bar() {
       </div>
     ));
     const problem = failure && (
-      <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? "" : failure}</span>
+      <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? <span className="visually-hidden">{failure}</span> : failure}</span>
     );
     const className = `workspace-bar bar-${display.layout}${notchTab ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
