@@ -307,8 +307,14 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .set_workspaces(workspaces);
-    for (label, snapshot) in changed.map(|(_, snapshots)| snapshots).unwrap_or_default() {
+    let Some((tabs_changed, snapshots)) = changed else {
+        return;
+    };
+    for (label, snapshot) in snapshots {
         let _ = app.emit_to(label, x11::STATE_CHANGED, snapshot);
+    }
+    if tabs_changed && x11::available() {
+        x11::redraw(app);
     }
 }
 
