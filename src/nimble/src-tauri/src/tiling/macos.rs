@@ -1899,6 +1899,21 @@ fn set_enhanced(app: &CFType, on: bool) {
     });
 }
 
+/// Runs `place` with the app's enhanced Accessibility interface off, since
+/// an app with it on animates each move and can stop short, then turns it
+/// back on whatever `place` returns.
+pub(crate) fn with_enhanced_off<T>(pid: i32, place: impl FnOnce() -> T) -> T {
+    let enhanced = enhanced_interface(pid);
+    if let Some(app) = &enhanced {
+        set_enhanced(app, false);
+    }
+    let placed = place();
+    if let Some(app) = &enhanced {
+        set_enhanced(app, true);
+    }
+    placed
+}
+
 fn place_window(pid: i32, element: &CFType, frame: Rect) -> Result<Option<String>, String> {
     let enhanced = enhanced_interface(pid);
     if let Some(app) = &enhanced {
