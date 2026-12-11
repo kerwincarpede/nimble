@@ -654,7 +654,7 @@ describe("System panel", () => {
     const busiest = within(panel).getByRole("region", { name: "Top apps by CPU" });
     expect(within(busiest).getAllByRole("listitem").map((app) => app.textContent))
       .toEqual(["1GhGhostty12.4%", "2ZeZed4.1%", "3ArArc3.0%"]);
-    expect(within(busiest).getByRole("heading", { name: "Top 10 by CPU" })).toBeInTheDocument();
+    expect(within(busiest).getByRole("heading", { name: "Top apps by CPU" })).toBeInTheDocument();
 
     const launch = within(panel).getByRole("button", { name: "Open Activity Monitor" });
     await user.click(launch);
@@ -688,6 +688,7 @@ describe("System panel", () => {
     expect(within(memory).getByText("Swap").nextElementSibling).toHaveTextContent("1.0 of 2 GB");
     const largest = within(memoryPanel).getByRole("region", { name: "Top apps by memory" });
     expect(within(largest).getAllByRole("listitem").map((app) => app.textContent)).toEqual(["1GhGhostty4.2 GB", "2ArArc2.5 GB"]);
+    expect(within(largest).getByRole("heading", { name: "Top apps by memory" })).toBeInTheDocument();
     expect(within(memoryPanel).getByRole("button", { name: "Open Activity Monitor" })).toBeInTheDocument();
     expect(calls.filter(({ cmd }) => cmd === "system_reading")).toHaveLength(1);
   });

@@ -1,4 +1,4 @@
-import { useContext, useState, type CSSProperties } from "react";
+import { useContext, useId, useState, type CSSProperties } from "react";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
@@ -161,11 +161,12 @@ function AppRank({ pid, name, index, share, value }: { pid: number; name: string
 const TOP = 10;
 
 function BusiestApps({ apps }: { apps: SystemBusyApp[] | null }) {
+  const heading = useId();
   const shown = apps?.slice(0, TOP) ?? [];
   const most = Math.max(1, ...shown.map((app) => app.cpuTenths));
   return (
-    <section className="bar-system-busiest" aria-label="Top apps by CPU">
-      <h3 className="bar-panel-caps">Top 10 by CPU</h3>
+    <section className="bar-system-busiest" aria-labelledby={heading}>
+      <h3 id={heading} className="bar-panel-caps">Top apps by CPU</h3>
       {shown.length ? (
         <ol className="bar-app-list" role="list">
           {shown.map(({ pid, name, cpuTenths }, index) => (
@@ -210,11 +211,12 @@ export function CpuPanel() {
 }
 
 function LargestApps({ apps, totalBytes }: { apps: SystemMemoryApp[] | null; totalBytes: number | null }) {
+  const heading = useId();
   const shown = apps?.slice(0, TOP) ?? [];
   const most = Math.max(1, ...shown.map((app) => app.bytes));
   return (
-    <section className="bar-system-busiest" aria-label="Top apps by memory">
-      <h3 className="bar-panel-caps">Top 10 by memory</h3>
+    <section className="bar-system-busiest" aria-labelledby={heading}>
+      <h3 id={heading} className="bar-panel-caps">Top apps by memory</h3>
       {shown.length ? (
         <ol className="bar-app-list" role="list">
           {shown.map(({ pid, name, bytes }, index) => (
