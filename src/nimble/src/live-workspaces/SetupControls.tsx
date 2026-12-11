@@ -65,7 +65,8 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
         onBlur={(event) => commit(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.key === "Enter") commit(event.currentTarget);
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && (draft !== shown || invalid)) {
+            event.stopPropagation();
             window.clearTimeout(timer.current);
             setDraft(shown);
             setInvalid(false);
