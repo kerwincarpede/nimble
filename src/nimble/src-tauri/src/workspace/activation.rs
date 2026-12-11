@@ -173,7 +173,7 @@ impl Activation {
             Some(LayoutOutcome::Restored { .. }) | None => {}
         }
         let verb = match self.mode {
-            ActivationMode::Activate => "activated",
+            ActivationMode::Activate => "launched",
             ActivationMode::Switch => "switched to",
             ActivationMode::Restore => "restored",
         };
@@ -1668,7 +1668,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. 1 of 4 items failed. Editor: Not found \
+            "Work was not fully launched. 1 of 4 items failed. Editor: Not found \
              (gtk-launch exited with code 2). 1 of 4 items is unavailable on this platform."
         );
 
@@ -1679,7 +1679,7 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. It was cancelled, so 3 of 4 items were skipped."
+            "Work was not fully launched. It was cancelled, so 3 of 4 items were skipped."
         );
 
         let single = Profile {
@@ -1693,14 +1693,14 @@ mod tests {
         });
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. It was cancelled."
+            "Work was not fully launched. It was cancelled."
         );
 
         activations.start(&single).unwrap();
         activations.execute(single.clone(), |_| ItemResult::Unavailable);
         assert_eq!(
             activations.current().unwrap().shortfall().unwrap(),
-            "Work was not fully activated. 1 of 1 item is unavailable on this platform."
+            "Work was not fully launched. 1 of 1 item is unavailable on this platform."
         );
 
         activations.start_restore(&single, &single.items).unwrap();
