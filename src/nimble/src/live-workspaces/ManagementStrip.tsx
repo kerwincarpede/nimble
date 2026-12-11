@@ -19,6 +19,19 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   const openSettings = useOpenSettings();
   const [restoring, setRestoring] = useState(false);
   const reasonId = useId();
+  if (status.ownership === "unsupported" && status.access === "gnomeExtension") {
+    return (
+      <section className="ws-strip" aria-label="Window management">
+        <div>
+          <strong><span className="ws-muted" aria-hidden="true">○ </span>Window management needs Nimble’s GNOME extension</strong>
+          <div className="ws-muted">Install it in Settings, then sign out and in again. Workspaces, keys and spacing set here are kept until then.</div>
+        </div>
+        <div className="ws-actions">
+          <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Settings</button>
+        </div>
+      </section>
+    );
+  }
   if (status.ownership === "unsupported") {
     return (
       <section className="ws-strip" aria-label="Window management">

@@ -842,6 +842,14 @@ describe("Management strip", () => {
     expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
     gnome.unmount();
 
+    backend({ status: { ownership: "unsupported", permission: null, enabled: false, access: "gnomeExtension", displays: [] } });
+    const setUp = page();
+    expect(await screen.findByText("Window management needs Nimble’s GNOME extension")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open Settings" })).toBeEnabled();
+    expect(screen.getByText("Turn on Nimble’s GNOME extension to see your displays.")).toBeVisible();
+    expect(screen.queryByText("Window management is available on macOS")).not.toBeInTheDocument();
+    setUp.unmount();
+
     backend({ status: { ownership: "disabled", enabled: false, permission: false } });
     const off = page();
     expect(await screen.findByText("Needs Accessibility access")).toBeVisible();

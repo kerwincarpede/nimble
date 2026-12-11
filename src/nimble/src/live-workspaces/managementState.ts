@@ -20,9 +20,10 @@ export function conflictNotice(conflict: string): string {
 
 export const SHAPES: Record<StripState["shape"], string> = { on: "●", off: "○", paused: "‖", working: "◌", attention: "⚠" };
 
-/** GNOME Wayland, with Nimble's extension off or not answering. */
+/** GNOME Wayland, with Nimble's extension not set up, off or not answering. */
 export function gnomeExtensionOff(status: ManagementStatus): boolean {
-  return status.access === "gnomeExtension" && (status.ownership === "permissionRequired" || status.permission === false);
+  return status.access === "gnomeExtension"
+    && (status.ownership === "unsupported" || status.ownership === "permissionRequired" || status.permission === false);
 }
 
 export function stripState(status: ManagementStatus, empty: boolean): StripState {
