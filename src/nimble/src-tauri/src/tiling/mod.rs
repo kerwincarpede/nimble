@@ -28,7 +28,8 @@ pub(crate) mod x11_desktop;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_watch;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -84,6 +85,20 @@ struct TrackedApp {
 }
 
 impl TrackedApp {
+    fn of(window: &Observed) -> Self {
+        Self {
+            bundle_id: window.bundle_id.clone(),
+            app_ids: window.app_ids.clone(),
+            name: window.app_name.clone(),
+        }
+    }
+
+    fn describes(&self, window: &Observed) -> bool {
+        self.bundle_id == window.bundle_id
+            && self.app_ids == window.app_ids
+            && self.name == window.app_name
+    }
+
     fn app(&self) -> AppRef<'_> {
         AppRef {
             bundle_id: self.bundle_id.as_deref(),
@@ -124,32 +139,34 @@ impl DeskView {
             .is_none_or(|display| self.selected.get(display).is_some_and(|desk| desk == key))
     }
 
-    fn tree_for(&self, member: Option<&String>, here: &str) -> String {
+    fn tree_key<'a>(&'a self, member: Option<&'a str>, here: &'a str) -> &'a str {
         if let Some(desk) = member
             && self
                 .displays
                 .get(desk)
                 .is_some_and(|d| d == here || self.selected.contains_key(here))
         {
-            return desk.clone();
+            return desk;
         }
-        self.selected
-            .get(here)
-            .cloned()
-            .unwrap_or_else(|| here.to_owned())
+        self.selected.get(here).map_or(here, String::as_str)
+    }
+
+    fn tree_for(&self, member: Option<&str>, here: &str) -> String {
+        self.tree_key(member, here).to_owned()
     }
 }
 
 #[derive(Clone, Debug)]
 struct Tracked {
-    tree: Option<String>,
-    member: Option<String>,
+    tree: Option<Arc<str>>,
+    member: Option<Arc<str>>,
     last: Rect,
     target: Option<Rect>,
     settled: bool,
     retries: u8,
     float_moved: bool,
     learned: bool,
+    app: Option<Arc<TrackedApp>>,
 }
 
 impl Tracked {
@@ -163,6 +180,7 @@ impl Tracked {
             retries: 0,
             float_moved: false,
             learned: false,
+            app: None,
         }
     }
 }
@@ -201,7 +219,7 @@ pub struct Engine {
     originals: BTreeMap<WindowId, Rect>,
     floating_frames: BTreeMap<WindowId, Rect>,
     placed: BTreeSet<WindowId>,
-    apps: BTreeMap<WindowId, TrackedApp>,
+    apps: BTreeMap<WindowId, Arc<TrackedApp>>,
     float_overrides: BTreeMap<WindowId, bool>,
     zone_floats: BTreeSet<WindowId>,
     zone_float_origins: BTreeMap<WindowId, String>,
@@ -265,6 +283,70 @@ fn join(
     trees.insert(key.to_owned(), tree);
 }
 
+fn intern(names: &mut Vec<Arc<str>>, name: &str) -> Arc<str> {
+    if let Some(known) = names.iter().find(|known| ***known == *name) {
+        return known.clone();
+    }
+    let made: Arc<str> = name.into();
+    names.push(made.clone());
+    made
+}
+
+fn enrol(
+    desks: &mut DeskView,
+    reassigned: &mut BTreeMap<WindowId, String>,
+    id: WindowId,
+    key: &Arc<str>,
+    member: Option<&Arc<str>>,
+    dropped: bool,
+) -> Option<Arc<str>> {
+    if desks.is_desk(key) {
+        if member.is_none_or(|m| m != key && (dropped || !desks.is_desk(m))) {
+            reassigned.insert(id, key.to_string());
+            desks.members.insert(id, key.to_string());
+        }
+        Some(key.clone())
+    } else {
+        member.cloned()
+    }
+}
+
+const SHARED_APPS: usize = 16;
+
+fn note(
+    originals: &mut BTreeMap<WindowId, Rect>,
+    apps: &mut BTreeMap<WindowId, Arc<TrackedApp>>,
+    shared: &mut Vec<Arc<TrackedApp>>,
+    window: &Observed,
+) -> Arc<TrackedApp> {
+    originals.entry(window.id).or_insert(window.frame);
+    match apps.entry(window.id) {
+        Entry::Occupied(mut held) => {
+            if !held.get().describes(window) {
+                held.insert(record(shared, window));
+            }
+            held.get().clone()
+        }
+        Entry::Vacant(free) => free.insert(record(shared, window)).clone(),
+    }
+}
+
+fn record(shared: &mut Vec<Arc<TrackedApp>>, window: &Observed) -> Arc<TrackedApp> {
+    if let Some(known) = shared.iter().find(|app| app.describes(window)) {
+        return known.clone();
+    }
+    let app = Arc::new(TrackedApp::of(window));
+    if shared.len() < SHARED_APPS {
+        shared.push(app.clone());
+    }
+    app
+}
+
+fn take_dropped(dropped: &mut Option<Drop>, id: WindowId) -> Option<Drop> {
+    let drop = dropped.take_if(|drop| drop.id == id)?;
+    (drop.at.elapsed() < DROP_LIFE).then_some(drop)
+}
+
 impl Engine {
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
         config.excludes(window.app())
@@ -294,33 +376,17 @@ impl Engine {
 
     fn remember(&mut self, window: &Observed) {
         self.seen.insert(window.id);
-        self.originals.entry(window.id).or_insert(window.frame);
-        match self.apps.get_mut(&window.id) {
-            Some(app) => {
-                if app.bundle_id != window.bundle_id {
-                    app.bundle_id.clone_from(&window.bundle_id);
-                }
-                if app.app_ids != window.app_ids {
-                    app.app_ids.clone_from(&window.app_ids);
-                }
-                if app.name != window.app_name {
-                    app.name.clone_from(&window.app_name);
-                }
-            }
-            None => {
-                self.apps.insert(
-                    window.id,
-                    TrackedApp {
-                        bundle_id: window.bundle_id.clone(),
-                        app_ids: window.app_ids.clone(),
-                        name: window.app_name.clone(),
-                    },
-                );
-            }
+        self.note(window);
+    }
+
+    fn note(&mut self, window: &Observed) {
+        let app = note(&mut self.originals, &mut self.apps, &mut Vec::new(), window);
+        if let Some(tracked) = self.windows.get_mut(&window.id) {
+            tracked.app = Some(app);
         }
     }
 
-    fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<String> {
+    fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<Arc<str>> {
         self.originals.remove(&id);
         self.apps.remove(&id);
         self.floating_frames.remove(&id);
@@ -414,7 +480,7 @@ impl Engine {
             .filter_map(|id| {
                 self.windows
                     .get(id)
-                    .and_then(|tracked| tracked.member.clone())
+                    .and_then(|tracked| tracked.member.as_deref().map(str::to_owned))
                     .or_else(|| self.desks.members.get(id).cloned())
                     .or_else(|| self.zone_float_origins.get(id).cloned())
             })
@@ -483,28 +549,28 @@ impl Engine {
         &mut self,
         screens: &[Screen],
         config: &TilingConfig,
-        joins: &mut Vec<(String, Vec<WindowId>)>,
-        dirty: &mut BTreeSet<String>,
+        joins: &mut Vec<(Arc<str>, Vec<WindowId>)>,
+        dirty: &mut BTreeSet<Arc<str>>,
     ) {
         for (key, ids) in joins.drain(..) {
             let base = self.layout_for(screens, config, &key);
-            let mode = self.workspace_modes.get(&key).copied().unwrap_or(base);
-            match self.trees.get_mut(&key) {
+            let mode = self.workspace_modes.get(&*key).copied().unwrap_or(base);
+            match self.trees.get_mut(&*key) {
                 Some(tree) => tree.insert_all(&ids),
                 None => {
-                    self.tree_layouts.entry(key.clone()).or_insert(mode);
+                    self.tree_layouts.entry(key.to_string()).or_insert(mode);
                     let mut tree = Container {
                         mode,
                         ..Container::default()
                     };
                     tree.insert_all(&ids);
-                    self.trees.insert(key.clone(), tree);
+                    self.trees.insert(key.to_string(), tree);
                 }
             }
-            match self.tree_layouts.get_mut(&key) {
+            match self.tree_layouts.get_mut(&*key) {
                 Some(layout) => *layout = base,
                 None => {
-                    self.tree_layouts.insert(key.clone(), base);
+                    self.tree_layouts.insert(key.to_string(), base);
                 }
             }
             dirty.insert(key);
@@ -539,15 +605,18 @@ impl Engine {
     /// Gives each tree its display's layout when the display it resolves to now has another layout than before,
     /// such as after a Workspace moves to another display or its display is unplugged. Returns the trees it changed.
     fn relayout(&mut self, screens: &[Screen], config: &TilingConfig) -> Vec<String> {
-        let wanted: Vec<(String, tree::Mode)> = self
-            .trees
-            .keys()
-            .map(|key| (key.clone(), self.layout_for(screens, config, key)))
-            .collect();
+        let mut stale = Vec::new();
+        for (key, tree) in &self.trees {
+            let mode = self.layout_for(screens, config, key);
+            let before = self.tree_layouts.get(key).copied();
+            if before != Some(mode) {
+                stale.push((key.clone(), mode, before.unwrap_or(tree.mode) != mode));
+            }
+        }
         let mut changed = Vec::new();
-        for (key, mode) in wanted {
-            let before = self.tree_layouts.insert(key.clone(), mode);
-            if before.unwrap_or(self.trees[&key].mode) != mode {
+        for (key, mode, differs) in stale {
+            self.tree_layouts.insert(key.clone(), mode);
+            if differs {
                 self.update_tree_mode(
                     &key,
                     self.workspace_modes.get(&key).copied().unwrap_or(mode),
@@ -571,19 +640,18 @@ impl Engine {
     fn enrol(
         &mut self,
         id: WindowId,
-        key: &str,
-        member: Option<&String>,
+        key: &Arc<str>,
+        member: Option<&Arc<str>>,
         dropped: bool,
-    ) -> Option<String> {
-        if self.desks.is_desk(key) {
-            if member.is_none_or(|m| m != key && (dropped || !self.desks.is_desk(m))) {
-                self.reassigned.insert(id, key.to_owned());
-                self.desks.members.insert(id, key.to_owned());
-            }
-            Some(key.to_owned())
-        } else {
-            member.cloned()
-        }
+    ) -> Option<Arc<str>> {
+        enrol(
+            &mut self.desks,
+            &mut self.reassigned,
+            id,
+            key,
+            member,
+            dropped,
+        )
     }
 
     pub fn step(
@@ -616,7 +684,7 @@ impl Engine {
                 .map(|window| screen_for(screens, window.frame))
                 .or_else(|| screens.iter().find(|screen| screen.id == previous))
         });
-        let mut dirty = BTreeSet::new();
+        let mut dirty: BTreeSet<Arc<str>> = BTreeSet::new();
         if self.config.as_ref() != Some(config) {
             let previous = self.config.replace(config.clone());
             if let Some(prev) = &previous
@@ -691,7 +759,7 @@ impl Engine {
         self.workspace_modes.retain(|key, _| {
             self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
         });
-        dirty.extend(self.relayout(screens, config));
+        dirty.extend(self.relayout(screens, config).into_iter().map(Arc::from));
         self.release_zone_floats_left_behind(screens, config);
 
         if !self.born_held.is_empty() {
@@ -703,11 +771,15 @@ impl Engine {
             .filter(|w| !excluded.contains(&w.id))
             .collect();
         ordered.sort_by_key(|w| w.id);
+        let mut at = 0;
         let closed: Vec<WindowId> = self
             .windows
             .keys()
             .filter(|id| {
-                ordered.binary_search_by_key(*id, |w| w.id).is_err() && !self.parked.contains(id)
+                while ordered.get(at).is_some_and(|window| window.id < **id) {
+                    at += 1;
+                }
+                ordered.get(at).is_none_or(|window| window.id != **id) && !self.parked.contains(id)
             })
             .copied()
             .collect();
@@ -727,50 +799,83 @@ impl Engine {
             }
         }
 
-        let regroups = observed.iter().any(|window| {
-            self.windows.get(&window.id).is_some_and(|tracked| {
-                tracked.tree.is_some()
-                    && (tracked.target.is_none()
-                        || self.desks.members.get(&window.id) != tracked.member.as_ref())
-            })
-        });
-        let order: BTreeMap<WindowId, (String, usize)> = if regroups {
-            self.trees
-                .iter()
-                .flat_map(|(key, tree)| {
-                    tree.windows()
-                        .into_iter()
-                        .enumerate()
-                        .map(move |(index, id)| (id, (key.clone(), index)))
+        let mut members = self.desks.members.iter().peekable();
+        let regroups = self.windows.iter().any(|(id, tracked)| {
+            tracked.tree.is_some()
+                && (tracked.target.is_none() || {
+                    while members.next_if(|(member, _)| *member < id).is_some() {}
+                    members
+                        .peek()
+                        .filter(|(member, _)| *member == id)
+                        .map(|(_, desk)| desk.as_str())
+                        != tracked.member.as_deref()
                 })
-                .collect()
+                && (!self.parked.contains(id)
+                    || excluded.contains(id)
+                    || ordered.binary_search_by_key(id, |w| w.id).is_ok())
+        });
+        let before: Vec<Vec<WindowId>> = if regroups {
+            self.trees.values().map(Container::windows).collect()
         } else {
-            BTreeMap::new()
+            Vec::new()
         };
+        let mut order: Option<BTreeMap<WindowId, (usize, usize)>> = None;
         let finished = std::mem::take(&mut self.finished);
-        let mut joins: Vec<(String, Vec<WindowId>)> = Vec::new();
+        let mut names: Vec<Arc<str>> = Vec::new();
+        let mut joins: Vec<(Arc<str>, Vec<WindowId>)> = Vec::new();
         let mut merges = Vec::new();
         let mut again = Vec::new();
         let mut moves = Vec::new();
+        let mut shared: Vec<Arc<TrackedApp>> = Vec::new();
         for window in ordered {
             let id = window.id;
+            let app = window.app();
             let here = screen_for(screens, window.frame).id.as_str();
-            if self.button && self.is_new(window, config) {
+            let overlay = rules::names_overlay(&self.overlay, app);
+            let slot = self.windows.entry(id);
+            let noted = match &slot {
+                Entry::Occupied(held) => held
+                    .get()
+                    .app
+                    .as_ref()
+                    .is_some_and(|app| app.describes(window)),
+                Entry::Vacant(_) => false,
+            };
+            let known = noted || self.seen.contains(&id);
+            let new = !known
+                && !self.desks.members.contains_key(&id)
+                && !self.parked.contains(&id)
+                && !overlay;
+            if self.button && new {
                 self.born_held.insert(id);
                 continue;
             }
             let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
-            let destination =
-                opening_display.filter(|_| !dropped_here && self.is_new(window, config));
+            let destination = opening_display.filter(|_| !dropped_here && new);
             let landing = destination.map_or(here, |screen| screen.id.as_str());
-            self.remember(window);
-            let overlay = self.is_overlay(window, config);
-            let floating = self.is_floating(window, config);
-            let member = self.desks.members.get(&id).cloned();
-            let tracked = self
-                .windows
-                .entry(id)
-                .or_insert_with(|| Tracked::new(window.frame));
+            if !known {
+                self.seen.insert(id);
+            }
+            let noted =
+                (!noted).then(|| note(&mut self.originals, &mut self.apps, &mut shared, window));
+            let floating = overlay
+                || self
+                    .float_overrides
+                    .get(&id)
+                    .copied()
+                    .unwrap_or_else(|| config.float.iter().any(|rule| rule.matches(app)));
+            let tracked = match slot {
+                Entry::Occupied(held) => held.into_mut(),
+                Entry::Vacant(free) => free.insert(Tracked::new(window.frame)),
+            };
+            if noted.is_some() {
+                tracked.app = noted;
+            }
+            let member = match (self.desks.members.get(&id), &tracked.member) {
+                (None, _) => None,
+                (Some(desk), Some(held)) if **held == **desk => Some(held.clone()),
+                (Some(desk), _) => Some(intern(&mut names, desk)),
+            };
             if let Some((_, frame)) = finished.iter().find(|(done, _)| *done == id)
                 && tracked
                     .target
@@ -781,34 +886,27 @@ impl Engine {
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
-            if self.covering.contains(&id) && current.is_none() && !floating {
-                // A window that opens filling its monitor joins once it leaves.
-                continue;
-            }
-            if current.is_some() || floating {
-                self.flush_joins(screens, config, &mut joins, &mut dirty);
-            }
-            if floating
-                && self.zone_floats.contains(&id)
-                && self.dropped.as_ref().is_some_and(|drop| {
-                    drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
-                })
-                && let Some(Drop {
-                    gesture: placement::Gesture::Place(target),
-                    ..
-                }) = self.take_drop(id)
-                && let Some(to) = self.apply_zone_drop(id, None, target, screens, config)
-            {
-                self.floating_frames.insert(id, window.frame);
-                self.zone_floats.remove(&id);
-                self.zone_float_origins.remove(&id);
-                self.float_overrides.remove(&id);
-                dirty.insert(to);
-                self.zone_placement_changed = true;
-                continue;
-            }
-            let tracked = self.windows.get_mut(&id).expect("tracked above");
             if floating {
+                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                if self.zone_floats.contains(&id)
+                    && self.dropped.as_ref().is_some_and(|drop| {
+                        drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
+                    })
+                    && let Some(Drop {
+                        gesture: placement::Gesture::Place(target),
+                        ..
+                    }) = self.take_drop(id)
+                    && let Some(to) = self.apply_zone_drop(id, None, target, screens, config)
+                {
+                    self.floating_frames.insert(id, window.frame);
+                    self.zone_floats.remove(&id);
+                    self.zone_float_origins.remove(&id);
+                    self.float_overrides.remove(&id);
+                    dirty.insert(to.into());
+                    self.zone_placement_changed = true;
+                    continue;
+                }
+                let tracked = self.windows.get_mut(&id).expect("tracked above");
                 tracked.tree = None;
                 tracked.target = None;
                 tracked.settled = false;
@@ -835,13 +933,12 @@ impl Engine {
                         moves.push(Move { id, frame });
                     }
                 }
-                let tracked_member = self.windows[&id].member.clone();
-                if member != tracked_member {
+                if member != self.windows[&id].member {
                     let tracked = self.windows.get_mut(&id).expect("tracked above");
                     tracked.member = member;
                     tracked.float_moved = false;
                 } else if member.is_none() {
-                    let key = self.desks.tree_for(None, landing);
+                    let key = intern(&mut names, self.desks.tree_key(None, landing));
                     let enrolled = self.enrol(id, &key, None, false);
                     let tracked = self.windows.get_mut(&id).expect("tracked above");
                     tracked.member = enrolled;
@@ -862,8 +959,9 @@ impl Engine {
                         && self.desks.shown(desk)
                         && self.desks.display(desk) != here
                     {
-                        let next = self.desks.tree_for(None, here);
-                        if self.desks.is_desk(&next) {
+                        let next = self.desks.tree_key(None, here);
+                        if self.desks.is_desk(next) {
+                            let next = intern(&mut names, next);
                             let enrolled = self.enrol(id, &next, member.as_ref(), true);
                             self.windows.get_mut(&id).expect("tracked above").member = enrolled;
                         }
@@ -872,19 +970,34 @@ impl Engine {
                 continue;
             }
             let Some(key) = current else {
-                let key = self.desks.tree_for(member.as_ref(), landing);
-                let slot = self.float_slots.remove(&id).filter(|slot| slot.tree == key);
-                if slot.is_some() {
-                    self.flush_joins(screens, config, &mut joins, &mut dirty);
+                if self.covering.contains(&id) {
+                    // A window that opens filling its monitor joins once it leaves.
+                    continue;
                 }
+                let key = intern(&mut names, self.desks.tree_key(member.as_deref(), landing));
+                let slot = self
+                    .float_slots
+                    .remove(&id)
+                    .filter(|slot| *slot.tree == *key);
+                let tracked = if slot.is_some() {
+                    self.flush_joins(screens, config, &mut joins, &mut dirty);
+                    self.windows.get_mut(&id).expect("tracked above")
+                } else {
+                    tracked
+                };
                 let beside = slot.is_some_and(|slot| {
                     self.trees
-                        .get_mut(&key)
+                        .get_mut(&*key)
                         .is_some_and(|tree| tree.insert_beside(slot.anchor, id, slot.after))
                 });
-                let member = self.enrol(id, &key, member.as_ref(), false);
-                let tracked = self.windows.get_mut(&id).expect("tracked above");
-                tracked.member = member;
+                tracked.member = enrol(
+                    &mut self.desks,
+                    &mut self.reassigned,
+                    id,
+                    &key,
+                    member.as_ref(),
+                    false,
+                );
                 if beside {
                     tracked.tree = Some(key.clone());
                     dirty.insert(key);
@@ -897,42 +1010,64 @@ impl Engine {
                 }
                 continue;
             };
+            let tracked = if joins.is_empty() {
+                tracked
+            } else {
+                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                self.windows.get_mut(&id).expect("tracked above")
+            };
             let rehomed = tracked.target.is_none()
                 && !self.desks.is_desk(&key)
                 && member
-                    .as_ref()
+                    .as_deref()
                     .is_some_and(|m| self.desks.is_desk(m) && self.desks.display(m) == here);
             if member != tracked.member || rehomed {
                 tracked.member = member.clone();
-                let next = self.desks.tree_for(member.as_ref(), here);
-                if next != key {
+                let next = self.desks.tree_key(member.as_deref(), here);
+                if *next != *key {
+                    let next = intern(&mut names, next);
                     tracked.tree = Some(next.clone());
                     tracked.target = None;
                     tracked.settled = false;
                     self.leave(screens, id, &key);
                     let member = self.enrol(id, &next, member.as_ref(), false);
                     self.windows.get_mut(&id).expect("tracked above").member = member;
-                    merges.push((order.get(&id).cloned(), id, next.clone()));
+                    let place = regroups
+                        .then(|| {
+                            order.get_or_insert_with(|| {
+                                before
+                                    .iter()
+                                    .enumerate()
+                                    .flat_map(|(tree, ids)| {
+                                        ids.iter()
+                                            .enumerate()
+                                            .map(move |(index, id)| (*id, (tree, index)))
+                                    })
+                                    .collect()
+                            })
+                        })
+                        .and_then(|order| order.get(&id).copied());
+                    merges.push((place, id, next.clone()));
                     dirty.insert(next);
                 }
                 dirty.insert(key);
                 continue;
             }
-            let zoned = self
-                .trees
-                .get(&key)
-                .is_some_and(|tree| tree.mode == tree::Mode::Zones);
+            let zoned = |trees: &BTreeMap<String, Container>| {
+                trees
+                    .get(&*key)
+                    .is_some_and(|tree| tree.mode == tree::Mode::Zones)
+            };
             let handle_zone_drag = self.dropped.as_ref().is_some_and(|drop| {
                 drop.id == id
                     && (!matches!(drop.gesture, placement::Gesture::Ordinary)
-                        || (zoned
-                            && self.fullscreen.get(&key) != Some(&id)
+                        || (zoned(&self.trees)
+                            && self.fullscreen.get(&*key) != Some(&id)
                             && tracked.target.is_some_and(|target| {
                                 !target.contains(drop.point.0, drop.point.1)
                             })))
             });
-            if handle_zone_drag && let Some(drop) = self.take_drop(id) {
-                let tracked = self.windows.get_mut(&id).expect("tracked above");
+            if handle_zone_drag && let Some(drop) = take_dropped(&mut self.dropped, id) {
                 tracked.target = None;
                 tracked.settled = false;
                 dirty.insert(key.clone());
@@ -941,7 +1076,7 @@ impl Engine {
                         if let Some(to) =
                             self.apply_zone_drop(id, Some(&key), target, screens, config)
                         {
-                            dirty.insert(to);
+                            dirty.insert(to.into());
                             self.zone_placement_changed = true;
                         }
                     }
@@ -961,7 +1096,6 @@ impl Engine {
                 least.0 = least.0.min(window.frame.width);
                 least.1 = least.1.min(window.frame.height);
             }
-            let tracked = self.windows.get_mut(&id).expect("tracked above");
             let Some(target) = tracked.target else {
                 dirty.insert(key);
                 continue;
@@ -988,7 +1122,8 @@ impl Engine {
             } else if tracked.settled {
                 tracked.settled = false;
                 tracked.target = None;
-                let drop = self.take_drop(id);
+                let zoned = zoned(&self.trees);
+                let drop = take_dropped(&mut self.dropped, id);
                 let resized = drop.is_none() && resized(window.frame, target);
                 if resized && zoned && self.desks.display(&key) == here {
                     dirty.insert(key);
@@ -996,9 +1131,9 @@ impl Engine {
                 }
                 if resized
                     && self.desks.display(&key) == here
-                    && self.fullscreen.get(&key) != Some(&id)
+                    && self.fullscreen.get(&*key) != Some(&id)
                     && let (Some(tree), Some((_, area, inner))) =
-                        (self.trees.get_mut(&key), self.areas.get(&key))
+                        (self.trees.get_mut(&*key), self.areas.get(&*key))
                 {
                     let minimums = &self.minimums;
                     tree.resize(&tree::Resize {
@@ -1014,11 +1149,11 @@ impl Engine {
                     continue;
                 }
                 if !zoned
-                    && self.fullscreen.get(&key) != Some(&id)
+                    && self.fullscreen.get(&*key) != Some(&id)
                     && let Some(hit) = drop.as_ref().and_then(|drop| drop.hit)
                 {
                     let moved = self.drop_on(screens, config, id, &key, hit);
-                    dirty.extend(moved);
+                    dirty.extend(moved.into_iter().map(Arc::from));
                     continue;
                 }
                 let here = drop
@@ -1029,7 +1164,7 @@ impl Engine {
                     })
                     .map_or(here, |screen| screen.id.as_str());
                 if self.desks.display(&key) != here {
-                    let next = self.desks.tree_for(None, here);
+                    let next = intern(&mut names, self.desks.tree_key(None, here));
                     self.windows.get_mut(&id).expect("tracked above").tree = Some(next.clone());
                     self.leave(screens, id, &key);
                     self.join_window(screens, config, &next, id);
@@ -1065,8 +1200,12 @@ impl Engine {
         let previous_focus = if let Some(focus) = self.focus
             && let Some(key) = self.windows.get(&focus).and_then(|t| t.tree.clone())
         {
-            let before = self.tree_focus.insert(key.clone(), focus);
-            if before != Some(focus) && self.trees.get(&key).is_some_and(Container::has_accordion) {
+            let before = match self.tree_focus.get_mut(&*key) {
+                Some(held) => Some(std::mem::replace(held, focus)),
+                None => self.tree_focus.insert(key.to_string(), focus),
+            };
+            if before != Some(focus) && self.trees.get(&*key).is_some_and(Container::has_accordion)
+            {
                 dirty.insert(key.clone());
             }
             Some((key, before))
@@ -1074,45 +1213,42 @@ impl Engine {
             None
         };
 
-        let keys: Vec<String> = self.trees.keys().cloned().collect();
-        for key in keys {
-            let display = self.desks.display(&key).to_owned();
+        for (key, tree) in &self.trees {
+            let display = self.desks.display(key);
             match screens
                 .iter()
                 .find(|s| s.id == display)
-                .filter(|_| self.desks.shown(&key))
+                .filter(|_| self.desks.shown(key))
             {
                 Some(screen) => {
-                    if self
-                        .trees
-                        .get(&key)
-                        .is_some_and(|tree| tree.mode == tree::Mode::Zones)
-                    {
-                        let layout = self.zone_layout_for(screens, config, &key);
-                        if self.active_zones.get(&key) != Some(&layout) {
+                    if tree.mode == tree::Mode::Zones {
+                        let layout = self.zone_layout_for(screens, config, key);
+                        if self.active_zones.get(key) != Some(&layout) {
                             self.active_zones.insert(key.clone(), layout);
-                            dirty.insert(key.clone());
+                            dirty.insert(intern(&mut names, key));
                         }
                     } else {
-                        self.active_zones.remove(&key);
+                        self.active_zones.remove(key);
                     }
                     let spacing = self
                         .active_zones
-                        .get(&key)
+                        .get(key)
                         .and_then(|layout| layout.spacing.as_ref());
                     let area =
                         config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
                     let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
-                    let placed = (display, area, inner);
-                    if self.areas.get(&key) != Some(&placed) {
-                        self.areas.insert(key.clone(), placed);
-                        dirty.insert(key);
+                    if !self.areas.get(key).is_some_and(|(shown, at, gaps)| {
+                        shown == display && *at == area && *gaps == inner
+                    }) {
+                        self.areas
+                            .insert(key.clone(), (display.to_owned(), area, inner));
+                        dirty.insert(intern(&mut names, key));
                     }
                 }
                 None => {
-                    self.areas.remove(&key);
-                    dirty.remove(&key);
-                    for id in self.trees[&key].windows() {
+                    self.areas.remove(key);
+                    dirty.remove(key.as_str());
+                    for id in tree.windows() {
                         if let Some(tracked) = self.windows.get_mut(&id) {
                             tracked.target = None;
                             tracked.settled = false;
@@ -1123,7 +1259,7 @@ impl Engine {
         }
 
         for key in dirty {
-            let Some((_, area, inner)) = self.areas.get(&key) else {
+            let Some((_, area, inner)) = self.areas.get(&*key) else {
                 continue;
             };
             let minimums = &self.minimums;
@@ -1134,26 +1270,26 @@ impl Engine {
             if !minimums.is_empty()
                 && let Some(tree) = self
                     .trees
-                    .get_mut(&key)
+                    .get_mut(&*key)
                     .filter(|tree| tree.mode != tree::Mode::Zones)
             {
                 tree.make_room(*area, *inner, config.accordion_padding, &least);
             }
-            let Some(tree) = self.trees.get(&key) else {
+            let Some(tree) = self.trees.get(&*key) else {
                 continue;
             };
             let focus = self
                 .tree_focus
-                .get(&key)
+                .get(&*key)
                 .copied()
                 .filter(|id| tree.holds(*id));
             let zone_layout = self
                 .active_zones
-                .get(&key)
+                .get(&*key)
                 .filter(|_| tree.mode == tree::Mode::Zones);
             let frames = if let Some(layout) = zone_layout {
                 let orientation = self.orientation(screens, &key);
-                let assigned = self.zone_assignments.entry(key.clone()).or_default();
+                let assigned = self.zone_assignments.entry(key.to_string()).or_default();
                 let prior = previous_focus
                     .as_ref()
                     .filter(|(tree, _)| tree == &key)
@@ -1169,7 +1305,7 @@ impl Engine {
             } else {
                 tree.frames(*area, *inner, config.accordion_padding, focus)
             };
-            let full = self.fullscreen.get(&key).copied();
+            let full = self.fullscreen.get(&*key).copied();
             moves.reserve(frames.len());
             for (id, frame) in frames {
                 if self.parked.contains(&id) {
@@ -1246,8 +1382,7 @@ impl Engine {
     }
 
     fn take_drop(&mut self, id: WindowId) -> Option<Drop> {
-        let drop = self.dropped.take_if(|drop| drop.id == id)?;
-        (drop.at.elapsed() < DROP_LIFE).then_some(drop)
+        take_dropped(&mut self.dropped, id)
     }
 
     fn track_drag(&mut self, id: WindowId, frame: Rect) -> bool {
@@ -1273,7 +1408,7 @@ impl Engine {
             hit: self
                 .windows
                 .get(&id)
-                .and_then(|window| window.tree.as_ref())
+                .and_then(|window| window.tree.as_deref())
                 .and_then(|key| self.trees.get(key))
                 .filter(|tree| tree.mode != tree::Mode::Zones)
                 .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
@@ -1296,7 +1431,11 @@ impl Engine {
         from: &str,
         hit: dropzone::Hit,
     ) -> Vec<String> {
-        let Some(to) = self.windows.get(&hit.target).and_then(|t| t.tree.clone()) else {
+        let Some(to) = self
+            .windows
+            .get(&hit.target)
+            .and_then(|t| t.tree.as_deref().map(str::to_owned))
+        else {
             return vec![from.to_owned()];
         };
         let root = self.orientation(screens, &to);
@@ -1340,10 +1479,11 @@ impl Engine {
     }
 
     fn transfer(&mut self, id: WindowId, key: &str) {
+        let key: Arc<str> = key.into();
         let member = self.windows.get(&id).and_then(|t| t.member.clone());
-        let member = self.enrol(id, key, member.as_ref(), true);
+        let member = self.enrol(id, &key, member.as_ref(), true);
         if let Some(tracked) = self.windows.get_mut(&id) {
-            tracked.tree = Some(key.to_owned());
+            tracked.tree = Some(key);
             tracked.member = member;
             tracked.settled = false;
             tracked.target = None;
@@ -2200,16 +2340,23 @@ impl Tiler {
         screens: &[Screen],
         config: Option<&TilingConfig>,
     ) -> Result<(), String> {
-        let Some(config) = config
-            .cloned()
-            .or_else(|| self.engine.config.clone())
-            .filter(|_| self.active)
-        else {
+        if !self.active {
             return Ok(());
+        }
+        let held;
+        let config = match config {
+            Some(config) => config,
+            None => match self.engine.config.clone() {
+                Some(config) => {
+                    held = config;
+                    &held
+                }
+                None => return Ok(()),
+            },
         };
         let windows = self.desktop.windows()?;
         let windows = self.logical_windows(windows)?;
-        self.retile_windows(screens, windows, &config);
+        self.retile_windows(screens, windows, config);
         Ok(())
     }
 
@@ -2639,9 +2786,9 @@ impl Tiler {
         };
         self.apply_action_layout(screens, &observed, config);
         let focused_group = self.engine.focus.and_then(|id| {
-            let key = self.engine.windows.get(&id)?.tree.as_ref()?;
+            let key = self.engine.windows.get(&id)?.tree.as_deref()?;
             let (_, area, gap) = self.engine.areas.get(key)?;
-            Some((key.clone(), id, *area, *gap))
+            Some((key.to_owned(), id, *area, *gap))
         });
         let previous: BTreeMap<String, tree::Mode> = self
             .engine
@@ -2777,7 +2924,7 @@ impl Tiler {
             } else {
                 self.engine.float_overrides.insert(id, want_float);
             }
-            if let Some(tree) = tree {
+            if let Some(tree) = tree.map(|tree| tree.to_string()) {
                 if self.engine.fullscreen.get(&tree) == Some(&id) {
                     self.engine.fullscreen.remove(&tree);
                 }
@@ -2835,27 +2982,27 @@ impl Tiler {
         } else {
             let key = tree.ok_or("Focus a tiled window first.")?;
             if let actions::Action::Move(direction) = action
-                && self.engine.active_zones.contains_key(&key)
+                && self.engine.active_zones.contains_key(&*key)
             {
                 self.move_between_zones(&key, id, direction, screens)?;
                 self.finish_action(screens, observed, config);
                 return Ok(());
             }
-            let (_, area, gap) = self
+            let (area, gap) = self
                 .engine
                 .areas
-                .get(&key)
-                .cloned()
+                .get(&*key)
+                .map(|(_, area, gap)| (*area, *gap))
                 .ok_or("Focus a tiled window first.")?;
             let tree = self
                 .engine
                 .trees
-                .get_mut(&key)
+                .get_mut(&*key)
                 .ok_or("No layout on this display.")?;
             match action {
                 Fullscreen => {
-                    if self.engine.fullscreen.remove(&key) != Some(id) {
-                        self.engine.fullscreen.insert(key.clone(), id);
+                    if self.engine.fullscreen.remove(&*key) != Some(id) {
+                        self.engine.fullscreen.insert(key.to_string(), id);
                     }
                 }
                 actions::Action::Focus(direction) if tree.mode == tree::Mode::Zones => {
@@ -2878,7 +3025,7 @@ impl Tiler {
                         .ok_or("No tiled window in that direction.")?;
                     self.desktop.focus(target)?;
                     self.engine.focus = Some(target);
-                    self.engine.tree_focus.insert(key, target);
+                    self.engine.tree_focus.insert(key.to_string(), target);
                     return Ok(());
                 }
                 _ => {
@@ -2894,7 +3041,7 @@ impl Tiler {
                         self.engine.focus = Some(target);
                         if !accordion {
                             if tree.mode == tree::Mode::Zones {
-                                self.engine.tree_focus.insert(key, target);
+                                self.engine.tree_focus.insert(key.to_string(), target);
                             }
                             return Ok(());
                         }
@@ -2904,15 +3051,15 @@ impl Tiler {
                                 self.engine.minimums.remove(&window);
                             }
                         }
-                        self.engine.areas.remove(&key);
+                        self.engine.areas.remove(&*key);
                     }
                 }
             }
             if action == Fullscreen {
-                self.engine.areas.remove(&key);
+                self.engine.areas.remove(&*key);
             }
             if action == actions::Action::Flatten
-                && let Some(mode) = self.engine.workspace_modes.get_mut(&key)
+                && let Some(mode) = self.engine.workspace_modes.get_mut(&*key)
             {
                 *mode = tree.mode;
             }
@@ -2942,8 +3089,8 @@ impl Tiler {
             .get(&id)
             .filter(|tracked| tracked.settled)?;
         let key = tracked.tree.clone()?;
-        let (_, area, gap) = *self.engine.areas.get(&key)?;
-        let tree = self.engine.trees.get_mut(&key)?;
+        let (_, area, gap) = *self.engine.areas.get(&*key)?;
+        let tree = self.engine.trees.get_mut(&*key)?;
         let zoned = tree.mode == tree::Mode::Zones;
         let target = match action {
             actions::Action::Focus(direction) if zoned => {
@@ -2981,7 +3128,7 @@ impl Tiler {
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);
         if zoned {
-            self.engine.tree_focus.insert(key, target);
+            self.engine.tree_focus.insert(key.to_string(), target);
         }
         if !accordion {
             return Some(Ok(()));
@@ -3033,6 +3180,9 @@ impl Tiler {
                     for id in excluded {
                         self.engine.placed.remove(&id);
                         self.engine.originals.remove(&id);
+                        if let Some(tracked) = self.engine.windows.get_mut(&id) {
+                            tracked.app = None;
+                        }
                     }
                     if self.engine.placed.is_empty() {
                         self.engine = Engine::default();
@@ -4699,19 +4849,19 @@ mod tests {
         tiler.engine.trees.insert("Design".into(), design);
         tiler.engine.apps.insert(
             2,
-            TrackedApp {
+            Arc::new(TrackedApp {
                 bundle_id: None,
                 app_ids: Vec::new(),
                 name: "Safari".into(),
-            },
+            }),
         );
         tiler.engine.apps.insert(
             5,
-            TrackedApp {
+            Arc::new(TrackedApp {
                 bundle_id: None,
                 app_ids: Vec::new(),
                 name: "Mail".into(),
-            },
+            }),
         );
         tiler.observed = vec![window(1, "Notes", rect(0, 0, 10, 10))];
         assert_eq!(
@@ -4721,6 +4871,45 @@ mod tests {
                 (2, "Safari".to_owned()),
                 (1, "Notes".to_owned())
             ]
+        );
+    }
+
+    #[test]
+    fn a_window_that_changes_app_is_remembered_by_its_new_app() {
+        let screens = vec![screen("A", "DELL", rect(0, 0, 1000, 500), true)];
+        let windows = vec![
+            window(1, "Editor", rect(10, 10, 100, 100)),
+            window(2, "Editor", rect(20, 20, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        scenario.step();
+        let names = |scenario: &Scenario| {
+            scenario
+                .engine
+                .apps
+                .iter()
+                .map(|(id, app)| (*id, app.name.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&scenario),
+            [(1, "Editor".to_owned()), (2, "Editor".to_owned())]
+        );
+
+        scenario.windows[1].app_name = "Browser".into();
+        scenario.step();
+        assert_eq!(
+            names(&scenario),
+            [(1, "Editor".to_owned()), (2, "Browser".to_owned())]
+        );
+
+        scenario.windows[1].app_name = "Editor".into();
+        scenario.step();
+        scenario.step();
+        assert_eq!(
+            names(&scenario),
+            [(1, "Editor".to_owned()), (2, "Editor".to_owned())]
         );
     }
 

@@ -144,10 +144,11 @@ impl Engine {
                 self.leave(screens, id, source);
             }
             self.join_window(screens, config, &to, id);
+            let key: std::sync::Arc<str> = to.as_str().into();
             let member = self.windows[&id].member.clone();
-            let member = self.enrol(id, &to, member.as_ref(), true);
+            let member = self.enrol(id, &key, member.as_ref(), true);
             let tracked = self.windows.get_mut(&id)?;
-            tracked.tree = Some(to.clone());
+            tracked.tree = Some(key);
             tracked.member = member;
         }
         let previous = self.current_mode(screens, config, &to);
@@ -192,7 +193,7 @@ impl Engine {
         self.zone_float_origins.insert(id, key.to_owned());
         self.floating_frames.insert(id, frame);
         let member = self.windows[&id].member.clone();
-        let to = self.desks.tree_for(None, &screen.id);
+        let to: std::sync::Arc<str> = self.desks.tree_key(None, &screen.id).into();
         let member = self.enrol(id, &to, member.as_ref(), true);
         let tracked = self.windows.get_mut(&id)?;
         tracked.tree = None;

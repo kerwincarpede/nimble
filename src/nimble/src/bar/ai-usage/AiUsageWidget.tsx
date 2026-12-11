@@ -1,4 +1,4 @@
-import { useContext, type MouseEventHandler, type ReactNode } from "react";
+import { memo, useContext, type MouseEventHandler, type ReactNode } from "react";
 import type { AiBalance } from "./api";
 import { balanceText, summaryText } from "./format";
 import { AiDisplayContext, AiSummaryContext, AiUsagePanelContext, useAiUsage } from "./useAiUsage";
@@ -41,7 +41,7 @@ function ProviderBalances({ balances, expanded, onClick }: {
   );
 }
 
-export function AiUsageWidget({ expanded, onClick }: {
+export const AiUsageWidget = memo(function AiUsageWidget({ expanded, onClick }: {
   expanded: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -67,4 +67,4 @@ export function AiUsageWidget({ expanded, onClick }: {
       <span className="bar-ai-value" aria-hidden="true">{percent === null ? "AI —" : `${percent}%`}</span>
     </button>
   );
-}
+});

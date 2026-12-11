@@ -217,6 +217,27 @@ fn parse(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigErro
     result
 }
 
+fn parse_namespace(
+    name: &str,
+    bytes: &[u8],
+    namespace: &str,
+) -> Result<Option<Value>, ConfigError> {
+    let hash = fnv1a(bytes);
+    if let Some(hit) = PARSE_CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|entry| entry.hash == hash && entry.name == name && entry.bytes.as_slice() == bytes)
+        .map(|entry| match &entry.result {
+            Ok(parts) => Ok(parts.get(namespace).cloned()),
+            Err(error) => Err(error.clone()),
+        })
+    {
+        return hit;
+    }
+    Ok(parse(name, bytes)?.remove(namespace))
+}
+
 fn parse_workspace_config(
     name: &str,
     bytes: &[u8],
@@ -1191,12 +1212,12 @@ impl ConfigStore {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         if self.uses_includes() {
-            return Ok(self.included().1?.remove(namespace));
+            return self.included_namespace(namespace);
         }
         let file = self.namespace_file(namespace)?;
         Ok(match self.read(file)? {
             None => None,
-            Some(bytes) => parse(file, &bytes)?.remove(namespace),
+            Some(bytes) => parse_namespace(file, &bytes, namespace)?,
         })
     }
 

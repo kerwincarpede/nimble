@@ -538,11 +538,29 @@ impl Default for TilingConfig {
     }
 }
 
+type ParsedNamespace = (serde_json::Value, Result<TilingConfig, String>);
+
+static PARSED: std::sync::Mutex<Option<ParsedNamespace>> = std::sync::Mutex::new(None);
+
 impl TilingConfig {
     pub fn from_namespace(value: Option<&serde_json::Value>) -> Result<Self, String> {
         let Some(value) = value else {
             return Ok(Self::default());
         };
+        if let Some((_, parsed)) = PARSED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .filter(|(held, _)| held == value)
+        {
+            return parsed.clone();
+        }
+        let parsed = Self::parse(value);
+        *PARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some((value.clone(), parsed.clone()));
+        parsed
+    }
+
+    fn parse(value: &serde_json::Value) -> Result<Self, String> {
         let mut value = value.clone();
         let mut problems = Vec::new();
         let mut tables = Vec::new();
@@ -676,6 +694,9 @@ impl TilingConfig {
     }
 
     fn rule(&self, id: &str, name: &str) -> Option<&DisplayRule> {
+        if self.displays.is_empty() {
+            return None;
+        }
         self.displays
             .iter()
             .find(|rule| rule.id.as_deref() == Some(id))
@@ -1360,5 +1381,26 @@ mod tests {
         assert!(not_a_list.exclude.is_empty());
         assert_eq!(not_a_list.rule_problems().len(), 1);
         assert!(TilingConfig::from_namespace(Some(&json!({"inner": "wide"}))).is_err());
+    }
+
+    #[test]
+    fn repeated_reads_of_the_settings_follow_every_change() {
+        let narrow = json!({"inner": 4, "float": [{"appName": "Calculator"}, {"bundleId": 5}]});
+        let wide = json!({"inner": 12, "exclude": [{"appName": "Music"}]});
+        let first = TilingConfig::from_namespace(Some(&narrow)).unwrap();
+        assert_eq!(TilingConfig::from_namespace(Some(&narrow)).unwrap(), first);
+        assert_eq!(first.rule_problems().len(), 1);
+        let second = TilingConfig::from_namespace(Some(&wide)).unwrap();
+        assert_ne!(second, first);
+        assert!(second.float.is_empty());
+        assert_eq!(second.exclude.len(), 1);
+        assert_eq!(TilingConfig::from_namespace(Some(&narrow)).unwrap(), first);
+        let invalid = json!({"inner": "wide"});
+        let error = TilingConfig::from_namespace(Some(&invalid)).unwrap_err();
+        assert_eq!(
+            TilingConfig::from_namespace(Some(&invalid)).unwrap_err(),
+            error
+        );
+        assert_eq!(TilingConfig::from_namespace(Some(&wide)).unwrap(), second);
     }
 }

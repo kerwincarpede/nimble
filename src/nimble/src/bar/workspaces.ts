@@ -16,6 +16,13 @@ export function workspaceSlots(rows: BarWorkspace[], displayId: string): Workspa
   }));
 }
 
+export function sameSlot(previous: WorkspaceSlot, next: WorkspaceSlot): boolean {
+  return previous.workspace === next.workspace
+    && previous.number === next.number
+    && previous.current === next.current
+    && previous.showingElsewhere === next.showingElsewhere;
+}
+
 export function splitSlots<T>(slots: T[], notched: boolean): [T[], T[]] {
   if (!notched) return [slots, []];
   const midpoint = Math.ceil(slots.length / 2);

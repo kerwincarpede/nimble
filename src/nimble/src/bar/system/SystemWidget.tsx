@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEventHandler, type ReactNode } from "react";
+import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
 import { SystemPanelReading, useSystemReading } from "./useSystemReading";
 import "./system.css";
 
@@ -41,7 +41,7 @@ export function SystemReadings({ enabled = true, children }: { enabled?: boolean
   );
 }
 
-export function SystemWidget({ kind, iconOnly, expanded, onClick }: {
+export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, expanded, onClick }: {
   kind: "cpu" | "memory";
   iconOnly: boolean;
   expanded: boolean;
@@ -68,4 +68,4 @@ export function SystemWidget({ kind, iconOnly, expanded, onClick }: {
       {!iconOnly && <PercentGlyphs percent={percent} />}
     </button>
   );
-}
+});
