@@ -554,7 +554,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings) => bindDigit(settings, name, digit))} onClose={() => { setDialogue(null); setFailure(null); }}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
     </div>
   );

@@ -97,6 +97,20 @@ describe("Workspaces", () => {
     expect(calls).toContainEqual({ cmd: "live_workspace_request", payload: { request: { kind: "manage", action: "enable" } } });
   });
 
+  it("gives no keys to a Workspace that failed to save", async () => {
+    const user = userEvent.setup();
+    const { calls, reject } = backend([first]);
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await user.click(await screen.findByRole("button", { name: "New Workspace" }));
+    const dialog = screen.getByRole("dialog", { name: "New Workspace" });
+    expect(within(dialog).getByRole("button", { name: "1" })).toHaveAttribute("aria-pressed", "true");
+    reject("The configuration changed on disk. Reload to continue.");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Notes{Enter}");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The configuration changed on disk.");
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(calls.filter(({ cmd }) => cmd === "runtime_request")).toEqual([]);
+  });
+
   it("moves through the menu with arrows and reorders by Alt+Arrow without reassigning keys", async () => {
     const user = userEvent.setup();
     const { edits } = backend([first, second]);
