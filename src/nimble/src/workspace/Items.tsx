@@ -155,7 +155,9 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         <div className="item-plat">
           <div className="field wide">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={item.label} autoComplete="off" onChange={(e) => onChange({ ...item, label: e.target.value })} />
+            <input id={`${ids}-name`} type="text" value={item.label} autoComplete="off" aria-invalid={!item.label.trim()}
+              aria-describedby={item.label.trim() ? undefined : `${ids}-name-problem`} onChange={(e) => onChange({ ...item, label: e.target.value })} />
+            {!item.label.trim() && <p className="msg bad" id={`${ids}-name-problem`}>Give it a name.</p>}
           </div>
           <div className="wide item-target">
             <TargetFields

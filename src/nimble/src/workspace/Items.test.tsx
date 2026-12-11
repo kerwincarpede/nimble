@@ -170,6 +170,16 @@ describe("Items", () => {
     expect(onRemove).toHaveBeenCalledWith(notes);
   });
 
+  it("marks an emptied Name field and says what it needs", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[notes]} />);
+    await user.click(screen.getByRole("button", { name: "Edit Notes" }));
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Give it a name.");
+  });
+
   it("edits this computer's target and renames the item quietly", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
