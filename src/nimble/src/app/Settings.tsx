@@ -391,6 +391,10 @@ function KeyboardHelperRow() {
   );
 }
 
+function sentenceList(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 function PermissionsSection({ permissions, onChange }: { permissions: Permissions | null; onChange: (next: Permissions) => void }) {
   const host = useHost();
   const { platform } = host;
@@ -422,7 +426,7 @@ function PermissionsSection({ permissions, onChange }: { permissions: Permission
             <b>Shortcuts portal</b>
             <p>
               {portal?.state === "bound"
-                ? `Wayland session. Your desktop registered ${keys.join(" and ") || "your leaders"} for Nimble. Change them in your desktop's keyboard settings.`
+                ? `Wayland session. Your desktop registered ${sentenceList(keys) || "your leaders"} for Nimble. Change shortcuts in your desktop's keyboard settings.`
                 : portal?.state === "pending"
                   ? "Wayland session. Approve the shortcuts in your desktop's prompt."
                   : portal?.state === "unavailable"

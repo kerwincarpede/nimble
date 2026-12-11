@@ -444,7 +444,7 @@ describe("Settings", () => {
     });
 
     it.each([
-      [{ state: "bound" } as PortalStatus, "Wayland session. Your desktop registered Ctrl+Alt+Space for Nimble. Change them in your desktop's keyboard settings.", "Approved"],
+      [{ state: "bound" } as PortalStatus, "Wayland session. Your desktop registered Ctrl+Alt+Space for Nimble. Change shortcuts in your desktop's keyboard settings.", "Approved"],
       [{ state: "pending" } as PortalStatus, "Wayland session. Approve the shortcuts in your desktop's prompt.", null],
       [{ state: "unavailable", reason: "No portal service." } as PortalStatus, "Wayland session. Your desktop could not register the shortcuts. No portal service.", "Not available"],
       [{ state: "notUsed" } as PortalStatus, "Wayland session. Nimble asks your desktop to register each leader's shortcut.", null],
@@ -470,6 +470,14 @@ describe("Settings", () => {
       const missing = screen.getByText("Windows on Hyprland").closest(".set-row") as HTMLElement;
       expect(within(missing).getByText("Not available")).toBeInTheDocument();
       expect(within(missing).getByText(/0\.55 or later with a Lua config\. This is Hyprland 0\.54/)).toBeInTheDocument();
+    });
+
+    it("on Wayland lists three registered keys as a sentence", () => {
+      backend();
+      const leader = SAVED.leaders[0];
+      const three = { leaders: ["F5", "F6", "F7"].map((key, index) => ({ ...leader, id: key, name: `Leader ${index}`, trigger: { ...leader.trigger, key } })) };
+      settings({ platform: "linux", wayland: true, section: "permissions", value: leaders(three, statusWith({ state: "bound" })) });
+      expect(screen.getByText(/registered F5, F6 and F7 for Nimble\./)).toBeInTheDocument();
     });
 
     it("on Wayland says your leaders when none has a key", () => {
