@@ -103,7 +103,7 @@ function activeVerb(kind: BenchItemKind | null | undefined, mode: BenchMode): st
 }
 
 export function benchCopy(bench: BenchProgress): BenchCopy {
-  const modeLabel = bench.mode === "switch" ? "→ Switch" : bench.mode === "restore" ? "Rearrange" : "Launch";
+  const modeLabel = bench.mode === "switch" ? "Switch" : bench.mode === "restore" ? "Rearrange" : "Launch";
   const ratio = `${bench.settled} / ${bench.total}`;
   const kind = bench.currentKind ?? "app";
 

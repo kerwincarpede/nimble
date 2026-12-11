@@ -169,7 +169,9 @@ export function NotchBenchProgress({
                 <Glyph shape={glyph} />
               </span>
               <span className="bar-bench-name" title={bench.profileName}>{bench.profileName}</span>
-              <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>{copy.modeLabel}</span>
+              <span className={`bar-bench-mode${bench.mode === "switch" ? " sw" : ""}`}>
+                {bench.mode === "switch" && <span aria-hidden="true">→ </span>}{copy.modeLabel}
+              </span>
             </div>
             <div className="bar-bench-ear-right">
               <span className={`bar-bench-ratio ${tone}`}>{copy.ratio}</span>

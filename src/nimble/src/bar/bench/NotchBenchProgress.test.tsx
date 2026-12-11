@@ -186,6 +186,13 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
+  it("keeps the Switch arrow out of what screen readers hear", () => {
+    mockCommands({ bar_bench_expand: () => null });
+    render(<Harness bench={sample({ id: 31, mode: "switch" })} />);
+    expect(screen.getByText("Switch")).toBeInTheDocument();
+    expect(screen.getByText("→")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("shows a fast successful run's display fallback in the bar", () => {
     vi.useFakeTimers();
     mockCommands({ bar_bench_expand: () => null });

@@ -85,7 +85,7 @@ describe("benchProgress", () => {
     });
     expect(benchTone(sw)).toBe("switch");
     expect(benchCopy(sw)).toEqual({
-      modeLabel: "→ Switch",
+      modeLabel: "Switch",
       ratio: "12 / 15",
       title: "Obsidian",
       subtitle: "Opening app…",
