@@ -43,6 +43,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const backToRemove = useRef(false);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const cap = useRef<HTMLButtonElement>(null);
   const trigger = leader.trigger;
@@ -250,10 +251,10 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
           <span className="row">
             <span className="small">Remove {leader.name} and its menu?</span>
             <button type="button" className="btn sm danger" onClick={onRemove}>Remove</button>
-            <button type="button" className="btn sm" onClick={() => setRemoving(false)}>Keep</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToRemove.current = true; setRemoving(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToRemove)} onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader</button>
         )}
       </div>}
     </>
@@ -305,6 +306,12 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
+function refocus(node: HTMLButtonElement | null, pending: { current: boolean }) {
+  if (!node || !pending.current) return;
+  pending.current = false;
+  node.focus();
+}
+
 export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
   const host = useHost();
   const { platform } = host;
@@ -312,6 +319,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const backToDelete = useRef(false);
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
@@ -418,10 +426,10 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
         {deleting ? (
           <span className="row">
             <button type="button" className="btn sm danger" onClick={onDelete}>Delete{item.type === "submenu" && item.items.length ? ` with ${item.items.length} item${item.items.length === 1 ? "" : "s"}` : ""}</button>
-            <button type="button" className="btn sm" onClick={() => setDeleting(false)}>Keep</button>
+            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
           </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" onClick={() => setDeleting(true)}><Icon name="trash" />Delete</button>
+          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToDelete)} onClick={() => setDeleting(true)}><Icon name="trash" />Delete</button>
         )}
       </div>
     </>

@@ -285,6 +285,16 @@ describe("LeaderSettings", () => {
     expect(await screen.findByText(/The overlay is not ready/)).toBeInTheDocument();
   });
 
+  it("keeps focus on the remove controls while you confirm", async () => {
+    const user = userEvent.setup();
+    backend();
+    showLeader();
+    await user.click(screen.getByRole("button", { name: "Remove leader" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Remove leader" })).toHaveFocus();
+  });
+
   it("removes a leader only after you confirm, and never the only one", async () => {
     const user = userEvent.setup();
     backend();
@@ -864,6 +874,15 @@ describe("ItemSettings", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete with 1 item" }));
     expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("keeps focus on the delete controls while you confirm", async () => {
+    const user = userEvent.setup();
+    showItem();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
   });
 
   it("counts a menu's items and deletes a plain item", async () => {
