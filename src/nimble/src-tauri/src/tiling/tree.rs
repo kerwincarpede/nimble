@@ -280,6 +280,106 @@ impl Container {
     }
 }
 
+/// Where a window sat among its siblings, so it can tile back into the same place after floating.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slot {
+    root: Orientation,
+    branch: Vec<WindowId>,
+    orientation: Orientation,
+    mode: Mode,
+    after: bool,
+}
+
+fn branch_windows(node: &Node) -> Vec<WindowId> {
+    match node {
+        Node::Window(id) => vec![*id],
+        Node::Container(group) => group.windows(),
+    }
+}
+
+impl Container {
+    pub fn slot_of(&self, id: WindowId, root: Orientation) -> Option<Slot> {
+        self.slot_in(id, root, root)
+    }
+
+    fn slot_in(&self, id: WindowId, root: Orientation, inherited: Orientation) -> Option<Slot> {
+        let own = self.orientation.unwrap_or(inherited);
+        if let Some(index) = self
+            .children
+            .iter()
+            .position(|c| c.node == Node::Window(id))
+        {
+            let (sibling, after) = match index {
+                0 => (self.children.get(1)?, false),
+                _ => (&self.children[index - 1], true),
+            };
+            return Some(Slot {
+                root,
+                branch: branch_windows(&sibling.node),
+                orientation: own,
+                mode: self.mode,
+                after,
+            });
+        }
+        self.children.iter().find_map(|child| match &child.node {
+            Node::Container(inner) => inner.slot_in(id, root, own.opposite()),
+            Node::Window(_) => None,
+        })
+    }
+
+    /// Puts `id` back beside the windows it sat next to, splitting them the way its group did.
+    pub fn put_back(&mut self, slot: &Slot, id: WindowId) -> bool {
+        self.put_back_in(slot, id, slot.root)
+    }
+
+    fn put_back_in(&mut self, slot: &Slot, id: WindowId, inherited: Orientation) -> bool {
+        let own = self.orientation.unwrap_or(inherited);
+        if let Some(index) = self
+            .children
+            .iter()
+            .position(|child| branch_windows(&child.node) == slot.branch)
+        {
+            if own == slot.orientation {
+                let weight = self.children.iter().map(|c| c.weight).sum::<f64>()
+                    / self.children.len() as f64;
+                self.children.insert(
+                    index + usize::from(slot.after),
+                    Child {
+                        node: Node::Window(id),
+                        weight,
+                    },
+                );
+            } else {
+                let child = &mut self.children[index];
+                let sibling = std::mem::replace(&mut child.node, Node::Window(id));
+                let mut pair = vec![
+                    Child {
+                        node: sibling,
+                        weight: 1.0,
+                    },
+                    Child {
+                        node: Node::Window(id),
+                        weight: 1.0,
+                    },
+                ];
+                if !slot.after {
+                    pair.reverse();
+                }
+                child.node = Node::Container(Container {
+                    orientation: Some(slot.orientation),
+                    mode: slot.mode,
+                    children: pair,
+                });
+            }
+            return true;
+        }
+        self.children.iter_mut().any(|child| match &mut child.node {
+            Node::Container(inner) => inner.put_back_in(slot, id, own.opposite()),
+            Node::Window(_) => false,
+        })
+    }
+}
+
 pub(super) const MIN_TILE: i32 = 60;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

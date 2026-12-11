@@ -65,7 +65,12 @@ impl FloatSlot {
             Return::Group(orientation) if tree.mode == Mode::Scrolling => {
                 scrolling::insert_in_group(tree, self.anchor, id, self.after, orientation)
             }
-            _ => tree.insert_beside(self.anchor, id, self.after),
+            _ => {
+                self.tiles
+                    .as_ref()
+                    .is_some_and(|slot| tree.put_back(slot, id))
+                    || tree.insert_beside(self.anchor, id, self.after)
+            }
         }
     }
 }
@@ -489,11 +494,23 @@ impl Engine {
             0 => (*order.get(1)?, false),
             _ => (order[index - 1], true),
         };
+        let tiles = (tree.mode != Mode::Scrolling)
+            .then(|| {
+                let root = self
+                    .areas
+                    .get(key)
+                    .map_or(Orientation::Horizontal, |(_, area, _)| {
+                        Orientation::automatic(*area)
+                    });
+                tree.slot_of(id, root)
+            })
+            .flatten();
         Some(FloatSlot {
             tree: key.to_owned(),
             anchor,
             after,
             group,
+            tiles,
         })
     }
 

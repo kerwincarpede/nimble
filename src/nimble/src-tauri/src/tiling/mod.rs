@@ -292,6 +292,7 @@ struct FloatSlot {
     anchor: WindowId,
     after: bool,
     group: strip::Return,
+    tiles: Option<tree::Slot>,
 }
 
 fn join(
@@ -3646,6 +3647,36 @@ mod tests {
         settle(&mut windows, &moves);
         engine.focus = Some(2);
         assert!(engine.step(&screens, &windows, &tiles).is_empty());
+    }
+
+    #[test]
+    fn a_window_floated_and_tiled_again_returns_to_its_column() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1200, 600), true)];
+        let windows = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (area, gaps) = (rect(0, 0, 1200, 600), tree::InnerGaps::all(0));
+        let tree = scenario.engine.trees.get_mut("A").unwrap();
+        tree.edit(Action::Join(Direction::Right), 1, area, gaps, 0)
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, before) = scenario.step();
+        assert_eq!(before[&3], rect(600, 0, 600, 600));
+
+        for id in [3, 1, 2] {
+            let slot = scenario.engine.float_slot("A", id).unwrap();
+            scenario.engine.float_slots.insert(id, slot);
+            scenario.engine.float_overrides.insert(id, true);
+            scenario.step();
+            scenario.engine.float_overrides.remove(&id);
+            scenario.step();
+            let (moves, after) = scenario.step();
+            assert_eq!(after, before, "after floating {id}");
+            assert!(moves.is_empty());
+        }
     }
 
     #[test]
