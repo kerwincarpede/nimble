@@ -131,6 +131,13 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const contextMenu = useRef<HTMLDivElement>(null);
   const dropped = useRef(false);
   const selectedItem = selectedKey ? level.find((item) => item.key === selectedKey) : undefined;
+  const focusKey = (ch: string) => wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(ch)}"]`)?.focus();
+  const fromContext = (run?: (key: string) => void) => {
+    if (!context) return;
+    setContext(null);
+    focusKey(context.key);
+    run?.(context.key);
+  };
   let index = 0;
 
   useLayoutEffect(() => {
@@ -190,7 +197,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       if (event.key !== "Escape") return;
       event.stopPropagation();
       setContext(null);
-      wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(context.key)}"]`)?.focus();
+      focusKey(context.key);
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", escape, true);
@@ -211,7 +218,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       if (event.key !== "Escape") return;
       event.stopPropagation();
       onFree(null);
-      wrap.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(adding)}"]`)?.focus();
+      focusKey(adding);
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", escape);
@@ -420,17 +427,17 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
                 <hr className="kctx-sep" />
               </>
             )}
-            <button type="button" role="menuitem" className="kt" disabled={!onCopy} onClick={() => { setContext(null); onCopy?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!onCopy} onClick={() => fromContext(onCopy)}>
               <Icon name="copy" /><span>Copy</span><kbd className="kc xs">{modifier}C</kbd>
             </button>
-            <button type="button" role="menuitem" className="kt" disabled={!onCut} onClick={() => { setContext(null); onCut?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!onCut} onClick={() => fromContext(onCut)}>
               <Icon name="cut" /><span>Cut</span><kbd className="kc xs">{modifier}X</kbd>
             </button>
-            <button type="button" role="menuitem" className="kt" disabled={!held || !onPaste} title={held ? `Replace this key with ${held.label}` : "Copy a key first"} onClick={() => { setContext(null); onPaste?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt" disabled={!held || !onPaste} title={held ? `Replace this key with ${held.label}` : "Copy a key first"} onClick={() => fromContext(onPaste)}>
               <Icon name="paste" /><span>{held ? <>Paste <b>{held.label}</b></> : "Paste"}</span><span />
             </button>
             <hr className="kctx-sep" />
-            <button type="button" role="menuitem" className="kt danger" disabled={!onDelete} onClick={() => { setContext(null); onDelete?.(context.key); }}>
+            <button type="button" role="menuitem" className="kt danger" disabled={!onDelete} onClick={() => fromContext(onDelete)}>
               <Icon name="trash" /><span>Delete</span><span />
             </button>
           </div>,
@@ -457,7 +464,10 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
                 <span>{does}</span>
               </button>
             ))}
-            <button type="button" role="menuitem" className="kt" onClick={() => onFree(null)}>
+            <button type="button" role="menuitem" className="kt" onClick={() => {
+              onFree(null);
+              focusKey(adding);
+            }}>
               <span />
               <span className="faint">Cancel</span>
             </button>

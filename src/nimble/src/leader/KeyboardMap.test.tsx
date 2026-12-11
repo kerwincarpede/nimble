@@ -103,6 +103,20 @@ describe("KeyboardMap", () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
+  it("puts focus back on the key after a right-click menu choice or Cancel", async () => {
+    const user = userEvent.setup();
+    show({ adding: "b", onCopy: vi.fn(), onDelete: vi.fn() });
+    await user.click(within(screen.getByRole("menu", { name: "Add on b" })).getByRole("menuitem", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "B, free" })).toHaveFocus();
+    const slackKey = screen.getByRole("button", { name: "A, App, Slack" });
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: /Copy/ }));
+    expect(slackKey).toHaveFocus();
+    await user.pointer({ keys: "[MouseRight]", target: slackKey });
+    await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+    expect(slackKey).toHaveFocus();
+  });
+
   it("marks a key two items share", () => {
     show({ leader: { ...main, items: [slack, twin] } });
     expect(screen.getByRole("button", { name: "A, App, Slack" })).toHaveClass("dup");
