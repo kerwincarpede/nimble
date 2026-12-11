@@ -205,7 +205,7 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
     }
 }
 
-/// The page reports where it put the open panel's card. Only Windows needs
+/// The page reports where it put the open panel's card. Windows and X11 need
 /// it, to let clicks beside the card through; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_place(
@@ -230,7 +230,7 @@ pub(crate) async fn bar_panel_place(
     }
 }
 
-/// The page reports where it drew the Workspace tab. Only Windows needs it,
+/// The page reports where it drew the Workspace tab. Windows and X11 need it,
 /// to let clicks on the rest of the tab's window through.
 #[tauri::command]
 pub(crate) async fn bar_tab_place(
