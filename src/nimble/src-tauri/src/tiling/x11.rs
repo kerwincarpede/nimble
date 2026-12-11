@@ -54,12 +54,10 @@ impl Candidate {
 
     /// Lists normal windows on the current desktop that are not minimised,
     /// and windows Nimble hid while they stay minimised. Windows you
-    /// minimised yourself are skipped.
+    /// minimised yourself are skipped. A fullscreen window stays listed, so
+    /// it keeps its tile and the others stay still behind it.
     pub(crate) fn listed(&self, current: Option<u32>, hidden_by_nimble: bool) -> bool {
-        self.recoverable()
-            && self.on_desktop(current)
-            && !self.fullscreen
-            && (!self.hidden || hidden_by_nimble)
+        self.recoverable() && self.on_desktop(current) && (!self.hidden || hidden_by_nimble)
     }
 }
 
@@ -414,13 +412,18 @@ mod tests {
                 own_process: true,
                 ..normal()
             },
-            Candidate {
-                fullscreen: true,
-                ..normal()
-            },
         ] {
             assert!(!skipped.listed(Some(0), false), "{skipped:?}");
         }
+    }
+
+    #[test]
+    fn a_fullscreen_window_stays_listed_so_it_keeps_its_tile() {
+        let fullscreen = Candidate {
+            fullscreen: true,
+            ..normal()
+        };
+        assert!(fullscreen.listed(Some(0), false));
     }
 
     #[test]
