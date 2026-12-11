@@ -104,7 +104,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
         <section className="set-group">
           <div className="set-row">
             <div><b><label htmlFor="ai-account-name">Name</label></b><p>Shown in the bar and usage details.</p></div>
-            <input id="ai-account-name" className="ai-account-name" value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
+            <input id="ai-account-name" className="ai-account-name" data-autofocus value={nickname} placeholder={fallback} onChange={(event) => setNickname(event.currentTarget.value)} onBlur={saveName} />
           </div>
           <div className="set-row">
             <div><b>Check usage</b><p>Pause to stop checking this account without removing it.</p></div>
@@ -224,9 +224,9 @@ export function AiUsageChoices() {
         <Dialog top title="Add account" onClose={() => setDialogue(null)}>
           <div className="dlg-body">
             <ul className="ai-account-kinds" aria-label="Integrations">
-              {addable.map(({ id, name, login }) => (
+              {addable.map(({ id, name, login }, index) => (
                 <li key={id}>
-                  <button type="button" className="btn" onClick={() => {
+                  <button type="button" className="btn" data-autofocus={index === 0 || undefined} onClick={() => {
                     if (id === "codex") setDialogue({ kind: "codex" });
                     else {
                       setDialogue(null);

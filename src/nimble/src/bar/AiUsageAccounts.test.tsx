@@ -214,3 +214,17 @@ it("says where to sign in again when an account Nimble cannot reconnect needs it
   expect(within(dialog).getByText("Sign in to Claude Code again to keep checking this account.")).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
 });
+
+it("starts keyboard focus on the first thing to change in the account dialogs", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup();
+  render(<AiUsageChoices />);
+
+  await user.click(screen.getByRole("button", { name: `Configure ${personal.name}` }));
+  expect(within(screen.getByRole("dialog", { name: personal.name })).getByRole("textbox", { name: "Name" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  expect(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Claude" })).toHaveFocus();
+});
