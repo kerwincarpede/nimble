@@ -272,7 +272,7 @@ export default function FirstRun({ existing, onDone }: Props) {
           {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
           <div className="row">
             <button type="button" className="btn" disabled={!chosen.key} onClick={() => void keep().then((id) => {
-              if (id) void request({ kind: "open", leaderId: id }).catch(() => {});
+              if (id) void request({ kind: "open", leaderId: id }).catch((e: unknown) => setMessage(String(e)));
             })}>Try it now</button>
             <button type="button" className="btn ink" disabled={closing} onClick={() => void finish(destination)}>
               {createdBench ? "Go to Benches" : "Go to Workspaces"}

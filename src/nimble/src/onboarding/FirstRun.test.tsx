@@ -34,6 +34,7 @@ interface Options {
   permissions?: Permissions;
   saveConfig?: (request: Extract<LeaderRequest, { kind: "saveConfig" }>) => void;
   recordTrigger?: () => void;
+  openLeader?: () => void;
   openPermission?: () => void;
   checkPermissions?: () => void;
   loadFails?: boolean;
@@ -59,6 +60,7 @@ function backend(options: Options = {}) {
           options.recordTrigger?.();
           return null;
         case "open":
+          options.openLeader?.();
           return null;
         default:
           throw new Error(`Unexpected ${request.kind}`);
@@ -276,6 +278,20 @@ describe("FirstRun", () => {
     await user.click(screen.getByRole("button", { name: "Try it now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nimble couldn't save your leader.");
     expect(requests(calls, "open")).toHaveLength(0);
+  });
+
+  it("says why Try it now couldn't open the menu", async () => {
+    const user = userEvent.setup();
+    const existing: Leader = { id: "main", name: "Home", trigger: { key: "Control+KeyK", mode: "shortcut", holdMs: 300 }, helpMode: "delayed", helpDelayMs: 2000, items: [] };
+    backend({ leaders: [existing], openLeader: () => { throw new Error("The leader menu isn't ready"); } });
+    await show();
+    await next(user, "Get started");
+    await next(user);
+    await next(user);
+    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
+    await next(user, "Not now");
+    await user.click(screen.getByRole("button", { name: "Try it now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The leader menu isn't ready");
   });
 
   it("records a key for the main leader", async () => {
