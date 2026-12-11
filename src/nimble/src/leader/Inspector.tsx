@@ -364,7 +364,8 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
       <div className="field">
         <label htmlFor={`${ids}-label`}>Label</label>
-        <input id={`${ids}-label`} type="text" value={labelOf(item)} autoComplete="off" aria-invalid={!labelOf(item).trim()} onChange={(e) => onChange(namedItem(item, e.target.value, !e.target.value.trim()))} />
+        <input id={`${ids}-label`} type="text" value={labelOf(item)} autoComplete="off" aria-invalid={!labelOf(item).trim()} aria-describedby={labelOf(item).trim() ? undefined : `${ids}-label-problem`} onChange={(e) => onChange(namedItem(item, e.target.value, !e.target.value.trim()))} />
+        {!labelOf(item).trim() && <p id={`${ids}-label-problem`} className="msg bad">{item.type === "submenu" ? "Give the menu a label." : "Give the action a label."}</p>}
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>

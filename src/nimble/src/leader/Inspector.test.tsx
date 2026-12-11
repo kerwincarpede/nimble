@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -916,6 +916,15 @@ describe("ItemSettings", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete with 3 items" }));
     expect(onDelete).toHaveBeenCalledOnce();
+  });
+
+  it("says why an empty label is a problem, beside the field", () => {
+    showItem({ item: { ...slack, action: { ...slack.action, label: " " } } });
+    expect(screen.getByLabelText("Label")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Label")).toHaveAccessibleDescription("Give the action a label.");
+    cleanup();
+    showItem({ item: { ...tools, label: "" }, path: ["m"] });
+    expect(screen.getByLabelText("Label")).toHaveAccessibleDescription("Give the menu a label.");
   });
 
   it("deletes an empty menu without counting", async () => {
