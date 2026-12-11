@@ -275,6 +275,18 @@ pub fn state(seen: &Observation, bundled: u32) -> ExtensionState {
     }
 }
 
+/// The first extension `metadata.json` version that can place a Workspace bar.
+#[cfg(any(target_os = "linux", test))]
+pub const BAR_VERSION: u32 = 3;
+
+/// Whether the running extension, by its protocol and version, can place a
+/// Workspace bar. Tiling works with older copies, which know no bar.
+#[cfg(any(target_os = "linux", test))]
+#[allow(dead_code)]
+pub fn places_bars(running: Option<(u32, u32)>) -> bool {
+    running.is_some_and(|(protocol, version)| protocol == PROTOCOL && version >= BAR_VERSION)
+}
+
 /// Reads the session and the disk, then says what Settings should show.
 #[cfg(target_os = "linux")]
 pub fn current_state() -> ExtensionState {
@@ -529,6 +541,30 @@ mod tests {
             ),
             ExtensionState::SignInNeeded
         );
+    }
+
+    #[test]
+    fn only_a_running_extension_new_enough_places_bars() {
+        assert!(!places_bars(None));
+        assert!(!places_bars(Some((PROTOCOL, BAR_VERSION - 1))));
+        assert!(!places_bars(Some((PROTOCOL + 1, BAR_VERSION))));
+        assert!(places_bars(Some((PROTOCOL, BAR_VERSION))));
+        assert!(places_bars(Some((PROTOCOL, bundled_version()))));
+    }
+
+    #[test]
+    fn displays_say_where_a_bar_goes_and_old_extensions_do_not() {
+        let displays = parse_displays(
+            r#"[{"id":"monitor-0","workArea":{"x":0,"y":72,"width":1280,"height":728},
+                 "clearArea":{"x":0,"y":32,"width":1280,"height":768},"fullscreen":true},
+                {"id":"monitor-1"}]"#,
+        )
+        .unwrap();
+        let clear = displays[0].clear_area.unwrap();
+        assert_eq!((clear.y, clear.height), (32, 768));
+        assert!(displays[0].fullscreen);
+        assert_eq!(displays[1].clear_area, None);
+        assert!(!displays[1].fullscreen);
     }
 
     #[test]

@@ -229,6 +229,23 @@ impl Shell {
         )
     }
 
+    /// Places a Workspace bar by its window's title, now or when that window
+    /// opens. `strip` is kept clear of other windows, and stays the bar's row
+    /// while `frame` grows for an open panel. `keyboard` gives the bar the
+    /// keyboard once; without it the previous window gets it back.
+    #[allow(dead_code)]
+    pub fn place_bar(
+        &self,
+        title: &str,
+        frame: Rect,
+        strip: Option<Rect>,
+        keyboard: bool,
+    ) -> Result<(), String> {
+        let parts = |rect: Rect| (rect.x, rect.y, rect.width, rect.height);
+        let strip = parts(strip.unwrap_or_default());
+        self.call("PlaceBar", &(title, parts(frame), strip, keyboard))
+    }
+
     pub fn release_surface(&self, title: &str) -> Result<(), String> {
         self.call("ReleaseSurface", &(title,))
     }

@@ -90,3 +90,9 @@ version is now **3**. The bar needs `protocol == 1 && version >= 3`.
 
 Never call these from the manager or GTK main thread: calls block until GNOME
 answers (3 s limit).
+
+## Rust already on this branch
+
+`Shell::place_bar(title, frame, strip, keyboard)`, `gnome::places_bars(running)`
+(pass `Shell::version().ok()`), `Display::clear_area: Option<Frame>` and
+`Display::fullscreen`. Drop their `allow(dead_code)` once used.
