@@ -265,6 +265,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         tools={<>
           {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
             setSkipped(renumber(tiling, names).skipped);
+            focusOn(TITLE_ID);
             void apply((current) => renumber(current, names).settings);
           }}>Match digit keys to the order</button>}
           <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>

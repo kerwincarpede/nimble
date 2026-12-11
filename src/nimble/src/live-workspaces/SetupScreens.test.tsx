@@ -271,6 +271,8 @@ describe("Keys", () => {
     await user.click(screen.getByRole("button", { name: "Match digit keys to the order" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+1": "workspace-switch Code", "Alt+3": "workspace-switch Mail" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Match digit keys to the order" })).toBeNull());
+    expect(screen.getByRole("heading", { name: "Keys", level: 1 })).toHaveFocus();
   });
 
   it("records a key from anywhere in the window, as WebKit doesn't focus a clicked button", async () => {
