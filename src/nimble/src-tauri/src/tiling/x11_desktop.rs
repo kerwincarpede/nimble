@@ -121,10 +121,11 @@ pub(crate) struct X11Desktop {
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
     glides: Glides<X11Glider>,
-    /// The window Nimble last asked to focus, until the window manager has
-    /// made it active. Before that, the active window is out of date.
-    asked: std::cell::Cell<Option<(WindowId, Instant)>>,
 }
+
+/// Shared with the window watcher, which sees each change of active window
+/// as it happens.
+pub(super) static ASKED_FOCUS: x11::AskedFocus = x11::AskedFocus::new();
 
 /// How long Nimble waits for the window manager to minimise, restore or
 /// move a window.
@@ -558,7 +559,6 @@ impl X11Desktop {
             requested: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
             glides: Glides::new(X11Glider::default()),
-            asked: std::cell::Cell::new(None),
         }
     }
 
@@ -778,13 +778,10 @@ impl Desktop for X11Desktop {
 
     fn focused(&self) -> Result<WindowId, String> {
         let active = self.x()?.active().map(WindowId::from);
-        let asked = x11::waits_for_focus(self.asked.get(), active, Instant::now());
-        self.asked.set(asked);
-        let focused = asked
-            .map(|(id, _)| id)
-            .or(active)
-            .filter(|id| self.known.contains_key(id));
-        focused.ok_or_else(|| "No eligible focused window.".into())
+        ASKED_FOCUS
+            .focused(active, Instant::now())
+            .filter(|id| self.known.contains_key(id))
+            .ok_or_else(|| "No eligible focused window.".into())
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -848,15 +845,15 @@ impl Desktop for X11Desktop {
     fn focus(&self, id: WindowId) -> Result<(), String> {
         let window = self.handle(id)?;
         let x = self.x()?;
+        // Before the request, so the watcher cannot see the answer first.
+        ASKED_FOCUS.ask(id, Instant::now());
         // Source 2 says a pager-like tool asked, so the window manager does
         // not apply focus-stealing prevention.
         x.message(
             window,
             x.atoms._NET_ACTIVE_WINDOW,
             [2, CURRENT_TIME, 0, 0, 0],
-        )?;
-        self.asked.set(Some((id, Instant::now())));
-        Ok(())
+        )
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {

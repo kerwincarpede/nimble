@@ -106,6 +106,11 @@ pub const CASES: &[(&str, Case)] = &[
         "Scrolling keeps four windows in their places",
         scrolling_four_windows,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "Scrolling keeps a window that opens without focus behind",
+        scrolling_unfocused_window,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Workspace switching leaves your minimised windows alone",
@@ -784,6 +789,17 @@ pub fn tiled(system: &System) -> Result<Option<[Frame; 2]>, String> {
     Ok((left.x < 30 && gap < 30).then_some(pair))
 }
 
+/// Two windows Nimble tiled across the whole display. Two of three tiles are
+/// close together too, but stop short of the display's right edge.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn tiled_across(system: &System, area: Frame) -> Result<Option<[Frame; 2]>, String> {
+    let edge = area.x + area.width;
+    Ok(tiled(system)?.filter(|pair| {
+        pair.iter()
+            .any(|frame| (frame.x + frame.width).abs_diff(edge) < 30)
+    }))
+}
+
 /// The two windows' frames, to explain a layout that never arrived.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> String {
@@ -877,10 +893,22 @@ fn scrolling_four_windows() -> Result<(), String> {
     scrolling::four_windows(&system, nimble, TOLERANCE, |name| system.minimised(name))
 }
 
+#[cfg(target_os = "linux")]
+fn scrolling_unfocused_window() -> Result<(), String> {
+    let system = System::open()?;
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let nimble = Nimble::start_managed_scrolling()?;
+    let windows = nimble.open_windows(&system, 1)?;
+    scrolling::unfocused_window(&system, nimble, &windows, TOLERANCE)
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_switching() -> Result<(), String> {
     let system = System::open()?;
-    let nimble = Nimble::start_managed()?;
+    let mut nimble = Nimble::start_managed()?;
+    let area = nimble.work_area()?;
     let windows = nimble.open_windows(&system, 3)?;
     wait_until("three windows are tiled", || {
         Ok((1..=3).all(|number| shown(&system, number).unwrap_or(false)))
@@ -893,9 +921,12 @@ fn workspace_switching() -> Result<(), String> {
     system.focus(OTHER_WINDOW)?;
     nimble.cli(&["workspace-send", "2"])?;
     wait_until("the other app leaves Workspace 1", || {
-        Ok(system.minimised(OTHER_WINDOW)? && side_by_side(&system)?.is_some())
+        system.minimised(OTHER_WINDOW)
     })?;
-    let tiled = side_by_side(&system)?.ok_or("Windows 1 and 2 are not tiled.")?;
+    let tiles = settled("windows 1 and 2 share the display", || {
+        tiled_across(&system, area)
+    })
+    .map_err(|error| frames_note(&system, error, None))?;
     nimble.cli(&["workspace-switch", "2"])?;
     wait_until("Workspace 1's windows are minimised", || {
         Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
@@ -908,8 +939,8 @@ fn workspace_switching() -> Result<(), String> {
     wait_until("switching back restores both tiles", || {
         Ok(shown(&system, 1)?
             && shown(&system, 2)?
-            && require(&system, 1)?.near(tiled[0], TOLERANCE)
-            && require(&system, 2)?.near(tiled[1], TOLERANCE))
+            && require(&system, 1)?.near(tiles[0], TOLERANCE)
+            && require(&system, 2)?.near(tiles[1], TOLERANCE))
     })?;
     if !system.minimised(&title(3))? {
         return Err("Switching Workspaces restored the window you minimised.".into());

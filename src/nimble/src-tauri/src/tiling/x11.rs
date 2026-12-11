@@ -1,7 +1,10 @@
 //! Rules for X11 windows that do not need a display connection, so they are
 //! tested on every system.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 use super::{
     tree::{Rect, WindowId},
@@ -305,14 +308,37 @@ pub(crate) fn wm_class(raw: &[u8]) -> String {
 /// window manager making it active.
 const FOCUS_ANSWER: Duration = Duration::from_secs(1);
 
-/// The request for focus the window manager has yet to act on. Until it does,
-/// the active window it reports is out of date.
-pub(crate) fn waits_for_focus(
-    asked: Option<(WindowId, Instant)>,
-    active: Option<WindowId>,
-    now: Instant,
-) -> Option<(WindowId, Instant)> {
-    asked.filter(|&(id, at)| active != Some(id) && now.duration_since(at) < FOCUS_ANSWER)
+/// The window Nimble last asked to focus, until the window manager makes it
+/// active. Before that, the active window it reports is out of date.
+pub(crate) struct AskedFocus(Mutex<Option<(WindowId, Instant)>>);
+
+impl AskedFocus {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn request(&self) -> MutexGuard<'_, Option<(WindowId, Instant)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn ask(&self, id: WindowId, now: Instant) {
+        *self.request() = Some((id, now));
+    }
+
+    /// Notes the active window, read after `since`.
+    pub(crate) fn saw_active(&self, active: Option<WindowId>, since: Instant) {
+        self.request()
+            .take_if(|&mut (id, at)| active == Some(id) && since >= at);
+    }
+
+    /// The window with focus, given the active window the window manager
+    /// reports now.
+    pub(crate) fn focused(&self, active: Option<WindowId>, now: Instant) -> Option<WindowId> {
+        let mut request = self.request();
+        *request =
+            request.filter(|&(id, at)| active != Some(id) && now.duration_since(at) < FOCUS_ANSWER);
+        request.map(|(id, _)| id).or(active)
+    }
 }
 
 #[cfg(test)]
@@ -322,13 +348,30 @@ mod tests {
     #[test]
     fn a_window_asked_for_focus_counts_until_the_window_manager_answers() {
         let start = Instant::now();
-        let asked = Some((2, start));
         let soon = start + Duration::from_millis(400);
-        assert_eq!(waits_for_focus(asked, Some(4), soon), asked);
-        assert_eq!(waits_for_focus(asked, None, soon), asked);
-        assert_eq!(waits_for_focus(asked, Some(2), soon), None);
-        assert_eq!(waits_for_focus(asked, Some(4), start + FOCUS_ANSWER), None);
-        assert_eq!(waits_for_focus(None, Some(4), soon), None);
+        let asked = AskedFocus::new();
+        assert_eq!(asked.focused(Some(4), soon), Some(4));
+        asked.ask(2, start);
+        assert_eq!(asked.focused(Some(4), soon), Some(2));
+        assert_eq!(asked.focused(None, soon), Some(2));
+        assert_eq!(asked.focused(Some(2), soon), Some(2));
+        assert_eq!(asked.focused(Some(4), soon), Some(4));
+        asked.ask(2, start);
+        assert_eq!(asked.focused(Some(4), start + FOCUS_ANSWER), Some(4));
+    }
+
+    #[test]
+    fn a_click_soon_after_the_window_manager_answers_counts_at_once() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let asked = AskedFocus::new();
+        asked.ask(2, at(10));
+        asked.saw_active(Some(2), at(5));
+        assert_eq!(asked.focused(Some(4), at(20)), Some(2), "read before");
+        asked.saw_active(Some(4), at(20));
+        assert_eq!(asked.focused(Some(4), at(20)), Some(2), "another window");
+        asked.saw_active(Some(2), at(30));
+        assert_eq!(asked.focused(Some(4), at(40)), Some(4), "the answer");
     }
 
     fn normal() -> Candidate {
