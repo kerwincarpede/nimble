@@ -1,8 +1,4 @@
-use std::{
-    ffi::c_void,
-    mem::size_of,
-    time::{Duration, Instant},
-};
+use std::{ffi::c_void, mem::size_of, time::Duration};
 
 use windows::{
     Win32::{
@@ -40,7 +36,7 @@ use windows::{
     core::HSTRING,
 };
 
-use crate::session::{Frame, Image, wait_until, wait_within};
+use crate::session::{Frame, Image, Resizing, wait_until, wait_within};
 
 pub struct System;
 
@@ -247,33 +243,26 @@ impl System {
         self.focus(title)
     }
 
-    pub fn keep_resizing(&self, title: &str, lasting: Duration) -> Result<(), String> {
-        let window = self.require(title)?.0 as isize;
+    pub fn keep_resizing(&self, title: &str) -> Result<Resizing, String> {
+        let window = self.require(title)?;
         let mut bounds = RECT::default();
-        unsafe { GetWindowRect(HWND(window as *mut _), &raw mut bounds) }.map_err(text)?;
+        unsafe { GetWindowRect(window, &raw mut bounds) }.map_err(text)?;
         let height = bounds.bottom - bounds.top;
-        std::thread::spawn(move || {
-            let until = Instant::now() + lasting;
-            let widths = (0..40).map(|step| 400 + step).cycle();
-            for width in widths.take_while(|_| Instant::now() < until) {
-                let resized = unsafe {
-                    SetWindowPos(
-                        HWND(window as *mut _),
-                        None,
-                        0,
-                        0,
-                        width,
-                        height,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    )
-                };
-                if resized.is_err() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(1));
+        let window = window.0 as isize;
+        Ok(Resizing::start(move |width| {
+            unsafe {
+                SetWindowPos(
+                    HWND(window as *mut _),
+                    None,
+                    0,
+                    0,
+                    width as i32,
+                    height,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
             }
-        });
-        Ok(())
+            .is_ok()
+        }))
     }
 
     pub fn minimised(&self, title: &str) -> Result<bool, String> {

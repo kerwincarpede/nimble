@@ -482,12 +482,23 @@ fn bench_resizing_window() -> Result<(), String> {
     let _windows = nimble.open_windows(&system, 3)?;
     let [first, second, third] = [1, 2, 3].map(title);
     expect_workspace(&system, &nimble, "First", &[&first, &second, &third], &[])?;
+    nimble.save_workspace_bench("first", &[(&third, "second")])?;
+    nimble.run_bench("activate")?;
+    expect_workspace(&system, &nimble, "First", &[&first, &second], &[&third])?;
+
     nimble.save_workspace_bench("first", &[(&second, "second"), (&third, "second")])?;
-    system.keep_resizing(&second, Duration::from_millis(1500))?;
+    let resizing = system.keep_resizing(&second)?;
     let before = frame(&system, 2)?;
     wait_until("the window resizes itself", || {
         Ok(frame(&system, 2)? != before)
     })?;
+    let run = nimble.run_bench("activate")?;
+    if !system.minimised(&third)? {
+        return Err(format!(
+            "A moving window brought back a hidden Workspace. Nimble reported {run}"
+        ));
+    }
+    drop(resizing);
     let run = nimble.run_bench("activate")?;
     expect_workspace(&system, &nimble, "First", &[&first], &[&second, &third])
         .map_err(|error| format!("{error} Nimble reported {run}"))
