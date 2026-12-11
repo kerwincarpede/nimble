@@ -332,14 +332,16 @@ describe("TargetFields", () => {
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
     expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
+    expect(screen.getByRole("textbox", { name: /^Folder/ })).toHaveAccessibleDescription(/no picker/);
   });
 
   it("says why the folder picker for a command failed", async () => {
     const user = userEvent.setup();
     mockCommands({ runtime_request: () => { throw new Error("no picker"); } });
-    render(<FolderInput id="cwd" label="the folder to run in" value="" onChange={() => {}} />);
+    render(<><label htmlFor="cwd">Run in folder</label><FolderInput id="cwd" label="the folder to run in" value="" onChange={() => {}} /></>);
     await user.click(screen.getByRole("button", { name: "Choose the folder to run in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("no picker");
+    expect(screen.getByLabelText("Run in folder")).toHaveAccessibleDescription(/no picker/);
   });
 
   it("edits a command target", async () => {

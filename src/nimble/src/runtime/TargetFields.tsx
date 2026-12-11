@@ -283,7 +283,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={problemId} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
               setPickProblem(null);
               onChange({ type: "folder", path: e.target.value });
             }} />
@@ -301,7 +301,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
       )}
       {target.type === "command" && <CommandFields command={target.command} chooseFolder={chooseFolder} onChange={(command) => onChange({ type: "command", command })} />}
       {problem && <p className="msg bad wide" id={problemId}>{problem}</p>}
-      {target.type === "folder" && pickProblem && <p className="msg bad wide" role="alert">{pickProblem}</p>}
+      {target.type === "folder" && pickProblem && <p className="msg bad wide" role="alert" id={`${ids}-pick-problem`}>{pickProblem}</p>}
       {target.type === "folder" && <p className="faint small wide">It opens in {fileManager(platform)}.</p>}
       {target.type === "urls" && <p className="faint small wide">They open one after another, in this order, as tabs in your browser.</p>}
     </div>
@@ -396,7 +396,8 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   return (
     <>
       <div className="row nowrap folder-input">
-        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" onChange={(event) => {
+        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off"
+          aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
           setProblem(null);
           onChange(event.target.value);
         }} />
@@ -406,7 +407,7 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
           if (path) onChange(path);
         }).catch((reason: unknown) => setProblem(String(reason)))}>Choose…</button>
       </div>
-      {problem && <p className="msg bad" role="alert">{problem}</p>}
+      {problem && <p className="msg bad" role="alert" id={`${id}-pick-problem`}>{problem}</p>}
     </>
   );
 }
