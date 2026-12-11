@@ -14,7 +14,7 @@ import { Segmented, Switch } from "./controls";
 import Dialog from "./Dialog";
 import NimbleLogo from "./NimbleLogo";
 import { Icon, type IconName } from "./icons";
-import { keyLabel, settingsShortcut } from "./keys";
+import { keyLabel } from "./keys";
 import { fileManager, trayName, useHost, waylandKeys, type Host } from "./platform";
 import { openConfigFile, useVsCode } from "../runtime/editor";
 import { liveWorkspaces } from "../live-workspaces/api";
@@ -107,13 +107,13 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
     });
   };
   const fill = ((draft - TEXT_SCALE.min) * 100) / (TEXT_SCALE.max - TEXT_SCALE.min);
-  const mod = settingsShortcut(platform).split(" ")[0];
+  const [bigger, smaller, reset] = platform === "macos" ? ["⌘ +", "⌘ -", "⌘ 0"] : ["Ctrl++", "Ctrl+-", "Ctrl+0"];
   return (
     <>
       <div className="set-row">
         <div>
           <b><label htmlFor="text-size">Text size</label></b>
-          <p>How large Nimble and the leader menu are drawn. {mod} +, {mod} - and {mod} 0 change it too.</p>
+          <p>How large Nimble and the leader menu are drawn. {bigger}, {smaller} and {reset} change it too.</p>
         </div>
         <span className="scale-slider">
           <span className="scale-a small" aria-hidden="true">A</span>

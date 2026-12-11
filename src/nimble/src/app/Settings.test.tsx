@@ -921,7 +921,7 @@ describe("Settings › Appearance", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not save the text size: disk full");
       fireEvent.blur(slider);
       expect(textSize.set).toHaveBeenCalledOnce();
-      expect(screen.getByText(/Ctrl \+, Ctrl - and Ctrl 0/)).toBeInTheDocument();
+      expect(screen.getByText(/Ctrl\+\+, Ctrl\+- and Ctrl\+0 change it too/)).toBeInTheDocument();
     });
 
 });
