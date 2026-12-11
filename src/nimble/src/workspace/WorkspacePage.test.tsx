@@ -1429,6 +1429,7 @@ describe("WorkspacePage", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toBeDisabled();
     orderItem("Figma").focus();
     await user.keyboard("{Enter}");
     const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });
