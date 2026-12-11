@@ -273,7 +273,7 @@ export default function BenchDetails({ heading, ...props }: Props) {
         }}>Choose another app</button></p>}
       </div></div>}
       {failure && <div className="notice bad"><Icon name="warn" /><div><b>Failed last run.</b> {failure}
-        <p>{reruns ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then launch the Bench again."}</p></div></div>}
+        <p>{reruns ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then Launch the Bench again."}</p></div></div>}
       {app && <WindowSection {...props} />}
       {!app && <section aria-label="Item target">
         <div className="field">

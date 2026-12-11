@@ -668,6 +668,7 @@ describe("WorkspacePage", () => {
     expect(within(progress).getByText(/^Fix/, { exact: false })).toHaveTextContent(`Fix Server, then ${rerun ? "Switch." : "Launch again."}`);
     await user.click(recover);
     expect(within(itemDetails()).getByRole("heading", { name: "Server" })).toBeInTheDocument();
+    expect(within(itemDetails()).getByText(/^Fix it, then/)).toHaveTextContent(rerun ? "Fix it, then Switch to run it again without reopening the rest." : "Fix it, then Launch the Bench again.");
   });
 
   it("starts empty and opens the New Bench dialog either way", async () => {
