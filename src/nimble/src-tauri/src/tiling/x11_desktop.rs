@@ -317,12 +317,13 @@ impl Connected {
 
     /// Waits for the window manager's minimise or restore animation to
     /// finish, so the frame read next is where the window rests.
-    fn wait_still(&self, window: u32) {
-        let mut last = self.frame(window);
+    fn wait_still(&self, windows: &[u32]) {
+        let frames = || -> Vec<_> { windows.iter().map(|&window| self.frame(window)).collect() };
+        let mut last = frames();
         crate::backoff::wait_until(
             || {
-                let still = crate::backoff::holds(|| self.frame(window) == last, SETTLE_HOLD, POLL);
-                last = self.frame(window);
+                let still = crate::backoff::holds(|| frames() == last, SETTLE_HOLD, POLL);
+                last = frames();
                 still
             },
             SETTLE,
@@ -572,15 +573,29 @@ impl Desktop for X11Desktop {
             if !x.wait_minimised(window, true, SETTLE) {
                 return Err("The X11 window manager did not minimise the window.".into());
             }
-            x.wait_still(window);
+            x.wait_still(&[window]);
             self.requested.remove(&id);
         } else {
             x.restore(window)?;
-            x.wait_still(window);
+            x.wait_still(&[window]);
             self.hidden.remove(&id);
             self.requested.remove(&id);
         }
         Ok(())
+    }
+
+    fn settle(&mut self) -> bool {
+        let shown: Vec<u32> = self
+            .scan()
+            .0
+            .into_iter()
+            .map(|(window, _)| window)
+            .collect();
+        let Some(x) = self.x.as_ref() else {
+            return false;
+        };
+        x.wait_still(&shown);
+        true
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {

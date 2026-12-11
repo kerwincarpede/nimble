@@ -11,6 +11,8 @@ pub const DESK_DISPLAYS: &str = "deskDisplays";
 const EDIT_PENDING: &str = "Nimble couldn't finish or undo a Workspace edit. Check that your Nimble folder can be written, then try again.";
 const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
+const BENCH_ATTEMPTS: usize = 4;
+pub(crate) const WINDOW_MOVING: &str = "A window kept moving. Run the Bench again.";
 const TILING_UNREAD: &str =
     "Nimble won't place windows until the configuration is fixed, so no excluded app is moved.";
 
@@ -1690,6 +1692,7 @@ impl Manager {
             }
         }
         let mut desks = state.desks.clone();
+        let settles = bench && topology.is_some() && tiler.desktop().settle();
         if let Err(error) = tiler.sample_every_app() {
             if topology.is_some() {
                 state.isolation.decline(error.clone());
@@ -1828,6 +1831,9 @@ impl Manager {
             );
             tiler.set_parked(&state.isolation);
             if let Err(error) = result {
+                if settles && crate::tiling::isolation::window_moved(&error) {
+                    return Err(WINDOW_MOVING.into());
+                }
                 state.isolation.decline(error.clone());
                 state.isolation_reason = Some(error.clone());
                 state.revision += 1;
@@ -2105,8 +2111,10 @@ impl Manager {
         if let Some(hidden) = &elsewhere {
             self.move_bench_window(hidden.id, &hidden.shown)?;
         }
-        let sent = self.desk_action("desk-send", Some(desk), true, |tiler| {
-            identify(tiler).map(Some)
+        let sent = while_moving(|| {
+            self.desk_action("desk-send", Some(desk), true, |tiler| {
+                identify(tiler).map(Some)
+            })
         });
         if sent.is_err()
             && let Some(hidden) = &elsewhere
@@ -2114,6 +2122,10 @@ impl Manager {
             let _ = self.move_bench_window(hidden.id, &hidden.home);
         }
         sent
+    }
+
+    fn select_bench(&self, desk: &str) -> Result<(), String> {
+        while_moving(|| self.desk_action("desk-switch", Some(desk), true, |_| Ok(None)))
     }
 
     /// After a Bench run, moves focus off a window it left in a hidden Workspace, to the
@@ -3609,6 +3621,17 @@ pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
     manager.switch_for_opens_on(reference)
 }
 
+fn while_moving(mut act: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    let mut result = act();
+    for _ in 1..BENCH_ATTEMPTS {
+        if result.as_ref().err().is_none_or(|e| e != WINDOW_MOVING) {
+            break;
+        }
+        result = act();
+    }
+    result
+}
+
 pub(crate) fn send_bench_window(
     pid: i32,
     element: &crate::tiling::WindowHandle,
@@ -3814,7 +3837,7 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
-    manager.desk_action("desk-switch", Some(desk), true, |_| Ok(None))
+    manager.select_bench(desk)
 }
 
 pub(crate) fn recover() -> Result<(), String> {
@@ -5419,6 +5442,14 @@ mod tests {
         written: Vec<crate::tiling::Move>,
         scans: usize,
         away: bool,
+        motion: Motion,
+    }
+
+    #[derive(Default)]
+    struct Motion {
+        settles: bool,
+        resizes:
+            std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
 
     struct IsolatedFake(Arc<Mutex<IsolatedDesktopState>>);
@@ -5447,6 +5478,10 @@ mod tests {
     }
 
     impl crate::tiling::Desktop for IsolatedFake {
+        fn settle(&mut self) -> bool {
+            self.0.lock().unwrap().motion.settles
+        }
+
         fn hiding(&self) -> crate::tiling::Hiding {
             match self.0.lock().unwrap().minimised {
                 Some(_) => crate::tiling::Hiding::Minimise,
@@ -5620,8 +5655,18 @@ mod tests {
             Option<(crate::tiling::WindowId, crate::tiling::Rect)>,
             crate::tiling::isolation::IdentityError,
         > {
-            let state = self.0.lock().unwrap();
+            let mut state = self.0.lock().unwrap();
             let id = u64::from(key.number);
+            if state
+                .motion
+                .resizes
+                .get_mut(&id)
+                .and_then(|steps| steps.pop_front())
+                == Some(true)
+                && let Some(window) = state.windows.iter_mut().find(|w| w.id == id)
+            {
+                window.frame.width -= 1;
+            }
             if state.permission_lost {
                 return Err(crate::tiling::isolation::IdentityError::Read(
                     "Accessibility permission required.".into(),
@@ -5778,6 +5823,7 @@ mod tests {
                 written: Vec::new(),
                 scans: 0,
                 away: false,
+                motion: Motion::default(),
             }));
             let observation = Arc::new(Mutex::new(Observation {
                 displays: isolated_displays(),
@@ -6072,6 +6118,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6128,6 +6175,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let observation = Observation {
             displays: isolated_displays(),
@@ -6234,6 +6282,68 @@ mod tests {
     }
 
     #[test]
+    fn a_bench_sends_a_window_that_moves_while_it_is_being_hidden() {
+        for drift in [vec![true], vec![false, true], vec![true, true]] {
+            let (desktop, manager, _dir) = minimising_manager(vec![
+                local_window(1, "terminal", 10),
+                local_window(2, "browser", 20),
+                local_window(3, "editor", 30),
+            ]);
+            let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
+            desktop.lock().unwrap().motion.settles = true;
+            manager.send_bench("mail", |_| Ok(2)).unwrap();
+
+            desktop
+                .lock()
+                .unwrap()
+                .motion
+                .resizes
+                .insert(3, drift.clone().into());
+            assert_eq!(
+                manager.send_bench("mail", |_| Ok(3)),
+                Ok(()),
+                "moves {drift:?}"
+            );
+            assert_eq!(minimised(), [2, 3].into());
+
+            desktop
+                .lock()
+                .unwrap()
+                .motion
+                .resizes
+                .insert(1, drift.clone().into());
+            assert_eq!(manager.select_bench("mail"), Ok(()), "moves {drift:?}");
+            assert_eq!(minimised(), [1].into());
+        }
+    }
+
+    #[test]
+    fn a_window_that_never_holds_still_leaves_hidden_workspaces_hidden() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+            local_window(3, "editor", 30),
+        ]);
+        let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
+        desktop.lock().unwrap().motion.settles = true;
+        manager.send_bench("mail", |_| Ok(2)).unwrap();
+
+        let restless: std::collections::VecDeque<bool> = [true; 40].into();
+        desktop.lock().unwrap().motion.resizes.insert(3, restless);
+        assert_eq!(
+            manager.send_bench("mail", |_| Ok(3)),
+            Err(WINDOW_MOVING.into())
+        );
+        manager.refresh();
+        assert_eq!(minimised(), [2].into());
+        assert!(!manager.state.lock().unwrap().recovery_pending());
+
+        desktop.lock().unwrap().motion.resizes.clear();
+        manager.send_bench("mail", |_| Ok(3)).unwrap();
+        assert_eq!(minimised(), [2, 3].into());
+    }
+
+    #[test]
     fn bench_and_opens_on_targets_find_a_workspace_by_id() {
         let (desktop, manager, _dir) = minimising_manager(vec![
             local_window(1, "terminal", 10),
@@ -6280,6 +6390,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6327,6 +6438,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let observation = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6534,6 +6646,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: json!([isolated_displays()[0]]),
@@ -6586,6 +6699,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6701,6 +6815,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -6786,6 +6901,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: json!([isolated_displays()[0]]),
@@ -6867,6 +6983,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7032,6 +7149,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7102,6 +7220,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7144,6 +7263,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7259,6 +7379,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7366,6 +7487,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7432,6 +7554,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7520,6 +7643,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7637,6 +7761,7 @@ mod tests {
             written: vec![],
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7716,6 +7841,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7776,6 +7902,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -7850,6 +7977,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -8202,6 +8330,7 @@ mod tests {
                 written: Vec::new(),
                 scans: 0,
                 away: false,
+                motion: Motion::default(),
             }));
             let reader = runtime.clone();
             let manager = Manager::with_config(
@@ -8990,6 +9119,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let last_good: Arc<Mutex<Result<crate::tiling::TilingConfig, String>>> =
             Arc::new(Mutex::new(Err("tiling.toml has a mistake.".into())));
@@ -9079,6 +9209,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let rules = |value: Value| crate::tiling::TilingConfig::from_namespace(Some(&value));
         let older = rules(json!({"inner": 0, "outer": 0}));
@@ -9406,6 +9537,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -9472,6 +9604,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             displays: isolated_displays(),
@@ -9558,6 +9691,7 @@ mod tests {
             written: Vec::new(),
             scans: 0,
             away: false,
+            motion: Motion::default(),
         }));
         let obs = Arc::new(Mutex::new(Observation {
             supported: true,

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use x11rb::{
     CURRENT_TIME, NONE,
@@ -10,12 +10,13 @@ use x11rb::{
         },
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ClientMessageEvent,
-            ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT,
-            MapState, Window,
+            ConfigureWindowAux, ConnectionExt as _, EventMask, GrabMode, GrabStatus, ImageFormat,
+            MOTION_NOTIFY_EVENT, MapState, Window,
         },
         xtest::ConnectionExt as _,
     },
     rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
 };
 
 use crate::session::{Frame, Image, wait_until};
@@ -448,6 +449,23 @@ impl System {
     }
 
     /// The virtual desktop a window is on.
+    pub fn keep_resizing(&self, title: &str, lasting: Duration) -> Result<(), String> {
+        let window = self.require(title)?;
+        let (conn, _) = RustConnection::connect(None).map_err(text)?;
+        std::thread::spawn(move || {
+            let until = Instant::now() + lasting;
+            let widths = (0..40).map(|step| 300 + step).cycle();
+            for width in widths.take_while(|_| Instant::now() < until) {
+                let size = ConfigureWindowAux::new().width(width);
+                if conn.configure_window(window, &size).is_err() || conn.sync().is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        Ok(())
+    }
+
     pub fn desktop_of(&self, title: &str) -> Result<Option<u32>, String> {
         Ok(self
             .values(

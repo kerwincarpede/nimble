@@ -1011,6 +1011,7 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
         {
             match self.desktop.send_to_desk(window, desk) {
                 Ok(()) => return Ok(None),
+                Err(reason) if reason == crate::manager::WINDOW_MOVING => return Err(reason),
                 Err(reason) => {
                     let note = format!("Workspace '{desk}' unchanged: {reason}");
                     return match self.desktop.place_bench_frame(window, app, rect) {

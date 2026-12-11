@@ -14,6 +14,7 @@ struct Scripted {
     reads: Cell<usize>,
     log: RefCell<Vec<String>>,
     managed: bool,
+    moving: Cell<usize>,
 }
 
 impl WindowAccess for Scripted {
@@ -51,6 +52,10 @@ impl WindowAccess for Scripted {
     fn send_to_desk(&self, window: &u32, desk: &str) -> Result<(), String> {
         if desk == "Gone" {
             return Err("Unknown Workspace.".into());
+        }
+        if self.moving.get() > 0 {
+            self.moving.set(self.moving.get() - 1);
+            return Err(crate::manager::WINDOW_MOVING.into());
         }
         self.log.borrow_mut().push(format!("send {window} {desk}"));
         Ok(())
@@ -207,6 +212,38 @@ fn a_window_opened_by_a_later_item_is_placed_after_that_item() {
     assert_eq!(log(&plan), ["place 3"]);
     late.finish(|| Ok(()), |_, _| {});
     assert_eq!(log(&plan), ["place 3"], "a placed window is left alone");
+}
+
+#[test]
+fn a_window_that_is_still_moving_joins_its_workspace_once_it_holds_still() {
+    let slots = [slot("code", Some("Dev"))];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(7, "nimble".into())]),
+            managed: true,
+            moving: Cell::new(2),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert_eq!(
+        first,
+        [PlacementResult::skipped(crate::manager::WINDOW_MOVING)]
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(log(&plan), ["send 7 Dev"]);
+    assert!(matches!(
+        late.results()[..],
+        [PlacementResult::Restored { .. }]
+    ));
 }
 
 #[test]
