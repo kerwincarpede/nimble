@@ -165,11 +165,46 @@ impl Settling {
     }
 }
 
+const NOTIFICATIONS: [(&str, *mut c_void); 6] = [
+    ("AXWindowMoved", GEOMETRY),
+    ("AXWindowResized", GEOMETRY),
+    ("AXWindowCreated", LIFECYCLE),
+    ("AXUIElementDestroyed", DESTROYED),
+    ("AXWindowMiniaturized", LIFECYCLE),
+    ("AXWindowDeminiaturized", LIFECYCLE),
+];
+
+const NOTIFICATION_UNSUPPORTED: i32 = -25207;
+/// How many refreshes ask again for notifications an app refused.
+const RETRIES: u8 = 15;
+
+/// Registers the notifications at `missing`. Returns those an app refused,
+/// such as one too busy to answer while it launches, so they can be asked for
+/// again, and whether it accepted any.
+fn register_missing(
+    missing: &[usize],
+    mut register: impl FnMut(usize) -> i32,
+) -> (Vec<usize>, bool) {
+    let mut refused = Vec::new();
+    let mut accepted = false;
+    for &index in missing {
+        match register(index) {
+            0 | ALREADY_REGISTERED => accepted = true,
+            NOTIFICATION_UNSUPPORTED => {}
+            _ => refused.push(index),
+        }
+    }
+    (refused, accepted)
+}
+
 struct Watch {
     pid: i32,
-    _observer: CFType,
+    observer: CFType,
+    element: CFType,
+    missing: Vec<usize>,
     source: CFTypeRef,
     run_loop: CFTypeRef,
+    retries: u8,
 }
 
 impl Watch {
@@ -185,26 +220,9 @@ impl Watch {
             return None;
         }
         let element = unsafe { CFType::wrap_under_create_rule(element) };
-        let mut registered = false;
-        for (name, tag) in [
-            ("AXWindowMoved", GEOMETRY),
-            ("AXWindowResized", GEOMETRY),
-            ("AXWindowCreated", LIFECYCLE),
-            ("AXUIElementDestroyed", DESTROYED),
-            ("AXWindowMiniaturized", LIFECYCLE),
-            ("AXWindowDeminiaturized", LIFECYCLE),
-        ] {
-            let name = CFString::new(name);
-            let result = unsafe {
-                AXObserverAddNotification(
-                    observer.as_CFTypeRef(),
-                    element.as_CFTypeRef(),
-                    name.as_concrete_TypeRef(),
-                    tag,
-                )
-            };
-            registered |= result == 0 || result == ALREADY_REGISTERED;
-        }
+        let all: Vec<usize> = (0..NOTIFICATIONS.len()).collect();
+        let (missing, registered) =
+            register_missing(&all, |index| register(&observer, &element, index));
         if !registered {
             return None;
         }
@@ -218,10 +236,35 @@ impl Watch {
         };
         Some(Self {
             pid,
-            _observer: observer,
+            observer,
+            element,
+            missing,
             source,
             run_loop,
+            retries: RETRIES,
         })
+    }
+
+    fn retry(&mut self) {
+        if !self.missing.is_empty() && self.retries > 0 {
+            self.retries -= 1;
+            let (observer, element) = (&self.observer, &self.element);
+            self.missing =
+                register_missing(&self.missing, |index| register(observer, element, index)).0;
+        }
+    }
+}
+
+fn register(observer: &CFType, element: &CFType, index: usize) -> i32 {
+    let (name, tag) = NOTIFICATIONS[index];
+    let name = CFString::new(name);
+    unsafe {
+        AXObserverAddNotification(
+            observer.as_CFTypeRef(),
+            element.as_CFTypeRef(),
+            name.as_concrete_TypeRef(),
+            tag,
+        )
     }
 }
 
@@ -276,6 +319,9 @@ fn run(wanted: &dyn Fn() -> bool) {
             if unsafe { AXIsProcessTrusted() } {
                 let pids = super::macos::app_pids();
                 watches.retain(|watch| pids.contains(&watch.pid));
+                for watch in &mut watches {
+                    watch.retry();
+                }
                 for pid in pids {
                     if !watches.iter().any(|watch| watch.pid == pid)
                         && let Some(watch) = Watch::new(pid)
@@ -310,6 +356,27 @@ fn run(wanted: &dyn Fn() -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_an_app_refuses_is_asked_for_again() {
+        let all = [0, 1, 2, 3, 4, 5];
+        let (missing, accepted) = register_missing(&all, |index| match index {
+            0 => -25204,
+            4 => NOTIFICATION_UNSUPPORTED,
+            5 => ALREADY_REGISTERED,
+            _ => 0,
+        });
+        assert_eq!(missing, vec![0]);
+        assert!(accepted);
+        let mut asked = Vec::new();
+        let (missing, _) = register_missing(&missing, |index| {
+            asked.push(index);
+            0
+        });
+        assert_eq!(asked, vec![0]);
+        assert!(missing.is_empty());
+        assert_eq!(register_missing(&all[..2], |_| -25204), (vec![0, 1], false));
+    }
 
     #[test]
     fn modifier_flags_become_named_modifiers() {
