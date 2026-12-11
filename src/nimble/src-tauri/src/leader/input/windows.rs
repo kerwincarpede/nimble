@@ -1033,10 +1033,10 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
                     }
                 }
                 Some(Output::Native(Decision::Consume | Decision::Defer, _)) => return LRESULT(1),
-                Some(Output::Native(Decision::Replay, Some(press))) => {
-                    if send(&[input(press), input(event)]) == 2 {
-                        return LRESULT(1);
-                    }
+                Some(Output::Native(Decision::Replay, Some(press)))
+                    if send(&[input(press), input(event)]) == 2 =>
+                {
+                    return LRESULT(1);
                 }
                 _ => {}
             }

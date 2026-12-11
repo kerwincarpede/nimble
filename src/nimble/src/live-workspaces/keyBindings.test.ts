@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder,
+  applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder, offered,
   bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
@@ -192,6 +192,16 @@ describe("window keys", () => {
     expect(plan.find((step) => step.chord === "Alt+J")).toBeUndefined();
     expect(plan[0]).toEqual({ cell: { kind: "window", command: "focus left" }, chord: "Alt+H", skipped: "Already switches to Code." });
     expect(applyPlan(settings, plan, true, [], "macos").shortcuts?.direct).toMatchObject({ "Alt+L": "focus right", "Alt+Shift+H": "move left", "Alt+Slash": "toggle-layout", "Alt+B": "bar-focus" });
+  });
+
+  it("leaves the Workspace bar's keyboard commands out on Windows, where the bar cannot take the keyboard", () => {
+    const suggested = (platform: "windows" | "linux") => suggestions(keys({}), [], [], platform, "window")
+      .some((step) => step.cell.kind === "window" && step.cell.command === "bar-focus");
+    expect(suggested("windows")).toBe(false);
+    expect(suggested("linux")).toBe(true);
+    expect(offered("choose-layout", "windows")).toBe(false);
+    expect(offered("choose-layout", "macos")).toBe(true);
+    expect(offered("toggle-layout", "windows")).toBe(true);
   });
 
   it("does not replace an Alt+C binding when suggesting display awake", () => {

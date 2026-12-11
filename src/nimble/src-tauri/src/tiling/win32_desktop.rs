@@ -43,8 +43,8 @@ use windows::{
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
                 GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow,
-                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
-                GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
+                HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
                 PostMessageW, SET_WINDOW_POS_FLAGS, SW_RESTORE, SW_SHOWMINNOACTIVE,
                 SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
                 SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
@@ -167,7 +167,7 @@ impl Win32Desktop {
                 app_window: extended & WS_EX_APPWINDOW.0 != 0,
                 child: style & WS_CHILD.0 != 0
                     || (!parent.is_invalid() && parent != GetDesktopWindow()),
-                titled: GetWindowTextLengthW(window) > 0,
+                titled: titled(window),
                 class: class_name(window),
                 own_process: !crate::main_window::manages(pid, window.0 as isize as u64),
                 elevated: false,
@@ -852,6 +852,11 @@ fn covers_monitor(window: HWND) -> bool {
     }
 }
 
+fn titled(window: HWND) -> bool {
+    let mut start = [0u16; 2];
+    unsafe { InternalGetWindowText(window, &mut start) > 0 }
+}
+
 pub(super) fn outer_frame(window: HWND) -> Option<Rect> {
     let mut bounds = RECT::default();
     unsafe { GetWindowRect(window, &raw mut bounds) }.ok()?;
@@ -972,4 +977,55 @@ unsafe extern "system" fn collect_monitor(
     let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
     monitors.push(monitor);
     true.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::mpsc, time::Duration};
+
+    use windows::{
+        Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+        },
+        core::w,
+    };
+
+    use super::*;
+
+    #[test]
+    fn a_window_is_checked_for_a_title_while_its_own_thread_is_busy() {
+        let (created, window) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || {
+            let window = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!("Busy"),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("a hidden window");
+            created.send(window.0 as isize).unwrap();
+            let _ = finished.recv();
+            let _ = unsafe { DestroyWindow(window) };
+        });
+        let window = window.recv().unwrap();
+        let (answer, answered) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = answer.send(titled(HWND(window as *mut _)));
+        });
+        let read = answered.recv_timeout(Duration::from_secs(2));
+        finish.send(()).unwrap();
+        owner.join().unwrap();
+        assert_eq!(read, Ok(true));
+    }
 }

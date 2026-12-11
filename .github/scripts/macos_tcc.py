@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 SYSTEM_TCC_DB = Path("/Library/Application Support/com.apple.TCC/TCC.db")
@@ -76,7 +77,7 @@ def render_statements(columns: list[str], clients: list[str], services=SERVICES,
 
 def table_columns(db_path: Path, use_sudo: bool) -> list[str]:
     if not use_sudo:
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             return [row[1] for row in conn.execute("PRAGMA table_info(access);")]
     result = subprocess.run(
         ["sudo", "-n", "/usr/bin/sqlite3", "-bail", str(db_path), "PRAGMA table_info(access);"],
@@ -104,7 +105,7 @@ def grant_clients(
     if not use_sudo:
         columns = table_columns(db_path, use_sudo=False)
         timestamp = int(time.time()) if now is None else now
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             for client in clients:
                 for service in services:
                     sql, params = build_upsert_sql(columns, service, client, timestamp)
