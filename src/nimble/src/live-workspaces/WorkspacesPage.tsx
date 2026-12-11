@@ -533,7 +533,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       </div>}
       {snapshot.notice && snapshot.notice !== dismissedNotice && <div role="alert" className="notice warn">
         <Icon name="warn" />
-        <div>{snapshot.notice} <button type="button" className="btn" onClick={() => setDismissedNotice(snapshot.notice)}>Dismiss</button></div>
+        <div>{snapshot.notice} <button type="button" className="btn" onClick={() => { setDismissedNotice(snapshot.notice); focusOn(TITLE_ID); }}>Dismiss</button></div>
       </div>}
       {snapshot.upgraded && snapshot.upgradeError ? <div role="alert" className="notice bad">
         <Icon name="warn" />
@@ -545,7 +545,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         <Icon name="info" />
         <div>
           Your previous built-in Workspaces were saved to your configuration. {codeButton}{" "}
-          <button type="button" className="btn" onClick={() => { remember(UPGRADE_DISMISSED_KEY, "true"); setUpgradeDismissed(true); }}>Dismiss</button>
+          <button type="button" className="btn" onClick={() => { remember(UPGRADE_DISMISSED_KEY, "true"); setUpgradeDismissed(true); focusOn(TITLE_ID); }}>Dismiss</button>
         </div>
       </div>}
       <div className="ws-announcement" role="status">{announcement}</div>

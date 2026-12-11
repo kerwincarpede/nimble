@@ -457,6 +457,7 @@ describe("Workspaces", () => {
     expect(notice.closest(".notice")).toHaveClass("info");
     await user.click(button("Dismiss"));
     expect(screen.queryByText(/previous built-in Workspaces/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
     expect(localStorage.getItem("nimble.workspaces.upgradeNoticeDismissed")).toBe("true");
     unmount();
     render(<WorkspacesPage />);
@@ -477,6 +478,7 @@ describe("Workspaces", () => {
     expect(button("New Workspace")).toBeEnabled();
     await user.click(button("Dismiss"));
     expect(screen.queryByText(/undid a Workspace edit/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
     expect(screen.getByText(/couldn’t save them/)).toBeVisible();
   });
 
