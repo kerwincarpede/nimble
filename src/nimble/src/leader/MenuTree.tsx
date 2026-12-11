@@ -11,7 +11,6 @@ import { keyText } from "./menuKeys";
 import { countItems, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
 
-/** The item's label, or a stand-in so its controls are never nameless. */
 function nameOf(item: MenuItem): string {
   return labelOf(item).trim() || (item.type === "submenu" ? "Untitled menu" : "Untitled item");
 }

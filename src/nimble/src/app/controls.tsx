@@ -65,7 +65,6 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
       </button>
     );
   });
-  // A title is only a hover hint, so screen readers get each unavailable choice's reason as hidden text too.
   const reasons = options.map((option, index) =>
     option.disabled ? <span key={option.value} id={`${why}-${index}`} className="visually-hidden">{option.disabled}</span> : null,
   );

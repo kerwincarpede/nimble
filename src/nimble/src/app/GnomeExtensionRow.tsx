@@ -32,7 +32,6 @@ export default function GnomeExtensionRow() {
   const refocus = useRef(false);
   const running = useRef(false);
   useEffect(() => {
-    // GNOME's Extensions app can turn the extension on or off while Settings is open, so check again when Nimble comes back.
     const check = () => {
       if (running.current || document.visibilityState === "hidden") return;
       gnomeExtension()
