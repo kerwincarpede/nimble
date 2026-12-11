@@ -76,5 +76,5 @@ export function modifierLabel(key: string, platform: Platform): string {
 }
 
 export function settingsShortcut(platform: Platform): string {
-  return platform === "macos" ? "⌘ ," : "Ctrl ,";
+  return platform === "macos" ? "⌘ ," : "Ctrl+,";
 }

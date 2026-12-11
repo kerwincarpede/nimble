@@ -355,7 +355,7 @@ it("opens a saved Bar view as Workspaces off macOS without the bar", async () =>
   backend({ platform: "linux" });
   localStorage.setItem("nimble.view", "bar");
   render(<App />);
-  await ready("Ctrl ,");
+  await ready("Ctrl+,");
   expect(within(sections()).queryByRole("button", { name: "Bar" })).not.toBeInTheDocument();
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
 });
@@ -444,7 +444,7 @@ describe("App", () => {
     const user = userEvent.setup();
     backend({ platform: "linux" });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.keyboard("{Meta>},{/Meta}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     await user.keyboard("{Control>}k{/Control}");
@@ -457,7 +457,7 @@ describe("App", () => {
     const user = userEvent.setup();
     backend({ firstRun: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     await user.click(await screen.findByRole("button", { name: /^Main leader: / }));
     await screen.findByRole("button", { name: /^Listening/ });
@@ -497,7 +497,7 @@ describe("App", () => {
     unmount();
     backend({ firstRun: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
@@ -516,14 +516,14 @@ describe("App", () => {
     backend({ firstRun: true, saveFails: true });
     const { unmount } = render(<App />);
     const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
 
     unmount();
     backend({ firstRun: true, saveFails: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
 
@@ -531,7 +531,7 @@ describe("App", () => {
     const user = userEvent.setup();
     backend({ firstRun: true });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     expect(await screen.findByRole("heading", { name: "Choose your main leader" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -546,7 +546,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const calls = backend({ firstRun: true });
     const { unmount } = render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Get started" }));
     await user.click(await screen.findByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Make your first Bench" });
@@ -631,7 +631,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const calls = backend({ platform: "linux" });
     render(<App />);
-    await ready("Ctrl ,");
+    await ready("Ctrl+,");
     await user.keyboard("{Control>}={/Control}");
     await user.keyboard("{Meta>}={/Meta}");
     await user.keyboard("{Control>}{Alt>}-{/Alt}{/Control}");

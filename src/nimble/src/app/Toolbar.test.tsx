@@ -138,9 +138,9 @@ describe("Toolbar", () => {
     expect(onSettings).toHaveBeenCalledOnce();
   });
 
-  it("names Ctrl , on Linux and Windows", () => {
+  it("names Ctrl+, on Linux and Windows, as other keys are written there", () => {
     toolbar({ platform: "windows" });
-    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute("title", "Settings (Ctrl ,)");
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute("title", "Settings (Ctrl+,)");
   });
 
   describe("the version", () => {
