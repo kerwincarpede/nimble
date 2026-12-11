@@ -902,7 +902,7 @@ pub(super) trait WindowAccess {
     fn focus_visible(&self) {}
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         Err(format!(
-            "Landing workspace '{desk}' is not supported on this platform."
+            "Landing Workspace '{desk}' is not supported on this platform."
         ))
     }
     fn set_desk_layout(&self, _desk: &str, _mode: crate::tiling::tree::Mode) -> Result<(), String> {
@@ -1135,7 +1135,7 @@ fn no_window(title: &str, folder: Option<&str>) -> String {
 pub(super) fn unsupported_desk_note(desk: Option<&str>) -> Option<String> {
     let desk = desk.map(str::trim).filter(|name| !name.is_empty())?;
     Some(format!(
-        "Workspace target '{desk}' is not supported on this platform."
+        "Workspace '{desk}' is not supported on this platform."
     ))
 }
 

@@ -648,10 +648,10 @@ fn focus_switch_target<D: WindowAccess>(
                 return match plan {
                     LayoutPlan::Selected { desktop, .. } => desktop.select_desk(desk).err(),
                     LayoutPlan::Unavailable(reason) => {
-                        Some(format!("Landing workspace '{desk}' unchanged: {reason}"))
+                        Some(format!("Landing Workspace '{desk}' unchanged: {reason}"))
                     }
                     _ => Some(format!(
-                        "Landing workspace '{desk}' is not supported on this platform."
+                        "Landing Workspace '{desk}' is not supported on this platform."
                     )),
                 };
             }

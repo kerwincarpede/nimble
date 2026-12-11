@@ -1437,7 +1437,7 @@ pub(super) fn finalize_layout<D: WindowAccess>(
     }
     if let Some(desk) = landing_desk.map(str::trim).filter(|name| !name.is_empty()) {
         notes.push(format!(
-            "Landing workspace '{desk}' is not supported on this platform."
+            "Landing Workspace '{desk}' is not supported on this platform."
         ));
     }
     if notes.is_empty() {
@@ -2657,8 +2657,8 @@ mod tests {
         assert!(matches!(
             finalized,
             Some(LayoutOutcome::Partial { message })
-                if message.contains("Workspace target 'dev' is not supported")
-                    && message.contains("Landing workspace 'code' is not supported")
+                if message.contains("Workspace 'dev' is not supported")
+                    && message.contains("Landing Workspace 'code' is not supported")
         ));
     }
 
