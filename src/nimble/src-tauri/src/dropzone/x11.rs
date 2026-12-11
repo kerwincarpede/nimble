@@ -50,6 +50,7 @@ impl Preview for System {
         let gtk = window.gtk_window().ok()?;
         gtk.realize();
         gtk.window()?.set_override_redirect(true);
+        sync();
         x11::cut(&window, Some(&[]));
         let _ = window.show();
         Some(window)
@@ -60,11 +61,7 @@ impl Preview for System {
             x11::cut(window, Some(&[]));
             return;
         }
-        // The window opened on another connection, and can only be stacked
-        // once the server knows it.
-        if let Some(display) = gtk::gdk::Display::default() {
-            display.sync();
-        }
+        sync();
         if let Some(xid) = x11::xid(window) {
             stack(xid, order);
         }
@@ -75,6 +72,15 @@ impl Preview for System {
 
     fn solid() -> bool {
         !x11::composited()
+    }
+}
+
+/// Windows open on GTK's connection and are cut and stacked on others, which
+/// the server ignores for a window it has yet to hear of. One that misses its
+/// first cut covers the display with a blank sheet.
+fn sync() {
+    if let Some(display) = gtk::gdk::Display::default() {
+        display.sync();
     }
 }
 
