@@ -3174,4 +3174,3 @@ fn x11_bar_workspaces() -> Result<(), String> {
         Ok(height(&mut nimble)? == resting)
     })
 }
-
