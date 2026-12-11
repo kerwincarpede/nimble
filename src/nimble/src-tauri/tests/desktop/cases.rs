@@ -914,10 +914,7 @@ fn quick_clock_click_over_main_window() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn quick_clock_click_over_console() -> Result<(), String> {
     let system = System::open()?;
-    let Some(console) = system.open_console("Nimble clock console")? else {
-        eprintln!("Skipped the quick Clock clicks: this desktop shows no console window.");
-        return Ok(());
-    };
+    let console = system.open_console("Nimble clock console")?;
     let mut nimble = Nimble::start_with_bar()?;
     shown_bars(&mut nimble)?;
     expect_quick_clock_clicks(&system, &mut nimble, &console.title)

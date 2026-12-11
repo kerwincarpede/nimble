@@ -356,7 +356,6 @@ impl System {
         // tests' own input has already ended, so give it one that stays open.
         let child = Command::new("cmd.exe")
             .args(["/k", "title", name])
-            .stdin(std::process::Stdio::piped())
             .creation_flags(CREATE_NEW_CONSOLE)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
