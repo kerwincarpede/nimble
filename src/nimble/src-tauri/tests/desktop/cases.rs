@@ -493,10 +493,11 @@ fn bench_resizing_window() -> Result<(), String> {
         Ok(frame(&system, 2)? != before)
     })?;
     let run = nimble.run_bench("activate")?;
-    if !system.minimised(&third)? {
-        return Err(format!(
-            "A moving window brought back a hidden Workspace. Nimble reported {run}"
-        ));
+    let placed = run["items"][0]["placements"].to_string();
+    let waited = placed.contains("Window joined workspace 'second'.")
+        || placed.contains("A window kept moving.");
+    if !waited || !system.minimised(&third)? {
+        return Err(format!("Nimble gave up on a moving window: {run}"));
     }
     drop(resizing);
     let run = nimble.run_bench("activate")?;
