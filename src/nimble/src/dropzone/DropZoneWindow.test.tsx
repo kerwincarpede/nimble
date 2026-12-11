@@ -40,6 +40,15 @@ describe("DropZoneWindow", () => {
     expect(zone()).toHaveAttribute("data-kind", "insert");
   });
 
+  it("fills the window where transparency is drawn solid, so the outlines cut from it show", async () => {
+    mockCommands({});
+    render(<DropZoneWindow />);
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: RECT, swap: true, solid: true }));
+    await waitFor(() => expect(screen.getByTestId("dropzone-surface")).toHaveClass("dz-solid"));
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: RECT, swap: true }));
+    await waitFor(() => expect(screen.getByTestId("dropzone-surface")).not.toHaveClass("dz-solid"));
+  });
+
   it("does not fade when reduced motion is on", async () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     mockCommands({});

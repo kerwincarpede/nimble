@@ -9,8 +9,15 @@ import { useHost } from "../app/platform";
 import { SHORT_RULE_NAMES } from "./ruleModel";
 import { Switch } from "../app/controls";
 import Dropdown from "../app/Dropdown";
+import ZoneDragKey from "./ZoneDragKey";
 import { ChoiceCards, NumberField, type SetupProps } from "./SetupControls";
 import { allDisplays, DEFAULT_ACCORDION, DEFAULT_ANIMATION_MS, MAX_ANIMATION_MS, type Easing, type TilingSettings } from "./tiling";
+
+const STILL_WHEN = {
+  macos: "nothing animates while macOS is set to Reduce motion",
+  windows: "nothing animates while Animation effects is off in Windows",
+  linux: "nothing animates while animations are off in your desktop’s settings",
+};
 
 const EVERY_WORKSPACE = "\u0000every";
 
@@ -38,6 +45,8 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
     );
   }
   const macos = platform === "macos";
+  const drags = macos || !!snapshot.status.capabilities?.drag;
+  const animates = macos || !!snapshot.status.capabilities?.animation;
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
   const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
@@ -93,38 +102,17 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
           })}</ul>
         </div>}
       </section>}
-      {macos && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
+      {drags && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
         <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
-        <div className="ws-zone-drag-key">
-          <span>Hold while dragging</span>
-          <Dropdown label="Hold while dragging" className="fit" value={tiling.zoneDragModifier ?? "command"} disabled={disabled}
-            onChange={(modifier) => {
-              if (modifier === "off" || modifier === "command" || modifier === "shift" || modifier === "control") {
-                void save((current) => ({ ...current, zoneDragModifier: modifier }));
-              }
-            }}
-            options={[{ value: "command", label: "Command" }, { value: "shift", label: "Shift" }, { value: "control", label: "Control" }, { value: "off", label: "Off" }]} />
-        </div>
-        <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. To change its layout again, click the current Workspace in the bar.</p>
-      </section>}
-      {!macos && snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-zone-drag-title">
-        <h3 id="ws-zone-drag-title">Placing windows in zones</h3>
-        <div className="ws-zone-drag-key">
-          <span>Hold while dragging</span>
-          <Dropdown label="Hold while dragging" className="fit" value={tiling.desktopZoneDragModifier ?? "control"} disabled={disabled}
-            onChange={(modifier) => {
-              if (modifier === "off" || modifier === "control" || modifier === "shift" || modifier === "alt") {
-                void save((current) => ({ ...current, desktopZoneDragModifier: modifier }));
-              }
-            }}
-            options={[{ value: "control", label: "Ctrl" }, { value: "shift", label: "Shift" }, { value: "alt", label: "Alt" }, { value: "off", label: "Off" }]} />
-        </div>
-        <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. Windows and Linux share this key; your Mac keeps its own.</p>
+        <ZoneDragKey tiling={tiling} disabled={disabled} save={save} />
+        <p className="ws-muted">Drop on the highlighted zone to switch that Workspace to Zones. {macos
+          ? "To change its layout again, click the current Workspace in the bar."
+          : "Windows and Linux share this key; your Mac keeps its own."}</p>
       </section>}
       <section className="ws-card" aria-labelledby="ws-layout-keys-title">
         <h3 id="ws-layout-keys-title">Using layouts</h3>
-        <p>{macos
-          ? "On macOS, drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward."
+        <p>{drags
+          ? "You can drag a tiled window onto another window’s centre to swap them, or onto an edge to insert it there. In Accordion, click a window’s exposed edge to bring it forward."
           : "In Accordion, click a window’s exposed edge to bring it forward."}</p>
         <ul className="ws-links">
           {cycleKey && <li><kbd className="kc xs">{keyLabel(cycleKey, platform)}</kbd> Switch the active Workspace from Tiles to Accordion to Zones.</li>}
@@ -133,7 +121,7 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
         </ul>
         <button type="button" className="btn" onClick={openWindowKeys}>Set window keys</button>
       </section>
-      {macos ? <section className="ws-card" aria-labelledby="ws-animation-title">
+      {animates ? <section className="ws-card" aria-labelledby="ws-animation-title">
         <h3 id="ws-animation-title">Animation</h3>
         <p className="ws-muted">Windows glide to their tiles when the layout changes. They never delay focus, keys or where windows end up, and Workspace switches don’t animate.</p>
         <div className="ws-toggle"><Switch label="Animate retiling" checked={animate} disabled={disabled}
@@ -148,11 +136,11 @@ export default function LayoutSetup({ snapshot, disabled, save, saveStatus, open
               { value: "ease-in-out", title: "Ease in-out", text: "Gentle at both ends." },
               { value: "linear", title: "Linear", text: "A constant speed." },
             ]} />
-          <p className="ws-muted">Windows that can’t keep up jump to their tiles, and nothing animates while macOS is set to Reduce motion.</p>
+          <p className="ws-muted">Windows that can’t keep up jump to their tiles, and {STILL_WHEN[platform]}.</p>
         </>}
-      </section> : !snapshot.status.capabilities?.drag && <section className="ws-card" aria-labelledby="ws-drag-animation-title">
+      </section> : !drags && <section className="ws-card" aria-labelledby="ws-drag-animation-title">
         <h3 id="ws-drag-animation-title">Dragging and animation</h3>
-        <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation work on macOS. Layout settings are kept for your Mac.</p>
+        <p className="ws-muted">Dragging tiled windows, dropping into zones and retiling animation don’t work on this desktop. Layout settings are kept for computers where they do.</p>
       </section>}
       <section className="ws-card" aria-labelledby="ws-float-title">
         <h3 id="ws-float-title">Floating windows</h3>

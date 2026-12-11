@@ -6,13 +6,13 @@ import "./dropzone.css";
 import { DROPZONE_STATE_EVENT, dropzoneState, type DropZoneState, type ZonePreview } from "./api";
 export { DROPZONE_STATE_EVENT } from "./api";
 
-function ZoneTargets({ preview }: { preview: ZonePreview }) {
+function ZoneTargets({ preview, surface }: { preview: ZonePreview; surface: string }) {
   const { zones, selected, switchesLayout, workspace, layout } = preview;
   const left = Math.min(...zones.map(({ rect }) => rect.x));
   const right = Math.max(...zones.map(({ rect }) => rect.x + rect.width));
   const top = Math.min(...zones.map(({ rect }) => rect.y));
   return (
-    <div className="dz-surface">
+    <div className={surface}>
       {zones.map(({ rect, number, occupants }, index) => (
         <div key={number} className="dz-target" data-active={index === selected}
           style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
@@ -59,11 +59,12 @@ export default function DropZoneWindow() {
     };
   }, []);
 
-  if (state?.zones?.zones.length) return <ZoneTargets preview={state.zones} />;
+  const surface = state?.solid ? "dz-surface dz-solid" : "dz-surface";
+  if (state?.zones?.zones.length) return <ZoneTargets preview={state.zones} surface={surface} />;
   const rect = state?.rect;
   if (!rect) return <div className="dz-surface" />;
   return (
-    <div className="dz-surface">
+    <div className={surface} data-testid="dropzone-surface">
       <div
         key={`${rect.x},${rect.y},${rect.width},${rect.height}`}
         data-testid="dropzone"

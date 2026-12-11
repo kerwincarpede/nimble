@@ -22,6 +22,7 @@ export interface DropZoneState {
   rect: Rect | null;
   swap: boolean;
   zones?: ZonePreview;
+  solid?: boolean;
 }
 
 export function dropzoneState(label: string) {

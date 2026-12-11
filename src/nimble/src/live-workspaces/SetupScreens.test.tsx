@@ -712,7 +712,7 @@ describe("Layout", () => {
   it.each<{ name: string; platform: Platform }>([
     { name: "Windows", platform: "windows" },
     { name: "X11", platform: "linux" },
-  ])("shows layout and spacing controls when $name manages windows, with one note for drags and animation", async ({ platform }) => {
+  ])("shows layout and spacing controls when $name manages windows, with one note where it cannot drag or animate them", async ({ platform }) => {
     const user = userEvent.setup();
     const { saves } = backend({
       tiling: { layout: "tiles", animation: { retile: true } },
@@ -728,9 +728,9 @@ describe("Layout", () => {
     expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
-    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation work on macOS\. Layout settings are kept for your Mac\./)).toBeVisible();
+    expect(screen.getByText(/Dragging tiled windows, dropping into zones and retiling animation don’t work on this desktop\. Layout settings are kept for computers where they do\./)).toBeVisible();
     expect(screen.getByText("In Accordion, click a window’s exposed edge to bring it forward.")).toBeVisible();
-    expect(screen.queryByText(/On macOS, drag a tiled window/)).toBeNull();
+    expect(screen.queryByText(/drag a tiled window/)).toBeNull();
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
@@ -742,20 +742,64 @@ describe("Layout", () => {
     expect(saves[0].layout).toBe("accordion");
   });
 
-  it("saves a separate zone drag key where Windows supports dragging", async () => {
+  it.each<{ name: string; platform: Platform; still: RegExp }>([
+    { name: "Windows", platform: "windows", still: /while Animation effects is off in Windows/ },
+    { name: "X11", platform: "linux", still: /while animations are off in your desktop’s settings/ },
+  ])("sets the zone key and animation where $name drags and animates windows", async ({ platform, still }) => {
     const user = userEvent.setup();
     const { saves } = backend({
-      tiling: { zoneDragModifier: "shift" },
-      status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true } },
+      tiling: { zoneDragModifier: "command", animation: { retile: true } },
+      status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true, animation: true } },
     });
-    page("windows");
+    page(platform);
+    const list = (await screen.findByRole("heading", { name: "Behaviour" })).closest("section") as HTMLElement;
+    expect(within(list).getByRole("button", { name: /^Layout and spacing/ })).toHaveTextContent("Animated");
     await open(user, /^Layout and spacing/);
     const key = screen.getByRole("combobox", { name: "Hold while dragging" });
     expect(key).toHaveTextContent("Ctrl");
+    expect(screen.getByText(/drag a tiled window onto another window’s centre/)).toBeVisible();
+    expect(screen.getByText(still)).toBeVisible();
+    expect(screen.queryByText(/Reduce motion/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Dragging and animation" })).toBeNull();
-    await choose(user, key, "Alt");
+    await user.click(key);
+    const keys = within(screen.getByRole("listbox", { name: "Hold while dragging" }));
+    expect(keys.getAllByRole("option").map((option) => option.textContent)).toEqual(["Ctrl", "Shift", "Off"]);
+    await user.click(screen.getByRole("option", { name: "Shift" }));
     await waitFor(() => expect(saves).toHaveLength(1));
-    expect(saves[0]).toMatchObject({ zoneDragModifier: "shift", desktopZoneDragModifier: "alt" });
+    expect(saves[0]).toMatchObject({ zoneDragModifier: "command", desktopZoneDragModifier: "shift" });
+    await choose(user, key, "Off");
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]).toMatchObject({ zoneDragModifier: "command", desktopZoneDragModifier: "off" });
+    await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
+    await waitFor(() => expect(saves).toHaveLength(3));
+    expect(saves[2].animation).toEqual({ retile: false });
+  });
+
+  it("keeps Alt as the zone key where a saved file already uses it", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({
+      tiling: { desktopZoneDragModifier: "alt" },
+      status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true } },
+    });
+    page("linux");
+    await open(user, /^Layout and spacing/);
+    const key = screen.getByRole("combobox", { name: "Hold while dragging" });
+    expect(key).toHaveTextContent("Alt");
+    await choose(user, key, "Ctrl");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ desktopZoneDragModifier: "control" });
+  });
+
+  it("changes only the Mac's zone key on macOS", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { desktopZoneDragModifier: "control" } });
+    page();
+    await open(user, /^Layout and spacing/);
+    const key = screen.getByRole("combobox", { name: "Hold while dragging" });
+    expect(key).toHaveTextContent("Command");
+    await choose(user, key, "Shift");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ zoneDragModifier: "shift", desktopZoneDragModifier: "control" });
   });
 
   it("applies queued overlay changes after a Workspace reorder", async () => {

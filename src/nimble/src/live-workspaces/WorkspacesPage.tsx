@@ -405,7 +405,7 @@ export default function WorkspacesPage({ start = null }: {
       icon: "config",
       title: "Layout and spacing",
       summary: managed
-        ? `${layoutTitle(tiling?.layout ?? "tiles")}${platform === "macos" && tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}`
+        ? `${layoutTitle(tiling?.layout ?? "tiles")}${(platform === "macos" || snapshot.status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}${tiling?.displays?.length ? ` · ${tiling.displays.length} ${tiling.displays.length === 1 ? "display" : "displays"} with their own` : ""}`
         : "Available with window management",
     },
     { page: "focus", icon: "capture", title: "Focus highlight", summary: "Style and visibility" },
