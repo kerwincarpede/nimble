@@ -110,6 +110,9 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
+    /// The window Nimble last asked to focus, until the window manager has
+    /// made it active. Before that, the active window is out of date.
+    asked: std::cell::Cell<Option<(WindowId, Instant)>>,
 }
 
 /// How long Nimble waits for the window manager to minimise, restore or
@@ -426,6 +429,7 @@ impl X11Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
+            asked: std::cell::Cell::new(None),
         }
     }
 
@@ -631,12 +635,14 @@ impl Desktop for X11Desktop {
     }
 
     fn focused(&self) -> Result<WindowId, String> {
-        let active = self
-            .x()?
-            .active()
-            .map(WindowId::from)
+        let active = self.x()?.active().map(WindowId::from);
+        let asked = x11::waits_for_focus(self.asked.get(), active, Instant::now());
+        self.asked.set(asked);
+        let focused = asked
+            .map(|(id, _)| id)
+            .or(active)
             .filter(|id| self.known.contains_key(id));
-        active.ok_or_else(|| "No eligible focused window.".into())
+        focused.ok_or_else(|| "No eligible focused window.".into())
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -705,7 +711,9 @@ impl Desktop for X11Desktop {
             window,
             x.atoms._NET_ACTIVE_WINDOW,
             [2, CURRENT_TIME, 0, 0, 0],
-        )
+        )?;
+        self.asked.set(Some((id, Instant::now())));
+        Ok(())
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {

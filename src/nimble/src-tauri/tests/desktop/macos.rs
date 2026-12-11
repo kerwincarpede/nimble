@@ -396,6 +396,12 @@ impl System {
         })
     }
 
+    /// Whether the window server has listed this window by its title. Until it
+    /// has, the suite can't tell the window from others of the same app.
+    pub fn identified(&self, title: &str) -> bool {
+        self.server_frame(title).is_some()
+    }
+
     pub fn fullscreen(&self, title: &str) -> Result<bool, String> {
         let (_, window) = find_ax_window(title, self.server_frame(title))
             .ok_or_else(|| format!("macOS did not expose {title} through Accessibility."))?;
@@ -535,6 +541,12 @@ impl System {
         let ax = focused_ax();
         let visible = window_info(kCGWindowListOptionOnScreenOnly);
         let windows = self.windows.borrow();
+        let name_of = |id| {
+            windows
+                .iter()
+                .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+                .unwrap_or_default()
+        };
         if let Some((pid, Some(window))) = &ax {
             if let Some(title) = ax_string(window, "AXTitle")
                 && windows.get(&title).is_some_and(|id| id.0 == *pid)
@@ -542,16 +554,12 @@ impl System {
                 return Ok(title);
             }
             if let Some(frame) = ax_frame(window)
-                && let Some(title) = visible.iter().find_map(|info| {
+                && let Some(id) = visible.iter().find_map(|info| {
                     let id = window_identity(info)?;
-                    (id.0 == *pid && window_frame(info)?.near(frame, 3)).then(|| {
-                        windows
-                            .iter()
-                            .find_map(|(name, &known)| (known == id).then(|| name.clone()))
-                    })?
+                    (id.0 == *pid && window_frame(info)?.near(frame, 3)).then_some(id)
                 })
             {
-                return Ok(title);
+                return Ok(name_of(id));
             }
         }
         Ok(visible
@@ -565,9 +573,7 @@ impl System {
                 {
                     return None;
                 }
-                windows
-                    .iter()
-                    .find_map(|(name, &known)| (known == id).then(|| name.clone()))
+                Some(name_of(id))
             })
             .unwrap_or_default())
     }

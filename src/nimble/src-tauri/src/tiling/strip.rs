@@ -12,6 +12,7 @@ pub(super) struct Strips {
     ungrouped: BTreeMap<String, Container>,
     centred: BTreeMap<String, Vec<WindowId>>,
     raise: Vec<WindowId>,
+    raised: BTreeSet<String>,
     pub(super) moved: BTreeSet<WindowId>,
     joined: BTreeMap<String, WindowId>,
     waits: bool,
@@ -29,6 +30,7 @@ impl Strips {
 
     pub(super) fn hide(&mut self, key: &str) {
         self.centred.remove(key);
+        self.raised.remove(key);
     }
 
     pub(super) fn rename(&mut self, old: &str, new: &str) {
@@ -40,6 +42,9 @@ impl Strips {
         }
         if let Some(centred) = self.centred.remove(old) {
             self.centred.insert(new.into(), centred);
+        }
+        if self.raised.remove(old) {
+            self.raised.insert(new.into());
         }
     }
 }
@@ -326,7 +331,11 @@ impl Engine {
         }
         let before = self.strips.centred.get(key);
         if before != Some(&centred) {
-            if before.is_none() || self.focus.is_none_or(|focus| centred != [focus]) {
+            let covers = before.is_none() || self.focus.is_none_or(|focus| centred != [focus]);
+            if covers {
+                self.strips.raised.insert(key.to_owned());
+            }
+            if covers || self.strips.raised.remove(key) {
                 self.strips.raise.extend(&centred);
             }
             self.strips.centred.insert(key.to_owned(), centred);
@@ -491,6 +500,7 @@ impl Engine {
             .retain(|key, _| self.trees.contains_key(key));
         strips.trials.retain(|id| self.windows.contains_key(id));
         strips.centred.retain(|key, _| self.areas.contains_key(key));
+        strips.raised.retain(|key| self.areas.contains_key(key));
     }
 
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
@@ -538,7 +548,7 @@ impl Tiler {
         let current = self.desktop.focused().ok();
         let focus = self.engine.focus;
         let centred = focus.filter(|focus| raise.contains(focus));
-        for id in raise.into_iter().filter(|id| Some(*id) != centred) {
+        for &id in raise.iter().filter(|id| Some(**id) != centred) {
             let _ = self.desktop.raise(id);
         }
         if let Some(centred) = centred {
@@ -549,7 +559,9 @@ impl Tiler {
             let _ = self.desktop.raise(in_front);
         }
         if let Some(current) = current
-            && self.desktop.focused().ok() != Some(current)
+            && let Ok(now) = self.desktop.focused()
+            && now != current
+            && raise.contains(&now)
         {
             let _ = self.desktop.focus(current);
         }
@@ -664,6 +676,7 @@ mod tests {
         gliding: BTreeSet<WindowId>,
         step: Option<(i32, i32)>,
         focus_next: Option<WindowId>,
+        focus_after_raise: Option<WindowId>,
     }
 
     struct StripDesktop(Arc<Mutex<Display>>);
@@ -680,7 +693,11 @@ mod tests {
             Ok(())
         }
         fn raise(&self, id: WindowId) -> Result<(), String> {
-            self.0.lock().unwrap().raised.push(id);
+            let mut display = self.0.lock().unwrap();
+            display.raised.push(id);
+            if let Some(next) = display.focus_after_raise.take() {
+                display.focused = next;
+            }
             Ok(())
         }
         fn button_down(&self) -> bool {
@@ -1080,7 +1097,8 @@ mod tests {
         assert_eq!(stage.across(2), CENTRE);
         assert_eq!(stage.display.lock().unwrap().raised, [2]);
         stage.act(Action::Focus(Direction::Left)).unwrap();
-        assert_eq!(stage.display.lock().unwrap().raised, [2]);
+        stage.act(Action::Focus(Direction::Right)).unwrap();
+        assert_eq!(stage.display.lock().unwrap().raised, [2, 1]);
     }
 
     #[test]
@@ -1101,9 +1119,48 @@ mod tests {
         stage.settle();
         let display = stage.display.lock().unwrap();
         assert_eq!(display.focused, 1);
-        assert_eq!(display.raised, [3, 1]);
+        assert_eq!(display.raised, [3, 1, 1]);
         drop(display);
         assert_eq!(stage.across(1), CENTRE);
+    }
+
+    #[test]
+    fn the_centred_window_is_in_front_when_its_focus_arrives_after_the_switch() {
+        let mut stage = Stage::one(4);
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.settle();
+        stage.tiler.set_desks(two_desks("Mail"));
+        stage.settle();
+        stage.display.lock().unwrap().focused = 3;
+        stage.tiler.set_desks(two_desks("Code"));
+        stage.tick();
+        assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&3));
+        stage.display.lock().unwrap().focused = 2;
+        stage.settle();
+        assert_eq!(stage.across(2), CENTRE);
+        assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&2));
+    }
+
+    #[test]
+    fn raising_the_main_window_hands_back_only_the_focus_it_took() {
+        for (arrives, kept) in [(1, 1), (3, 2)] {
+            let mut stage = Stage::one(4);
+            stage.tiler.set_desks(two_desks("Code"));
+            stage.settle();
+            stage.act(Action::Focus(Direction::Right)).unwrap();
+            stage.act(Action::Float).unwrap();
+            stage.display.lock().unwrap().focused = 4;
+            stage.tiler.set_desks(two_desks("Mail"));
+            stage.settle();
+            {
+                let mut display = stage.display.lock().unwrap();
+                display.focused = 2;
+                display.focus_after_raise = Some(arrives);
+            }
+            stage.tiler.set_desks(two_desks("Code"));
+            stage.settle();
+            assert_eq!(stage.display.lock().unwrap().focused, kept);
+        }
     }
 
     #[test]

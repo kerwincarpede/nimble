@@ -9,6 +9,8 @@ use crate::{
 
 /// Longer than the manager's regular check of every second.
 const HELD: Duration = Duration::from_millis(1400);
+/// Nimble's answer when focus is already at the end of the strip.
+const STRIP_END: &str = "No tiled window in that direction.";
 /// The most the gap beside the centred window adds, on a scaled display.
 const MOST_GAP: i32 = 30;
 
@@ -157,41 +159,93 @@ impl Strip<'_> {
     }
 }
 
-fn current(system: &System) -> Result<usize, String> {
+fn focused_window(system: &System) -> Result<usize, String> {
     let name = system.focused()?;
     (1..=4)
         .find(|&number| title(number) == name)
         .ok_or_else(|| format!("{name:?} has focus, not a test window."))
 }
 
-fn step(system: &System, nimble: &Nimble, direction: &str) -> Result<usize, String> {
-    let before = current(system)?;
-    nimble.cli(&["focus", direction])?;
-    wait_until(&format!("focus moves {direction}"), || {
-        Ok(current(system)? != before)
+fn current(system: &System) -> Result<usize, String> {
+    let mut found = 0;
+    wait_until("a test window has focus", || {
+        found = focused_window(system)?;
+        Ok(true)
     })?;
-    current(system)
+    Ok(found)
+}
+
+/// Moves focus one window along the strip and gives the window it reaches,
+/// or nothing when Nimble says the strip ends there.
+fn step(system: &System, nimble: &Nimble, direction: &str) -> Result<Option<usize>, String> {
+    let before = current(system)?;
+    let answer = nimble.cli(&["focus", direction]);
+    if matches!(&answer, Err(error) if error.contains(STRIP_END)) {
+        return Ok(None);
+    }
+    let mut reached = before;
+    wait_until(&format!("focus moves {direction}"), || {
+        reached = focused_window(system)?;
+        match &answer {
+            _ if reached != before => Ok(true),
+            Ok(_) => Ok(false),
+            Err(error) => Err(error.clone()),
+        }
+    })?;
+    Ok(Some(reached))
+}
+
+fn scroll(system: &System, nimble: &Nimble, direction: &str) -> Result<usize, String> {
+    step(system, nimble, direction)?.ok_or_else(|| format!("The strip ends to the {direction}."))
+}
+
+/// Waits until the window in front is the one Nimble centred, and no other
+/// test window has focus, then gives that window focus.
+fn focus_centred(system: &System, area: Frame, tolerance: u32) -> Result<(), String> {
+    let names: Vec<String> = (1..=4).map(title).collect();
+    let front = settled("the window in front is centred", || {
+        let stacking = system.stacking()?;
+        let shown: Vec<&String> = stacking
+            .iter()
+            .filter(|name| names.contains(name))
+            .collect();
+        let [front, _, _, _] = shown[..] else {
+            return Err(format!("Only {shown:?} are on screen."));
+        };
+        let frame = system
+            .frame(front)?
+            .ok_or_else(|| format!("{front} is gone."))?;
+        if (frame.x - area.x).abs_diff(right(area) - right(frame)) > tolerance {
+            return Err(format!("{front} is in front at {frame:?}."));
+        }
+        let focused = system.focused()?;
+        if focused != *front && names.contains(&focused) {
+            return Err(format!("{front} is in front, but {focused} has focus."));
+        }
+        Ok(Some((front.clone(), frame)))
+    })?
+    .0;
+    if system.focused()? == front {
+        Ok(())
+    } else {
+        system.focus(&front)
+    }
 }
 
 /// Windows join the strip in the order the system lists them, so the order
 /// is read by moving focus from one end to the other.
 fn strip_order(system: &System, nimble: &Nimble) -> Result<Vec<usize>, String> {
-    let names: Vec<String> = (1..=4).map(title).collect();
-    let front = settled("one test window stays in front", || {
-        Ok(system
-            .stacking()?
-            .into_iter()
-            .find(|name| names.contains(name)))
-    })?;
-    system.focus(&front)?;
-    for _ in 0..3 {
-        if step(system, nimble, "left").is_err() {
+    for _ in 0..4 {
+        if step(system, nimble, "left")?.is_none() {
             break;
         }
     }
     let mut order = vec![current(system)?];
-    for _ in 0..3 {
-        order.push(step(system, nimble, "right")?);
+    while let Some(next) = step(system, nimble, "right")? {
+        order.push(next);
+        if order.len() > 4 {
+            break;
+        }
     }
     let mut listed = order.clone();
     listed.sort_unstable();
@@ -220,6 +274,7 @@ pub fn four_windows(
 ) -> Result<(), String> {
     manages_four(&nimble)?;
     let area = nimble.work_area()?;
+    focus_centred(system, area, tolerance)?;
     let mut strip = Strip {
         system,
         area,
@@ -228,9 +283,9 @@ pub fn four_windows(
         tolerance,
     };
     strip.expect(3, "the last window is centred")?;
-    step(system, &nimble, "left")?;
+    scroll(system, &nimble, "left")?;
     strip.expect(2, "focusing left scrolls back")?;
-    step(system, &nimble, "left")?;
+    scroll(system, &nimble, "left")?;
     let frames = strip.expect(1, "focusing left scrolls back again")?;
     #[cfg(target_os = "macos")]
     system.capture_to(&crate::session::report_folder().join("scrolling-four-windows.png"))?;
@@ -264,10 +319,13 @@ pub fn four_windows(
     let home = nimble.home().to_owned();
     nimble.stop()?;
     let nimble = Nimble::start_in(home)?;
+    wait_until("Nimble answers again", || {
+        Ok(nimble.cli(&["status"])?["host"] == "running")
+    })?;
     nimble.cli(&["enable"])?;
     manages_four(&nimble)?;
     strip.expect_same(1, &frames, "a restart keeps the strip")?;
-    step(system, &nimble, "right")?;
+    scroll(system, &nimble, "right")?;
     strip.expect(2, "the windows keep their order after a restart")?;
     Ok(())
 }

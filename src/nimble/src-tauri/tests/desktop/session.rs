@@ -127,9 +127,12 @@ pub fn settled<T: Clone + PartialEq>(
     let mut last: Option<(T, Instant)> = None;
     let mut result = None;
     wait_until(what, || {
-        let Some(now) = read()? else {
-            last = None;
-            return Ok(false);
+        let now = match read() {
+            Ok(Some(now)) => now,
+            unsettled => {
+                last = None;
+                return unsettled.map(|_| false);
+            }
         };
         match &last {
             Some((before, since)) if *before == now => {
@@ -874,6 +877,9 @@ impl Nimble {
         let (pid, output) = start("The test app", command)?;
         for number in 1..=count {
             wait_until(&format!("{} is open", title(number)), || {
+                #[cfg(target_os = "macos")]
+                return Ok(system.identified(&title(number)));
+                #[cfg(not(target_os = "macos"))]
                 system.frame(&title(number)).map(|frame| frame.is_some())
             })?;
         }
@@ -984,7 +990,10 @@ impl Nimble {
             .entry("scrolling")
             .or_insert_with(|| Item::Table(Table::new()));
         scrolling["peek"] = value(percent);
-        fs::write(&path, document.to_string()).map_err(|error| error.to_string())
+        // Replaced in one go, so Nimble never reads half a file.
+        let next = path.with_extension("next");
+        fs::write(&next, document.to_string()).map_err(|error| error.to_string())?;
+        fs::rename(&next, &path).map_err(|error| error.to_string())
     }
 
     fn main_display(&mut self) -> Result<Value, String> {
@@ -1148,7 +1157,7 @@ impl Nimble {
         for number in 1..=count {
             let expected = format!("{prefix} {number}");
             wait_until(&format!("{expected} is open"), || {
-                system.frame(&expected).map(|frame| frame.is_some())
+                Ok(system.identified(&expected))
             })?;
         }
         Ok(TestWindows {
