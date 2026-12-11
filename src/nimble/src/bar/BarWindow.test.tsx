@@ -423,7 +423,7 @@ describe("Workspace bar system readings", () => {
 
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, display: { ...state.display, narrow: true } }));
     expect(cpu).toHaveAccessibleName("CPU: 18%");
-    expect(memory).toHaveAccessibleName("Memory");
+    expect(memory).toHaveAccessibleName("Memory: 61%");
     expect(memory).not.toHaveTextContent("%");
     expect(cpu.nextElementSibling).toBe(memory);
   });
@@ -821,7 +821,7 @@ describe("System panel", () => {
       ...state, display: { ...state.display, narrow: true }, workspaces: { managing: false, rows: [] },
     });
     await screen.findByRole("button", { name: "CPU: 18%" });
-    const memoryButton = screen.getByRole("button", { name: "Memory" });
+    const memoryButton = screen.getByRole("button", { name: "Memory: 61%" });
     expect(memoryButton).not.toHaveTextContent("%");
     await act(() => emit(BAR_FOCUS_EVENT));
     const cpu = screen.getByRole("button", { name: "CPU: 18%" });
@@ -837,7 +837,7 @@ describe("System panel", () => {
     const user = userEvent.setup();
     const state = displayState(3, true, "capsules", [{ id: "cpu", enabled: false }]);
     mockSystem({ ...state, display: { ...state.display, narrow: true } });
-    const trigger = await screen.findByRole("button", { name: "Memory" });
+    const trigger = await screen.findByRole("button", { name: "Memory: 61%" });
     expect(trigger).not.toHaveTextContent("%");
     expect(screen.queryByRole("button", { name: /^CPU/ })).not.toBeInTheDocument();
     await user.click(trigger);
@@ -1021,7 +1021,7 @@ describe("Centre wing", () => {
     expect(bar).toHaveClass("bar-centre-wing", "bar-narrow");
     expect(bar.querySelector("[data-panel-owner]")).not.toHaveAttribute("data-notched");
     expect(screen.getByRole("button", { name: "CPU unavailable" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Memory" })).not.toHaveTextContent("%");
+    expect(screen.getByRole("button", { name: /^Memory/ })).not.toHaveTextContent("%");
     await act(() => emit(BAR_STATE_EVENT, updated));
     const current = screen.getByRole("button", { name: "Workspace Code" });
     expect(current).toHaveAttribute("aria-current", "true");
