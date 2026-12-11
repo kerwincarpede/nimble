@@ -68,6 +68,11 @@ pub struct Display {
     pub index: usize,
     pub frame: Frame,
     pub work_area: Frame,
+    /// The work area without the space Nimble's own bar reserves. Missing from
+    /// compositors other than GNOME and from older copies of its extension.
+    pub clear_area: Option<Frame>,
+    /// A window covers the whole display.
+    pub fullscreen: bool,
     pub scale: f64,
     pub primary: bool,
 }

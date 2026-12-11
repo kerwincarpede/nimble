@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -64,6 +65,12 @@ const XML = `<node>
       <arg type="b" name="reserve" direction="in"/>
       <arg type="b" name="focusable" direction="in"/>
     </method>
+    <method name="PlaceBar">
+      <arg type="s" name="title" direction="in"/>
+      <arg type="(iiii)" name="frame" direction="in"/>
+      <arg type="(iiii)" name="strip" direction="in"/>
+      <arg type="b" name="keyboard" direction="in"/>
+    </method>
     <method name="ReleaseSurface"><arg type="s" name="title" direction="in"/></method>
     <method name="Highlight">
       <arg type="b" name="visible" direction="in"/>
@@ -101,6 +108,24 @@ function rect(r) {
     return {x: r.x, y: r.y, width: r.width, height: r.height};
 }
 
+function sameRect(a, b) {
+    return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+// The side of `monitor` GNOME counts reserved space towards, or null when it
+// ignores it. Space that touches no edge of its display is never kept clear.
+function strutSide(r, monitor) {
+    const left = r.x <= monitor.x;
+    const right = r.x + r.width >= monitor.x + monitor.width;
+    const top = r.y <= monitor.y;
+    const bottom = r.y + r.height >= monitor.y + monitor.height;
+    if (left && right)
+        return top ? 'top' : bottom ? 'bottom' : null;
+    if (top && bottom)
+        return left ? 'left' : right ? 'right' : null;
+    return left ? 'left' : top ? 'top' : right ? 'right' : bottom ? 'bottom' : null;
+}
+
 function maximised(win) {
     return Boolean(win.get_maximized?.() || win.is_maximized?.());
 }
@@ -130,11 +155,16 @@ export default class NimbleExtension extends Extension {
         this._original = new Map();
         this._minimisedByNimble = new Set();
         this._surfaces = new Map();
+        // Workspace bars by window title: where each goes, kept even while its
+        // window is closed, so a bar is in place the moment it opens.
+        this._bars = new Map();
         this._noFocus = new Set();
         // New windows Mutter has not shown yet: it places them as they first
         // show, so a move before then is lost. Window id -> timeout source.
         this._pending = new Map();
-        this._lastFocus = 0;
+        // The window that gets the keyboard back from a bar.
+        this._returnTo = 0;
+        this._clickWatch = 0;
         this._changeSource = 0;
         this._signals = [];
         this._windowSignals = new Map();
@@ -150,11 +180,15 @@ export default class NimbleExtension extends Extension {
         this._connect(global.display, 'window-created', (_d, win) => {
             this._track(win);
             this._waitShown(win);
+            this._fitBar(win);
             this._changed();
         });
         this._connect(global.display, 'notify::focus-window', () => this._focusChanged());
         this._connect(global.workspace_manager, 'active-workspace-changed', () => this._changed());
         this._connect(Main.layoutManager, 'monitors-changed', () => this._emit('DisplaysChanged'));
+        // A bar or the top bar taking space, and a window covering a display.
+        this._connect(global.display, 'workareas-changed', () => this._emit('DisplaysChanged'));
+        this._connect(global.display, 'in-fullscreen-changed', () => this._emit('DisplaysChanged'));
         this._connect(Main.sessionMode, 'updated', () => this._sessionChanged());
         for (const actor of global.get_window_actors())
             this._track(actor.meta_window);
@@ -166,7 +200,7 @@ export default class NimbleExtension extends Extension {
             visible: false,
             name: 'nimble-highlight',
         });
-        global.top_window_group.add_child(this._highlight);
+        global.window_group.add_child(this._highlight);
     }
 
     disable() {
@@ -198,6 +232,7 @@ export default class NimbleExtension extends Extension {
         this._original = null;
         this._minimisedByNimble = null;
         this._surfaces = null;
+        this._bars = null;
         this._noFocus = null;
     }
 
@@ -213,8 +248,12 @@ export default class NimbleExtension extends Extension {
             (connection, result) => {
                 try {
                     const [pid] = connection.call_finish(result).deepUnpack();
-                    if (this._owner === owner)
-                        this._ownerPid = pid;
+                    if (this._owner !== owner)
+                        return;
+                    this._ownerPid = pid;
+                    // Nimble has no bars here yet, or lost them when the
+                    // extension was turned off; have it place them.
+                    this._emit('DisplaysChanged');
                 } catch (e) {
                     logError(e, 'Nimble: could not read the caller process');
                 }
@@ -226,8 +265,7 @@ export default class NimbleExtension extends Extension {
         // next start; release the bar's space now so nothing is left reserved.
         this._owner = null;
         this._ownerPid = 0;
-        for (const title of [...this._surfaces.keys()])
-            this._release(title);
+        this._releaseAll();
         this._highlight?.hide();
     }
 
@@ -269,7 +307,10 @@ export default class NimbleExtension extends Extension {
             // keeps Nimble's mark: the window still belongs to a hidden
             // Workspace until Nimble shows or focuses it.
             win.connect('notify::minimized', changed),
-            win.connect('notify::title', changed),
+            win.connect('notify::title', () => {
+                this._fitBar(win);
+                this._changed();
+            }),
             win.connect('workspace-changed', changed),
             win.connect('unmanaged', () => {
                 const tracked = this._windowSignals.get(win) ?? [];
@@ -279,6 +320,7 @@ export default class NimbleExtension extends Extension {
                 this._shown(win.get_id());
                 this._original?.delete(win.get_id());
                 this._minimisedByNimble?.delete(win.get_id());
+                this._barClosed(win.get_id());
                 this._changed();
             }),
         ];
@@ -300,6 +342,7 @@ export default class NimbleExtension extends Extension {
             if (!this._pending.has(id))
                 return;
             this._shown(id);
+            this._fitBar(win);
             this._changed();
         }));
     }
@@ -332,16 +375,54 @@ export default class NimbleExtension extends Extension {
     }
 
     _focusChanged() {
-        const win = global.display.focus_window;
-        if (win && this._noFocus.has(win.get_id())) {
-            // The bar and highlight never keep focus: hand it straight back.
-            const previous = this._window(this._lastFocus);
-            if (previous)
-                previous.activate(global.get_current_time());
+        const id = global.display.focus_window?.get_id() ?? 0;
+        if (id && this._noFocus.has(id)) {
+            // A closed bar and the highlight never keep focus.
+            this._handBack();
             return;
         }
-        this._lastFocus = win ? win.get_id() : 0;
-        this._emit('FocusChanged', new GLib.Variant('(t)', [this._lastFocus]));
+        if (!this._bar(id))
+            this._returnTo = id;
+        this._emit('FocusChanged', new GLib.Variant('(t)', [id]));
+    }
+
+    // Gives the keyboard to the window that had it before a bar took it, or to
+    // none when that window is gone, hidden or on another GNOME workspace.
+    _handBack() {
+        const previous = this._window(this._returnTo);
+        const now = global.display.get_current_time_roundtrip();
+        if (previous && !previous.minimized && this._onCurrentWorkspace(previous))
+            previous.focus(now);
+        else
+            global.display.unset_input_focus(now);
+    }
+
+    // Mutter moves the focus when the user clicks a window, but not for the
+    // empty desktop or GNOME's own top bar. A click there leaves the bar too.
+    // The click itself always goes on to whatever is under the pointer.
+    _watchClicks() {
+        const wanted = [...this._bars.values()].some(bar => bar.id && bar.keyboard);
+        if (wanted && !this._clickWatch) {
+            this._clickWatch = global.stage.connect('captured-event', (_stage, event) => {
+                const type = event.type();
+                if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN)
+                    this._pressed(event);
+                return Clutter.EVENT_PROPAGATE;
+            });
+        } else if (!wanted && this._clickWatch) {
+            global.stage.disconnect(this._clickWatch);
+            this._clickWatch = 0;
+        }
+    }
+
+    _pressed(event) {
+        if (!this._bar(global.display.focus_window?.get_id()))
+            return;
+        for (let actor = global.stage.get_event_actor(event); actor; actor = actor.get_parent()) {
+            if (actor instanceof Meta.WindowActor)
+                return;
+        }
+        this._handBack();
     }
 
     _sessionChanged() {
@@ -415,6 +496,8 @@ export default class NimbleExtension extends Extension {
                 index,
                 frame: rect(monitor),
                 workArea: rect(workspace.get_work_area_for_monitor(index)),
+                clearArea: this._clearArea(monitor, workspace.get_work_area_for_monitor(index)),
+                fullscreen: global.display.get_monitor_in_fullscreen(index),
                 scale: global.display.get_monitor_scale(index),
                 primary: index === primary,
             }));
@@ -548,35 +631,168 @@ export default class NimbleExtension extends Extension {
                 this._noFocus.delete(id);
             else
                 this._noFocus.add(id);
-            if (reserve) {
-                // An invisible chrome actor the same size as the bar makes
-                // GNOME shrink the work area, so maximised windows stop at it.
-                if (!surface.strut) {
-                    surface.strut = new St.Widget({reactive: false, opacity: 0});
-                    Main.layoutManager.addChrome(surface.strut, {affectsStruts: true, affectsInputRegion: false});
-                }
-                surface.strut.set_position(x, y);
-                surface.strut.set_size(width, height);
-            } else if (surface.strut) {
-                Main.layoutManager.removeChrome(surface.strut);
-                surface.strut.destroy();
-                surface.strut = null;
-            }
+            this._reserve(surface, reserve ? {x, y, width, height} : null);
         });
+    }
+
+    // Places a Workspace bar. `frame` is its window, which grows to hold an
+    // open panel; `strip` is the space kept clear of other windows, which does
+    // not, and is empty for none. `keyboard` gives the bar the keyboard once;
+    // without it the bar never keeps focus. A bar that is not open yet is
+    // placed when it opens.
+    PlaceBarAsync([title, frame, strip, keyboard], invocation) {
+        this._run(invocation, () => {
+            const bar = this._bars.get(title) ?? {id: 0, strut: null};
+            this._bars.set(title, bar);
+            const [x, y, width, height] = frame;
+            const [stripX, stripY, stripWidth, stripHeight] = strip;
+            const takes = keyboard && !bar.keyboard;
+            bar.frame = {x, y, width, height};
+            bar.strip = stripWidth > 0 && stripHeight > 0
+                ? {x: stripX, y: stripY, width: stripWidth, height: stripHeight} : null;
+            bar.keyboard = keyboard;
+            const win = this._nimbleWindow(title);
+            if (!win)
+                return;
+            this._fitBar(win);
+            if (takes)
+                win.focus(global.display.get_current_time_roundtrip());
+        });
+    }
+
+    _bar(id) {
+        return id ? [...this._bars.values()].find(bar => bar.id === id) : undefined;
+    }
+
+    // Makes `win` match what Nimble asked for, if it is one of its bars.
+    _fitBar(win) {
+        const bar = this._bars?.get(win.get_title());
+        if (!bar || this._nimbleWindow(win.get_title()) !== win)
+            return;
+        const id = win.get_id();
+        if (bar.id !== id) {
+            bar.id = id;
+            // A dock stays above other windows and below a fullscreen one, is
+            // on every workspace, and is left out of Alt+Tab and the overview.
+            win.set_type(Meta.WindowType.DOCK);
+        }
+        if (bar.keyboard)
+            this._noFocus.delete(id);
+        else
+            this._noFocus.add(id);
+        // Mutter cannot move a window it has not shown; 'shown' comes back here.
+        if (this._pending.has(id))
+            return;
+        const {x, y, width, height} = bar.frame;
+        win.move_resize_frame(false, x, y, width, height);
+        this._reserve(bar, bar.strip);
+        this._watchClicks();
+        if (!bar.keyboard && global.display.focus_window === win)
+            this._handBack();
+    }
+
+    _barClosed(id) {
+        const bar = this._bars && this._bar(id);
+        if (!bar)
+            return;
+        bar.id = 0;
+        bar.keyboard = false;
+        this._noFocus.delete(id);
+        this._reserve(bar, null);
+        this._watchClicks();
+    }
+
+    // Keeps `area` clear of maximised and tiled windows through an invisible
+    // chrome actor, or gives it back when `area` is null. GNOME ignores space
+    // that touches no screen edge, such as a bar below the top bar, so the
+    // actor runs on to the nearest edge of its display.
+    _reserve(holder, area) {
+        if (!area) {
+            if (holder.strut) {
+                Main.layoutManager.removeChrome(holder.strut);
+                holder.strut.destroy();
+                holder.strut = null;
+            }
+            return;
+        }
+        const index = global.display.get_monitor_index_for_rect(new Mtk.Rectangle(area));
+        const monitor = Main.layoutManager.monitors[index];
+        if (!monitor)
+            throw new Error('No display holds the space to reserve.');
+        const reserved = rect(monitor);
+        if (area.width >= area.height) {
+            if (area.y + area.height / 2 < monitor.y + monitor.height / 2) {
+                reserved.height = area.y + area.height - monitor.y;
+            } else {
+                reserved.y = area.y;
+                reserved.height = monitor.y + monitor.height - area.y;
+            }
+        } else if (area.x + area.width / 2 < monitor.x + monitor.width / 2) {
+            reserved.width = area.x + area.width - monitor.x;
+        } else {
+            reserved.x = area.x;
+            reserved.width = monitor.x + monitor.width - area.x;
+        }
+        if (!holder.strut) {
+            holder.strut = new St.Widget({reactive: false, opacity: 0});
+            holder.strut.set_position(reserved.x, reserved.y);
+            holder.strut.set_size(reserved.width, reserved.height);
+            Main.layoutManager.addChrome(holder.strut, {affectsStruts: true});
+        } else if (!sameRect(rect(holder.strut), reserved)) {
+            holder.strut.set_position(reserved.x, reserved.y);
+            holder.strut.set_size(reserved.width, reserved.height);
+        }
+    }
+
+    // A display's work area as it would be without Nimble's own reserved
+    // space, so a bar is never placed below itself. GNOME reports only the
+    // area with every strut taken off, so this takes off all but Nimble's.
+    _clearArea(monitor, workArea) {
+        const own = [...this._bars.values(), ...this._surfaces.values()]
+            .map(holder => holder.strut).filter(Boolean);
+        if (own.length === 0)
+            return rect(workArea);
+        let [left, top] = [monitor.x, monitor.y];
+        let [right, bottom] = [left + monitor.width, top + monitor.height];
+        for (const {actor, affectsStruts} of Main.layoutManager._trackedActors) {
+            if (!affectsStruts || own.includes(actor) ||
+                Main.layoutManager.findMonitorForActor(actor) !== monitor)
+                continue;
+            const [x, y] = actor.get_transformed_position().map(Math.round);
+            const [width, height] = actor.get_transformed_size().map(Math.round);
+            switch (strutSide({x, y, width, height}, monitor)) {
+            case 'top': top = Math.max(top, y + height); break;
+            case 'bottom': bottom = Math.min(bottom, y); break;
+            case 'left': left = Math.max(left, x + width); break;
+            case 'right': right = Math.min(right, x); break;
+            }
+        }
+        return {x: left, y: top, width: right - left, height: bottom - top};
     }
 
     ReleaseSurfaceAsync([title], invocation) {
         this._run(invocation, () => this._release(title));
     }
 
+    _releaseAll() {
+        for (const title of [...(this._bars?.keys() ?? []), ...(this._surfaces?.keys() ?? [])])
+            this._release(title);
+    }
+
     _release(title) {
+        const bar = this._bars.get(title);
+        if (bar) {
+            const win = this._window(bar.id);
+            if (win && global.display.focus_window === win)
+                this._handBack();
+            this._barClosed(bar.id);
+            win?.set_type(Meta.WindowType.NORMAL);
+            this._bars.delete(title);
+        }
         const surface = this._surfaces.get(title);
         if (!surface)
             return;
-        if (surface.strut) {
-            Main.layoutManager.removeChrome(surface.strut);
-            surface.strut.destroy();
-        }
+        this._reserve(surface, null);
         const win = this._window(surface.id);
         if (win && !surface.wasAbove)
             win.unmake_above();
@@ -625,8 +841,7 @@ export default class NimbleExtension extends Extension {
             }
             this._original?.clear();
             this._minimisedByNimble?.clear();
-            for (const title of [...(this._surfaces?.keys() ?? [])])
-                this._release(title);
+            this._releaseAll();
             this._highlight?.hide();
         });
     }

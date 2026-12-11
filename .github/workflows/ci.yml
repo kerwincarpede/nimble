@@ -338,6 +338,7 @@ jobs:
           gdbus call --system --dest org.gnome.DisplayManager --object-path /org/gnome/DisplayManager/Manager \
             --method org.freedesktop.DBus.Mock.AddProperty org.gnome.DisplayManager.Manager Version "<'${{ matrix.gnome }}'>"
           dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
+          dbus-run-session -- python3 .github/scripts/gnome_shell_bar_check.py
 
   # GitHub runs at most five macOS jobs at a time per account. Tests and the
   # comparison with main each take one, so neither waits for the other.

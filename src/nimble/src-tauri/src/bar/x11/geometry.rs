@@ -4,7 +4,7 @@ use super::super::panels::OpenPanel;
 use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
-pub(super) fn to_frame(bounds: Rect, desktop_height: i32, scale: f64) -> Frame {
+pub(in crate::bar) fn to_frame(bounds: Rect, desktop_height: i32, scale: f64) -> Frame {
     Frame {
         x: f64::from(bounds.x) / scale,
         y: f64::from(desktop_height - bounds.bottom()) / scale,
@@ -13,7 +13,7 @@ pub(super) fn to_frame(bounds: Rect, desktop_height: i32, scale: f64) -> Frame {
     }
 }
 
-pub(super) fn to_bounds(frame: Frame, desktop_height: i32, scale: f64) -> Rect {
+pub(in crate::bar) fn to_bounds(frame: Frame, desktop_height: i32, scale: f64) -> Rect {
     let width = (frame.width * scale).round() as i32;
     let height = (frame.height * scale).round() as i32;
     let x = (frame.x * scale).round() as i32;
@@ -26,7 +26,7 @@ pub(super) fn to_bounds(frame: Frame, desktop_height: i32, scale: f64) -> Rect {
     }
 }
 
-pub(super) fn area_for_bar(display: Rect, clear: Rect) -> Rect {
+pub(in crate::bar) fn area_for_bar(display: Rect, clear: Rect) -> Rect {
     Rect {
         height: display.bottom() - clear.y,
         ..clear
@@ -72,7 +72,7 @@ pub(super) fn scale_reservation(reservation: Reservation, scale: f64) -> Reserva
     }
 }
 
-pub(super) struct Shape<'a> {
+pub(in crate::bar) struct Shape<'a> {
     pub layout: Layout,
     pub closed: Rect,
     pub scale: f64,
@@ -82,7 +82,7 @@ pub(super) struct Shape<'a> {
     pub tab: Option<(f64, f64, f64)>,
 }
 
-pub(super) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
+pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
     let sized = |bounds: Rect| ScreenRect {
         left: 0,
         top: 0,
@@ -119,7 +119,7 @@ pub(super) fn takes_click(window: Rect, hits: &[Rect], (x, y): (i32, i32)) -> bo
         .any(|hit| hit.contains(x - window.x, y - window.y))
 }
 
-pub(super) fn union(a: Rect, b: Rect) -> Rect {
+pub(in crate::bar) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect {
         x,
@@ -129,7 +129,7 @@ pub(super) fn union(a: Rect, b: Rect) -> Rect {
     }
 }
 
-pub(super) fn clamp_to(bounds: Rect, area: Option<Rect>) -> Rect {
+pub(in crate::bar) fn clamp_to(bounds: Rect, area: Option<Rect>) -> Rect {
     let Some(area) = area else {
         return bounds;
     };

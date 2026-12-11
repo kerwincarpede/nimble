@@ -309,7 +309,7 @@ pub async fn handle<R: Runtime>(
     let state = app.state::<RuntimeState>();
     match request {
         RuntimeRequest::Platform => to_value(Platform::current()),
-        RuntimeRequest::BarSupport => to_value(crate::bar::window::report()),
+        RuntimeRequest::BarSupport => to_value(blocking(crate::bar::window::report).await?),
         RuntimeRequest::Load => {
             let store = state.store();
             to_value(

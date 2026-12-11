@@ -1,4 +1,4 @@
-mod geometry;
+pub(super) mod geometry;
 mod keyboard;
 mod server;
 mod watch;
@@ -16,7 +16,8 @@ use self::geometry::{
     Shape, area_for_bar, clamp_to, scale_reservation, strut_for, takes_click, to_bounds, to_frame,
     union,
 };
-use self::server::{Connected, View, lock, with_connection};
+pub(super) use self::server::lock;
+use self::server::{Connected, View, with_connection};
 use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
@@ -542,9 +543,9 @@ fn reconcile(app: &AppHandle) {
     update_reservations(app, reserved);
 }
 
-static FITTED: Mutex<BTreeMap<PanelId, f64>> = Mutex::new(BTreeMap::new());
+pub(super) static FITTED: Mutex<BTreeMap<PanelId, f64>> = Mutex::new(BTreeMap::new());
 
-fn on_main<T: Send + 'static>(
+pub(super) fn on_main<T: Send + 'static>(
     app: &AppHandle,
     run: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -563,7 +564,7 @@ fn end_keyboard(app: &AppHandle, bar: &Bar, label: &str) {
     let _ = app.emit_to(label, super::RESIGNED_EVENT, ());
 }
 
-fn workspace_rows(registry: &super::registry::Registry) -> usize {
+pub(super) fn workspace_rows(registry: &super::registry::Registry) -> usize {
     registry
         .workspaces
         .rows
@@ -584,27 +585,46 @@ pub(super) fn open_detail(
     on_main(app, move || show_detail(&handle, &label, id, hover))?
 }
 
-fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
+pub(super) fn openable(
+    app: &AppHandle,
+    label: &str,
+    id: PanelId,
+) -> Result<(layout::Layout, u64, usize), String> {
     let state = app.state::<State>();
-    let (layout, session, rows) = {
-        let registry = state.registry.lock().unwrap();
-        let panel = registry
-            .panels
-            .get(label)
-            .filter(|panel| panel.interactive())
-            .ok_or("This window has no visible Workspace bar.")?;
-        if id == PanelId::Overview && !registry.workspaces.managing {
-            return Err("Window management is off.".into());
-        }
-        if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-            return Err("Turn on the AI usage widget on the Bar page first.".into());
-        }
-        (
-            layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
-            registry.revision + 1,
-            workspace_rows(&registry),
-        )
-    };
+    let registry = state.registry.lock().unwrap();
+    let panel = registry
+        .panels
+        .get(label)
+        .filter(|panel| panel.interactive())
+        .ok_or("This window has no visible Workspace bar.")?;
+    if id == PanelId::Overview && !registry.workspaces.managing {
+        return Err("Window management is off.".into());
+    }
+    if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
+        return Err("Turn on the AI usage widget on the Bar page first.".into());
+    }
+    Ok((
+        layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
+        registry.revision + 1,
+        workspace_rows(&registry),
+    ))
+}
+
+pub(super) fn send_readings(app: &AppHandle, label: &str, id: PanelId) {
+    refresh_system_detail(app);
+    if id.is_system() {
+        system::catch_up_panel(app, label);
+    }
+    if id == PanelId::AiUsage {
+        ai_usage::catch_up_panel(app, label);
+    }
+    emit_snapshot(app, label);
+    crate::manager::bar_changed();
+}
+
+fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
+    let (layout, session, rows) = openable(app, label, id)?;
+    let state = app.state::<State>();
     let others: BTreeSet<String> = {
         let registry = state.registry.lock().unwrap();
         let open = registry.panels.keys();
@@ -641,15 +661,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
     })
     .ok_or("This window has no Workspace bar.")?;
     commit_detail(&state.registry, label, detail, |_| {});
-    refresh_system_detail(app);
-    if id.is_system() {
-        system::catch_up_panel(app, label);
-    }
-    if id == PanelId::AiUsage {
-        ai_usage::catch_up_panel(app, label);
-    }
-    emit_snapshot(app, label);
-    crate::manager::bar_changed();
+    send_readings(app, label, id);
     Ok(())
 }
 
@@ -833,7 +845,7 @@ pub(super) fn fit_detail(
     })
 }
 
-fn refresh_system_detail(app: &AppHandle) {
+pub(super) fn refresh_system_detail(app: &AppHandle) {
     let open = app
         .state::<State>()
         .registry
@@ -844,7 +856,7 @@ fn refresh_system_detail(app: &AppHandle) {
     system::set_detail_open(app, open);
 }
 
-fn forget_detail(app: &AppHandle, label: &str) -> bool {
+pub(super) fn forget_detail(app: &AppHandle, label: &str) -> bool {
     let closed = app
         .state::<State>()
         .registry
@@ -1162,7 +1174,7 @@ pub(super) fn emit_snapshot(app: &AppHandle, label: &str) {
     }
 }
 
-fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
+pub(super) fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
     app.state::<State>()
         .registry
         .lock()
