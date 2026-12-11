@@ -155,7 +155,7 @@ fn overlap(a: Frame, b: Frame) -> bool {
         && b.y + b.height > a.y + slack
 }
 
-fn apart(frames: &[Frame]) -> bool {
+pub fn apart(frames: &[Frame]) -> bool {
     frames
         .iter()
         .enumerate()
