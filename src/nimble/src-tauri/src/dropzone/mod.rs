@@ -31,7 +31,7 @@ pub const LABEL_PREFIX: &str = "dropzone-";
 pub const STATE_EVENT: &str = "dropzone://state";
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum DropPreview {
+pub enum DropPreview {
     Tile(Rect, Zone, OverlayOrder),
     Zones(Rect, ZonePreview),
 }

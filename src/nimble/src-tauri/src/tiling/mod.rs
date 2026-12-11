@@ -2362,7 +2362,7 @@ impl Tiler {
     }
 
     #[cfg_attr(windows, allow(dead_code))]
-    pub(crate) fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
+    pub fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
         if !self.active || !self.desktop.support().drag {
             return false;
         }

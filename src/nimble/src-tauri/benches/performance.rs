@@ -7,11 +7,14 @@ use std::{
     fs,
     hint::black_box,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use nimble_lib::runtime::config::ConfigStore;
 use nimble_lib::tiling::actions::{Action, Direction};
+use nimble_lib::tiling::animation::{AnimationConfig, Animator};
+use nimble_lib::tiling::zones::Modifiers;
 use nimble_lib::tiling::{
     Command, DeskView, Desktop, Engine, Move, Observed, Rect, Screen, Tiler, TilingConfig, WindowId,
 };
@@ -56,6 +59,7 @@ fn windows(ids: impl Iterator<Item = WindowId>) -> Vec<Observed> {
 struct DesktopState {
     windows: Vec<Observed>,
     focused: WindowId,
+    pointer: Option<(i32, i32)>,
 }
 
 /// A desktop that moves and focuses windows at once, so the benchmarks
@@ -72,6 +76,16 @@ impl Desktop for FakeDesktop {
     fn focus(&self, id: WindowId) -> Result<(), String> {
         self.0.lock().unwrap().focused = id;
         Ok(())
+    }
+    fn pointer(&self) -> Option<(i32, i32)> {
+        self.0.lock().unwrap().pointer
+    }
+    fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
+        let state = self.0.lock().unwrap();
+        let window = state.windows.iter().find(|window| window.id == id);
+        window
+            .map(|window| window.frame)
+            .ok_or_else(|| "No window.".into())
     }
     fn apply(&mut self, moves: &[Move]) {
         let mut state = self.0.lock().unwrap();
@@ -92,6 +106,7 @@ fn settled_tiler(
     let state = Arc::new(Mutex::new(DesktopState {
         windows: windows(1..=count),
         focused: 1,
+        pointer: None,
     }));
     let mut tiler = Tiler::new(Box::new(FakeDesktop(state.clone())));
     if let Some(desks) = desks {
@@ -235,6 +250,69 @@ fn workspace_switch(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// One look at a dragged window: follow it and work out the preview, 40 times
+/// a second while the button is down.
+fn drag_preview(criterion: &mut Criterion) {
+    let config = TilingConfig::default();
+    let screens = [screen()];
+    let zone_key = Modifiers {
+        control: !cfg!(target_os = "macos"),
+        command: cfg!(target_os = "macos"),
+        ..Modifiers::default()
+    };
+    for (name, modifiers) in [
+        ("drag-preview", Modifiers::default()),
+        ("drag-zones", zone_key),
+    ] {
+        let mut group = criterion.benchmark_group(name);
+        for count in [10, 50] {
+            let (mut tiler, state) = settled_tiler(count, &config, None);
+            {
+                let mut state = state.lock().unwrap();
+                let over = state.windows[1].frame;
+                state.pointer = Some((over.x + over.width / 2, over.y + over.height / 2));
+                state.windows[0].frame.x += 300;
+                state.windows[0].frame.y += 300;
+            }
+            assert!(tiler.track_drag(None), "{name} follows the window");
+            assert!(tiler.drag_preview(&screens, modifiers).is_some(), "{name}");
+            group.bench_function(BenchmarkId::from_parameter(count), |b| {
+                b.iter(|| {
+                    tiler.track_drag(None);
+                    tiler.drag_preview(black_box(&screens), black_box(modifiers))
+                });
+            });
+        }
+        group.finish();
+    }
+}
+
+/// One frame of every window gliding to a new tile.
+fn glide_frame(criterion: &mut Criterion) {
+    let config = AnimationConfig {
+        retile: true,
+        duration: 500,
+        ..AnimationConfig::default()
+    };
+    let mut group = criterion.benchmark_group("glide-frame");
+    for count in [10, 50] {
+        let mut animator = Animator::default();
+        let now = Instant::now();
+        for window in windows(1..=count) {
+            let to = Rect {
+                x: window.frame.x + 900,
+                ..window.frame
+            };
+            animator.retarget(window.id, window.frame, to, &config, now);
+        }
+        let halfway = now + Duration::from_millis(250);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| animator.tick(&config, black_box(halfway), false));
+        });
+    }
+    group.finish();
+}
+
 fn config_load(criterion: &mut Criterion) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
@@ -317,6 +395,8 @@ criterion_group!(
     tiling_step,
     window_actions,
     workspace_switch,
+    drag_preview,
+    glide_frame,
     config_load
 );
 criterion_main!(benches);

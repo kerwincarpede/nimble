@@ -7,7 +7,7 @@ use crate::tiling::{tree::Orientation, zones::Modifiers};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ZoneTarget {
+pub struct ZoneTarget {
     pub rect: Rect,
     pub number: usize,
     pub occupants: usize,
@@ -15,7 +15,7 @@ pub(crate) struct ZoneTarget {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ZonePreview {
+pub struct ZonePreview {
     pub layout: String,
     pub workspace: Option<String>,
     pub switches_layout: bool,
@@ -251,11 +251,7 @@ impl super::Tiler {
 
 #[cfg_attr(windows, allow(dead_code))]
 impl super::Tiler {
-    pub(crate) fn drag_preview(
-        &self,
-        screens: &[Screen],
-        modifiers: Modifiers,
-    ) -> Option<DropPreview> {
+    pub fn drag_preview(&self, screens: &[Screen], modifiers: Modifiers) -> Option<DropPreview> {
         if !self.active || !self.desktop.support().drag {
             return None;
         }

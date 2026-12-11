@@ -126,7 +126,7 @@ Benchmarks cover what people do many times a minute. Run them from the repositor
 
 | Area | Benchmarks |
 | --- | --- |
-| Window management | Tiling 10, 50 and 200 windows; moving focus and moving a window right and back among 10 and 50 tiled windows; switching between two Workspaces of 10 and 50 windows each and back |
+| Window management | Tiling 10, 50 and 200 windows; moving focus and moving a window right and back among 10 and 50 tiled windows; switching between two Workspaces of 10 and 50 windows each and back; showing where a dragged window would land, as a tile and as zones, and working out one animation frame, with 10 and 50 windows |
 | Focus highlight | The highlight window following 12 focus changes |
 | Workspace bar | Opening the bar with 200 windows; the bar showing a Workspace switch and back |
 | Desktop map | Drawing the map with 200 windows |
