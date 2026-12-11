@@ -101,6 +101,19 @@ describe("Keys", () => {
     expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
   });
 
+  it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key as it works on %s", async (platform) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout" } } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform, false);
+    await open(user, /^Keys/);
+    expect(key("Tiles or Accordion")).toHaveAccessibleName("Tiles or Accordion: Alt+T. Press to record a new key.");
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: No key. Press to record a new key.");
+    await user.click(key("Focus left"));
+    fireEvent.keyDown(key("Focus left"), { key: "h", code: "KeyH", altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+H": "focus left" });
+  });
+
   it("records, saves and reloads every Workspace's key pair", async () => {
     const user = userEvent.setup();
     const { saves, snapshot } = backend();
