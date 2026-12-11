@@ -102,6 +102,7 @@ export default function Inspector(props: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const launchButton = useRef<HTMLButtonElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
@@ -466,7 +467,7 @@ export default function Inspector(props: Props) {
         </div>
       </div>
       <div className="wi-actions" role="group" aria-label="Run this Bench">
-        <button type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
+        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
           <Icon name="launch" />
           Launch
         </button>
@@ -494,7 +495,10 @@ export default function Inspector(props: Props) {
       {(props.runError || panelRun) && <div className="bench-run-area">
         {props.runError && <p className="notice bad bench-run-error" role="alert"><Icon name="warn" /><FileText text={props.runError} /></p>}
         {panelRun && <RunProgress key={panelRun.id} activation={panelRun} profile={mine ? profile : undefined}
-          busy={busy} onCancel={props.onCancel} onDone={props.onDoneRun} onRecover={selectItem} />}
+          busy={busy} onCancel={props.onCancel} onDone={() => {
+            props.onDoneRun();
+            requestAnimationFrame(() => (launchButton.current?.disabled ? renameButton.current : launchButton.current)?.focus({ preventScroll: true }));
+          }} onRecover={selectItem} />}
       </div>}
       </div>
       <div className="wi-scroll" inert={sheetVisible} aria-hidden={sheetVisible || undefined}>

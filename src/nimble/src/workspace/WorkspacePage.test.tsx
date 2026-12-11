@@ -817,6 +817,7 @@ describe("WorkspacePage", () => {
 
     await user.click(within(progress).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveFocus());
   });
 
   it("launches from the list and cancels a run", async () => {
