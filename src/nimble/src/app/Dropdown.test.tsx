@@ -110,6 +110,24 @@ describe("Dropdown", () => {
     expect(change).toHaveBeenCalledExactlyOnceWith("launch");
   });
 
+  it("highlights nothing when every option is disabled", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(<><label htmlFor="only">Only</label><Dropdown id="only" value="" placeholder="Nothing to pick" onChange={change} options={[
+      { value: "a", label: "Alpha", disabled: true },
+      { value: "b", label: "Beta", disabled: true },
+    ]} /></>);
+    const button = screen.getByRole("combobox", { name: "Only" });
+    await user.click(button);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(button).not.toHaveAttribute("aria-activedescendant");
+    await user.keyboard("{ArrowDown}{End}{Home}");
+    expect(button).not.toHaveAttribute("aria-activedescendant");
+    expect(screen.getByRole("option", { name: "Alpha" })).not.toHaveClass("active");
+    await user.keyboard("{Enter}");
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it("shows a placeholder until a value matches, and passes on its description, error and autofocus", async () => {
     const user = userEvent.setup();
     render(<><p id="help">Pick one</p><Dropdown label="Layout" value="" placeholder="Your layouts…" describedBy="help" invalid autoFocus
