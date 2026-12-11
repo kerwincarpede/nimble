@@ -216,6 +216,28 @@ describe("Adder", () => {
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "raycast://extensions/x" }));
   });
 
+  it("adds a folder or a website when Enter is pressed in a field", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const { unmount } = render(<Adder kind="folder" taken={[]} onAdd={onAdd} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Folder"), "~/Code/nimble{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "nimble" }));
+    unmount();
+
+    render(<Adder kind="url" taken={[]} onAdd={onAdd} onClose={() => {}} />);
+    await user.type(screen.getByLabelText("Address"), "https://linear.app{Enter}");
+    expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "linear.app" }));
+  });
+
+  it("clears the missing folder message once a folder is typed", async () => {
+    const user = userEvent.setup();
+    render(<Adder kind="folder" taken={[]} onAdd={() => {}} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a folder.");
+    await user.type(screen.getByLabelText("Folder"), "~/Code");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("adds a shell command named after its first line", async () => {
     const user = userEvent.setup();
     backend();

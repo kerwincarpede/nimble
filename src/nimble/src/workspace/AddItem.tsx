@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
 import { addKinds, type AddKind } from "./profile";
@@ -90,12 +90,13 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
   }
   if (kind === "folder") {
-    const submit = () => {
+    const submit = (event: FormEvent) => {
+      event.preventDefault();
       if (!path.trim()) return setProblem("Choose a folder.");
       add(name.trim() || path.trim().split(/[\\/]/).filter(Boolean).pop() || path.trim(), { type: "folder", path: path.trim() });
     };
     return (
-      <div className={className}>
+      <form className={className} onSubmit={submit}>
         {head("Add a folder")}
         <div className="row">
           <button type="button" className="btn" onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
@@ -111,7 +112,10 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
-            <input id={`${ids}-path`} type="text" className="mono" value={path} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => setPath(e.target.value)} />
+            <input id={`${ids}-path`} type="text" className="mono" value={path} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+              setPath(e.target.value);
+              setProblem(null);
+            }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
@@ -119,15 +123,16 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
           </div>
         </div>
         <div className="row">
-          <button type="button" className="btn ink" onClick={submit}>Add folder</button>
+          <button type="submit" className="btn ink">Add folder</button>
           {problem && <p className="msg bad" role="alert">{problem}</p>}
         </div>
-      </div>
+      </form>
     );
   }
   if (kind === "url") {
     const issue = url ? addressProblem(url) : null;
-    const submit = () => {
+    const submit = (event: FormEvent) => {
+      event.preventDefault();
       const bad = addressProblem(url);
       if (bad) return setProblem(bad);
       let fallback = url.trim();
@@ -137,7 +142,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       add(name.trim() || fallback, { type: "url", url: url.trim() });
     };
     return (
-      <div className={className}>
+      <form className={className} onSubmit={submit}>
         {head("Add a website")}
         <div className="adder-grid">
           <div className="field">
@@ -155,9 +160,9 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         {(issue ?? problem) && <p className="msg bad" role="alert">{issue ?? problem}</p>}
         <p className="faint small">Nimble hands the address to your browser, or to the app that owns it, such as raycast:// links.</p>
         <div className="row">
-          <button type="button" className="btn ink" onClick={submit}>Add website</button>
+          <button type="submit" className="btn ink">Add website</button>
         </div>
-      </div>
+      </form>
     );
   }
   const submit = () => {
