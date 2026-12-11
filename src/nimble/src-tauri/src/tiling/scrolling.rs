@@ -304,6 +304,10 @@ impl Strip<'_> {
     }
 
     fn parts(&self, groups: usize) -> Parts {
+        self.parts_with(self.peek, groups)
+    }
+
+    fn parts_with(&self, peek: Peek, groups: usize) -> Parts {
         let (work, area) = (
             Span::of(self.work, self.axis),
             Span::of(self.area, self.axis),
@@ -317,7 +321,7 @@ impl Strip<'_> {
             return whole;
         }
         let points = |percent: f64| (f64::from(work.length()) * percent / 100.0).round() as i32;
-        let (left, right) = (points(self.peek.left), points(self.peek.right));
+        let (left, right) = (points(peek.left), points(peek.right));
         let before = left > area.start - work.start + LEAST_SHOWN;
         let after = right > work.end - area.end + LEAST_SHOWN;
         let main = Span {
@@ -591,19 +595,28 @@ impl Strip<'_> {
             Action::Grow | Action::Shrink if self.fills(tree.children.len()) => {
                 return Err("The window already fills the display.".into());
             }
-            Action::Grow => Edit::Show(self.shown_less(RESIZE_STEP)?),
-            Action::Shrink => Edit::Show(self.shown_less(-RESIZE_STEP)?),
+            Action::Grow => Edit::Show(self.shown_less(RESIZE_STEP, tree.children.len())?),
+            Action::Shrink => Edit::Show(self.shown_less(-RESIZE_STEP, tree.children.len())?),
             Action::Layout => return Err(LEAVES_SCROLLING.into()),
             _ => return Err("This command does not edit the layout.".into()),
         })
     }
 
-    fn shown_less(&self, points: f64) -> Result<Peek, String> {
+    fn shown_less(&self, points: f64, groups: usize) -> Result<Peek, String> {
         let length = f64::from(Span::of(self.work, self.axis).length().max(1));
-        let next = self.peek.changed_by(-points / 2.0 * 100.0 / length);
-        if next != self.peek {
-            Ok(next)
-        } else if points > 0.0 {
+        let main = self.parts(groups).main;
+        let mut peek = self.peek;
+        loop {
+            let next = peek.changed_by(-points / 2.0 * 100.0 / length);
+            if next == peek {
+                break;
+            }
+            peek = next;
+            if self.parts_with(peek, groups).main != main {
+                return Ok(peek);
+            }
+        }
+        if points > 0.0 {
             Err("The main window can’t grow any more.".into())
         } else {
             Err("The side windows already show as much as they can.".into())

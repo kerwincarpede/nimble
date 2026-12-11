@@ -1309,6 +1309,24 @@ mod tests {
     }
 
     #[test]
+    fn every_grow_and_shrink_changes_what_you_see_until_it_cannot() {
+        let mut stage = Stage::one(3);
+        stage.config = serde_json::from_value(json!({
+            "layout": "scrolling", "inner": 8, "outer": 20,
+        }))
+        .unwrap();
+        stage.settle();
+        let mut seen = vec![stage.across(1)];
+        while stage.act(Action::Grow).is_ok() {
+            assert_ne!(seen.last(), Some(&stage.across(1)), "Grow did nothing");
+            seen.push(stage.across(1));
+        }
+        assert_eq!(stage.across(1), (20, 980));
+        stage.act(Action::Shrink).unwrap();
+        assert_ne!(stage.across(1), (20, 980), "Shrink did nothing");
+    }
+
+    #[test]
     fn one_display_can_show_its_own_amount() {
         let mut stage = Stage::one(3);
         stage.config.displays = serde_json::from_value(json!([
