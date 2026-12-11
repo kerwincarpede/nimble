@@ -656,7 +656,9 @@ function About({ version, updates, onUpdates }: { version: string | null; update
   const toast = useToast();
   const shown = version ?? updates.version;
   const copy = (url: string) => {
-    void navigator.clipboard?.writeText(url).then(() => toast("Link copied"), () => toast("Couldn't copy the link"));
+    const failed = () => toast("Couldn't copy the link", "warn");
+    if (!navigator.clipboard) return failed();
+    void navigator.clipboard.writeText(url).then(() => toast("Link copied"), failed);
   };
   return (
     <>

@@ -977,7 +977,16 @@ describe("Settings › About", () => {
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
     writeText.mockRejectedValueOnce(new Error("denied"));
     await user.click(screen.getByRole("button", { name: "Copy the documentation link" }));
-    expect(await screen.findByText("Couldn't copy the link")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't copy the link");
+  });
+
+  it("says so when there is no clipboard to copy a link to", async () => {
+    const user = userEvent.setup();
+    backend();
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    settings({ section: "about" });
+    await user.click(screen.getByRole("button", { name: "Copy the releases link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't copy the link");
   });
 });
 
