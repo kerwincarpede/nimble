@@ -263,7 +263,10 @@ const GROUPS: &[Group] = &[
                 Windows,
                 "launchers.command-palette",
                 "Command Palette",
-                &[Exe("Microsoft.CmdPal.UI.exe")],
+                &[
+                    PackageFamily("Microsoft.CommandPalette_8wekyb3d8bbwe"),
+                    Exe("Microsoft.CmdPal.UI.exe"),
+                ],
             ),
             entry(Windows, "launchers.ueli", "Ueli", &[Exe("ueli.exe")]),
             entry(
@@ -607,6 +610,10 @@ mod tests {
             (
                 "launchers.powertoys-run",
                 exe("PowerToys.PowerLauncher.exe"),
+            ),
+            (
+                "launchers.command-palette",
+                aumid("Microsoft.CommandPalette_8wekyb3d8bbwe!App"),
             ),
             ("launchers.command-palette", exe("Microsoft.CmdPal.UI.exe")),
             ("launchers.ueli", exe("ueli.exe")),

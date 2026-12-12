@@ -18,6 +18,10 @@ pub const CASES: &[(&str, Case)] = &[
         on_kwin(wayland::layouts)
     }),
     (
+        "KDE Plasma: only a fixed-size window with a title bar is left untiled",
+        || on_kwin(wayland::fixed_size),
+    ),
+    (
         "KDE Plasma: Workspace switching leaves your minimised windows alone",
         || on_kwin(wayland::switching),
     ),

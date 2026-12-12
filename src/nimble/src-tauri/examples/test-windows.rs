@@ -22,7 +22,9 @@ enum Command {
     Open,
     #[cfg(target_os = "linux")]
     OpenUnfocused,
-    OpenFixed,
+    OpenFixed {
+        decorated: bool,
+    },
     Close(usize),
     Minimise(usize),
     Maximise(usize),
@@ -47,7 +49,8 @@ fn parse(line: &str) -> Option<Command> {
         "open" => Some(Command::Open),
         #[cfg(target_os = "linux")]
         "open-unfocused" => Some(Command::OpenUnfocused),
-        "open-fixed" => Some(Command::OpenFixed),
+        "open-fixed" => Some(Command::OpenFixed { decorated: true }),
+        "open-fixed-borderless" => Some(Command::OpenFixed { decorated: false }),
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "maximise" => number().map(Command::Maximise),
@@ -93,8 +96,10 @@ fn build_fixed_window(
     target: &EventLoopWindowTarget<Command>,
     prefix: &str,
     index: usize,
+    decorated: bool,
 ) -> Window {
     window_builder(prefix, index)
+        .with_decorations(decorated)
         .with_resizable(false)
         .with_maximizable(false)
         .build(target)
@@ -151,7 +156,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, open-unfocused (Linux), open-fixed, close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -182,9 +187,9 @@ fn main() {
                 fields.add(&window);
                 windows.push(Some(window));
             }
-            Event::UserEvent(Command::OpenFixed) => {
+            Event::UserEvent(Command::OpenFixed { decorated }) => {
                 let index = windows.len();
-                let window = build_fixed_window(target, &prefix, index);
+                let window = build_fixed_window(target, &prefix, index, decorated);
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 fields.add(&window);
                 windows.push(Some(window));

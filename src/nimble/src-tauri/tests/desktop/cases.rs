@@ -886,24 +886,18 @@ fn fixed_size_window() -> Result<(), String> {
     })?;
     let nimble = Nimble::start_managed()?;
     let windows = nimble.open_windows(&system, 2)?;
-    let tiles = |count: usize| {
-        wait_until(&format!("Nimble tiles {count} windows"), || {
-            let status = nimble.cli(&["status"])?;
-            if status["tiledWindows"] == count {
-                Ok(true)
-            } else {
-                Err(format!("{status}"))
-            }
-        })
-    };
-    tiles(2)?;
+    nimble.keeps_tiling(2)?;
     windows.tell("open-fixed")?;
-    let opened = settled("the fixed-size window opens", || system.frame(&title(3)))?;
+    wait_until("the fixed-size window opens", || {
+        Ok(system.frame(&title(3))?.is_some())
+    })?;
+    nimble.keeps_tiling(2)?;
+    let opened = require(&system, 3)?;
     windows.tell("open")?;
     wait_until("a fourth window opens", || {
         Ok(system.frame(&title(4))?.is_some())
     })?;
-    tiles(3)?;
+    nimble.keeps_tiling(3)?;
     let now = require(&system, 3)?;
     if now == opened {
         Ok(())
