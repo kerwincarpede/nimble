@@ -544,6 +544,7 @@ pub(super) fn open_panel(
         crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Overlay);
     }
     commit_detail(&state.registry, label, detail, |_| {});
+    super::x11::send_readings(app, label, id);
     if !hover {
         take_keyboard(app, label, true);
     }
@@ -576,6 +577,7 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     if !closed {
         return false;
     }
+    super::x11::refresh_system_detail(app);
     crate::layer_shell::hide_click_away_everywhere(label);
     let resting = BARS.with_borrow(|bars| {
         bars.get(label)

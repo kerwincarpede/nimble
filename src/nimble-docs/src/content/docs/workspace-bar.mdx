@@ -37,7 +37,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 ### On Sway, Hyprland and KDE
 
-On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using.
+On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using. The bar can't take the keyboard any other way, so **Focus the Workspace bar** and **Choose Workspace layout** say so instead.
 
 The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail. It doesn't show Bench progress or layout changes.
 
@@ -63,7 +63,7 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 
 ### Use the bar from the keyboard
 
-<p class="only">macOS and Linux with X11</p>
+<p class="only">macOS, Linux with X11, and GNOME</p>
 
 With the suggested window keys installed, `⌥ B` (`Alt+B` on Linux) moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` (`Enter` on Linux) or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` or `Enter` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app.
 
@@ -76,8 +76,8 @@ Hover over a reading for a quick look, or click it to keep the panel open as you
 | Reading | What you can do |
 | --- | --- |
 | **Front app** | See which app has focus. On narrow bars, you may see its icon on its own. |
-| **CPU** | Check the last minute of CPU use, sampled every two seconds. On macOS and Linux with X11, see load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
-| **Memory** | See used and installed memory and the last minute of use. On macOS and Linux with X11, see swap too, and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
+| **CPU** | Check the last minute of CPU use, sampled every two seconds. On macOS and Linux, see load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
+| **Memory** | See used and installed memory and the last minute of use. On macOS and Linux, see swap too, and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an available output in the **Sound** panel. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months. |
