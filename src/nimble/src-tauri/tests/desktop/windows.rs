@@ -276,6 +276,14 @@ impl System {
         Ok(unsafe { IsZoomed(self.require(title)?) }.as_bool())
     }
 
+    pub fn maximise(&self, title: &str, maximise: bool) -> Result<(), String> {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_RESTORE, ShowWindow};
+        let window = self.require(title)?;
+        let command = if maximise { SW_MAXIMIZE } else { SW_RESTORE };
+        let _ = unsafe { ShowWindow(window, command) };
+        Ok(())
+    }
+
     /// Whether Windows Snap holds the window, maximised or at an edge.
     pub fn snapped(&self, title: &str) -> Result<bool, String> {
         #[link(name = "user32")]

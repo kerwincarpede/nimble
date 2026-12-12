@@ -419,10 +419,13 @@ impl Desktop for Win32Desktop {
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
+        let maximised_tile = |window: HWND| {
+            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
+        };
         self.covering = windows
             .iter()
             .map(|(window, _)| *window)
-            .filter(|window| covers_monitor(*window))
+            .filter(|window| covers_monitor(*window) || maximised_tile(*window))
             .map(id_of)
             .collect();
         Ok(windows

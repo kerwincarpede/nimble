@@ -745,6 +745,26 @@ pub fn scrolling_strip() -> Result<(), String> {
     })
 }
 
+#[cfg(target_os = "windows")]
+pub fn maximised() -> Result<(), String> {
+    let desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (maximised, other) = (desk.on_right.clone(), desk.on_left.clone());
+    desk.system.maximise(&maximised, true)?;
+    desk.expect(
+        "the other window keeps its tile while one is maximised",
+        [(&other, left), (&other, left)],
+    )?;
+    if !desk.system.maximised(&maximised)? {
+        return Err("Nimble took the window out of its maximised state.".into());
+    }
+    desk.system.maximise(&maximised, false)?;
+    desk.expect(
+        "the window goes back to its tile and the other keeps its own",
+        [(&other, left), (&maximised, right)],
+    )
+}
+
 /// Windows Snap halves a window let go at the side of the screen and
 /// maximises one let go at the top.
 #[cfg(target_os = "windows")]
