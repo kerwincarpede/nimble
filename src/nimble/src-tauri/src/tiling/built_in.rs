@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::rules::AppRef;
+use super::rules::{AppRef, strip_desktop};
 use crate::runtime::action::{AppId, Platform};
 
 pub const NAMESPACE_KEY: &str = "builtInExclusions";
@@ -296,6 +296,10 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path).trim()
 }
 
+fn package_family(aumid: &str) -> &str {
+    aumid.split('!').next().unwrap_or(aumid).trim()
+}
+
 fn runs(app: AppRef<'_>, exe: &str) -> bool {
     app.app_ids
         .iter()
@@ -315,7 +319,7 @@ impl Match {
             Exe(exe) => runs(app, exe),
             PackageFamily(family) => app.app_ids.iter().any(|id| {
                 matches!(id, AppId::Aumid { id }
-                    if id.split('!').next().is_some_and(|own| own.trim().eq_ignore_ascii_case(family)))
+                    if package_family(id).eq_ignore_ascii_case(family))
             }),
             Class(class) => app.traits.class == *class,
             TitledExe(exe, title) => app.traits.title == *title && runs(app, exe),
@@ -323,10 +327,82 @@ impl Match {
                 app.traits.class.eq_ignore_ascii_case(name)
                     || app.app_ids.iter().any(|id| {
                         matches!(id, AppId::DesktopId { id }
-                            if id.trim().trim_end_matches(".desktop").eq_ignore_ascii_case(name))
+                            if strip_desktop(id).eq_ignore_ascii_case(name))
                     })
             }
         }
+    }
+
+    const fn name(&self) -> &'static str {
+        match self {
+            Bundle(name)
+            | Exe(name)
+            | PackageFamily(name)
+            | Class(name)
+            | LinuxApp(name)
+            | TitledExe(_, name) => name,
+        }
+    }
+}
+
+struct NameFilter {
+    lengths_by_first_letter: [u64; 256],
+    lengths_by_last_letter: [u64; 256],
+}
+
+static LISTED_NAMES: NameFilter = NameFilter::of(GROUPS);
+
+impl NameFilter {
+    const fn of(groups: &[Group]) -> Self {
+        let mut filter = Self {
+            lengths_by_first_letter: [0; 256],
+            lengths_by_last_letter: [0; 256],
+        };
+        let mut group = 0;
+        while group < groups.len() {
+            let entries = groups[group].entries;
+            let mut entry = 0;
+            while entry < entries.len() {
+                let matches = entries[entry].matches;
+                let mut one = 0;
+                while one < matches.len() {
+                    filter.add(matches[one].name().as_bytes());
+                    one += 1;
+                }
+                entry += 1;
+            }
+            group += 1;
+        }
+        filter
+    }
+
+    const fn add(&mut self, name: &[u8]) {
+        let length = 1 << name.len();
+        self.lengths_by_first_letter[name[0].to_ascii_lowercase() as usize] |= length;
+        self.lengths_by_last_letter[name[name.len() - 1].to_ascii_lowercase() as usize] |= length;
+    }
+
+    fn may_hold(&self, name: &str) -> bool {
+        let (&[first, ..], &[.., last]) = (name.as_bytes(), name.as_bytes()) else {
+            return false;
+        };
+        let lengths = self.lengths_by_first_letter[first.to_ascii_lowercase() as usize]
+            & self.lengths_by_last_letter[last.to_ascii_lowercase() as usize];
+        name.len() < 64 && lengths >> name.len() & 1 == 1
+    }
+
+    fn may_match(&self, app: AppRef<'_>) -> bool {
+        self.may_hold(&app.traits.class)
+            || self.may_hold(&app.traits.title)
+            || app.bundle_id.is_some_and(|id| self.may_hold(id))
+            || app.app_ids.iter().any(|id| {
+                self.may_hold(match id {
+                    AppId::BundleId { id } => id,
+                    AppId::Exe { path } => file_name(path),
+                    AppId::Aumid { id } => package_family(id),
+                    AppId::DesktopId { id } => strip_desktop(id),
+                })
+            })
     }
 }
 
@@ -362,10 +438,12 @@ impl BuiltInExclusions {
     }
 
     pub fn matches(&self, app: AppRef<'_>) -> bool {
-        for group in GROUPS {
-            for entry in group.entries {
-                if entry.matches.iter().any(|one| one.matches(app)) {
-                    return self.on(group.id) && self.on(entry.id);
+        if LISTED_NAMES.may_match(app) {
+            for group in GROUPS {
+                for entry in group.entries {
+                    if entry.matches.iter().any(|one| one.matches(app)) {
+                        return self.on(group.id) && self.on(entry.id);
+                    }
                 }
             }
         }

@@ -228,7 +228,7 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn strip_desktop(value: &str) -> &str {
+pub(super) fn strip_desktop(value: &str) -> &str {
     let trimmed = value.trim();
     trimmed.strip_suffix(".desktop").unwrap_or(trimmed)
 }
