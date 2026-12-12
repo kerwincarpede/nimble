@@ -248,6 +248,12 @@ impl DeskCommand {
 pub(super) const RESIZE_STEP: f64 = 50.0;
 pub(super) const LEAVES_SCROLLING: &str =
     "This shortcut switches between Tiles and Accordion. Choose one of them first.";
+pub(super) const NOTHING_THERE: &str = "No tiled window in that direction.";
+pub(super) const NO_ZONE_THERE: &str = "No zone in that direction.";
+
+pub(super) fn at_edge(error: &str) -> bool {
+    error == NOTHING_THERE || error == NO_ZONE_THERE
+}
 
 pub(super) fn neighbour(
     frames: &[(WindowId, Rect)],
@@ -414,7 +420,7 @@ impl Container {
                 let other = self
                     .accordion_sibling(id, dir, orientation)
                     .or_else(|| neighbour(&frames, id, dir))
-                    .ok_or("No tiled window in that direction.")?;
+                    .ok_or(NOTHING_THERE)?;
                 match action {
                     Focus(_) => return Ok(Some(other)),
                     Move(_) => {

@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::TOLERANCE;
-use super::actions::{Action, Column, Direction, LEAVES_SCROLLING, RESIZE_STEP, neighbour};
+use super::actions::{
+    Action, Column, Direction, LEAVES_SCROLLING, NOTHING_THERE, RESIZE_STEP, neighbour,
+};
 use super::animation::{AnimationConfig, Easing};
 use super::dropzone;
 use super::tree::{
@@ -536,7 +538,7 @@ impl Strip<'_> {
 
     pub fn edit(&self, tree: &mut Container, action: Action, id: WindowId) -> Result<Edit, String> {
         let group = group_of(tree, id).ok_or("Focus a tiled window first.")?;
-        let nothing_there = || "No tiled window in that direction.".to_owned();
+        let nothing_there = || NOTHING_THERE.to_owned();
         Ok(match action {
             Action::Next | Action::Previous => {
                 let ids = tree.windows();

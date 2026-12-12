@@ -144,6 +144,7 @@ fn plan(desktop: Scripted, slots: &[Placement]) -> LayoutPlan<'_, BenchDesktop<S
                 width: 1000,
                 height: 800,
             },
+            former_name: None,
             screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,

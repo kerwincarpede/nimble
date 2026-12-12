@@ -229,7 +229,7 @@ impl super::Tiler {
             .ok_or("Focus a window in a zone first.")?;
         let destination = self.engine.active_zones[key]
             .neighbour(source, direction, orientation)
-            .ok_or("No zone in that direction.")?;
+            .ok_or(super::actions::NO_ZONE_THERE)?;
         let occupants: Vec<_> = assignments
             .iter()
             .filter_map(|(&window, zone)| {

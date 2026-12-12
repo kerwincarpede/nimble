@@ -160,6 +160,7 @@ impl Desktop {
                 name: display.name.clone(),
                 work_area: rect(display.work_area),
                 primary: display.primary,
+                former_name: None,
                 screen: Screen {
                     built_in: false,
                     bounds: Some(rect(display.frame)),

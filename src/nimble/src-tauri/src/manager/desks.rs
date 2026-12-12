@@ -31,6 +31,13 @@ impl Named {
                 let first = built_in.next()?;
                 built_in.next().is_none().then_some(first)
             })
+            .or_else(|| {
+                screens.iter().find(|s| {
+                    s.former_name
+                        .as_deref()
+                        .is_some_and(|former| former.eq_ignore_ascii_case(self.display.trim()))
+                })
+            })
             .or_else(|| named_display(&self.display, screens, |s| &s.name))
     }
 
@@ -964,6 +971,24 @@ mod tests {
                 height: 50,
             },
         }
+    }
+
+    #[test]
+    fn a_workspace_saved_on_a_former_display_name_stays_on_that_display() {
+        let screens = crate::tiling::screens(&json!([
+            {"id":"main","name":"HKM 2700","formerName":r"\\.\DISPLAY1","primary":true,
+             "workArea":{"x":0,"y":0,"width":2560,"height":1400}},
+            {"id":"side","name":"Dell 40F1","formerName":r"\\.\DISPLAY2","primary":false,
+             "workArea":{"x":2560,"y":0,"width":1080,"height":1880}}
+        ]));
+        let config = Config::parse(Some(&json!({"named": [
+            {"name": "Main", "display": r"\\.\DISPLAY1"},
+            {"name": "Side", "display": r"\\.\display2"}
+        ]})))
+        .unwrap();
+        let home = |index: usize| config.named[index].screen(&screens).map(|s| s.id.as_str());
+        assert_eq!(home(0), Some("main"));
+        assert_eq!(home(1), Some("side"));
     }
 
     #[test]

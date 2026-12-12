@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::runtime::action::{AppId, Platform};
 
+use super::Screen;
 use super::animation::AnimationConfig;
 use super::scrolling::{DisplayScrolling, Peek, PeekInput, ScrollingConfig};
 use super::tree::{InnerGaps, Mode, Rect};
@@ -678,6 +679,32 @@ impl TilingConfig {
         }
     }
 
+    /// Points a rule saved under a display's former name at that display,
+    /// unless the display already has a rule of its own.
+    pub fn with_former_names(mut self, screens: &[Screen]) -> Self {
+        for screen in screens {
+            let Some(former) = screen.former_name.as_deref().map(display_label) else {
+                continue;
+            };
+            let name = display_label(&screen.name);
+            let named = |rule: &DisplayRule, label: &str| {
+                rule.id.is_none()
+                    && rule.name.as_deref().map(display_label).as_deref() == Some(label)
+            };
+            if self
+                .displays
+                .iter()
+                .any(|rule| rule.id.as_deref() == Some(&screen.id) || named(rule, &name))
+            {
+                continue;
+            }
+            if let Some(rule) = self.displays.iter_mut().find(|rule| named(rule, &former)) {
+                rule.id = Some(screen.id.clone());
+            }
+        }
+        self
+    }
+
     pub fn with_display_names(mut self, names: &[&str]) -> Self {
         let exact: Vec<String> = self
             .displays
@@ -863,6 +890,7 @@ mod tests {
             primary: false,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi,
             bounds: None,
         };
@@ -1182,6 +1210,64 @@ mod tests {
                 .inner_for("new", "dell"),
             InnerGaps::all(2)
         );
+    }
+
+    #[test]
+    fn a_rule_saved_under_a_former_display_name_still_applies() {
+        let config = TilingConfig::from_namespace(Some(&json!({
+            "layout": "scrolling",
+            "displays": [{"name": r"\\.\DISPLAY1", "layout": "tiles"}]
+        })))
+        .unwrap();
+        let primary = r"\\?\DISPLAY#HKM2700#1";
+        let second = r"\\?\DISPLAY#DELA0B5#2";
+        assert_eq!(
+            config
+                .clone()
+                .with_display_names(&["HKM 2700", "DELL P2219H"])
+                .layout_for(primary, "HKM 2700"),
+            Mode::Scrolling
+        );
+        let screen = |id: &str, name: &str, former: Option<&str>| -> Screen {
+            serde_json::from_value(json!({
+                "id": id, "name": name, "formerName": former, "primary": false,
+                "workArea": {"x": 0, "y": 0, "width": 100, "height": 100}
+            }))
+            .unwrap()
+        };
+        let layouts = |config: &TilingConfig, screens: &[Screen]| -> Vec<Mode> {
+            let names: Vec<&str> = screens.iter().map(|s| s.name.as_str()).collect();
+            let config = config
+                .clone()
+                .with_former_names(screens)
+                .with_display_names(&names);
+            screens
+                .iter()
+                .map(|s| config.layout_for(&s.id, &s.name))
+                .collect()
+        };
+        let first = screen(primary, "HKM 2700", Some(r"\\.\DISPLAY1"));
+        let dell = screen(second, "DELL P2219H", None);
+        assert_eq!(
+            layouts(&config, &[first.clone(), dell]),
+            [Mode::Tiles, Mode::Scrolling]
+        );
+
+        let twin = screen(r"\\?\DISPLAY#HKM2700#2", "HKM 2700", Some(r"\\.\DISPLAY2"));
+        assert_eq!(
+            layouts(&config, &[first.clone(), twin]),
+            [Mode::Tiles, Mode::Scrolling]
+        );
+
+        let edited = TilingConfig::from_namespace(Some(&json!({
+            "layout": "scrolling",
+            "displays": [
+                {"name": r"\\.\DISPLAY1", "layout": "tiles"},
+                {"name": "HKM 2700", "layout": "accordion"}
+            ]
+        })))
+        .unwrap();
+        assert_eq!(layouts(&edited, &[first]), [Mode::Accordion]);
     }
 
     #[test]

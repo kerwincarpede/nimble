@@ -314,6 +314,7 @@ fn displays_on_main(reclaim_bottom_dock: bool) -> Result<Vec<Display>, String> {
                 name: screen.localizedName().to_string(),
                 work_area,
                 primary: index == 0,
+                former_name: None,
                 screen: Screen {
                     built_in: core_graphics::display::CGDisplay::new(raw_id).is_builtin(),
                     resolution: Some((
