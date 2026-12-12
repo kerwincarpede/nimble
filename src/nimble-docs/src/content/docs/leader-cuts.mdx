@@ -4,23 +4,83 @@ description: Open apps, folders, websites, commands and Benches with a leader ke
 ---
 
 import Shot from '../../components/Shot.astro';
+import Walkthrough from '../../components/Walkthrough.astro';
 
 <p class="lead">Open your menu with a leader key, then press a key to go. Give your favourite apps the keys you can reach before your coffee.</p>
 
-<Shot name="leader-cuts" alt="The Leader Cuts page, with a keyboard map above the Main menu" />
+<Walkthrough scene="leader" />
+
+## Use the menu
+
+| Key | What it does |
+| --- | --- |
+| A key in the menu | Opens its app, folder, website, command, Bench or menu. You can click a choice instead. |
+| `Backspace` (`delete` on a Mac) | Goes back one menu, or closes the first one |
+| `Esc` | Closes the menu |
+| `?` | Shows the choices, if they're hidden |
+
+A key with nothing on it says so and leaves the menu open, so you can try again. If something can't open, the menu stays to tell you why. Press `Esc` to close it.
+
+Once you know a cut, you can skip the menu. On macOS, Windows and X11, keep holding a Tap or Hold leader and press the cut's letter: it opens without showing the menu.
 
 ## Add a cut
 
+<Shot name="leader-cuts" alt="The Leader Cuts page, with a keyboard map above the Main menu" />
+
 1. Open **Leader Cuts** and choose a dashed key on the keyboard map.
 2. Choose what it opens: an app, folder, website, command, Bench or another menu.
+3. Give it a label, and choose what it **Does** if you want something else.
 
-Give the cut a label and choose what it **Does**. For a Bench, choose whether to launch, switch or rearrange, or add an action that returns to the previous Bench or reapplies the current one. A menu can hold more cuts, so you can group them by project or by task.
+| What it **Does** | Good to know |
+| --- | --- |
+| **Open app** | Brings the app forward if it's already open. See [Open or hide an app](#open-or-hide-an-app). |
+| **Open folder** | Opens it in your file manager. To open it in your editor instead, use **Open app** and give the app a folder. |
+| **Open website** | Choose **Add another website** to open several at once, in order. A link to another app works too, such as `raycast://`. |
+| **Run command** | Runs in the background. See [Run a command](#run-a-command). |
+| **Launch Bench**, **Switch Bench**, **Rearrange windows** | Runs a [Bench](/nimble/benches/#run-it). |
+| **Previous Bench**, **Reapply Bench** | Goes back to the Bench you used before this one, or puts this one's windows back. Both forget when you quit Nimble. |
+| **Open menu** | Holds more cuts, so you can group them by project or task. |
 
-Drag a key to move it. Right-click it to copy, cut, paste or delete it. Changes normally save as you make them. If you turn off **Save changes automatically** in **Settings → Leader menu**, save your edits to activate them.
+Drag a key to move it. If you drop it on a key that's in use, the two swap. Right-click a key to copy, cut, paste or delete it. `Esc`, `Backspace` and `?` belong to the menu, so you can't give them a cut. Capitals count: `A` is `Shift+A`, a different key from `a`.
+
+A cut you set up for another system shows as **Not set up here**. Choose it to pick what it opens on this computer. Changes normally save as you make them. If you turn off **Save changes automatically** in **Settings → Leader menu**, save your edits to activate them.
+
+### Put a menu inside a menu
+
+1. Choose a dashed key, then **Open menu**. Name it.
+2. Double-click the key to step into the new menu, and add cuts to it.
+3. Choose a name in the trail above the keyboard to go back up.
+
+The menu shows a trail such as **Main › Writing**, so you always know where you are.
+
+### Run a command
+
+A command cut runs a program on its own, without a shell. Put the program in **Program** and each argument on its own line in **Arguments, one per line**. To use pipes, `&&` or variables, run a shell and give it the script:
+
+| Field | macOS and Linux | Windows |
+| --- | --- | --- |
+| **Program** | `sh` | `cmd` |
+| **Arguments, one per line** | `-c`<br />`cd /srv/site && git pull` | `/C`<br />`cd C:\site && git pull` |
+
+Write paths in full. `~` isn't expanded, so use **Choose…** beside **Run in folder (optional)**.
+
+Under **Advanced**:
+
+- **Stop it after (seconds)** ends the command and anything it started. It starts at 60 and goes up to 3,600.
+- **Output kept (KB)** sets how much output Nimble keeps, from 0 to 1,024. It starts at 64.
+- **Environment, one NAME=value per line** adds variables.
+
+A server or anything else that keeps running also stops at the limit. To leave it running, start it in the background from a shell: end the script with `&` on macOS and Linux, or begin it with `start` on Windows.
 
 ### Quick assign
 
-Choose **Quick assign** to give several apps letters. Search for an app, press Enter, then press its letter. If the letter is taken, press it again to replace the other app, or press Space to move that app to a free letter. **Undo** takes back the last change.
+Choose **Quick assign** to give several apps letters without leaving the keyboard:
+
+1. Type part of an app's name. Apps that are running come first.
+2. Press `Enter`, then the letter you want. `Enter` again uses the letter Nimble suggests.
+3. Search for the next app, or choose **Done**.
+
+If the letter is taken, press it again to replace the other app, or press `Space` to move that app to a free letter. **Undo** takes back the last change.
 
 ## Choose your keyboard
 
@@ -28,7 +88,11 @@ Use the keyboard menu above the map to match the keyboard you type on. Every com
 
 ## Choose how a leader opens
 
-Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**. A hold can be 100 to 1,000 milliseconds. The [Hyper key](/nimble/hyper-key/) has its own shortcuts.
+Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**.
+
+<Walkthrough scene="trigger" />
+
+**Hold for** sets how long a hold takes, from 100 to 1,000 milliseconds. The [Hyper key](/nimble/hyper-key/) has its own shortcuts.
 
 | Computer | Keys you can tap or hold |
 | --- | --- |
@@ -36,7 +100,11 @@ Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**. A hold can be 
 | Windows, Linux (X11) | `Tab`, `Space`, `F1` to `F24`, right `Win` or `Super`, right `Alt`, right `Ctrl`, `Menu`, `Insert`, `Pause` and `Scroll Lock` |
 | Linux (Wayland) | Use a shortcut, or turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for the same keys as X11. |
 
-Choose **Add leader** for another key with its own menu. If a trigger shows a warning, select it to see whether it clashes with another key or needs permission. Use **Key hints in this menu** to show choices **Always**, **After a pause**, or **Never**. With delayed hints, you can press a familiar cut before the menu appears.
+Right `Alt` types accents and symbols on many European keyboards. If yours does, choose another key.
+
+Choose **Add leader** for another key with its own menu. If a trigger shows a warning, select it to see whether it clashes with another key or needs permission.
+
+**Key hints in this menu** decides when the choices show: **Always**, **After a pause** or **Never**. It starts at **After a pause**, and **Show after** sets the wait from half a second to five seconds. You can press a cut you know without waiting for them.
 
 ### Wayland shortcuts
 
@@ -63,4 +131,6 @@ t = { app = "com.mitchellh.ghostty", opensOn = "dev-tools" }
 
 If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. While Nimble isn't managing windows, cuts ignore `opensOn`. Cuts that open a folder always ignore it.
 
-Turn on **Hide apps already in front** in **Settings → Leader menu** to use the same cut to put an app away. On a Mac it hides the app if its window is visible and focused. On Windows and X11 it minimises the app's windows, and pressing it again brings them back.
+### Hide an app with the same key
+
+Press an app's cut while that app is in front to put it away. On a Mac, the app hides and you go back to the one you used before. On Windows and Linux, its windows minimise, and the same cut brings them back. If you'd rather the app stayed put, turn off **Hide apps already in front** in **Settings → Leader menu** on macOS, Windows or X11.

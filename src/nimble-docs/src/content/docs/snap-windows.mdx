@@ -1,0 +1,48 @@
+---
+title: Snap windows
+description: Place one window at a time in a half, corner or third of the display, without tiling the rest.
+---
+
+import Walkthrough from '../../components/Walkthrough.astro';
+
+<p class="lead">Prefer to place windows yourself? Snap puts the one you're using where you want it, and leaves the others alone.</p>
+<p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
+
+<Walkthrough scene="snap" />
+
+## Turn on Snap keys
+
+- **In setup:** choose **Set it up my way**, then **Leave my windows alone** and **Snap keys**.
+- **Later:** open **Workspaces → Keys**, choose **Change key style…** and pick **Snap keys**. This turns window management off and keeps your Workspaces for later.
+
+Snap works with window management off or paused. On a Mac it needs **Accessibility**, and on GNOME it needs [Nimble's extension](/nimble/gnome/).
+
+## The keys
+
+Hold `⌃ ⌥` on a Mac, or `Ctrl+Alt` on Windows and Linux, and press:
+
+| Key | Where the window goes |
+| --- | --- |
+| `←` `→` `↑` `↓` | The left, right, top or bottom half |
+| `U` `I` `J` `K` | A corner: top left, top right, bottom left or bottom right |
+| `D` `F` `G` | The left, middle or right third |
+| `E` `T` | The left or right two-thirds |
+| `Enter` | The whole display |
+| `C` | The centre, at the size it is |
+| `-` `=` | A little smaller or larger. Hold the key to keep going. |
+| `Backspace` | Back to where it was before you snapped it |
+| `←` `→` with `⌘` on a Mac, or `Shift` on Windows and Linux | The previous or next display |
+
+Some systems need different keys:
+
+- **Linux:** right two-thirds is `Ctrl+Alt+Shift+T`, because `Ctrl+Alt+T` often opens a terminal.
+- **GNOME:** halves use `H` for left, `L` for right, `Page Up` for top and `Page Down` for bottom, because GNOME uses the arrows. To change display, add `Shift` to `H` or `L`.
+- **Windows, if `Ctrl` and `Alt` type characters such as `€`:** add `Shift` to every letter. `Page Down` and `Page Up` make the window smaller and larger.
+
+Press your modifier with `?` to [see every key](/nimble/workspace-shortcuts/#see-every-key). To change one, open **Snap** in [**Workspaces → Keys**](/nimble/workspace-shortcuts/#add-or-change-a-binding).
+
+## Use Snap alongside tiling
+
+You can give Snap actions keys in **Workspaces → Keys** and keep a tiling style. While Nimble manages windows, Snap works on [floating windows](/nimble/workspace-rules/#app-rules) only. On a tiled window it does nothing, because the layout decides where that goes. Float it first with **Float or tile**.
+
+Snapped windows fill the space beside the [Workspace bar](/nimble/workspace-bar/), without the gaps that tiled windows have. To snap from a script, see [the commands](/nimble/commands/#snap-windows).

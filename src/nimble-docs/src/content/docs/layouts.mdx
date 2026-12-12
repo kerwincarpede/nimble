@@ -5,8 +5,9 @@ description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling s
 
 import LayoutDemo from '../../components/LayoutDemo.astro';
 import Shot from '../../components/Shot.astro';
+import Walkthrough from '../../components/Walkthrough.astro';
 
-<p class="lead">A layout decides how the windows on a Workspace share the screen. Press <kbd>⌥ T</kbd>, or <kbd>Alt+T</kbd> on Windows and Linux, for the next one.</p>
+<p class="lead">A layout decides how the windows on a Workspace share the screen. Pick one from the bar, or use a key to go through them.</p>
 <p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
 <LayoutDemo />
@@ -15,16 +16,18 @@ import Shot from '../../components/Shot.astro';
 
 | Layout | What it does | Good for |
 | --- | --- | --- |
-| **Tiles** | Shows every window side by side. | Two to four windows |
+| **Tiles** | Shows every window side by side in one row, or one column on a portrait display. | Two to four windows |
 | **Accordion** | Puts one window in front, with the edges of the others showing. | Small screens |
 | **[Scrolling](#scroll-through-windows)** | Keeps one window in the centre, with its neighbours showing at each side. | Focusing on one window among many |
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
 
-You can also click the current Workspace in the bar and pick one. The Workspace remembers it until you choose another or select **Use default layout**. To open that picker from the keyboard on macOS, Linux with X11 or GNOME, set **Choose Workspace layout** in **Keys**. On Windows the bar can't take the keyboard, so **Keys** leaves it out. On Sway, KDE Plasma and Hyprland it can't either, and the key says so.
+Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `A`, `S` or `Z`. If you haven't chosen a style, set **Cycle Workspace layout** in **Workspaces → Keys**; on a Mac it's `⌥ T` from the start. You can also click the current Workspace in the bar and pick one. The Workspace remembers it until you choose another or select **Use default layout**. To open that picker from the keyboard on macOS, Linux with X11 or GNOME, press `⌥ ⇧ T`, the key for **Choose Workspace layout**. On Windows the bar can't take the keyboard, so **Keys** leaves that one out. On Sway, KDE Plasma and Hyprland it can't either, and the key says so.
 
 ## Move a window
 
 <p class="only">macOS, Windows and Linux with X11</p>
+
+<Walkthrough scene="drag" />
 
 - Drag it onto another window's **centre** to swap them.
 - Drag it onto an **edge** to insert it there.
@@ -40,15 +43,45 @@ On Windows, maximising a tiled window with its **Maximise** button, a double-cli
 
 In Scrolling, dropping a window on the top or bottom edge of another stacks the two, and they then scroll together.
 
+In Tiles, a new window joins the end of the row with an average share of the space. **Grow** and **Shrink** take their space from the next window, or from the one before if this is the last. They need at least two tiles. **Even out sizes** makes them all equal again.
+
 In an Accordion, click an edge that's showing to bring that window forward. **Previous window** and **Next window** in [Keys](/nimble/workspace-shortcuts/) also work when its windows fully overlap.
 
-**Tiles or Accordion** in **Keys** switches only the focused window's group, without changing a saved layout. It leaves Scrolling and Zones alone.
+## Group windows
+
+<Walkthrough scene="groups" />
+
+Tiles starts as a single row. To stack two windows, focus one and use **Join left**, **Join right**, **Join up** or **Join down** to put it in a group with its neighbour on that side. The two share that neighbour's place, half each. In a row, the group is a column; inside a column, it's a row. Dropping a window on another's top or bottom edge does the same with the mouse.
+
+- **Tiles or Accordion** changes only the focused window's group, without changing a saved layout.
+- **Flatten the layout** undoes every group and puts all the windows back in one row.
+- A group left with one window goes away by itself.
+
+The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcuts/#service-mode). On Wayland, or if you'd rather press one key, set them in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). Groups belong to Tiles and Accordion; in Zones, change the layout in the [zone editor](/nimble/zones/) instead.
 
 ## Scroll through windows
 
-In **Scrolling**, your windows sit in a strip with the focused one in the centre. Press `⌥ L` or `⌥ H` (`Alt+L` or `Alt+H` on Windows and Linux), the [suggested keys](/nimble/workspace-shortcuts/#suggested-keys) for **Focus right** and **Focus left**, to scroll the next or previous window into the centre. You can also click a side window; it moves once you let go of the mouse button. A new window opens in the centre, after the one you were using.
+<Walkthrough scene="scrolling" />
+
+In **Scrolling**, your windows sit in a strip with the focused one in the centre. Use your keys for **Focus right** and **Focus left** to scroll the next or previous window into the centre: `⌥ L` and `⌥ H` with the Scrolling or Vim [key style](/nimble/workspace-shortcuts/#key-styles), or `⌥ L` and `⌥ J` with Nimble's. On Windows and Linux, hold `Alt`. You can also click a side window; it moves once you let go of the mouse button. A new window opens in the centre, after the one you were using.
 
 The left window tucks behind the main one and the right one runs off the edge of the display. Both show their left side, where most apps keep their title and sidebar. They usually stay the same size as the main window, so scrolling moves windows without resizing them. Only a window beside another display, or beside windows that share the main area, gets narrower. Windows further along wait behind the main one.
+
+### Work in columns
+
+<Walkthrough scene="columns" />
+
+Each place in the strip is a column, and a column can hold more than one window. The **Scrolling** [key style](/nimble/workspace-shortcuts/#key-styles) has keys for this. With another style, set them under **Scrolling columns** in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding).
+
+| Action | Scrolling key | What it does |
+| --- | --- | --- |
+| **Take into column** | `⌥ [` | Adds the first window of the next column, or of the one before if this is the last |
+| **Take out of column** | `⌥ ]` | Gives the window you're using a column of its own |
+| **Cycle widths** | `⌥ R` | Goes through half the display, two-thirds and the width in your settings |
+| **Maximise column** | `⌥ F` | Fills the display, then goes back |
+| **Centre column** | `⌥ C` | Puts the column back in the middle |
+
+On Windows and Linux, hold `Alt`.
 
 ### Change how it looks
 
@@ -93,13 +126,13 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
 
-Under **Include when you cycle layouts**, untick a layout to leave it out of **Cycle Workspace layout**, `⌥ T` or `Alt+T` on Windows and Linux. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
+Under **Include when you cycle layouts**, untick a layout to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
 
-To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, grey numbers are the default; type one to give the display its own.
+To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 
 Use **Preview display** and **Preview layout** to try each layout with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges.
 
-For a window that needs to stay where you put it, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace.
+To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/). For one window that needs to stay put, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace. Use the same key to put it back in its old place. To make one window fill the display for a while, use **Fill the display**, and again to go back.
 
 ### Animation
 

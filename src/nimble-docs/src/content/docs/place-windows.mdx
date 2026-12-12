@@ -3,7 +3,10 @@ title: Place windows
 description: Save where each Bench window goes, and keep it right when your monitors change.
 ---
 
+import Walkthrough from '../../components/Walkthrough.astro';
+
 <p class="lead">Drag an app onto a display to save its place.</p>
+
 Nimble moves windows directly on macOS, Windows and X11, on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME 50 and 51 with [Nimble's GNOME extension](/nimble/gnome/). On other Wayland desktops you can supply a desktop command.
 
 ## Save a place
@@ -14,7 +17,19 @@ In **Window arrangement**, drop an app on:
 - a **corner** for a quarter
 - the **middle** to fill it
 
-Select an app to see where its window goes. **Show on map**, the display button on the app's row, finds its first saved window. For more control, use the position presets or **Arrange windows…** in the Bench's header menu to edit the saved placement. On macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with the extension, you can send the window to a Workspace instead of using a fixed position. An app excluded in [App rules](/nimble/workspace-rules/#app-rules) keeps its saved position, but Nimble skips placing it.
+<Walkthrough scene="place" />
+
+The quickest way is often to arrange the real windows first. Put everything where you like it, then choose **Update from what's open…** in the Bench's header menu, pick the windows and choose **Save chosen windows**.
+
+Select an app to see where its window goes. **Show on map**, the display button on the app's row, finds its first saved window. For more control, use the position presets, or **More positions** for thirds and exact sizes. **Left**, **Top**, **Width** and **Height** are percentages of the display. **Arrange windows…** in the Bench's header menu edits every saved place at once. On macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with the extension, you can send the window to a Workspace instead of using a fixed position. An app excluded in [App rules](/nimble/workspace-rules/#app-rules) keeps its saved position, but Nimble skips placing it.
+
+### An app with several windows
+
+Each window can have its own place. Nimble tells them apart by title, so open **Exact position** for the app and fill in **Window title (optional)** with the window's whole title. Without one, a run can say that several windows match. An app that opens a folder, such as a code editor, is matched by the folder's name in its title, so it usually needs nothing from you.
+
+### Send a window to a Workspace
+
+Under **Workspace**, choose one and the window goes there instead of to a fixed position. The position you saved is the fallback for when that Workspace isn't available, such as while Nimble isn't managing windows. Choose **None, use the position below** to go back to the position.
 
 ## When a monitor is missing
 
@@ -26,10 +41,17 @@ Dragging a window, choosing a display in **Arrange windows** or saving the windo
 
 ## At home and at work
 
-Nimble keeps a separate setup for each arrangement of displays. A new setup starts when a display's size or position changes. If a monitor only gets a new ID, Nimble can reuse its setup when the names and work areas match.
+Nimble keeps a separate setup for each arrangement of displays. A run uses the one that matches the displays you have, or the closest one. If a monitor only gets a new ID, Nimble can reuse its setup when the names and work areas match.
+
+To save another setup, connect the displays and do one of these:
+
+- Choose **Arrange windows…**, then **Use connected displays**.
+- Put the windows in place and choose **Update from what's open…**.
+
+If Nimble says multiple saved setups match these displays equally, choose **Use connected displays** to save one for exactly these.
 
 To set this in a file, see [Config files](/nimble/config-files/#preferred-displays).
 
 ## Use a compositor command
 
-Where Nimble can't move windows on Wayland, your desktop may have a tool that can, such as `niri msg`. Open **Compositor command…** from an app's **Window** details. The command belongs to the whole Bench. **Launch** runs it after opening items, and **Rearrange** runs it on its own. Nimble reports whether the command ran. Your desktop controls the resulting positions. A Bench that has a command keeps running it on every Wayland desktop, instead of Nimble placing its windows.
+Where Nimble can't move windows on Wayland, your desktop may have a tool that can, such as `niri msg`. Open **Compositor command…** from an app's **Window** details. The command belongs to the whole Bench. **Launch** and **Switch** run it after opening items, and **Rearrange** runs it on its own. Nimble reports whether the command ran. Your desktop controls the resulting positions. A Bench that has a command keeps running it on every Wayland desktop, instead of Nimble placing its windows.

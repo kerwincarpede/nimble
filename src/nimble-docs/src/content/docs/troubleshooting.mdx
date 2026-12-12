@@ -1,0 +1,129 @@
+---
+title: Troubleshooting
+description: Fix keys that do nothing, windows that won't move, Benches that stop and configuration errors.
+---
+
+<p class="lead">Find what you're seeing, then try the steps in order.</p>
+
+Nimble usually says what's wrong in the place you'd fix it: **Settings → Permissions** for access, the top of **Workspaces** for window management, and an amber dot beside anything in its menu that needs attention.
+
+## Bring back a window you can't find
+
+Choose **Bring all windows back** from Nimble's icon in the menu bar or system tray, or run `nimble bring-all-back`. Both turn window management off and show every window again. Turn it on again from **Workspaces** when you're ready.
+
+To put windows where they were before Nimble first arranged them, choose **More → Restore positions…** in **Workspaces**.
+
+## Leader keys
+
+### Nothing happens when I press my leader
+
+1. Check that Nimble is running. Its icon is in the menu bar or system tray.
+2. Open **Leader Cuts** and look for a warning on the trigger. It says whether another leader uses the key or Nimble needs permission.
+3. On a Mac, open **Settings → Permissions** and allow **Accessibility**. If **Input Monitoring** still says it's needed, allow that too. Restart Nimble if the leader stays quiet.
+4. On Wayland, use **Shortcut**, or turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for Tap and Hold. If your desktop has no shortcuts portal, [bind a key yourself](/nimble/leader-cuts/#wayland-shortcuts).
+5. On Windows, try another window. An app running as administrator can keep keys to itself.
+
+### It opens when I'm typing
+
+Use a longer **Hold for**, or choose **Shortcut** with a combination you never type.
+
+### My keyboard lost its accents
+
+Right `Alt` is `AltGr` on many keyboards. Choose another leader or Hyper key.
+
+### The menu says "Nothing on" a key
+
+No cut uses that key in this menu. Capitals count, so check that Caps Lock is off. Press `Backspace` to go back a menu or `Esc` to close it.
+
+### A command cut fails, but works in my terminal
+
+- A cut runs a program without a shell, so pipes, `&&` and `~` don't work on their own. [Run it through a shell](/nimble/leader-cuts/#run-a-command).
+- Your terminal's settings aren't loaded. Use the program's full path, or add what it needs under **Environment**.
+- It stops after 60 seconds unless you change **Stop it after (seconds)**.
+
+## Windows don't move
+
+| What Nimble says | What to do |
+| --- | --- |
+| **Turn on and resume window management first.** | Choose **Turn on** or **Resume** in **Workspaces**. |
+| **Window management needs Accessibility permission.** | Allow Nimble in **Settings → Permissions**. If it's already on in System Settings, turn it off and on again. |
+| **Window management stays off because another window manager may be running.** | Quit the other one, such as yabai, AeroSpace, komorebi, GlazeWM or i3, then choose **Turn on**. |
+| **Window management needs Nimble's GNOME extension, which is off.** | Turn it on in **Settings → Permissions**, then [sign out and in](/nimble/gnome/). |
+| **Window management needs your compositor, which is not answering Nimble.** | Wait a few seconds. If it stays, check [the version you need](/nimble/compositors/#supported-versions). |
+
+### One app won't tile
+
+- See whether it has a rule in **Workspaces → App rules**.
+- Settings, installers, launchers and windows with a fixed size are [excluded by default](/nimble/workspace-rules/#excluded-by-default). Switch one off there to manage it.
+- Dialogs stay where they are.
+- On Windows, Nimble can't move an app that runs as administrator.
+- Some apps have a smallest size. In a narrow tile, they can spill over the edge.
+
+### Windows went out of place
+
+Choose **Even out sizes** to make tiles equal again. If some windows are grouped, **Flatten the layout** puts them back in one row. [Group windows](/nimble/layouts/#group-windows) shows how groups come about.
+
+## Workspace and window keys
+
+### A key does nothing
+
+1. Choose **My keys** at the top of the window to check that the key is set.
+2. Open **Workspaces → Keys**. A key Nimble couldn't take has a warning beside it. If the page says some keys need your permission, choose **Review**.
+3. Check whether another app or your system uses it. Windows and Linux keep `Alt+Tab`, `Alt+Space` and `Alt+F4`.
+4. Most window keys need window management on. [Snap keys](/nimble/snap-windows/), **Show your keys** and **Show or hide Nimble** work without it.
+5. If every key stopped at once, look for a mistake in `[tiling.shortcuts.direct]`. [One bad entry stops them all](/nimble/config-reference/#command-keys).
+
+### I have no keys at all
+
+You may have skipped setup. Open **Workspaces → Keys** and choose **Turn on with Quick start**, or **Set up Nimble…** to choose each part.
+
+### My app's menus stopped opening with Alt
+
+On Windows and Linux, the tiling [key styles](/nimble/workspace-shortcuts/#key-styles) use `Alt` with most letters. Clear the keys you need back in **Workspaces → Keys**, or use Snap keys instead.
+
+### "Nimble tiles this window"
+
+[Snap](/nimble/snap-windows/) moves only floating windows while Nimble manages the rest. Float the window first, or turn window management off.
+
+### "Unknown Workspace" from a command
+
+Use the Workspace's name or [ID](/nimble/workspaces/#workspace-ids), not its number on the bar: `nimble workspace-switch mail`.
+
+### "Resize needs two adjacent tiles"
+
+There's only one tile here, so there's nothing to take space from. Open another window first.
+
+## Benches
+
+| What you see | What to do |
+| --- | --- |
+| **A Bench is already running.** | Wait for it to finish, or choose **Stop**. A command that never ends keeps a Bench busy until its timeout. [Run it in the background](/nimble/benches/#change-what-opens). |
+| **Not installed** or **Not set up here** | Open the item and choose the app to use on this computer. |
+| **Several placements could match this window.** | Give each window its [whole title](/nimble/place-windows/#an-app-with-several-windows). |
+| **This display setup has no window placements configured.** | Choose **Arrange windows…**, then **Use connected displays**. |
+| **Arrange windows for this Bench on this system first.** | The places were saved on another system. Save some for this one. |
+| **No previous Bench in this session.** | **Previous Bench** needs two Benches run since Nimble started. |
+
+**Recent runs** in the Bench's header menu says which item failed, and why.
+
+## Workspace bar
+
+- **The numbers are missing.** Window management is off. Choose **Turn on** in **Workspaces**.
+- **There's no bar on Linux.** Install `gtk-layer-shell` (called `libgtk-layer-shell0` on Debian and Ubuntu) and restart Nimble. On GNOME, install [Nimble's extension](/nimble/gnome/) instead.
+- **The macOS menu bar covers it.** [Hide the menu bar](/nimble/workspace-bar/#turn-on-the-bar).
+- **The app name or date is missing.** A narrow display leaves some readings out to make room.
+- **AI usage says Needs sign-in or Stale.** See [Set up AI usage](/nimble/workspace-bar/#set-up-ai-usage).
+
+## Configuration
+
+| What Nimble says | What to do |
+| --- | --- |
+| **The configuration changed outside Nimble. Reload it before saving.** | Choose **Reload**. Your unsaved change in the app is lost, and the one in the file is kept. |
+| **The configuration is not valid** | Open the file and fix the line it names. Nimble keeps using the last version that worked. |
+| **The configuration was written by a newer Nimble.** | [Update Nimble](/nimble/updates/) on this computer. |
+| **Keep only one Bench file in the folder** | You have both `benches.toml` and `workspaces.toml`. Move one out of the folder. |
+| **This file is included more than once.** | Remove one of the `include` entries. |
+
+## Still stuck?
+
+Open **Settings → About** for your version and platform, and **Open logs folder** for recent window management commands. The logs stay on your computer unless you share them. Then [open an issue on GitHub](https://github.com/kerwincarpede/nimble/issues) and say what you did, what you expected and what happened.

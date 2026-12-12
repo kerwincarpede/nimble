@@ -22,7 +22,9 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-On Windows the bar sits at the top of each display you choose, next to the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Every reading except **AI usage** works on Windows.
+The bar shows on every display. [Set up each display](#set-up-each-display) to give each its own layout and readings.
+
+On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Every reading except **AI usage** works on Windows.
 
 ### On Linux with X11
 
@@ -57,7 +59,7 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 
 ## Switch and rearrange Workspaces
 
-- Click a Workspace number to switch. Hover over a number to find its name, window count and whether it is already showing on another display.
+- Click a Workspace number to switch. The bar shows up to ten; with more, it shows nine and **+N** for the rest. Hover over a number to find its name, window count and whether it is already showing on another display.
 - Click the current number or the **+N** overflow button to open the overview. The overview shows thumbnails grouped by display, along with window counts and any assigned shortcut. Select a thumbnail to switch to that Workspace.
 - In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
 
@@ -65,9 +67,9 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 
 <p class="only">macOS, Linux with X11, and GNOME</p>
 
-With the suggested window keys installed, `⌥ B` (`Alt+B` on Linux) moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` (`Enter` on Linux) or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` or `Enter` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app.
+With a tiling [key style](/nimble/workspace-shortcuts/#key-styles), `⌥ B` (`Alt+B` on Linux) moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` (`Enter` on Linux) or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` or `Enter` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app.
 
-You can assign **Choose Workspace layout** in [Keys](/nimble/workspace-shortcuts/) to go straight to the layout choices.
+To go straight to the layout choices, press `⌥ ⇧ T` (`Alt+Shift+T` on Linux).
 
 ## Open readings and controls
 
@@ -76,33 +78,41 @@ Hover over a reading for a quick look, or click it to keep the panel open as you
 | Reading | What you can do |
 | --- | --- |
 | **Front app** | See which app has focus. On narrow bars, you may see its icon on its own. |
-| **CPU** | Check the last minute of CPU use, sampled every two seconds. On macOS and Linux, see load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
-| **Memory** | See used and installed memory and the last minute of use. On macOS and Linux, see swap too, and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
+| **CPU** | Check the last minute of CPU use, sampled every two seconds. See load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
+| **Memory** | See used and installed memory and the last minute of use. See swap too (**Page file** on Windows), and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
-| **Volume** | Drag the slider, mute or unmute, and choose an available output in the **Sound** panel. Some outputs set their volume on the device itself. |
-| **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months. |
+| **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
+| **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
 | **AI usage** | Check remaining usage by provider and limit, see reset times and refresh the readings. |
 
 ### Keep the display awake
 
-With suggested window keys installed, press `⌥ C` (`Alt+C` on Windows and Linux) to keep the display awake. A cup appears on the bar, and the **Battery** panel shows how long you've kept it awake. Click the cup or press the shortcut again to stop. Change the binding in [Keys](/nimble/workspace-shortcuts/).
+With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), press `⌥ C` (`Alt+C` on Windows and Linux) to keep the display awake. The Scrolling style uses that key for something else, so set your own for **Keep the display awake**. A cup appears on the bar, and the **Battery** panel shows how long you've kept it awake. Click the cup or press the shortcut again to stop. It also stops when you quit Nimble. Change the key in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding).
 
 ### Set up AI usage
 
 1. Open **Workspaces → Workspace bar**. Under **AI usage**, choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
 2. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
-3. On **Displays**, select a display and turn on **AI usage** under **Workspace bar**. Back on **Workspace bar**, choose **By provider** for each provider's lowest balance, or **Lowest balance** for one ring showing the lowest balance across providers.
-4. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. Claude is checked at most every 10 minutes.
+3. Adding your first account turns the reading on. If you've already changed a display's readings, select it on **Displays** and turn on **AI usage** under **Workspace bar**.
+4. Back on **Workspace bar**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
+5. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
+
+| To track | Nimble needs |
+| --- | --- |
+| Claude | A sign-in from Claude Code |
+| Codex | The `codex` command. This is the only provider that can have several accounts. |
+| GitHub Copilot | A sign-in from the GitHub CLI (`gh auth login`) |
+| Antigravity | The `agy` command, signed in |
 
 Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in, and the profile folder of a Codex account signed in through Nimble. If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that shows **Needs sign-in** needs you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
 
-Open the panel to see usage by limit and reset time where available. A pace warning can show when a limit looks likely to run out before its reset. If a check fails, the last successful reading can show as **Stale**. Use **Refresh** to request a check. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
+Open the panel to see usage by limit and reset time where available. A mark on each meter shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its mark is running out early. Rings turn amber below 30% left and red below 10%. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 
 ## See what changed at the notch
 
 ### Layout changes
 
-When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Open **Workspaces → Workspace bar** and find **Layout changes**. Use **Show layout changes** to turn notices on or off, and **Stays for** to set how long they stay visible.
+When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Open **Workspaces → Workspace bar** and find **Layout changes**. Use **Show layout changes** to turn notices on or off, and **Stays for** to set how long they stay visible. They start on, as **Drop**, for 1.2 seconds.
 
 | Style | What you see |
 | --- | --- |
@@ -137,4 +147,4 @@ The active **Look** applies across displays. Pick one on **Workspace bar**, or c
 - **Glass** adjusts text contrast, blur, tint, saturation, highlights, shadows and panel translucency.
 - **Shape** changes height, corners, gaps, padding and panel radius.
 - **Type** sets the face, size, weight, tracking and number spacing.
-- **Motion** sets speed, bounce and stagger. Choose whether panels open **From capsule** or **Drop**, and toggle **Notch sweep** and **Opening**. macOS **Reduce motion** makes bar animations instant.
+- **Motion** sets speed, bounce and stagger. Choose whether panels open **From capsule** or **Drop**, and toggle **Notch sweep** and **Opening**. When your system asks for less motion, bar animations are instant.

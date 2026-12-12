@@ -4,7 +4,8 @@
 </figure>
 
 <script>
-	import { $, $$, appWindow, tiles, accordion, scrolling, zones, Spring, loop } from '../landing/kit.js';
+	import { $, $$, appWindow, scrolling, zones, Spring, loop } from '../landing/kit.js';
+	import { accordion, tiles } from '../walkthroughs/geometry';
 
 	const room = $('.room');
 	const wins = ['editor', 'browser', 'chat', 'notes'].map((id) => {
@@ -15,7 +16,7 @@
 	let mode = 0, front = 1;
 	const place = (jump = false) => {
 		const a = { x: 12, y: 12, w: room.clientWidth - 24, h: room.clientHeight - 24 };
-		const rects = [tiles(a, 4, 10), accordion(a, 4, front, a.w < 420 ? 22 : 38), scrolling(a, 4, front, 10), zones(a, 4, 10)][mode];
+		const rects = [tiles(a, [1, 1, 1, 1]), accordion(a, 4, front, 30), scrolling(a, 4, front, 10), zones(a, 4, 10)][mode];
 		wins.forEach((w, i) => {
 			const { z, ...to } = rects[i];
 			w.el.style.zIndex = z;

@@ -1,0 +1,101 @@
+---
+// An animated walkthrough: a small desktop, the keys to press and the steps in words. The scenes are in ../walkthroughs/scenes.ts.
+import { stepHtml } from '../walkthroughs/keys';
+import { scenes, type SceneName } from '../walkthroughs/scenes';
+interface Props { scene: SceneName }
+const { scene: name } = Astro.props;
+const { label, steps, board } = scenes[name] as { label: string; steps: { text: string; keys?: string[] }[]; board?: string[] };
+---
+
+<walk-through class:list={['not-content', { keyless: !steps.some((step) => step.keys) }]} data-scene={name} role="group" aria-label={label}>
+	<div class:list={['walk-stage', { board }]} aria-hidden="true"></div>
+	<div class="walk-foot">
+		<div class="walk-dock" aria-hidden="true"></div>
+		<button type="button" class="walk-toggle">Play</button>
+	</div>
+	<ol class="walk-steps">
+		{steps.map((step) => <li><button type="button"><span set:html={stepHtml(step.text)} /></button></li>)}
+	</ol>
+	<noscript><style is:inline>walk-through .walk-stage, walk-through .walk-foot { display: none !important; }</style></noscript>
+</walk-through>
+
+<script>
+	import '../walkthroughs/player';
+</script>
+
+<style is:global>
+	walk-through { display: block; margin: 24px 0; overflow: hidden; border-radius: 16px; background: var(--room); color: var(--ink); font: 500 15px/1.5 var(--ui); }
+	.walk-stage { position: relative; overflow: hidden; aspect-ratio: 2; margin: 12px 12px 0; border-radius: 10px; }
+	.walk-stage.board { display: grid; place-content: center; justify-items: center; gap: 22px; aspect-ratio: auto; min-height: 190px; border-radius: 10px; background: var(--walk-wall); }
+	walk-through { --walk-wall: light-dark(#c3cad8, #3b4256); --walk-move: .55s cubic-bezier(.3, .75, .25, 1); }
+	.walk-display { position: absolute; overflow: hidden; border-radius: 10px; background: var(--walk-wall); }
+	.walk-stage > .w { --e: var(--walk-move); border-radius: 8px; transition: left var(--e), top var(--e), width var(--e), height var(--e), opacity .25s, scale .3s var(--ease); }
+	.walk-stage > .w.gone { opacity: 0; scale: .95; pointer-events: none; }
+	.walk-stage > .w .w-bar { height: 26px; font-size: 12px; gap: 5px; padding: 0 9px; }
+	.walk-stage > .w .w-bar i { width: 8px; height: 8px; }
+	.walk-stage.still, .walk-stage.still * { transition: none !important; }
+
+	.walk-ring { position: absolute; border-radius: 8px; outline: 3px solid var(--accent); opacity: 0; pointer-events: none; transition: left var(--walk-move), top var(--walk-move), width var(--walk-move), height var(--walk-move), opacity .2s; }
+	.walk-ring.on { opacity: 1; }
+	.walk-drop { position: absolute; border-radius: 8px; background: color-mix(in srgb, var(--accent) 32%, transparent); box-shadow: inset 0 0 0 2px var(--accent); opacity: 0; scale: .97; pointer-events: none; transition: opacity .18s, scale .25s var(--ease); }
+	.walk-drop.on { opacity: 1; scale: 1; }
+	.walk-outlines { position: absolute; inset: 0; z-index: 0; }
+	.walk-outline { position: absolute; display: grid; place-items: center; border: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 8px; font: 650 26px/1 var(--ui); color: var(--ink-2); }
+	[data-scene="zone-drag"] .walk-outlines { z-index: 10; }
+	[data-scene="zone-drag"] .walk-outline { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); text-shadow: 0 0 6px var(--bg); }
+
+	.walk-pointer { position: absolute; z-index: 40; width: 26px; height: 26px; margin: -3px 0 0 -5px; opacity: 0; transition: left var(--walk-move), top var(--walk-move), opacity .2s; }
+	.walk-pointer.on { opacity: 1; }
+	.walk-pointer svg { display: block; fill: #fff; stroke: #16181c; stroke-width: 1.6; stroke-linejoin: round; transition: scale .12s; transform-origin: 20% 15%; }
+	.walk-pointer.down svg { scale: .82; }
+	.walk-pointer.down::before { content: ""; position: absolute; left: -9px; top: -11px; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--signal) 55%, transparent); }
+	.walk-pointer svg { position: relative; }
+
+	.walk-bar { display: flex; justify-content: center; gap: 4px; width: max-content; margin: 5px auto 0; padding: 3px; border-radius: 9px; background: #13151a; }
+	.walk-bar div { display: grid; place-items: center; width: 24px; height: 18px; border-radius: 6px; color: #a0a4ad; font: 600 12px/1 var(--ui); transition: background .2s, color .2s; }
+	.walk-bar .on { background: #aebcff; color: #14192d; }
+
+	.walk-menu { position: absolute; z-index: 30; left: 50%; top: 50%; width: min(300px, 78%); padding: 8px; border-radius: 14px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); box-shadow: 0 0 0 1px var(--line-2), 0 24px 60px -16px rgb(4 6 20 / 55%); font-size: 14px; translate: -50% -46%; opacity: 0; pointer-events: none; transition: opacity .16s, translate .26s var(--ease); }
+	.walk-menu.on { opacity: 1; translate: -50% -50%; }
+	.walk-menu-title { padding: 2px 8px 5px; color: var(--ink-2); font-size: 12.5px; }
+	.walk-menu-row { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 8px; transition: background .12s; }
+	.walk-menu-row.hot { background: color-mix(in srgb, var(--signal) 34%, transparent); }
+	.walk-kind { color: var(--ink-2); font-size: 12.5px; }
+
+	.walk-board { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; padding: 18px 12px 0; }
+	.walk-board .kc { min-width: 46px; height: 46px; padding: 0 12px; border-radius: 10px; font-size: 14.5px; }
+	.walk-board .kc.lit { background: var(--signal); border-color: var(--signal-2); color: var(--signal-ink); transform: translateY(2px); box-shadow: none; }
+	.walk-sign { color: var(--ink-2); font-size: 20px; }
+	.walk-result { min-height: 24px; padding: 0 12px 16px; color: var(--ink); font-weight: 600; text-align: center; }
+
+	.walk-foot { display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 8px 12px; position: relative; }
+	.walk-dock { display: flex; align-items: center; gap: 6px; padding-inline-end: 90px; padding-inline-start: 90px; }
+	.walk-dock .kc { position: relative; overflow: hidden; height: 32px; min-width: 32px; padding: 0 10px; font-size: 14px; }
+	.walk-dock .kc.press { background: var(--accent-soft); border-color: var(--accent); }
+	.walk-dock .kc.lead { color: var(--signal-ink); font-size: 14px; line-height: 1; }
+	.walk-dock .kc.lead.press { background: var(--signal-2); }
+	.walk-dock .kc.fill.press::after { content: ""; position: absolute; inset: auto 0 0; height: 4px; background: var(--accent); transform-origin: 0 0; animation: walk-fill var(--hold) linear both; }
+	@keyframes walk-fill { from { transform: scaleX(0); } }
+	.walk-then { color: var(--ink-2); font-size: 14px; }
+	.walk-toggle { position: absolute; inset-inline-end: 12px; min-width: 76px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: light-dark(rgb(255 255 255 / 65%), rgb(255 255 255 / 10%)); color: inherit; font: 600 14px/1 var(--ui); cursor: pointer; }
+	.walk-toggle:hover { background: light-dark(#fff, rgb(255 255 255 / 17%)); }
+
+	.walk-steps { list-style: none; counter-reset: step; display: grid; gap: 2px; margin: 0; padding: 0 8px 8px; }
+	.walk-steps li { margin: 0; counter-increment: step; }
+	.walk-steps button { display: grid; grid-template-columns: 24px 1fr; gap: 8px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font: inherit; text-align: start; cursor: pointer; transition: background .18s, color .18s; }
+	.walk-steps button::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 8%)); color: var(--ink); font: 650 13px/1 var(--ui); }
+	.walk-steps button:hover { color: var(--ink); }
+	.walk-steps button[aria-current] { background: light-dark(rgb(255 255 255 / 65%), rgb(255 255 255 / 7%)); color: var(--ink); }
+	.walk-steps button[aria-current]::before { background: var(--accent); color: var(--on-accent); }
+	.walk-steps strong { color: var(--ink); font-weight: 650; }
+	.walk-steps kbd { padding: 1px 5px; border: 1px solid var(--key-line); border-radius: 5px; background: var(--key-top); color: var(--ink); font: 500 13px/1.3 var(--mono); white-space: nowrap; }
+	walk-through button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+	@media (max-width: 40rem) {
+		.walk-stage { aspect-ratio: 1.45; margin: 8px 8px 0; }
+		.walk-bar { margin-top: 2px; padding: 2px; }
+		.walk-bar div { height: 15px; }
+		.walk-dock { padding-inline-start: 0; margin-inline-end: auto; padding-inline-end: 88px; }
+	}
+	@media (prefers-reduced-motion: reduce) { walk-through, walk-through * { transition: none !important; animation: none !important; } }
+</style>

@@ -33,7 +33,15 @@ Keys around a hub. A little more steering wheel, a little less list.
 
 ## Place and look
 
-Set **Where it opens** to a fixed spot or the pointer. **Screen** chooses the main display or the display with the pointer. Adjust **See-through**, **Roundness** and **Motion**. Nimble uses calmer motion when your system asks for reduced motion. On Wayland, the menu opens in the middle of the active display, except on GNOME with [Nimble's extension](/nimble/gnome/), where it follows these settings.
+| Setting | What it does | Starts as |
+| --- | --- | --- |
+| **Where it opens** | A fixed spot, or the pointer | Centre |
+| **Screen** | The main display, or the one with the pointer | The pointer's display |
+| **See-through** | How much of your desktop shows through, from 0 to 80% | 30% |
+| **Roundness** | The corners, from 0 to 28. The Ring is always round. | 16 |
+| **Motion** | **Lively**, **Calm** or **Off** | Lively |
+
+Nimble uses calmer motion when your system asks for reduced motion. On Wayland, the menu opens in the middle of the active display, except on GNOME with [Nimble's extension](/nimble/gnome/), where it follows these settings.
 
 On macOS, Windows and X11 the current app keeps focus while Nimble captures your choice. Choose a cut with the keyboard or click it in the menu.
 
@@ -41,7 +49,7 @@ On Sway, Hyprland and KDE, the menu floats above every window and takes your key
 
 ## Close the menu
 
-Press `Esc` or click outside it. On Windows and X11, a desktop shortcut such as `Alt+Tab` closes it too, and on X11 it closes after 30 seconds without keyboard or pointer activity.
+Press `Esc` or click outside it. [Use the menu](/nimble/leader-cuts/#use-the-menu) lists the other keys. On Windows and X11, a desktop shortcut such as `Alt+Tab` closes it too, and on X11 it closes after 30 seconds without keyboard or pointer activity.
 
 :::note
 The menu takes focus when Nimble can't capture keys in the background, for example while an administrator window is active on Windows.

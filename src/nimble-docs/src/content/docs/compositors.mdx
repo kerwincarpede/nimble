@@ -47,19 +47,19 @@ A Bench that already has a compositor command keeps running it, and Nimble doesn
 
 ## Workspace keys
 
-Nimble asks your desktop's shortcuts portal for its keys. KDE Plasma asks you to approve them. Sway has no such portal, and Hyprland leaves the keys unbound until you bind them, so add the keys you want to your own config and run the [`nimble` command](/nimble/commands/) from them:
+Nimble asks your desktop's shortcuts portal for its keys. KDE Plasma asks you to approve them. Sway has no such portal, and Hyprland leaves the keys unbound until you bind them, so add the keys you want to your own config and run the [`nimble` command](/nimble/commands/) from them. Name the Workspace by its name or [ID](/nimble/workspaces/#workspace-ids), not its number on the bar. These use a Workspace called **Mail**:
 
 ```sh
 # ~/.config/sway/config
-bindsym Mod1+1 exec nimble workspace-switch 1
-bindsym Mod1+Shift+1 exec nimble workspace-send-and-follow 1
+bindsym Mod1+1 exec nimble workspace-switch mail
+bindsym Mod1+Shift+1 exec nimble workspace-send-and-follow mail
 bindsym Mod1+t exec nimble cycle-layout
 ```
 
 ```lua
 -- ~/.config/hypr/hyprland.lua
-hl.bind("ALT + 1", hl.dsp.exec_cmd("nimble workspace-switch 1"))
-hl.bind("ALT + SHIFT + 1", hl.dsp.exec_cmd("nimble workspace-send-and-follow 1"))
+hl.bind("ALT + 1", hl.dsp.exec_cmd("nimble workspace-switch mail"))
+hl.bind("ALT + SHIFT + 1", hl.dsp.exec_cmd("nimble workspace-send-and-follow mail"))
 hl.bind("ALT + T", hl.dsp.exec_cmd("nimble cycle-layout"))
 ```
 

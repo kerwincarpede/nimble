@@ -15,7 +15,18 @@ Open **Workspaces → App rules** and choose **Add rule**. Pick an app or enter 
 | **Float on its Workspace** | Windows stay where you put them, above the tiles, and hide and return with their Workspace. |
 | **Exclude from management** | Skip automatic placement. A Bench can still open the app, while its saved positions are skipped. |
 
-Rules work wherever Nimble manages windows. Nimble matches rules for the current platform. Identifiers include bundle IDs or app names on macOS, executable names or app IDs on Windows, and desktop IDs or window classes on Linux.
+Rules work wherever Nimble manages windows. Each rule is for one system, so add one for each system you use. If an app has both a **Float on its Workspace** and an **Exclude from management** rule, Nimble leaves it alone.
+
+If a rule doesn't catch an app, check the identifier:
+
+| System | Identifier | Must match |
+| --- | --- | --- |
+| macOS | Bundle ID, such as `com.apple.calculator` | Exactly |
+| macOS | App name | In any case |
+| Windows | Executable, as a file name such as `calc.exe` or a full path | In any case |
+| Windows | App ID (AUMID) | Exactly |
+| Linux | Desktop ID, with or without `.desktop` | Exactly |
+| Linux | Window class | Exactly |
 
 If a window is hidden when you exclude it, Nimble tries to bring it back first. If the rule shows **Not released yet**, use **Try again** or **Bring all windows back**.
 
@@ -46,7 +57,7 @@ Nimble saves only what you switch off, as group and entry IDs. See [Config files
 
 Under **Workspaces → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
 
-Event commands run one at a time with `sh -c`, or `cmd /C` on Windows, and stop after 60 seconds. They run on any system where Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. The variable buttons insert names you can use in the command:
+Event commands run with `sh -c`, or `cmd /C` on Windows, and stop after 60 seconds. Each event runs one command at a time. If more changes arrive while it runs, Nimble keeps only the newest, so make the command read the current state instead of counting changes. They run on any system where Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. Choose a variable button to insert its name. Type the two that end in `_ID` yourself:
 
 | Variable | Value |
 | --- | --- |
@@ -59,6 +70,10 @@ Event commands run one at a time with `sh -c`, or `cmd /C` on Windows, and stop 
 
 ## Actions for one Workspace
 
-Select a Workspace and choose **Add action** under **When you switch to** or **When you leave**. Wherever Nimble manages windows, each list can run commands, switch to a Bench, open apps or open URLs. An app action holds this computer's app ID. On Windows and Linux, an app that isn't on this computer, such as one saved on a Mac, is skipped. Drag to reorder the actions. Check the result beside an action after switching.
+Select a Workspace and choose **Add action** under **When you switch to** or **When you leave**. Wherever Nimble manages windows, each list can run commands, switch to a Bench, open apps or open URLs. When you switch, the Workspace you leave runs its actions first, then the new one runs its own. They run in order, and one that fails doesn't stop the rest. If you pass through a Workspace quickly on the way to another, its actions don't run. They don't run when Nimble starts or while it's paused either. Each list holds up to 50 actions, a command stops after 60 seconds, and URLs can start with `http`, `https` or `mailto`.
+
+Commands here can use two more variables: `NIMBLE_WORKSPACE` is the Workspace the action belongs to, and `NIMBLE_WORKSPACE_EVENT` is `enter` or `leave`. They can use the focused and previous Workspace variables above, but not the ones for the focused app.
+
+An app action holds this computer's app ID. On Windows and Linux, an app that isn't on this computer, such as one saved on a Mac, is skipped. Drag to reorder the actions. Check the result beside an action after switching.
 
 See what your commands and URLs can contact in [Privacy](/nimble/privacy/).

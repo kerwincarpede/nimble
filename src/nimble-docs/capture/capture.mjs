@@ -35,6 +35,10 @@ await shot('leader-cuts-tall', { view: 'leaders' }, tall);
 await shot('workspaces', { view: 'live-workspaces' }, app);
 await shot('layouts', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('button', { name: /Layout and spacing/ }).first().click().then(() => p.waitForTimeout(500)));
 await shot('focus', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('button', { name: /Focus highlight/ }).first().click().then(() => p.waitForTimeout(500)));
+// Setup on a new computer, then Change key style with the Nimble style picked.
+const onward = (name) => (p) => p.getByRole('button', { name }).first().click().then(() => p.waitForTimeout(700));
+await shot('setup', { view: 'live-workspaces', fresh: true }, app);
+await shot('setup-keys', { view: 'live-workspaces', fresh: true }, app, '', (p) => onward(/^Set it up my way/)(p).then(() => onward(/^Continue/)(p)));
 // Each menu at the size Nimble gives its window (Style::size in menu.rs), and where its keys are.
 const keys = {};
 for (const [style, width, height] of [['glassList', 520, 360], ['keyGrid', 626, 346], ['dock', 760, 84], ['ring', 340, 340]]) {
