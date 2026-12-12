@@ -6,6 +6,8 @@ mod macos;
 mod wayland;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+pub(super) use windows::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod x11;
 

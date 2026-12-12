@@ -268,6 +268,24 @@ impl System {
         }))
     }
 
+    pub fn resize(&self, title: &str, width: i32) -> Result<(), String> {
+        let window = self.require(title)?;
+        let mut bounds = RECT::default();
+        unsafe { GetWindowRect(window, &raw mut bounds) }.map_err(text)?;
+        unsafe {
+            SetWindowPos(
+                window,
+                None,
+                0,
+                0,
+                width,
+                bounds.bottom - bounds.top,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(text)
+    }
+
     pub fn minimised(&self, title: &str) -> Result<bool, String> {
         Ok(unsafe { IsIconic(self.require(title)?) }.as_bool())
     }

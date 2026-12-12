@@ -645,6 +645,8 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
             #[cfg(target_os = "linux")]
             if state.solid {
                 x11::shape_overlay(&window, &state);
+            } else {
+                x11::reveal(&window);
             }
             let _ = window.emit_to(label.as_str(), STATE_EVENT, &state);
         }
@@ -1016,10 +1018,23 @@ pub(crate) fn create_panel<R: Runtime>(
     .ok()?;
     #[cfg(not(target_os = "linux"))]
     let _ = window.set_ignore_cursor_events(true);
+    #[cfg(target_os = "windows")]
+    {
+        let overlay = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(raw) = overlay.hwnd() {
+                crate::foreground::leave_switcher(::windows::Win32::Foundation::HWND(raw.0));
+            }
+        });
+    }
     #[cfg(target_os = "macos")]
     crate::leader::panel::convert_click_through(&window);
     #[cfg(target_os = "linux")]
-    layer_on_wayland(&window, label);
+    if wayland() {
+        layer_on_wayland(&window, label);
+    } else {
+        x11::conceal(&window);
+    }
     #[cfg(not(target_os = "windows"))]
     let _ = window.show();
     #[cfg(target_os = "linux")]
@@ -1032,9 +1047,6 @@ pub(crate) fn create_panel<R: Runtime>(
 /// the first map.
 #[cfg(target_os = "linux")]
 fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
-    if !wayland() {
-        return;
-    }
     let monitor = overlay_monitor(label);
     let overlay = window.clone();
     let layer = move || {
@@ -1176,6 +1188,8 @@ pub fn highlight_request<R: Runtime>(
             }))
         }
         HighlightRequest::State => {
+            #[cfg(target_os = "linux")]
+            x11::loaded(&window);
             let inner = lock();
             if window.label() == MARK_LABEL {
                 let state = HighlightState {

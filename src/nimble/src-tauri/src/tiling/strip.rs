@@ -58,6 +58,12 @@ pub(super) enum Return {
     Group(Orientation),
 }
 
+#[derive(Default)]
+pub(super) struct Minimised {
+    pub(super) slots: BTreeMap<WindowId, (String, Option<f64>)>,
+    before: BTreeMap<String, Container>,
+}
+
 impl FloatSlot {
     pub(super) fn put_back(&self, tree: &mut Container, id: WindowId) -> bool {
         match self.group {
@@ -481,7 +487,71 @@ impl Engine {
     }
 
     pub(super) fn float_slot(&self, key: &str, id: WindowId) -> Option<FloatSlot> {
-        let tree = self.trees.get(key)?;
+        self.slot_in(self.trees.get(key)?, key, id)
+    }
+
+    pub(super) fn forget_gone(&mut self) {
+        let Minimised { slots, before } = &mut self.minimised;
+        slots.retain(|id, _| self.alive.contains(id));
+        before.retain(|tree, _| slots.values().any(|(key, _)| key == tree));
+    }
+
+    pub(super) fn note_minimised(&mut self, key: &str, id: WindowId) {
+        let Some(tree) = self.trees.get(key) else {
+            return;
+        };
+        let current = tree.windows();
+        let followed = self
+            .minimised
+            .before
+            .get(key)
+            .is_some_and(|before| self.only(key, before, &current).windows() == current);
+        let share = self
+            .float_slot(key, id)
+            .and_then(|slot| slot.tiles)
+            .map(|slot| slot.share());
+        if !followed {
+            self.minimised.before.insert(key.to_owned(), tree.clone());
+        }
+        self.minimised.slots.insert(id, (key.to_owned(), share));
+    }
+
+    pub(super) fn minimised_slot(&mut self, key: &str, id: WindowId) -> Option<FloatSlot> {
+        let (_, share) = self
+            .minimised
+            .slots
+            .remove(&id)
+            .filter(|(tree, _)| tree == key)?;
+        let mut shown = self.trees.get(key)?.windows();
+        shown.push(id);
+        let before = self.only(key, self.minimised.before.get(key)?, &shown);
+        let mut slot = self.slot_in(&before, key, id)?;
+        if let (Some(tiles), Some(share)) = (&mut slot.tiles, share) {
+            tiles.set_share(share);
+        }
+        Some(slot)
+    }
+
+    fn only(&self, key: &str, tree: &Container, ids: &[WindowId]) -> Container {
+        let root = self.root_orientation(key);
+        let mut tree = tree.clone();
+        for id in tree.windows() {
+            if !ids.contains(&id) {
+                tree.remove(id, root);
+            }
+        }
+        tree
+    }
+
+    fn root_orientation(&self, key: &str) -> Orientation {
+        self.areas
+            .get(key)
+            .map_or(Orientation::Horizontal, |(_, area, _)| {
+                Orientation::automatic(*area)
+            })
+    }
+
+    fn slot_in(&self, tree: &Container, key: &str, id: WindowId) -> Option<FloatSlot> {
         let mut order = tree.windows();
         let mut group = Return::Beside;
         if tree.mode == Mode::Scrolling {
@@ -502,15 +572,7 @@ impl Engine {
             _ => (order[index - 1], true),
         };
         let tiles = (tree.mode != Mode::Scrolling)
-            .then(|| {
-                let root = self
-                    .areas
-                    .get(key)
-                    .map_or(Orientation::Horizontal, |(_, area, _)| {
-                        Orientation::automatic(*area)
-                    });
-                tree.slot_of(id, root)
-            })
+            .then(|| tree.slot_of(id, self.root_orientation(key)))
             .flatten();
         Some(FloatSlot {
             tree: key.to_owned(),

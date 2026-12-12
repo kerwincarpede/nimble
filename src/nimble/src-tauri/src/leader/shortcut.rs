@@ -80,8 +80,18 @@ pub fn replace<R: Runtime>(
     Ok(())
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn opens_menu_alone(modifiers: Modifiers) -> bool {
+    modifiers.intersects(Modifiers::ALT | Modifiers::SUPER)
+        && !modifiers.contains(Modifiers::CONTROL)
+}
+
 pub fn on_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() == ShortcutState::Pressed {
+        #[cfg(target_os = "windows")]
+        if opens_menu_alone(shortcut.mods) {
+            crate::foreground::keep_menu_closed(super::input::REPLAY_TAG);
+        }
         super::activate_shortcut(app, shortcut.id());
     }
 }
@@ -477,6 +487,15 @@ mod macos_secure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_alt_or_windows_without_control_can_open_a_menu() {
+        assert!(opens_menu_alone(Modifiers::ALT));
+        assert!(opens_menu_alone(Modifiers::ALT | Modifiers::SHIFT));
+        assert!(opens_menu_alone(Modifiers::SUPER));
+        assert!(!opens_menu_alone(Modifiers::ALT | Modifiers::CONTROL));
+        assert!(!opens_menu_alone(Modifiers::SHIFT));
+    }
 
     #[test]
     fn every_suggestion_parses() {

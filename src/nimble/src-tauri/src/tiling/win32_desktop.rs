@@ -22,7 +22,7 @@ use windows::{
             },
             Gdi::{
                 EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
-                MONITORINFO, MonitorFromWindow,
+                MONITORINFO, MonitorFromRect, MonitorFromWindow,
             },
         },
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
@@ -38,6 +38,7 @@ use windows::{
             },
         },
         UI::{
+            HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -45,11 +46,12 @@ use windows::{
                 GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
                 GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
                 GetWindowThreadProcessId, HWND_TOP, InternalGetWindowText, IsIconic, IsWindow,
-                IsWindowVisible, IsZoomed, PostMessageW, SET_WINDOW_POS_FLAGS, SW_MINIMIZE,
-                SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-                SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD,
-                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+                IsWindowVisible, IsZoomed, PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER,
+                SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+                SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+                WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -65,7 +67,7 @@ use super::{
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
     win32::{self, Candidate, Insets},
-    win32_drag::{carried_frame, picked_up},
+    win32_drag::{carried_frame, held_by_hand, picked_up},
     win32_glide::{Flying, Landed, Win32Glider, reduced_motion},
 };
 use crate::{
@@ -162,6 +164,7 @@ impl Win32Desktop {
             let parent = GetAncestor(window, GA_PARENT);
             Candidate {
                 visible: IsWindowVisible(window).as_bool(),
+                iconic: IsIconic(window).as_bool(),
                 cloaked: cloak(window),
                 on_current_desktop: desktops.current(window),
                 owned: GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid()),
@@ -207,14 +210,16 @@ impl Win32Desktop {
         Some(known)
     }
 
-    /// Every window recovery can find when `recoverable`; otherwise the
-    /// windows to tile, which also records the administrator apps left
-    /// floating.
-    fn scan(&mut self, recoverable: bool) -> Vec<(HWND, Known)> {
+    fn scan(&mut self) -> Vec<(HWND, Known)> {
+        self.scan_all().0
+    }
+
+    fn scan_all(&mut self) -> (Vec<(HWND, Known)>, BTreeSet<WindowId>) {
         let mut windows: Vec<HWND> = Vec::new();
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
         let desktops = VirtualDesktops::open();
         let mut scan = win32::Scan::default();
+        let mut live = BTreeSet::new();
         for window in windows {
             let pid = window_pid(window);
             if pid == 0 {
@@ -230,13 +235,10 @@ impl Win32Desktop {
                 continue;
             };
             candidate.elevated = known.elevated;
-            if recoverable {
-                if !known.elevated {
-                    scan.listed.push((window, known));
-                }
-                continue;
+            if !known.elevated {
+                live.insert(id);
             }
-            let iconic = unsafe { IsIconic(window) }.as_bool();
+            let iconic = candidate.iconic;
             if hidden && !win32::still_hidden(iconic, candidate.visible) {
                 self.hidden.remove(&id);
                 hidden = false;
@@ -244,10 +246,8 @@ impl Win32Desktop {
             let app = known.name.clone();
             scan.add(&app, (window, known), &candidate, iconic, hidden);
         }
-        if !recoverable {
-            self.elevated_note = scan.note();
-        }
-        scan.listed
+        self.elevated_note = scan.note();
+        (scan.listed, live)
     }
 
     /// The visible frame of a shown window, or the one a minimised window
@@ -272,7 +272,12 @@ impl Win32Desktop {
         let offset = if tool {
             (0, 0)
         } else {
-            let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+            let monitor = unsafe {
+                MonitorFromRect(
+                    &raw const placement.rcNormalPosition,
+                    MONITOR_DEFAULTTONEAREST,
+                )
+            };
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
@@ -285,7 +290,12 @@ impl Win32Desktop {
                 info.rcWork.top - info.rcMonitor.top,
             )
         };
-        let insets = self.insets.borrow().get(&id).copied().unwrap_or_default();
+        let insets = self
+            .insets
+            .borrow()
+            .get(&id)
+            .copied()
+            .unwrap_or_else(|| resize_border(window));
         Some(win32::restored_frame(
             rectangle(placement.rcNormalPosition),
             offset,
@@ -339,6 +349,10 @@ impl Desktop for Win32Desktop {
         self.covering.clone()
     }
 
+    fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
+        held_by_hand()
+    }
+
     fn hiding(&self) -> Hiding {
         Hiding::Minimise
     }
@@ -378,26 +392,22 @@ impl Desktop for Win32Desktop {
             self.hidden.insert(id);
         } else {
             self.hidden.remove(&id);
-            let on = BOOL::from(false);
-            let _ = unsafe {
-                DwmSetWindowAttribute(
-                    window,
-                    DWMWA_TRANSITIONS_FORCEDISABLED,
-                    (&raw const on).cast(),
-                    size_of::<BOOL>() as u32,
-                )
-            };
         }
+        let on = BOOL::from(false);
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                window,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&raw const on).cast(),
+                size_of::<BOOL>() as u32,
+            )
+        };
         Ok(())
     }
 
     fn settle(&mut self) -> Result<bool, String> {
         self.glides.land(SETTLE.limit);
-        let shown: Vec<HWND> = self
-            .scan(false)
-            .into_iter()
-            .map(|(window, _)| window)
-            .collect();
+        let shown: Vec<HWND> = self.scan().into_iter().map(|(window, _)| window).collect();
         let frames = || -> Result<Vec<_>, Infallible> {
             Ok(shown.iter().map(|&window| self.frame(window)).collect())
         };
@@ -423,12 +433,7 @@ impl Desktop for Win32Desktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
-        let windows = self.scan(false);
-        let live: BTreeSet<WindowId> = self
-            .scan(true)
-            .iter()
-            .map(|(window, _)| id_of(*window))
-            .collect();
+        let (windows, live) = self.scan_all();
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
@@ -713,7 +718,8 @@ impl Desktop for Win32Desktop {
                 continue;
             };
             let visible = visible_frame(window).unwrap_or(outer);
-            let target = win32::outer_for(change.frame, outer, visible);
+            let borders = Insets::between(outer, visible);
+            let target = borders.outer(change.frame);
             if gliding.contains(&change.id) {
                 // The glide's last step may still be on its way to the
                 // window, and one sent directly would overtake it.
@@ -725,6 +731,16 @@ impl Desktop for Win32Desktop {
                 );
             } else {
                 move_outer(window, target, Post::Now);
+                if let Some((outer, visible)) = outer_frame(window).zip(visible_frame(window))
+                    && visible != change.frame
+                    && Insets::between(outer, visible) != borders
+                {
+                    move_outer(
+                        window,
+                        win32::outer_for(change.frame, outer, visible),
+                        Post::Now,
+                    );
+                }
             }
             if visible_frame(window).is_some_and(|seen| seen.near(change.frame, TOLERANCE)) {
                 self.placed.insert(change.id, change.frame);
@@ -794,7 +810,7 @@ pub(super) fn move_outer(window: HWND, outer: Rect, post: Post) {
 pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::ZoneReferenceWindow> {
     let mut desktop = Win32Desktop::new();
     desktop
-        .scan(false)
+        .scan()
         .into_iter()
         .filter_map(|(window, known)| {
             let frame = visible_frame(window)?;
@@ -887,6 +903,23 @@ fn frame_style(window: HWND) -> win32::FrameStyle {
         resize_border: style & WS_THICKFRAME.0 != 0,
         maximise_button: style & WS_MAXIMIZEBOX.0 != 0,
     }
+}
+
+pub(super) fn passing(window: HWND) -> bool {
+    let extended = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+    win32::passing(&class_name(window), extended & WS_EX_TOOLWINDOW.0 != 0)
+}
+
+fn resize_border(window: HWND) -> Insets {
+    let style = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32;
+    if style & WS_THICKFRAME.0 == 0 {
+        return Insets::default();
+    }
+    let metric = |index| unsafe { GetSystemMetricsForDpi(index, GetDpiForWindow(window)) };
+    Insets::resize_border(
+        metric(SM_CXSIZEFRAME) + metric(SM_CXPADDEDBORDER),
+        metric(SM_CXBORDER),
+    )
 }
 
 fn titled(window: HWND) -> bool {
