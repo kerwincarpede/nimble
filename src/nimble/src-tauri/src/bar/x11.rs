@@ -429,7 +429,12 @@ fn reconcile(app: &AppHandle) {
     let mut next = BTreeMap::new();
     let mut reserved = BTreeMap::new();
     if enabled {
-        let screens = screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None);
+        let mut screens = screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None);
+        if !crate::highlight::x11::composited() {
+            for screen in &mut screens {
+                screen.display.preset.make_solid();
+            }
+        }
         let screens = {
             let state = app.state::<State>();
             let registry = state.registry.lock().unwrap();

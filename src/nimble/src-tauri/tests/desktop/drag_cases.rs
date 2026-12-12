@@ -789,6 +789,41 @@ pub fn scrolling_strip() -> Result<(), String> {
     })
 }
 
+pub fn minimised() -> Result<(), String> {
+    let desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (minimised, other) = (desk.on_left.clone(), desk.on_right.clone());
+    let number = if minimised == title(1) { 1 } else { 2 };
+    desk._windows.tell(&format!("minimise {number}"))?;
+    wait_until("the other window takes the whole display", || {
+        let frame = desk.frame(&other)?;
+        if frame.near(desk.area(), TOLERANCE) {
+            Ok(true)
+        } else {
+            Err(format!("It is at {frame:?}."))
+        }
+    })?;
+    desk._windows.tell(&format!("restore {number}"))?;
+    desk.expect(
+        "the window comes back to its own side",
+        [(&minimised, left), (&other, right)],
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub fn resized_by_its_app() -> Result<(), String> {
+    let desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    for (name, width) in [(&desk.on_left, left.width + 120), (&desk.on_right, 400)] {
+        desk.system.resize(name, width)?;
+        desk.expect(
+            "both windows go back to equal tiles",
+            [(&desk.on_left, left), (&desk.on_right, right)],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
 pub fn maximised() -> Result<(), String> {
     let desk = Desk::open("", false)?;

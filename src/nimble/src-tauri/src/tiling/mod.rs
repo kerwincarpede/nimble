@@ -283,6 +283,9 @@ pub struct Engine {
     /// window sitting on the tile the engine gave it never counts.
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
+    by_hand: Option<BTreeSet<WindowId>>,
+    alive: BTreeSet<WindowId>,
+    minimised: strip::Minimised,
     held: bool,
     /// When a dragged window was let go, until its drop is recorded.
     let_go: Option<std::time::Instant>,
@@ -453,6 +456,7 @@ impl Engine {
         self.fullscreen.retain(|_, window| *window != id);
         self.minimums.remove(&id);
         self.float_slots.remove(&id);
+        self.minimised.slots.remove(&id);
         if let Some(Tracked {
             tree: Some(key), ..
         }) = self.windows.remove(&id)
@@ -910,6 +914,7 @@ impl Engine {
             .collect();
         ordered.sort_by_key(|w| w.id);
         let mut at = 0;
+        self.forget_gone();
         let closed: Vec<WindowId> = self
             .windows
             .keys()
@@ -943,6 +948,9 @@ impl Engine {
                 tree: Some(key), ..
             }) = self.windows.remove(&id)
             {
+                if self.alive.contains(&id) && !self.away.contains_key(&*key) {
+                    self.note_minimised(&key, id);
+                }
                 self.leave(screens, id, &key);
                 dirty.insert(key);
             }
@@ -1131,13 +1139,12 @@ impl Engine {
                 let slot = self
                     .float_slots
                     .remove(&id)
-                    .filter(|slot| *slot.tree == *key);
-                let tracked = if slot.is_some() {
+                    .filter(|slot| *slot.tree == *key)
+                    .or_else(|| self.minimised_slot(&key, id));
+                if slot.is_some() {
                     self.flush_joins(screens, config, &mut joins, &mut dirty, false);
-                    self.windows.get_mut(&id).expect("tracked above")
-                } else {
-                    tracked
-                };
+                }
+                let tracked = self.windows.get_mut(&id).expect("tracked above");
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&*key)
@@ -1277,6 +1284,19 @@ impl Engine {
                         || ((released || awaiting_drop) && self.held_move == Some(id)))
                     && self.dropped.as_ref().is_none_or(|drop| drop.id != id))
             {
+            } else if tracked.settled
+                && self
+                    .by_hand
+                    .as_ref()
+                    .is_some_and(|held| !held.contains(&id))
+                && self.dropped.as_ref().is_none_or(|drop| drop.id != id)
+                && resized(window.frame, target)
+                && self.desks.display(&key) == here
+            {
+                tracked.settled = false;
+                tracked.learned = false;
+                tracked.retries = 1;
+                again.push(Move { id, frame: target });
             } else if tracked.settled {
                 tracked.settled = false;
                 tracked.target = None;
@@ -2182,6 +2202,9 @@ pub trait Desktop: Send {
     fn covering(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
+    fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
+        None
+    }
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         Vec::new()
     }
@@ -2854,6 +2877,8 @@ impl Tiler {
         self.engine.focus = self.focused();
         self.engine.gliding = self.desktop.gliding();
         self.engine.covering = self.desktop.covering();
+        self.engine.by_hand = self.desktop.resized_by_hand();
+        self.engine.alive = self.desktop.known_ids().unwrap_or_default();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, &windows, config);
         self.desktop.apply(&moves);
@@ -3284,6 +3309,8 @@ impl Tiler {
     ) -> Vec<Move> {
         self.engine.gliding = self.desktop.gliding();
         self.engine.covering = self.desktop.covering();
+        self.engine.by_hand = self.desktop.resized_by_hand();
+        self.engine.alive = self.desktop.known_ids().unwrap_or_default();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, observed, config);
         self.apply_moves(&moves, config);
@@ -3910,6 +3937,8 @@ impl Tiler {
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
+                self.engine.by_hand = self.desktop.resized_by_hand();
+                self.engine.alive = self.desktop.known_ids().unwrap_or_default();
                 self.engine.finished = self.desktop.finished_glides();
                 if self.desktop.keeps() {
                     self.keep_managed(&windows, config);
@@ -8450,6 +8479,121 @@ mod tests {
         scenario.step();
         let (_, frames) = scenario.step();
         assert_eq!(frames, tiles);
+    }
+
+    fn three_uneven_tiles() -> (Scenario, BTreeMap<WindowId, Rect>) {
+        use actions::Action;
+        let area = rect(0, 0, 1200, 600);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            (1..=3)
+                .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                .collect(),
+            no_gaps(),
+        );
+        scenario.step();
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(Action::Grow, 2, area, tree::InnerGaps::all(0), 0)
+            .unwrap();
+        scenario.engine.invalidate();
+        for _ in 0..2 {
+            scenario.step();
+        }
+        let (_, tiles) = scenario.step();
+        (scenario, tiles)
+    }
+
+    #[test]
+    fn a_minimised_window_comes_back_to_its_own_column_at_its_own_width() {
+        for id in 1..=3 {
+            let (mut scenario, tiles) = three_uneven_tiles();
+            assert_ne!(tiles[&2].width, tiles[&1].width);
+            scenario.engine.alive = [1, 2, 3].into();
+            let at = scenario.windows.iter().position(|w| w.id == id).unwrap();
+            let minimised = scenario.windows.remove(at);
+            for _ in 0..3 {
+                scenario.step();
+            }
+            scenario.windows.push(minimised);
+            for _ in 0..3 {
+                scenario.step();
+            }
+            let (moves, frames) = scenario.step();
+            assert!(moves.is_empty());
+            for (id, tile) in &tiles {
+                assert!(frames[id].near(*tile, 1), "{id}: {frames:?} not {tiles:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn minimised_windows_keep_their_order_however_they_come_back() {
+        for [first, second] in [[1, 2], [2, 1], [1, 3], [3, 1], [2, 3], [3, 2]] {
+            for order in [[first, second], [second, first]] {
+                let (mut scenario, tiles) = three_uneven_tiles();
+                scenario.engine.alive = [1, 2, 3].into();
+                let all = scenario.windows.clone();
+                for id in [first, second] {
+                    scenario.windows.retain(|window| window.id != id);
+                    scenario.step();
+                    scenario.step();
+                }
+                for id in order {
+                    scenario
+                        .windows
+                        .push(all.iter().find(|window| window.id == id).unwrap().clone());
+                    scenario.step();
+                    scenario.step();
+                }
+                let (_, frames) = scenario.step();
+                let left = |frames: &BTreeMap<WindowId, Rect>| {
+                    let mut ids: Vec<_> = frames.keys().copied().collect();
+                    ids.sort_by_key(|id| frames[id].x);
+                    ids
+                };
+                assert_eq!(left(&frames), left(&tiles), "{first} {second}, {order:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_window_with_a_closed_window_s_id_joins_at_the_end() {
+        let (mut scenario, _) = three_uneven_tiles();
+        scenario.engine.alive = [2, 3].into();
+        let first = scenario.windows.remove(0);
+        scenario.step();
+        scenario.engine.alive = [1, 2, 3].into();
+        scenario.windows.push(first);
+        scenario.step();
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert!(frames[&1].x > frames[&2].x && frames[&1].x > frames[&3].x);
+    }
+
+    #[test]
+    fn only_a_resize_by_hand_changes_the_shares_where_the_system_reports_them() {
+        let (mut scenario, tiles) = three_uneven_tiles();
+        let wide = Rect {
+            width: tiles[&1].width + 120,
+            ..tiles[&1]
+        };
+        scenario.engine.by_hand = Some(BTreeSet::new());
+        scenario.windows[0].frame = wide;
+        for _ in 0..4 {
+            scenario.step();
+        }
+        assert_eq!(scenario.step().1, tiles, "the app resized itself");
+
+        scenario.engine.by_hand = Some([1].into());
+        scenario.windows[0].frame = wide;
+        for _ in 0..4 {
+            scenario.step();
+        }
+        assert_eq!(scenario.step().1[&1].width, wide.width);
     }
 
     #[test]

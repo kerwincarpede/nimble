@@ -13,8 +13,8 @@ use windows::{
         Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{
-                DWMWA_BORDER_COLOR, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
-                DwmSetWindowAttribute,
+                DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+                DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         },
@@ -26,12 +26,14 @@ use windows::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
-                DispatchMessageW, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-                EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-                EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART,
-                GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowTextW,
+                DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+                EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+                EVENT_SYSTEM_MOVESIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+                GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW,
                 GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, OBJID_WINDOW,
-                PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
+                PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WS_CAPTION,
+                WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -39,6 +41,7 @@ use windows::{
 };
 
 use super::{Focused, Rect};
+use crate::tiling::win32;
 
 const WM_REFRESH: u32 = WM_APP + 0x4e;
 const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
@@ -186,6 +189,15 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                 WINEVENT_OUTOFCONTEXT,
             ),
             SetWinEventHook(
+                EVENT_OBJECT_CLOAKED,
+                EVENT_OBJECT_UNCLOAKED,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            ),
+            SetWinEventHook(
                 EVENT_OBJECT_LOCATIONCHANGE,
                 EVENT_OBJECT_LOCATIONCHANGE,
                 None,
@@ -260,7 +272,9 @@ unsafe extern "system" fn on_event(
         EVENT_SYSTEM_MINIMIZESTART | EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if ours => {
             refresh(unsafe { GetForegroundWindow() })
         }
-        EVENT_OBJECT_LOCATIONCHANGE if ours => refresh(hwnd),
+        EVENT_OBJECT_LOCATIONCHANGE | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if ours => {
+            refresh(hwnd)
+        }
         _ => {}
     }
 }
@@ -315,15 +329,18 @@ fn restore_border() {
 
 fn describe(hwnd: HWND) -> Option<Focused> {
     unsafe {
-        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || cloaked(hwnd) {
             return None;
         }
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
         let (app, class) = identity(hwnd, pid);
-        if dialog(&class) {
+        let extended = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let panel = pid == std::process::id() && extended & WS_EX_TOOLWINDOW.0 != 0;
+        if unmarked(&class, panel) {
             return None;
         }
+        let captioned = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
         let mut bounds = RECT::default();
         DwmGetWindowAttribute(
             hwnd,
@@ -342,10 +359,11 @@ fn describe(hwnd: HWND) -> Option<Focused> {
             .then_some(edges(info.rcMonitor));
         let window = edges(bounds);
         Some(Focused {
+            full_screen: screen.is_some_and(|screen| covers(window, screen))
+                && leaves_its_tile(&class, captioned),
             rect: to_logical(window, 1.0),
             app,
             title: title(hwnd),
-            full_screen: screen.is_some_and(|screen| covers(window, screen)),
             pid,
             window: hwnd.0 as usize as u64,
         })
@@ -360,6 +378,27 @@ fn class(hwnd: HWND) -> String {
 
 pub(crate) fn dialog(class: &str) -> bool {
     class == "#32770"
+}
+
+fn unmarked(class: &str, own_panel: bool) -> bool {
+    own_panel || dialog(class) || win32::part_of_shell(class)
+}
+
+fn leaves_its_tile(class: &str, captioned: bool) -> bool {
+    !captioned || class == win32::APP_FRAME
+}
+
+fn cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    read.is_ok() && cloaked != 0
 }
 
 fn title(hwnd: HWND) -> String {
@@ -443,6 +482,19 @@ mod tests {
     #[test]
     fn dialog_boxes_get_no_mark() {
         assert!(dialog("#32770"));
+        for class in [
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "Progman",
+            "WorkerW",
+        ] {
+            assert!(unmarked(class, false), "{class}");
+        }
+        assert!(unmarked("Tauri Window", true), "the Workspace bar");
+        assert!(!unmarked("Tauri Window", false), "Nimble's own window");
+        assert!(!leaves_its_tile("Notepad", true), "a lone tile");
+        assert!(leaves_its_tile("Chrome_WidgetWin_1", false));
+        assert!(leaves_its_tile(win32::APP_FRAME, true));
         assert!(!dialog("Chrome_WidgetWin_1"));
         assert!(!dialog("Notepad"));
     }

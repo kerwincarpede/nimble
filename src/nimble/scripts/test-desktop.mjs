@@ -80,9 +80,18 @@ async function virtualDesktop() {
   const screen = ['-screen', '0', '1280x800x24', '-nolisten', 'tcp'];
   real.DISPLAY = `:${await serve('Xvfb', ['-displayfd', '3', ...screen], real)}`;
   const isolated = { ...real, ...throwaway.env };
-  const manager = start('openbox', ['--config-file', '/etc/xdg/openbox/rc.xml'], { env: isolated });
-  await Promise.race([new Promise((resolve) => manager.once('spawn', resolve)), manager.failed]);
   const bus = await serve('dbus-daemon', ['--session', '--nofork', '--print-address=3'], isolated);
+  const managers = {
+    openbox: ['openbox', ['--config-file', '/etc/xdg/openbox/rc.xml']],
+    xfwm4: ['xfwm4', ['--compositor=off']],
+  };
+  const [program, options] = managers[process.env.NIMBLE_DESKTOP_WINDOW_MANAGER ?? 'openbox'];
+  const manager = start(program, options, { env: { ...isolated, DBUS_SESSION_BUS_ADDRESS: bus } });
+  await Promise.race([new Promise((resolve) => manager.once('spawn', resolve)), manager.failed]);
+  if (process.env.NIMBLE_DESKTOP_COMPOSITOR === '1') {
+    const compositor = start('picom', ['--backend', 'xrender', '--config', '/dev/null'], { env: isolated });
+    await Promise.race([new Promise((resolve) => compositor.once('spawn', resolve)), compositor.failed]);
+  }
   return { ...real, ...shaderCache(), XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus };
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../app/icons";
 import { barTooltip } from "./api";
 import type { WorkspaceSlot } from "./workspaces";
@@ -44,6 +44,7 @@ const TOOLTIP_SETTLE_MS = 1000;
 
 export function ManagementOff() {
   const icon = useRef<HTMLSpanElement>(null);
+  const [title, setTitle] = useState<string>();
 
   useEffect(() => {
     let timer = 0;
@@ -53,7 +54,7 @@ export function ManagementOff() {
         const box = icon.current?.getBoundingClientRect();
         if (!box) return;
         const { x, y, width, height } = box;
-        void barTooltip({ x, y, width, height, text: MANAGEMENT_OFF }).catch(() => {});
+        void barTooltip({ x, y, width, height, text: MANAGEMENT_OFF }).catch(() => setTitle(MANAGEMENT_OFF));
       }, TOOLTIP_SETTLE_MS);
     };
     place();
@@ -66,5 +67,5 @@ export function ManagementOff() {
 
   useEffect(() => () => { void barTooltip(null).catch(() => {}); }, []);
 
-  return <span ref={icon} className="bar-status" role="img" aria-label={MANAGEMENT_OFF}><Icon name="tilesOff" /></span>;
+  return <span ref={icon} className="bar-status" role="img" aria-label={MANAGEMENT_OFF} title={title}><Icon name="tilesOff" /></span>;
 }

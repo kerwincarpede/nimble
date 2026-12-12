@@ -11,7 +11,7 @@ use windows::Win32::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook},
         WindowsAndMessaging::{
             CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
-            EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_UNCLOAKED,
+            EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
             EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
             EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GetMessageW, MSG, OBJID_WINDOW,
             RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT,
@@ -139,6 +139,11 @@ unsafe extern "system" fn on_event(
         false
     });
     if followed {
+        return;
+    }
+    if matches!(event, EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE)
+        && super::win32_desktop::passing(window)
+    {
         return;
     }
     if super::win32::wakes(

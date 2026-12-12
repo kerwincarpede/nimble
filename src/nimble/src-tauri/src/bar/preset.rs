@@ -66,6 +66,11 @@ fn points(hundredths: i32, min: f64, max: f64) -> f64 {
 }
 
 impl Preset {
+    pub fn make_solid(&mut self) {
+        self.tint = self.tint.max(95);
+        self.ptint = self.ptint.max(100);
+    }
+
     pub fn capsule_row(&self, notched: bool) -> f64 {
         let capsules = points(self.inset, 0.0, 12.0) + points(self.cap_h, 20.0, 36.0) + SHADOW_ROOM;
         if notched {
@@ -253,6 +258,14 @@ mod tests {
     fn studio_default() -> Value {
         let text = include_str!("../../../../../docs/design/workspace-bar-studio/settings.json");
         serde_json::from_str::<Value>(text).unwrap()["default"].clone()
+    }
+
+    #[test]
+    fn a_solid_bar_keeps_its_ink_readable_over_black() {
+        let mut preset = Preset::default();
+        preset.make_solid();
+        assert_eq!((preset.tint, preset.ptint), (95, 100));
+        assert_eq!(preset.ink, Preset::default().ink);
     }
 
     #[test]

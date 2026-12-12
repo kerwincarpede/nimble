@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env, io,
     os::fd::{AsRawFd, RawFd},
     sync::{
@@ -9,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use gtk::prelude::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tauri::{AppHandle, Runtime};
 use x11rb::{
@@ -49,6 +51,23 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static SHAPE: Mutex<Option<RustConnection>> = Mutex::new(None);
 static COMPOSITE: Mutex<Composite> = Mutex::new(Composite { known: None });
+
+static OVERLAYS: Mutex<Overlays> = Mutex::new(Overlays {
+    loaded: BTreeSet::new(),
+    cut: BTreeSet::new(),
+});
+
+#[derive(Default)]
+struct Overlays {
+    loaded: BTreeSet<String>,
+    cut: BTreeSet<String>,
+}
+
+impl Overlays {
+    fn reveal(&mut self, label: &str) -> bool {
+        self.loaded.contains(label) && self.cut.remove(label)
+    }
+}
 
 const IDLE_WAIT: Duration = Duration::from_millis(50);
 const COMPOSITE_REFRESH: Duration = Duration::from_secs(2);
@@ -168,7 +187,51 @@ pub(super) fn stop() {
     }
 }
 
+pub(super) fn conceal<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    {
+        let mut overlays = lock(&OVERLAYS);
+        overlays.loaded.remove(window.label());
+        overlays.cut.insert(window.label().to_owned());
+    }
+    let overlay = window.clone();
+    let hide = move || {
+        if let Ok(gtk) = overlay.gtk_window() {
+            gtk.realize();
+            sync();
+            cut(&overlay, Some(&[]));
+        }
+    };
+    if gtk::is_initialized_main_thread() {
+        hide();
+    } else {
+        let _ = window.run_on_main_thread(hide);
+    }
+}
+
+pub(super) fn loaded<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    lock(&OVERLAYS).loaded.insert(window.label().to_owned());
+    if composited() {
+        reveal(window);
+    }
+}
+
+pub(super) fn reveal<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    if lock(&OVERLAYS).reveal(window.label()) {
+        cut(window, None);
+    }
+}
+
+/// Windows open on GTK's connection and are cut and stacked on others, which
+/// the server ignores for a window it has yet to hear of. One that misses its
+/// first cut covers the display with a blank sheet.
+pub(crate) fn sync() {
+    if let Some(display) = gtk::gdk::Display::default() {
+        display.sync();
+    }
+}
+
 pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state: &HighlightState) {
+    lock(&OVERLAYS).cut.insert(window.label().to_owned());
     let scale = window.scale_factor().unwrap_or(1.0);
     let rectangles = state
         .rect
@@ -718,6 +781,18 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn an_overlay_is_revealed_once_its_page_has_loaded() {
+        let mut overlays = Overlays::default();
+        overlays.cut.insert("highlight-0".into());
+        assert!(!overlays.reveal("highlight-0"));
+        overlays.loaded.insert("highlight-0".into());
+        assert!(overlays.reveal("highlight-0"));
+        assert!(!overlays.reveal("highlight-0"));
+        overlays.cut.insert("highlight-0".into());
+        assert!(overlays.reveal("highlight-0"));
     }
 
     #[test]
