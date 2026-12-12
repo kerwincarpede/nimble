@@ -14,6 +14,7 @@ use x11rb::wrapper::ConnectionExt as _;
 use super::geometry::has_fullscreen;
 use crate::bar::front_app::FrontApp;
 use crate::tiling::Rect;
+use crate::tiling::x11_desktop::top_level;
 use crate::x11_displays::{self, Output, Strut};
 
 x11rb::atom_manager! {
@@ -167,16 +168,25 @@ impl Connected {
 
     pub(super) fn focusable_client_under_pointer(&self) -> Option<u32> {
         let clients = self.clients();
-        let mut window = self.root;
-        loop {
-            window = self.conn.query_pointer(window).ok()?.reply().ok()?.child;
-            if window == 0 {
-                return None;
-            }
-            if clients.contains(&window) {
-                return self.takes_focus(window).then_some(window);
-            }
+        let top = self.child_under_pointer(self.root)?;
+        let mut window = Some(top);
+        while let Some(inner) = window.filter(|window| !clients.contains(window)) {
+            window = self.child_under_pointer(inner);
         }
+        // Over a title bar or border the pointer is in the window manager's
+        // frame, which holds the client beside it.
+        window
+            .or_else(|| {
+                clients
+                    .into_iter()
+                    .find(|client| top_level(&self.conn, self.root, *client) == top)
+            })
+            .filter(|client| self.takes_focus(*client))
+    }
+
+    fn child_under_pointer(&self, window: u32) -> Option<u32> {
+        let child = self.conn.query_pointer(window).ok()?.reply().ok()?.child;
+        (child != x11rb::NONE).then_some(child)
     }
 
     fn takes_focus(&self, window: u32) -> bool {
