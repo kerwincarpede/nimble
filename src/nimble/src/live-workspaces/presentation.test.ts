@@ -21,6 +21,13 @@ describe("Workspace display preferences", () => {
     expect(displayPreference(main, [main, external])).toBe("built-in");
   });
 
+  it("finds a display by the name it was saved under before it had a readable one", () => {
+    const hkm = { ...external, name: "HKM 2700", formerName: "\\\\.\\DISPLAY1" };
+    expect(matchDisplay("\\\\.\\display1", [main, hkm])).toBe(hkm);
+    expect(matchDisplay("\\\\.\\DISPLAY2", [main, hkm])).toBeUndefined();
+    expect(displayPreference(hkm, [main, hkm])).toBe("HKM 2700");
+  });
+
   it("keeps distinct IDs for duplicate labels and does not resolve an ambiguous name", () => {
     const twin = { ...external, id: "twin", name: " éCRAN PRO " };
     const displays = [main, external, twin];

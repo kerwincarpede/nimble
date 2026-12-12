@@ -65,6 +65,7 @@ export type Gaps = Axes & Record<Side, number>;
 export interface DisplayInfo {
   id: string;
   name: string;
+  formerName?: string;
   primary?: boolean;
   builtIn?: boolean;
   workArea?: { x: number; y: number; width: number; height: number };
@@ -114,6 +115,18 @@ export function setGap(settings: TilingSettings, field: keyof Gaps, value: numbe
   return { ...settings, outer: { ...outerSides(settings.outer), [field]: value } };
 }
 
+function savedUnderFormerName(rule: DisplayRule, { formerName }: DisplayInfo): boolean {
+  return !!formerName && rule.id === undefined && rule.name !== undefined && displayLabel(rule.name) === displayLabel(formerName);
+}
+
+/** The rule to edit for a display, moved to its current name if it was saved under its former one. */
+export function currentRule(rule: DisplayRule, display: DisplayInfo, displays: DisplayInfo[]): DisplayRule {
+  if (!savedUnderFormerName(rule, display)) return { ...rule };
+  const settings = { ...rule };
+  delete settings.name;
+  return { ...newRule(display, displays), ...settings };
+}
+
 export function ruleFor(rules: DisplayRule[], display: DisplayInfo, displays: DisplayInfo[]): number {
   const byId = rules.findIndex((rule) => rule.id === display.id);
   if (byId >= 0) return byId;
@@ -121,6 +134,8 @@ export function ruleFor(rules: DisplayRule[], display: DisplayInfo, displays: Di
   if (!label) return -1;
   const exact = rules.findIndex((rule) => rule.id === undefined && rule.name !== undefined && displayLabel(rule.name) === label);
   if (exact >= 0) return displays.filter((other) => displayLabel(other.name) === label).length === 1 ? exact : -1;
+  const former = rules.findIndex((rule) => savedUnderFormerName(rule, display));
+  if (former >= 0) return former;
   return rules.findIndex((rule) => {
     if (rule.id !== undefined || !rule.name) return false;
     const wanted = displayLabel(rule.name);
@@ -207,7 +222,7 @@ export function setDisplayLayout(settings: TilingSettings, display: DisplayInfo,
     if (!layout) return settings;
     return { ...settings, displays: [...rules, { ...newRule(display, displays), layout }] };
   }
-  const next: DisplayRule = { ...rules[index] };
+  const next = currentRule(rules[index], display, displays);
   if (layout) next.layout = layout;
   else delete next.layout;
   if (Object.keys(next).every((field) => field === "id" || field === "name")) rules.splice(index, 1);
@@ -225,7 +240,7 @@ export function setDisplayGap(settings: TilingSettings, display: DisplayInfo, di
     if (value === null) return settings;
     return { ...settings, displays: [...rules, setRuleValue(newRule(display, displays), field, value)] };
   }
-  const next = setRuleValue(rules[index], field, value);
+  const next = setRuleValue(currentRule(rules[index], display, displays), field, value);
   if (value === null && next.inner === undefined && next.outer === undefined) return clearDisplayGapsAt(settings, index);
   rules[index] = next;
   return { ...settings, displays: rules };

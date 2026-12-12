@@ -3,6 +3,7 @@ import {
   bounded, displayOf, effectiveGaps, findRule, innerAxes, linkInner, linkOuter, linked, newRule, outerSides, ownValues, ruleFor,
   clearDisplayGaps, hasOwnGaps, setDisplayGap, setDisplayLayout, setGap, setRuleValue, type DisplayInfo,
 } from "./tiling";
+import { setOwnPeek } from "./scrolling";
 
 const hisense: DisplayInfo = { id: "H-1", name: "HISENSE 55", primary: true, workArea: { x: 0, y: 0, width: 3840, height: 2160 } };
 const builtIn: DisplayInfo = { id: "B-1", name: "Built-in Retina Display", builtIn: true };
@@ -46,6 +47,23 @@ describe("display rules", () => {
     expect(ruleFor([{ name: "SAMSUNG" }], hisense, displays)).toBe(-1);
     expect(displayOf([{ name: "SAMSUNG" }, { name: "HISENSE" }], 1, displays)).toBe(hisense);
     expect(displayOf([{ name: "SAMSUNG" }], 0, displays)).toBeUndefined();
+  });
+
+  it("finds a rule saved under a display's former name, and edits it under the current one", () => {
+    const hkm: DisplayInfo = { id: "K-1", name: "HKM 2700", formerName: "\\\\.\\DISPLAY1" };
+    const saved = [{ name: "\\\\.\\display1", layout: "tiles" as const, outer: { top: 4 } }];
+    expect(ruleFor(saved, hkm, [hkm, builtIn])).toBe(0);
+    expect(ruleFor(saved, builtIn, [hkm, builtIn])).toBe(-1);
+    expect(ruleFor([...saved, { name: "HKM 2700" }], hkm, [hkm, builtIn])).toBe(1);
+    expect(setDisplayLayout({ displays: saved }, hkm, [hkm, builtIn], "accordion"))
+      .toEqual({ displays: [{ name: "HKM 2700", layout: "accordion", outer: { top: 4 } }] });
+    expect(setDisplayGap({ displays: saved }, hkm, [hkm, builtIn], "top", 6))
+      .toEqual({ displays: [{ name: "HKM 2700", layout: "tiles", outer: { top: 6 } }] });
+    expect(setOwnPeek({ displays: saved }, hkm, [hkm, builtIn], 18))
+      .toEqual({ displays: [{ name: "HKM 2700", layout: "tiles", outer: { top: 4 }, scrolling: { peek: 18 } }] });
+    const twin = { ...hkm, id: "K-2", formerName: "\\\\.\\DISPLAY2" };
+    expect(setDisplayLayout({ displays: saved }, hkm, [hkm, twin], "accordion"))
+      .toEqual({ displays: [{ id: "K-1", layout: "accordion", outer: { top: 4 } }] });
   });
 
   it("applies a rule's own values over the global ones", () => {
