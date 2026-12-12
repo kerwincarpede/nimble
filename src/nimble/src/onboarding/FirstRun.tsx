@@ -343,14 +343,14 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (atDone && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
         headerActions={atDone ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
           : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
-        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.needs.some(({ state }) => state === "needed"))} busy={busy} problem={said}
+        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
           onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
           <div className="dlg-body ob-body">
             <div key={step} className={`ob-pane${width}`} style={{ "--from": `${direction * 18}px` } as CSSProperties}>{body}{said}</div>
           </div>
         )}
       </Dialog>
-      {allowFirst && access.missed && <PermissionsDialog first needs={access.needs} onCheck={access.check} onClose={() => setAllowFirst(false)} />}
+      {allowFirst && access.needs.length > 0 && <PermissionsDialog first needs={access.needs} onCheck={access.check} onClose={() => setAllowFirst(false)} />}
       {allowing && <PermissionsDialog needs={needs} onCheck={check} onClose={arrive} />}
       {sheet && <KeySheet bound={plan.bound} leaders={applied && config ? config.leaders : []} platform={platform} layout={layout} modifier={choice?.modifier}
         note={choice ? styleSummary(choice, platform) : undefined} onClose={() => setSheet(false)} />}

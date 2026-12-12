@@ -312,17 +312,15 @@ describe("FirstRun", () => {
     expect(onDone).toHaveBeenCalledWith("leaders", false);
   });
 
-  it("asks a new Mac for permissions before any choice, then restarts once both are allowed", async () => {
+  it("asks a new Mac for Accessibility before any choice, then restarts once it is allowed", async () => {
     const user = userEvent.setup();
-    const { calls } = backend({ permissions: NOTHING_ALLOWED, listens: false });
+    const { calls, state } = backend({ permissions: NOTHING_ALLOWED, listens: false });
     const { onDone, unmount } = await show(MAC);
     const dialog = await allowDialog();
     expect(setup().getByRole("heading", { name: "Welcome to Nimble" })).toBeVisible();
-    expect(dialog.getByRole("status")).toHaveTextContent("Nimble needs two things from macOS before you start.");
-    expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+    expect(dialog.getByRole("status")).toHaveTextContent("Nimble needs Accessibility access before you start.");
+    expect(dialog.getAllByRole("listitem")).toHaveLength(1);
     await waitFor(() => expect(dialog.getByRole("button", { name: "Open System Settings for Accessibility" })).toHaveFocus());
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(dialog.getByRole("button", { name: "Open System Settings for Input Monitoring" })).toHaveFocus());
     expect(restarts(calls)).toHaveLength(0);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(restarts(calls)).toHaveLength(1));
@@ -333,6 +331,7 @@ describe("FirstRun", () => {
     expect(setupDismissed()).toBe(false);
     unmount();
 
+    state.permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
     await show(MAC);
     await heading("Welcome to Nimble");
     expect(await setup().findByText("Sets all of this in one click.")).toBeVisible();
@@ -340,24 +339,33 @@ describe("FirstRun", () => {
     expect(restarts(calls)).toHaveLength(1);
   });
 
-  it("restarts by itself when a permission is allowed outside Nimble", async () => {
-    const { calls, state } = backend({ permissions: { accessibility: "needed", inputMonitoring: "allowed" } });
+  it("restarts by itself when the permission is allowed outside Nimble", async () => {
+    const { calls, state } = backend({ permissions: NOTHING_ALLOWED });
     await show(MAC);
-    const dialog = await allowDialog();
-    expect(dialog.getByRole("status")).toHaveTextContent("Nimble needs one thing from macOS before you start.");
+    await allowDialog();
     state.permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
     act(() => void window.dispatchEvent(new Event("focus")));
     await waitFor(() => expect(restarts(calls)).toHaveLength(1));
   });
 
-  it("offers Restart while macOS still hides that Input Monitoring was allowed", async () => {
+  it("asks for Input Monitoring alone where macOS wants it besides Accessibility", async () => {
     const user = userEvent.setup();
-    const { calls, state } = backend({ permissions: { accessibility: "allowed", inputMonitoring: "needed" } });
+    const { calls } = backend({ permissions: { accessibility: "allowed", inputMonitoring: "needed" } });
+    await show(MAC);
+    const dialog = await allowDialog();
+    expect(dialog.getByRole("status")).toHaveTextContent("Nimble needs Input Monitoring access before you start.");
+    await user.click(dialog.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+    await waitFor(() => expect(restarts(calls)).toHaveLength(1));
+  });
+
+  it("offers Restart after opening System Settings, in case macOS hides the change", async () => {
+    const user = userEvent.setup();
+    const { calls, state } = backend();
+    Object.defineProperty(state, "permissions", { get: () => NOTHING_ALLOWED, set: () => {} });
     await show(MAC);
     const dialog = await allowDialog();
     expect(dialog.queryByRole("button", { name: "Restart Nimble" })).not.toBeInTheDocument();
-    Object.defineProperty(state, "permissions", { get: () => ({ accessibility: "allowed", inputMonitoring: "needed" }), set: () => {} });
-    await user.click(dialog.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+    await user.click(dialog.getByRole("button", { name: "Open System Settings for Accessibility" }));
     await user.click(await dialog.findByRole("button", { name: "Restart Nimble" }));
     await waitFor(() => expect(restarts(calls)).toHaveLength(1));
   });

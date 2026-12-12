@@ -96,17 +96,21 @@ function useRegularCheck(check: () => Promise<unknown>, active: boolean) {
   }, [active, check]);
 }
 
-/** What macOS allows before anything is chosen. `missed` stays true once something was found missing. */
+/** The one permission to ask a Mac for before anything is chosen. macOS counts Input Monitoring as allowed once
+ * Accessibility is, so it is asked for only when Accessibility is there without it. */
 export function useMacAccess(active: boolean) {
-  const [{ needs, missed }, setAccess] = useState<{ needs: Need[]; missed: boolean }>({ needs: [], missed: false });
+  const [access, setAccess] = useState<{ asks: "accessibility" | "inputMonitoring" | null; missing: boolean }>({ asks: null, missing: false });
   const check = useCallback(async () => {
     const permissions = await quiet(runtime({ kind: "permissions" }));
     if (!permissions) return;
-    const needs = (["accessibility", "inputMonitoring"] as const).map((id): Need => ({ id, state: permissions[id] === "needed" ? "needed" : "allowed" }));
-    setAccess((old) => ({ needs, missed: old.missed || needs.some(({ state }) => state === "needed") }));
+    setAccess(({ asks: asked }) => {
+      const asks = asked ?? (["accessibility", "inputMonitoring"] as const).find((id) => permissions[id] === "needed") ?? null;
+      return { asks, missing: !!asks && permissions[asks] === "needed" };
+    });
   }, []);
   useRegularCheck(check, active);
-  return { needs, missed, check };
+  const needs: Need[] = access.asks ? [{ id: access.asks, state: access.missing ? "needed" : "allowed" }] : [];
+  return { needs, missing: access.missing, check };
 }
 
 export function useNeeds(wants: Wants | null, active = true) {
