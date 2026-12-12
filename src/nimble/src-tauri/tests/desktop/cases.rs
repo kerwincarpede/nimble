@@ -271,6 +271,11 @@ pub const CASES: &[(&str, Case)] = &[
         "tiles win over Windows Snap when dragging an outline",
         crate::drag_cases::snapped_outlined,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "window keys work with Nimble in front and after an empty Workspace",
+        crate::drag_cases::keys_without_a_managed_window,
+    ),
     #[cfg(target_os = "linux")]
     (
         "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",
