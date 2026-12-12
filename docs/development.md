@@ -189,7 +189,7 @@ npm run test:desktop
 npm run test:desktop -- highlight   # only the cases whose name contains "highlight"
 ```
 
-The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. It exits with an error when a case fails. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first.
+The command builds the app, gives Nimble a throwaway home folder and closes everything it opened. A case that fails runs once more on the same desktop. If it passes then, the run passes, the report lists the case under **Flaky** with its first failure, the screenshot of that failure is kept as `first-failure-<case>.png`, and the command prints a `::warning::` line that GitHub shows on the run. The command exits with an error when a case fails twice. The result, the commit and a screenshot of each case are in `.playwright-mcp/desktop-tests/` at the repository root: read `report.md` first. `NIMBLE_DESKTOP_SHARD=1/2` runs every second case and `2/2` the others, so two jobs can share the suite.
 
 - **Linux:** install `xvfb`, `openbox`, `dbus` and `libgtk-3-bin` (for `gtk-launch`) first (`sudo apt-get install -y xvfb openbox dbus libgtk-3-bin`). The tests run on their own virtual display and D-Bus session, never on yours. Set `NIMBLE_DESKTOP_WINDOW_MANAGER=xfwm4` to use Xfwm instead of Openbox, or `NIMBLE_DESKTOP_COMPOSITOR=1` to run `picom` as well; install the one you use. CI runs the cases that change Workspace during a drag or a glide both ways. The swap and zone drag cases check the drop preview's colours as they look without a compositor, so they fail with one.
 - **Sway:** set `NIMBLE_DESKTOP_SESSION=sway` and install `sway`, `grim`, `foot`, `wtype`, `dbus`, `libgtk-layer-shell0` and `libgtk-3-bin`. The tests start their own headless Sway with two displays.
@@ -242,14 +242,16 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 
 | Job | Runs on | What it does |
 | --- | --- | --- |
-| Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
+| Changes | Ubuntu 24.04 | Lists the files a pull request changed, so the GNOME Shell jobs run only when it changed the extension in `src-tauri/gnome/`, their scripts or `ci.yml`. Manual runs run them always |
+| Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests and `npm run test:coverage` |
+| Rust checks | Ubuntu 24.04 | `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
 | Rust tests | Windows | `cargo clippy` with warnings as errors and `cargo test`, so code behind `#[cfg(windows)]` is linted and tested as well as built |
 | Build | Ubuntu 24.04 (x86_64), Windows, macOS (Apple silicon) | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
-| Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
+| Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails. Windows runs the cases in two jobs, each with every second case, and uploads `desktop-tests-windows-latest-part-1` and `-part-2` |
 | Desktop tests (Sway, KDE Plasma, Hyprland, GNOME) | Ubuntu 24.04 | Runs the same suite on each real compositor: Sway headless on the runner, KWin 6 and GNOME Shell 50.1 in containers and Hyprland in a virtual machine. GNOME also runs the Workspace bar cases, then the suite again with the extension from before the bar. Uploads each report as `desktop-tests-<desktop>` |
 | macOS tests | macOS (Apple silicon) | Runs the Rust tests. On pull requests and manual runs, also runs the desktop suite and uploads its report and screenshots as `macos-regression-report` |
 
-Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
+Checks and Rust checks measure coverage while they run the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports are uploaded as the `coverage-frontend` and `coverage-rust` artifacts, even when a test or a floor fails.
 
 Pull requests read Rust caches but never save them, since GitHub keeps 10 GB of caches per repository and a pull request's copy is no use to any other. [`warm-caches.yml`](../.github/workflows/warm-caches.yml) runs on each push to `main` and saves the caches for the Build, Desktop tests and macOS jobs when the toolchain or dependencies change. Keep the workflow-level `CARGO_*` variables the same in `ci.yml`, `warm-caches.yml` and `performance.yml`, because they are part of the cache key.
 

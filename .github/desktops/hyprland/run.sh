@@ -8,7 +8,9 @@ filter=${1:-}
 here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "$here/../../.." && pwd)
 image=${NIMBLE_DESKTOP_IMAGE:-nimble-hyprland-vm}
-docker build --quiet --tag "$image" "$here" > /dev/null
+# The Arch archive sometimes fails a download, so a failed build runs once more.
+build() { docker build --quiet --tag "$image" "$here" > /dev/null; }
+build || build
 
 binary=${NIMBLE_DESKTOP_TESTS_BINARY:-$tree/src/nimble/src-tauri/target/debug/desktop-tests}
 job=$(mktemp -d)

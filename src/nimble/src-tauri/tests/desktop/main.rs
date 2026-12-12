@@ -114,6 +114,16 @@ mod runner {
                 }
             }));
         }
+        // `--exact` runs only the cases named after it: test-desktop.mjs runs
+        // the failed ones again with it.
+        let exact: Option<Vec<String>> = (filter == "--exact").then(|| args.collect());
+        let shard = match shard() {
+            Ok(shard) => shard,
+            Err(error) => {
+                eprintln!("{error}");
+                return 1;
+            }
+        };
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(3)
@@ -138,7 +148,19 @@ mod runner {
         };
         #[cfg(not(target_os = "linux"))]
         let cases = CASES.to_vec();
-        for (name, case) in cases.iter().filter(|(name, _)| name.contains(&filter)) {
+        let chosen = cases
+            .iter()
+            .filter(|(name, _)| match &exact {
+                Some(names) => names.iter().any(|exact| exact == name),
+                None => name.contains(&filter),
+            })
+            .enumerate()
+            .filter(|(index, _)| match (&exact, shard) {
+                (None, Some((part, parts))) => index % parts == part - 1,
+                _ => true,
+            })
+            .map(|(_, case)| case);
+        for (name, case) in chosen {
             let outcome = if stuck {
                 Outcome {
                     name,
@@ -183,6 +205,21 @@ mod runner {
             .expect("the report is written");
         println!("Report: {}", path.display());
         i32::from(!passed)
+    }
+
+    /// `NIMBLE_DESKTOP_SHARD=1/2` runs every second case, so jobs that run
+    /// side by side share the suite.
+    fn shard() -> Result<Option<(usize, usize)>, String> {
+        let value = std::env::var("NIMBLE_DESKTOP_SHARD").unwrap_or_default();
+        if value.is_empty() {
+            return Ok(None);
+        }
+        value
+            .split_once('/')
+            .and_then(|(part, parts)| Some((part.parse().ok()?, parts.parse().ok()?)))
+            .filter(|(part, parts)| (1..=*parts).contains(part))
+            .map(Some)
+            .ok_or_else(|| format!("NIMBLE_DESKTOP_SHARD is {value}. Use a part such as 1/2."))
     }
 
     #[cfg(target_os = "macos")]

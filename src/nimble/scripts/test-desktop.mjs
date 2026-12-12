@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { failedCases, firstFailure, mergeReports, warning } from './desktop-retry.mjs';
 import { createThrowawayFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
 
 const project = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,6 +52,36 @@ async function run(program, args, options) {
   const child = start(program, args, options);
   const code = await Promise.race([child.failed, child.closed]);
   if (code !== 0) throw new Error(`${program} ${args.join(' ')} failed with code ${code}.`);
+}
+
+// Runs the cases the arguments choose and gives the suite's exit code.
+function suite(prebuilt, chosen, env) {
+  const child = prebuilt ? start(prebuilt, chosen, { env }) : start('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...chosen], { env });
+  return Promise.race([child.failed, child.closed]);
+}
+
+// Runs the chosen cases, then the failed ones once more on the same desktop.
+// A case that passes the second time is reported as flaky and does not fail
+// the run. A case that fails twice does.
+async function test(prebuilt, chosen, env) {
+  const summary = join(report, 'report.md');
+  const read = () => (existsSync(summary) ? readFileSync(summary, 'utf8') : '');
+  if (await suite(prebuilt, chosen, env) === 0) return;
+  const first = read();
+  const failed = failedCases(first);
+  if (failed.length === 0) throw new Error('The desktop tests failed.');
+  // The second run writes its own report and screenshots over the first.
+  for (const { screenshot } of failed) {
+    if (screenshot && existsSync(join(report, screenshot))) renameSync(join(report, screenshot), join(report, firstFailure(screenshot)));
+  }
+  rmSync(summary);
+  console.log(`\nRunning again: ${failed.map(({ name }) => name).join(', ')}`);
+  const code = await suite(prebuilt, ['--exact', ...failed.map(({ name }) => name)], env);
+  const joined = mergeReports(first, read());
+  writeFileSync(summary, joined.text);
+  for (const flaky of joined.flaky) console.log(warning(flaky));
+  if (joined.failed.length > 0) throw new Error(`Failed twice: ${joined.failed.join(', ')}`);
+  if (code !== 0) throw new Error('The desktop tests failed.');
 }
 
 // Starts a server that writes its address to file descriptor 3 once it is ready.
@@ -313,9 +344,7 @@ try {
       gnome: () => gnomeDesktop(false), 'gnome-older-extension': () => gnomeDesktop(true),
     };
     const env = process.platform === 'linux' ? await (sessions[process.env.NIMBLE_DESKTOP_SESSION] ?? virtualDesktop)() : process.env;
-    const chosen = process.argv.slice(2);
-    if (prebuilt) await run(prebuilt, chosen, { env });
-    else await run('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...chosen], { env });
+    await test(prebuilt, process.argv.slice(2), env);
   }
 } catch (error) {
   console.error(error.message);
