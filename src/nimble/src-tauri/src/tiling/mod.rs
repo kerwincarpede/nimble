@@ -7770,7 +7770,10 @@ mod tests {
         scenario.engine.covering = [2].into();
         for _ in 0..3 {
             let (moves, frames) = scenario.step();
-            assert!(moves.is_empty(), "tiles moved for a maximised one: {moves:?}");
+            assert!(
+                moves.is_empty(),
+                "tiles moved for a maximised one: {moves:?}"
+            );
             assert_eq!(frames[&1], tiles[&1]);
             assert_eq!(frames[&3], tiles[&3]);
         }
