@@ -169,7 +169,7 @@ describe("changing key style on Keys", () => {
     const user = userEvent.setup();
     const { saves, hypers } = backend({ tiling: styled(NIMBLE) });
     const dialog = await changeStyle(user);
-    await user.selectOptions(dialog.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await choose(user, dialog.getByRole("combobox", { name: "Modifier" }), "Hyper");
     await user.click(dialog.getByRole("button", { name: "Apply key style" }));
     await waitFor(() => expect(hypers).toEqual([{ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true }]));
     await user.click(await screen.findByRole("button", { name: "Undo" }));

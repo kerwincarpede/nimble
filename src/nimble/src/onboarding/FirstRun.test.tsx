@@ -12,6 +12,7 @@ import type { KeyLayout, Permissions } from "../runtime/types";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
+import { choose } from "../test/choose";
 import { setupDismissed, setupResumes, tileLater, tilesLater } from "./dismissed";
 import FirstRun, { type SetupStart } from "./FirstRun";
 import { appItem } from "./setup";
@@ -184,7 +185,7 @@ describe("FirstRun", () => {
     expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
     expect(setupResumes()).toBe(true);
     await press(user, /^Go to Workspaces/);
-    expect(onDone).toHaveBeenCalledWith("live-workspaces", true);
+    expect(onDone).toHaveBeenCalledWith("live-workspaces", false);
     expect(setupDismissed()).toBe(true);
     expect(setupResumes()).toBe(false);
   });
@@ -323,7 +324,7 @@ describe("FirstRun", () => {
       await press(user, /^Set it up my way/);
       await press(user, /^Continue/);
       await heading("Choose a key style");
-      await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+      await choose(user, screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
       await press(user, /^Continue/);
       await press(user, /^Continue/);
       calls.length = 0;
@@ -390,6 +391,20 @@ describe("FirstRun", () => {
     expect(fake.snapshot().status.enabled).toBe(true);
   });
 
+  it("shows the finished steps at Done again after a restart", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { unmount } = await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    for (let step = 0; step < 3; step += 1) await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    unmount();
+    await show(WINDOWS, "resume");
+    await heading("You’re set");
+    expect(await screen.findByRole("list", { name: "Step 5 of 5: Done" })).toBeVisible();
+  });
+
   it("suggests another modifier where Option types letters on macOS", async () => {
     const user = userEvent.setup();
     backend({ layout: { modifierTypes: true } });
@@ -397,7 +412,7 @@ describe("FirstRun", () => {
     await press(user, /^Set it up my way/);
     await press(user, /^Continue/);
     await heading("Choose a key style");
-    expect(screen.getByRole("combobox", { name: "Modifier" })).not.toHaveValue("Alt");
+    expect(screen.getByRole("combobox", { name: "Modifier" })).not.toHaveTextContent("Alt");
   });
 
   it("leaves everything off when setup is skipped", async () => {
@@ -461,7 +476,7 @@ describe("FirstRun", () => {
     await show(MAC);
     await press(user, /^Set it up my way/);
     await press(user, /^Continue/);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await choose(user, screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
     await press(user, /^Continue/);
     await press(user, /^Continue/);
     await press(user, /^Finish/);
@@ -476,7 +491,7 @@ describe("FirstRun", () => {
     await show(MAC);
     await press(user, /^Set it up my way/);
     await press(user, /^Continue/);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await choose(user, screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
     await press(user, /^Continue/);
     await press(user, /^Continue/);
     state.hyperError = "Karabiner already uses Caps Lock.";

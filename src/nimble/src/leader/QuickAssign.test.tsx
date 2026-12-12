@@ -58,6 +58,7 @@ describe("QuickAssign", () => {
     await screen.findByRole("option", { name: /Firefox/ });
     await user.keyboard("fire{Enter}f");
     expect(keys()).toEqual({ f: "Files" });
+    expect(screen.getByText("Use F")).toBeVisible();
     expect(message()).toMatch(/^F already opens Files\. Press F again to replace it, or Space to move Files to [A-Z]\s?\.$/);
     await user.keyboard("f");
     expect(keys()).toEqual({ f: "Firefox" });

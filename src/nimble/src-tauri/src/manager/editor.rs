@@ -1121,6 +1121,7 @@ fn leader_keys(leader: Option<&Value>) -> Vec<Value> {
 
 fn status(app: &AppHandle) -> Value {
     let host = super::MANAGER.get().map(|manager| {
+        manager.recheck_access();
         let state = manager.state.lock().unwrap();
         let mut status = state.snapshot();
         let screens = crate::tiling::screens(&state.observation.displays);

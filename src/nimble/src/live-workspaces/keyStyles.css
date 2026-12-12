@@ -82,7 +82,7 @@
 .key-line .pill.warn { background: var(--warn-soft); }
 .style-modifier { display: grid; gap: 4px; flex: none; }
 .style-modifier small { color: var(--ink-2); font-size: 12px; }
-.style-modifier select { height: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--bg); color: var(--ink); }
+.style-modifier .dropdown { width: 190px; }
 .key-board { display: grid; gap: 7px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--chrome); }
 .key-board-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .key-tabs, .key-choice { display: inline-flex; flex: none; gap: 3px; padding: 3px; border-radius: 8px; background: var(--fill); }

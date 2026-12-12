@@ -259,6 +259,16 @@ describe("changing key style", () => {
     expect(direct[moved ?? ""]).toEqual({ run: "echo hi" });
   });
 
+  it("keeps both of the user’s keys when they share one physical key", () => {
+    const german = context("linux", { layout: REAL["x11-de"] });
+    expect(REAL["x11-de"].places.Equal).toBe(REAL["x11-de"].places["0"]);
+    const settings: TilingSettings = { shortcuts: { direct: { "Alt+0": { run: "echo a" }, "Alt+Equal": { run: "echo b" } }, service: {} } };
+    const own = (given?: ReadonlySet<string>) => Object.values(applyStyle(settings, planStyle(nimble, german, settings, null, given), german).shortcuts?.direct ?? {});
+    const plan = planStyle(nimble, german, settings);
+    expect(own()).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
+    expect(own(new Set(plan.clashes.map(({ id }) => id)))).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
+  });
+
   it("adds, replaces, keeps and removes service keys, and leaves the user’s own ones alone", () => {
     const base = saved();
     const settings: TilingSettings = { ...base, shortcuts: { ...base.shortcuts, service: { ...base.shortcuts?.service, X: "toggle-float" } } };

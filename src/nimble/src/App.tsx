@@ -221,6 +221,7 @@ function App() {
                 <FirstRun start={setup} onSettled={setupSettled} onDone={(next, keys) => {
                   setSetup(null);
                   if (keys) openPage({ kind: "keys" });
+                  else if (next === "live-workspaces") openPage(DISPLAYS);
                   else go(next);
                 }} />
               )}

@@ -355,7 +355,8 @@ export function planStyle(
     && !chord.includes("Shift") && ACCENT_KEYS.includes(chord.split("+").pop() ?? "");
 
   const fill = (keys: StyleKey[], service: boolean, spare: (main: string) => string[]) => {
-    const own = new Map((service ? owned.service : owned.direct).map(([chord, value]) => [place(chord), { chord, value }]));
+    const own = new Map<string, { chord: string; value: ShortcutValue }[]>();
+    for (const [chord, value] of service ? owned.service : owned.direct) own.set(place(chord), [...own.get(place(chord)) ?? [], { chord, value }]);
     const used = new Set<string>();
     const yielded: { chord: string; value: ShortcutValue; clash: Clash }[] = [];
     const mine = (chord: string, value: ShortcutValue) => plan.bound.push({
@@ -369,23 +370,23 @@ export function planStyle(
         if (!key.sharedWith) used.add(id);
         continue;
       }
-      const there = own.get(id);
-      if (there && !same(there.value, key.command)) {
-        const clash: Clash = { id: service ? `service ${id}` : id, chord: key.chord, label: key.label, own: ownLabel(there.value), ...(service && { service }) };
+      const others = (own.get(id) ?? []).filter(({ value }) => !same(value, key.command));
+      if (others.length) {
+        const clash: Clash = { id: service ? `service ${id}` : id, chord: key.chord, label: key.label, own: ownLabel(others[0].value), ...(service && { service }) };
         plan.clashes.push(clash);
         if (!given.has(clash.id)) {
           plan.skipped.push({ ...key, by: "own", reason: `Yours: ${clash.own}` });
           continue;
         }
-        yielded.push({ ...there, clash });
+        yielded.push(...others.map((other) => ({ ...other, clash })));
       }
       own.delete(id);
       used.add(id);
       plan.bound.push(key);
     }
-    for (const [id, { chord, value }] of own) {
+    for (const [id, keys] of own) {
       used.add(id);
-      mine(chord, value);
+      for (const { chord, value } of keys) mine(chord, value);
     }
     for (const { chord, value, clash } of yielded) {
       const free = spare(chord.split("+").pop() ?? "").map((next) => joinChord(next))
@@ -393,7 +394,7 @@ export function planStyle(
           && !unavailable({ group: "Other", label: "", chord: next, command: "" }, context, actions))));
       if (!free) continue;
       used.add(place(free));
-      clash.movedTo = free;
+      clash.movedTo ??= free;
       mine(free, value);
     }
   };

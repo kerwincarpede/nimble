@@ -29,7 +29,7 @@ import { useInstalledApps } from "../workspace/apps";
 import NewWorkspace from "../workspace/NewWorkspace";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import AppsStep from "./AppsStep";
-import { dismissSetup, resumeAtDone, tilesLater } from "./dismissed";
+import { dismissSetup, resumeAtDone, resumesWithSteps, tilesLater } from "./dismissed";
 import Done from "./Done";
 import PermissionsDialog from "./PermissionsDialog";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
@@ -90,7 +90,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     main?.trigger.key ? main.trigger : choices[0] ?? null);
   const [draft, setDraft] = useState<SetupDraft>(fresh);
   const menu = (main?.items ?? []).filter((item) => !applied || !Object.values(draft.apps).some((app) => opens(item, app)));
-  const [route, setRoute] = useState<Route>(resume ? "quick" : "welcome");
+  const [route, setRoute] = useState<Route>(resume ? (resumesWithSteps() ? "custom" : "quick") : "welcome");
   const [step, setStep] = useState<StepId>("done");
   const [direction, setDirection] = useState(1);
   const [running, setRunning] = useState<InstalledApp[]>([]);
@@ -142,7 +142,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const { needs, checked, check } = useNeeds(wants, applied);
   const expected = neededFor(wants, { platform, portal, gnome: extension.state !== "notNeeded" });
 
-  const steps = setupSteps(limited, draft.tile);
+  const steps = setupSteps(limited, resume ? tiling : draft.tile);
   const index = steps.indexOf(step);
   const go = (to: StepId) => {
     moved.current = true;
@@ -168,7 +168,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     setProblem(null);
     try {
       await applySetup(next, { platform, layout, portal, leaders: config, saveLeaders: save });
-      resumeAtDone();
+      resumeAtDone(route === "custom");
       await reload();
       setApplied(true);
       const needsFor = await check();
@@ -180,10 +180,10 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       setBusy(false);
     }
   };
-  const leave = (next: View = tiling || choice?.style === "snap" || !applied ? "live-workspaces" : "leaders") => {
+  const leave = (next: View = applied && limited ? "leaders" : "live-workspaces") => {
     dismissSetup();
     if (!applied && config) void save(config);
-    onDone(next, next === "live-workspaces");
+    onDone(next, !applied);
   };
   const onward = (next: SetupDraft) => {
     const list = setupSteps(limited, next.tile);
@@ -324,7 +324,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const enter = <kbd className="kc xs" aria-hidden="true">Enter</kbd>;
   const footer = step === "done" ? <>
     <button type="button" className="btn" onClick={() => setSheet(true)}>See all keys</button>
-    <button type="button" className="btn ink" data-autofocus onClick={() => leave()}>{tiling ? "Go to Workspaces" : "Open Nimble"} {enter}</button>
+    <button type="button" className="btn ink" data-autofocus onClick={() => leave()}>{limited ? "Open Nimble" : "Go to Workspaces"} {enter}</button>
   </> : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
     <small className="ob-skip-note">{SKIP_NOTES[step]}</small>

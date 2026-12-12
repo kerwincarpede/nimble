@@ -97,6 +97,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     setSaid({ text: "Undone.", before: null });
     search();
   };
+  const use = chosen ? pending ?? spareFor(chosen.name) : null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (!chosen) {
@@ -127,14 +128,12 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
       swap();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const letter = pending ?? spareFor(chosen.name);
-      if (letter) press(letter);
+      if (use) press(use);
     }
   };
   const remove = (app: InstalledApp) => commit(items.filter((item) => !opens(item, app)), `${app.name} no longer has a key.`);
 
   let message: ReactNode = null;
-  const use = chosen && !pending && !keyOf(chosen) ? spareFor(chosen.name) : null;
   if (chosen && pending && other) message = (
     <div className="notice warn"><span><Key letter={pending} /> already opens {labelOf(other)}. Press <Key letter={pending} /> again to replace it{spare ? <>, or <button type="button" className="btn sm" onClick={swap}>
       <kbd className="kc xs">Space</kbd> to move {labelOf(other)} to <Key letter={spare} /></button></> : ""}.</span></div>

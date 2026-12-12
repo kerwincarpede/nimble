@@ -13,12 +13,16 @@ export function dismissSetup() {
   forget(RESUME_KEY);
 }
 
-export function resumeAtDone() {
-  remember(RESUME_KEY, "1");
+export function resumeAtDone(steps: boolean) {
+  remember(RESUME_KEY, steps ? "steps" : "1");
 }
 
 export function setupResumes(): boolean {
-  return remembered(RESUME_KEY) === "1";
+  return remembered(RESUME_KEY) !== null;
+}
+
+export function resumesWithSteps(): boolean {
+  return remembered(RESUME_KEY) === "steps";
 }
 
 export function tileLater(wanted: boolean) {

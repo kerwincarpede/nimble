@@ -16,6 +16,7 @@ import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
+import type { WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
 const MAIN: Leader = {
@@ -42,6 +43,7 @@ interface Backend {
   saveFails?: boolean;
   excluded?: boolean;
   bar?: BarSettingsStatus;
+  liveWorkspaces?: LiveSnapshot;
   host?: () => Host;
 }
 
@@ -51,13 +53,13 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, host }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
   let revision = 1;
   let scale = textScale;
-  const config = mockWorkspaceConfig({ benches: initialBenches });
+  const config = mockWorkspaceConfig({ benches: initialBenches, workspaces: liveWorkspaces });
   return mockCommands({
     ...(bar && { bar_settings: () => bar }),
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
@@ -90,6 +92,8 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
           return { tray: true };
         case "revision":
           return `r${revision}`;
+        case "saveNamespace":
+          return `l${++revision}`;
         default:
           throw new Error(`Unexpected runtime ${request.kind}`);
       }
@@ -562,6 +566,27 @@ describe("App", () => {
     render(<App />);
     await ready("Ctrl+,");
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
+  });
+
+  it("opens the main Workspaces page after setup, even when it was started from Keys", async () => {
+    const user = userEvent.setup();
+    backend({
+      firstRun: true,
+      liveWorkspaces: {
+        folder: WORKSPACES.folder, revision: "l1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], workspaces: [], overlay: "", tiling: null, leaderKeys: [],
+        status: { ownership: "disabled", enabled: false, permission: true, displays: [] },
+      },
+    });
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.click(await screen.findByRole("button", { name: "Skip setup" }));
+    await user.click(await screen.findByRole("button", { name: "Turn on with Quick start" }));
+    expect(await screen.findByRole("heading", { name: "You’re set" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go to Workspaces" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
+    expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("heading", { name: "Keys" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Displays/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("goes to the page first-run setup ends on", async () => {

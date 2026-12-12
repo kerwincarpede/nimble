@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import Dialog from "../app/Dialog";
+import Dropdown from "../app/Dropdown";
 import { moveRadio } from "../app/radioGroup";
 import type { WorkspaceSnapshot } from "./api";
 import { Caps, Chord, NoteText } from "./KeyCaps";
@@ -38,11 +39,10 @@ export function ModifierSelect({ choice, context, onChange }: { choice: StyleCho
     return <span className="style-modifier"><small>Modifier</small><Caps caps={modifierCaps(options[0], context.platform)} /></span>;
   }
   return (
-    <label className="style-modifier"><small>Modifier</small>
-      <select value={choice.modifier} onChange={(event) => onChange(event.target.value as StyleModifier)}>
-        {options.map((modifier) => <option key={modifier} value={modifier}>{modifierName(modifier, context.platform)}</option>)}
-      </select>
-    </label>
+    <span className="style-modifier"><small>Modifier</small>
+      <Dropdown label="Modifier" value={choice.modifier} options={options.map((modifier) => ({ value: modifier, label: modifierName(modifier, context.platform) }))}
+        onChange={(modifier) => onChange(modifier as StyleModifier)} />
+    </span>
   );
 }
 

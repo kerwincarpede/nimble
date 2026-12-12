@@ -1289,6 +1289,19 @@ impl Manager {
         });
     }
 
+    /// Reads the desktop again while management is off and lacks access. The
+    /// loop only refreshes for management that is on, so access granted in
+    /// the meantime would otherwise go unseen until a restart.
+    fn recheck_access(&self) {
+        let waiting = {
+            let state = self.state.lock().unwrap();
+            state.ownership() == "disabled" && !state.observation.permission
+        };
+        if waiting {
+            self.refresh();
+        }
+    }
+
     fn refresh_after_command(&self) {
         if self.away() {
             return;
@@ -4873,6 +4886,30 @@ mod tests {
         assert_eq!(snapshot(&manager)["ownership"], "manager");
         manager.refresh();
         assert_eq!(snapshot(&manager)["revision"], 3);
+    }
+
+    #[test]
+    fn access_granted_while_management_is_off_is_noticed_without_a_restart() {
+        let environment = Arc::new(Mutex::new(Observation {
+            permission: false,
+            ..observation()
+        }));
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (observed, counted) = (environment.clone(), reads.clone());
+        let manager = Manager::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            observed.lock().unwrap().clone()
+        });
+        manager.recheck_access();
+        assert_eq!(snapshot(&manager)["permission"], false);
+        environment.lock().unwrap().permission = true;
+        manager.recheck_access();
+        assert_eq!(snapshot(&manager)["permission"], true);
+        assert_eq!(snapshot(&manager)["ownership"], "disabled");
+
+        let settled = reads.load(std::sync::atomic::Ordering::Relaxed);
+        manager.recheck_access();
+        assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), settled);
     }
 
     #[test]
