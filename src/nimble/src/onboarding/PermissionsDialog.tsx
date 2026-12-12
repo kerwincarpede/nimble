@@ -18,10 +18,21 @@ const ROWS: Record<NeedId, { name: string; why: string; act: string }> = {
 
 const COUNT = ["", "one thing", "two things"];
 
-export default function PermissionsDialog({ needs, onCheck, onClose }: { needs: Need[]; onCheck: () => Promise<unknown>; onClose: () => void }) {
+interface Props {
+  needs: Need[];
+  /** Before any choice: Nimble restarts by itself once everything is allowed. */
+  first?: boolean;
+  onCheck: () => Promise<unknown>;
+  onClose: () => void;
+}
+
+export default function PermissionsDialog({ needs, first, onCheck, onClose }: Props) {
   const { platform } = useHost();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [openedListening, setOpenedListening] = useState(false);
+  const restarted = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body) body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
@@ -29,7 +40,9 @@ export default function PermissionsDialog({ needs, onCheck, onClose }: { needs: 
   const left = needs.filter(({ state }) => state === "needed" || state === "waiting" || state === "unavailable");
   const next = needs.find(({ state }) => state === "needed")?.id;
   const signIn = needs.some(({ state }) => state === "signIn");
-  const restart = needs.some(({ state }) => state === "restart");
+  const restart = first || needs.some(({ state }) => state === "restart");
+  const unseen = first && openedListening && left.length === 1 && left[0].id === "inputMonitoring";
+  const count = first ? left.length : needs.length;
   const who = platform === "macos" ? "macOS" : needs.some(({ id }) => id === "extension") ? "GNOME" : "your desktop";
   const attempt = async (work: () => Promise<unknown>) => {
     if (busy) return;
@@ -47,21 +60,35 @@ export default function PermissionsDialog({ needs, onCheck, onClose }: { needs: 
   const allow = (id: NeedId) => attempt(async () => {
     if (id === "extension") await installGnomeExtension();
     else if (id !== "shortcuts") await runtime({ kind: "openPermission", which: id });
+    if (id === "inputMonitoring") setOpenedListening(true);
   });
   const restartNow = () => attempt(async () => {
-    await runtime({ kind: "prepareRestart" });
-    await relaunch();
+    setRestarting(true);
+    try {
+      await runtime({ kind: "prepareRestart" });
+      await relaunch();
+    } catch (error) {
+      setRestarting(false);
+      throw error;
+    }
+  });
+  const ready = first && !left.length && !busy;
+  useEffect(() => {
+    if (!ready || restarted.current) return;
+    restarted.current = true;
+    void restartNow();
   });
   const later = left.length ? "Not now" : signIn ? "Sign out later" : "Restart later";
   return (
     <Dialog title="Allow Nimble to work" className="allow" top scrimCloses={false} onClose={onClose}
       footer={left.length || signIn || restart ? <>
         <button key={later} type="button" className={left.length ? "btn" : "btn ghost"} data-autofocus={left.length && !next ? true : undefined} onClick={onClose}>{later}</button>
-        {!left.length && <button key={signIn ? "sign-out" : "restart"} type="button" className="btn ink" data-autofocus aria-disabled={busy || undefined}
+        {(!left.length || unseen) && <button key={signIn ? "sign-out" : "restart"} type="button" className="btn ink" data-autofocus={left.length ? undefined : true} aria-disabled={busy || undefined}
           onClick={() => void (signIn ? attempt(() => runtime({ kind: "signOut" })) : restartNow())}>{signIn ? "Sign out…" : "Restart Nimble"}</button>}
       </> : <button type="button" className="btn ink" data-autofocus onClick={onClose}>Continue</button>}>
       <div ref={body} className="dlg-body">
-        <p role="status">{left.length ? `Your choices need ${COUNT[needs.length] ?? `${needs.length} things`} from ${who}.`
+        <p role="status">{restarting ? `${left.length ? "" : "Everything is allowed. "}Restarting Nimble…`
+          : left.length ? `${first ? "Nimble needs" : "Your choices need"} ${COUNT[count] ?? `${count} things`} from ${who}${first ? " before you start" : ""}.`
           : signIn || restart ? "Everything is allowed. One thing is left." : "Everything is allowed."}</p>
         <ul className="allow-list">{needs.map(({ id, state, reason }) => (
           <li key={id}>
@@ -75,9 +102,10 @@ export default function PermissionsDialog({ needs, onCheck, onClose }: { needs: 
           </li>
         ))}</ul>
         {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
-        {left.length > 0 ? <small>This list updates as you allow each one. You can also do it later in Settings → Permissions.</small>
+        {unseen ? <small>Already allowed Input Monitoring? Restart Nimble so macOS applies it.</small>
+          : left.length > 0 ? <small>{first ? "Nimble restarts by itself once both are allowed, then setup starts." : "This list updates as you allow each one."} You can also do it later in Settings → Permissions.</small>
           : signIn ? <p className="notice info"><span>GNOME loads the extension when you next sign in. Sign out and in again, and setup carries on from here.</span></p>
-            : restart && <p className="notice info"><span>macOS starts Input Monitoring when Nimble restarts. Your choices are saved, and setup carries on from here.</span></p>}
+            : restart && !first && <p className="notice info"><span>macOS starts Input Monitoring when Nimble restarts. Your choices are saved, and setup carries on from here.</span></p>}
       </div>
     </Dialog>
   );

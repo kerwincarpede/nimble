@@ -1244,7 +1244,9 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
         }]
     });
     nimble.save_config(json!([bench]))?;
-    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("Nimble can switch with both new apps open", || {
+        nimble.cli(&["workspace-switch", "1"]).map(|_| true)
+    })?;
     wait_stable("both Bench apps are tiled on Workspace 1", || {
         let first = require_frame(&system, "BenchA 1")?;
         let second = require_frame(&system, "BenchB 1")?;

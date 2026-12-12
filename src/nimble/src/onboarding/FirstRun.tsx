@@ -29,12 +29,12 @@ import { useInstalledApps } from "../workspace/apps";
 import NewWorkspace from "../workspace/NewWorkspace";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import AppsStep from "./AppsStep";
-import { dismissSetup, resumeAtDone, resumesWithSteps, tilesLater } from "./dismissed";
+import { dismissSetup, resumeAtDone, resumesWithSteps, setupDismissed, tilesLater } from "./dismissed";
 import Done from "./Done";
 import PermissionsDialog from "./PermissionsDialog";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
 import { setupSteps, SKIP_NOTES, STEP_LABELS, type Route, type StepId } from "./steps";
-import { neededFor, unmet, useNeeds } from "./useNeeds";
+import { neededFor, unmet, useMacAccess, useNeeds } from "./useNeeds";
 import "../live-workspaces/keyStyles.css";
 import "./onboarding.css";
 
@@ -98,6 +98,8 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [allowing, setAllowing] = useState(false);
+  const [allowFirst, setAllowFirst] = useState(() => platform === "macos" && from === "new" && !setupDismissed());
+  const access = useMacAccess(platform === "macos" && route === "welcome");
   const [sheet, setSheet] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -217,6 +219,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     modifier: modifiersFor(platform, style).includes(old.modifier) && old.style !== "snap" && old.style !== "none" ? old.modifier : defaultModifier(platform, layout, style),
   }));
   const quick = () => {
+    setAllowFirst(false);
     const next = fresh();
     setDraft(next);
     return finish(next);
@@ -229,6 +232,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   }, []);
   const customise = () => {
     moved.current = true;
+    setAllowFirst(false);
     setRoute("custom");
     setStep(steps[0]);
     if (steps[0] === "apps") go("apps");
@@ -339,13 +343,14 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (atDone && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
         headerActions={atDone ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
           : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
-        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0} busy={busy} problem={said}
+        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.needs.some(({ state }) => state === "needed"))} busy={busy} problem={said}
           onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
           <div className="dlg-body ob-body">
             <div key={step} className={`ob-pane${width}`} style={{ "--from": `${direction * 18}px` } as CSSProperties}>{body}{said}</div>
           </div>
         )}
       </Dialog>
+      {allowFirst && access.missed && <PermissionsDialog first needs={access.needs} onCheck={access.check} onClose={() => setAllowFirst(false)} />}
       {allowing && <PermissionsDialog needs={needs} onCheck={check} onClose={arrive} />}
       {sheet && <KeySheet bound={plan.bound} leaders={applied && config ? config.leaders : []} platform={platform} layout={layout} modifier={choice?.modifier}
         note={choice ? styleSummary(choice, platform) : undefined} onClose={() => setSheet(false)} />}

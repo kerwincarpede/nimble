@@ -82,6 +82,33 @@ export function unmet(needs: Need[]): boolean {
   return needs.some(({ id, state }) => (state === "waiting" ? id === "shortcuts" : state !== "allowed"));
 }
 
+function useRegularCheck(check: () => Promise<unknown>, active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const now = () => void check();
+    now();
+    window.addEventListener("focus", now);
+    const timer = window.setInterval(now, CHECK_EVERY_MS);
+    return () => {
+      window.removeEventListener("focus", now);
+      window.clearInterval(timer);
+    };
+  }, [active, check]);
+}
+
+/** What macOS allows before anything is chosen. `missed` stays true once something was found missing. */
+export function useMacAccess(active: boolean) {
+  const [{ needs, missed }, setAccess] = useState<{ needs: Need[]; missed: boolean }>({ needs: [], missed: false });
+  const check = useCallback(async () => {
+    const permissions = await quiet(runtime({ kind: "permissions" }));
+    if (!permissions) return;
+    const needs = (["accessibility", "inputMonitoring"] as const).map((id): Need => ({ id, state: permissions[id] === "needed" ? "needed" : "allowed" }));
+    setAccess((old) => ({ needs, missed: old.missed || needs.some(({ state }) => state === "needed") }));
+  }, []);
+  useRegularCheck(check, active);
+  return { needs, missed, check };
+}
+
 export function useNeeds(wants: Wants | null, active = true) {
   const host = useHost();
   const { platform } = host;
@@ -98,17 +125,7 @@ export function useNeeds(wants: Wants | null, active = true) {
     setChecked(true);
     return (wants: Wants) => needsFrom(wants, granted, platform, portal);
   }, [platform, portal]);
-  useEffect(() => {
-    if (!active) return;
-    const now = () => void check();
-    now();
-    window.addEventListener("focus", now);
-    const timer = window.setInterval(now, CHECK_EVERY_MS);
-    return () => {
-      window.removeEventListener("focus", now);
-      window.clearInterval(timer);
-    };
-  }, [active, check]);
+  useRegularCheck(check, active);
   const needs = wants && checked ? needsFrom(wants, granted, platform, portal) : [];
   return { needs, checked, check };
 }
