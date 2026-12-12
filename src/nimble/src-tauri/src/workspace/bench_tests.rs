@@ -112,6 +112,7 @@ fn plan(
                 width: 1000,
                 height: 800,
             },
+            former_name: None,
             screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,
@@ -407,6 +408,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
             width: 1000,
             height: 800,
         },
+        former_name: None,
         screen: Default::default(),
         #[cfg(target_os = "macos")]
         app_kit: None,
