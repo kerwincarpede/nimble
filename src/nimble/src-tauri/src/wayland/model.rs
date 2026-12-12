@@ -88,6 +88,7 @@ impl Display {
             primary: self.primary,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi: None,
         }
     }

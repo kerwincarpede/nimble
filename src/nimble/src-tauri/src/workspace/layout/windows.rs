@@ -497,15 +497,20 @@ unsafe extern "system" fn collect_display(
                 fallback_name.clone()
             };
             let query = &mut *(data.0 as *mut DisplayQuery);
-            let name = model_for(&query.names, &fallback_name, &device_id)
-                .unwrap_or(&fallback_name)
-                .to_owned();
+            let (name, former_name) = match model_for(&query.names, &fallback_name, &device_id) {
+                Some(model) => (model.to_owned(), None),
+                None => match super::plug_and_play_name(&device_id) {
+                    Some(name) => (name, Some(fallback_name)),
+                    None => (fallback_name, None),
+                },
+            };
             let bounds = rectangle(info.monitorInfo.rcMonitor);
             query.displays.push(Display {
                 id,
                 name,
                 work_area: rectangle(info.monitorInfo.rcWork),
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                former_name,
                 screen: super::Screen {
                     built_in: false,
                     resolution: Some((bounds.width, bounds.height)),

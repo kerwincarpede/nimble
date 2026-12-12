@@ -2804,7 +2804,14 @@ fn effective(
             names.push(display.name.as_str());
         }
     }
-    let mut config = config.clone().with_display_names(&names);
+    let renamed: Vec<(&str, &str)> = screens
+        .iter()
+        .filter_map(|screen| Some((screen.former_name.as_deref()?, screen.name.as_str())))
+        .collect();
+    let mut config = config
+        .clone()
+        .with_former_names(&renamed)
+        .with_display_names(&names);
     if !overlay.is_empty() && !config.excludes_macos(Some(overlay), overlay) {
         config.float.push(crate::tiling::rules::AppRule {
             platform: Some(crate::runtime::action::Platform::Macos),

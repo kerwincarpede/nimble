@@ -170,11 +170,52 @@ pub(super) struct Display {
     pub(super) name: String,
     pub(super) work_area: Rect,
     pub(super) primary: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) former_name: Option<String>,
     #[serde(flatten)]
     pub(super) screen: Screen,
     #[cfg(target_os = "macos")]
     #[serde(skip)]
     pub(super) app_kit: Option<AppKitDisplay>,
+}
+
+#[cfg(any(target_os = "windows", test))]
+const MONITOR_MAKERS: [(&str, &str); 15] = [
+    ("ACR", "Acer"),
+    ("AOC", "AOC"),
+    ("APP", "Apple"),
+    ("AUS", "ASUS"),
+    ("BNQ", "BenQ"),
+    ("DEL", "Dell"),
+    ("GBT", "Gigabyte"),
+    ("GSM", "LG"),
+    ("HWP", "HP"),
+    ("LEN", "Lenovo"),
+    ("MSI", "MSI"),
+    ("PHL", "Philips"),
+    ("SAM", "Samsung"),
+    ("SNY", "Sony"),
+    ("VSC", "ViewSonic"),
+];
+
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn plug_and_play_name(device_path: &str) -> Option<String> {
+    let mut parts = device_path.split('#');
+    let class = parts.next()?;
+    let hardware = parts.next()?;
+    let (maker, product) = hardware.split_at_checked(3)?;
+    let usable = class.to_ascii_lowercase().ends_with("display")
+        && maker.bytes().all(|byte| byte.is_ascii_uppercase())
+        && product.len() == 4
+        && product.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !usable {
+        return None;
+    }
+    let maker = MONITOR_MAKERS
+        .iter()
+        .find_map(|(code, name)| (*code == maker).then_some(*name))
+        .unwrap_or(maker);
+    Some(format!("{maker} {}", product.to_ascii_uppercase()))
 }
 
 pub(super) fn real_display_name(name: &str) -> Option<&str> {
@@ -1488,6 +1529,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_monitor_without_a_model_name_is_named_from_its_plug_and_play_id() {
+        let path = |hardware: &str| {
+            format!(r"\\?\DISPLAY#{hardware}#5&2a1b3c4d&0&UID4352#{{e6f07b5f-ee97-4a90-b076}}")
+        };
+        assert_eq!(
+            plug_and_play_name(&path("HKM2700")).as_deref(),
+            Some("HKM 2700")
+        );
+        assert_eq!(
+            plug_and_play_name(&path("DEL40f1")).as_deref(),
+            Some("Dell 40F1")
+        );
+        assert_eq!(
+            real_display_name(&plug_and_play_name(&path("HKM2700")).unwrap()),
+            Some("HKM 2700")
+        );
+        assert_eq!(plug_and_play_name(&path("Default_Monitor")), None);
+        assert_eq!(plug_and_play_name(r"\\.\DISPLAY1"), None);
+        assert_eq!(plug_and_play_name(""), None);
+    }
+
+    #[test]
     fn excluded_apps_mark_only_apps_this_computer_excludes() {
         let (excluded, other, rule) = match Platform::current() {
             Platform::Macos => (
@@ -1553,6 +1616,7 @@ mod tests {
                 height,
             },
             primary,
+            former_name: None,
             screen: Default::default(),
             #[cfg(target_os = "macos")]
             app_kit: None,

@@ -35,6 +35,7 @@ fn screen() -> Screen {
         primary: true,
         built_in: true,
         app_kit_screen_index: None,
+        former_name: None,
         dpi: None,
         bounds: None,
     }

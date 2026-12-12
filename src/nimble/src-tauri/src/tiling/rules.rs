@@ -678,6 +678,21 @@ impl TilingConfig {
         }
     }
 
+    pub fn with_former_names(mut self, renamed: &[(&str, &str)]) -> Self {
+        for rule in self.displays.iter_mut().filter(|rule| rule.id.is_none()) {
+            let Some(wanted) = rule.name.as_deref().map(display_label) else {
+                continue;
+            };
+            if let Some((_, now)) = renamed
+                .iter()
+                .find(|(former, _)| display_label(former) == wanted)
+            {
+                rule.name = Some((*now).to_owned());
+            }
+        }
+        self
+    }
+
     pub fn with_display_names(mut self, names: &[&str]) -> Self {
         let exact: Vec<String> = self
             .displays
@@ -863,6 +878,7 @@ mod tests {
             primary: false,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi,
             bounds: None,
         };
@@ -1182,6 +1198,29 @@ mod tests {
                 .inner_for("new", "dell"),
             InnerGaps::all(2)
         );
+    }
+
+    #[test]
+    fn a_rule_saved_under_a_former_display_name_still_applies() {
+        let config = TilingConfig::from_namespace(Some(&json!({
+            "layout": "scrolling",
+            "displays": [{"name": r"\\.\DISPLAY1", "layout": "tiles"}]
+        })))
+        .unwrap();
+        let primary = r"\\?\DISPLAY#HKM2700#1";
+        let second = r"\\?\DISPLAY#DELA0B5#2";
+        assert_eq!(
+            config
+                .clone()
+                .with_display_names(&["HKM 2700", "DELL P2219H"])
+                .layout_for(primary, "HKM 2700"),
+            Mode::Scrolling
+        );
+        let renamed = config
+            .with_former_names(&[(r"\\.\DISPLAY1", "HKM 2700")])
+            .with_display_names(&["HKM 2700", "DELL P2219H"]);
+        assert_eq!(renamed.layout_for(primary, "HKM 2700"), Mode::Tiles);
+        assert_eq!(renamed.layout_for(second, "DELL P2219H"), Mode::Scrolling);
     }
 
     #[test]

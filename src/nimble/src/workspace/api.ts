@@ -45,6 +45,7 @@ export interface WorkspaceDisplay {
   name: string;
   workArea: DisplayRect;
   primary: boolean;
+  formerName?: string;
   builtIn?: boolean;
   resolution?: [number, number] | null;
 }
