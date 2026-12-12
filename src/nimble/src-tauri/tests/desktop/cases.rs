@@ -271,6 +271,16 @@ pub const CASES: &[(&str, Case)] = &[
         "tiles win over Windows Snap when dragging an outline",
         crate::drag_cases::snapped_outlined,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "a maximised tile leaves the other alone and comes back to its own",
+        crate::drag_cases::maximised,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "a tile maximised after a glide leaves the other alone",
+        crate::drag_cases::maximised_after_a_glide,
+    ),
     #[cfg(target_os = "linux")]
     (
         "X11 bar keeps focus, reserves space, hides for fullscreen and frees its space",

@@ -23,14 +23,11 @@ From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests
 
 ## Performance
 
-Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so they must never get slower by accident. When a change touches the tiling engine, window or focus actions, Workspace switching, the focus highlight, the Workspace bar, the desktop map or config loading:
+Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so keep them fast. Pull requests run no performance tests. After each merge to `main`, `.github/workflows/performance.yml` compares the commit with the one before it, and opens an issue when Nimble got slower.
 
-1. Before editing, run `./build.sh perf save before` from the repository root. If you have already changed the code, use the committed baseline instead: `./build.sh perf check` compares with it.
-2. After the change, run `./build.sh perf save after`, then `./build.sh perf compare before after --fail`.
-3. Paste `src/nimble/.agent-check/report.md` in the PR.
-4. A benchmark marked **slower** blocks the merge. Make it fast again, or explain in the PR why the cost is worth it and get the user's agreement.
-5. When the PR changes performance on purpose or adds a benchmark, run `./build.sh perf baseline` and commit `src/nimble/benchmarks/baselines/<platform>.json` with it.
-6. A new hot path gets a benchmark: Rust in `src/nimble/src-tauri/benches/performance.rs`, frontend in `src/nimble/benchmarks/`.
+1. Fix a slowdown in a follow-up PR, before the release is promoted to Stable. It does not block the merge that caused it.
+2. Local benchmarks are optional. Run them when a change is likely to be slow or the work is about speed: `./build.sh perf save before`, make the change, `./build.sh perf save after`, then `./build.sh perf compare before after`. To run the full comparison on a branch, use `gh workflow run performance.yml --ref <branch>`.
+3. A new hot path gets a benchmark: Rust in `src/nimble/src-tauri/benches/performance.rs`, frontend in `src/nimble/benchmarks/`.
 
 See the [performance checks](docs/development.md#performance-checks).
 
@@ -55,7 +52,7 @@ For changes to window, highlight or leader code on Linux or Windows, also run `n
 
 ## CI
 
-`.github/workflows/ci.yml` runs Checks on Linux, Clippy and the Rust tests on Windows, the Rust tests on macOS, the desktop tests on Ubuntu 24.04 and Windows, the same tests on Sway, KDE Plasma, Hyprland and GNOME (`.github/desktops/`), the GNOME extension in headless GNOME Shell 50, 50.1 and 51 containers (`.github/scripts/gnome_shell_check.py` and `gnome_shell_bar_check.py`), and links the app without bundling on three runners for every pull request. GitHub runs at most five macOS jobs at a time per account, so run one CI probe at a time, name its workflow `Probe`, give it `timeout-minutes: 20`, and cancel it once it has answered the question. `warm-caches.yml` saves the caches pull requests read on each push to `main`.
+`.github/workflows/ci.yml` runs Checks on Linux, Clippy and the Rust tests on Windows, the Rust tests on macOS, the desktop tests on Ubuntu 24.04 and Windows, the same tests on Sway, KDE Plasma, Hyprland and GNOME (`.github/desktops/`), the GNOME extension in headless GNOME Shell 50, 50.1 and 51 containers (`.github/scripts/gnome_shell_check.py` and `gnome_shell_bar_check.py`), and links the app without bundling on three runners for every pull request. GitHub runs at most five macOS jobs at a time per account, so run one CI probe at a time, name its workflow `Probe`, give it `timeout-minutes: 20`, and cancel it once it has answered the question. `warm-caches.yml` saves the caches pull requests read on each push to `main`, and `performance.yml` checks the speed of each non-docs merge.
 
 `.github/workflows/installers.yml` is the separate installer check. Pull requests do not run it automatically. Run it on your branch whenever a change touches packaging inputs (`src-tauri/` outside `src/`, `tests/` and `benches/`, a binary in `src-tauri/src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers:
 

@@ -136,7 +136,7 @@ On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the 
 
 ### Performance checks
 
-Benchmarks cover what people do many times a minute. Run them from the repository root:
+Benchmarks cover what people do many times a minute. CI runs them [after each merge](#performance-after-a-merge), not on pull requests, so running them yourself is optional. Run them from the repository root:
 
 | Area | Benchmarks |
 | --- | --- |
@@ -146,7 +146,7 @@ Benchmarks cover what people do many times a minute. Run them from the repositor
 | Desktop map | Drawing the map with 200 windows |
 | Configuration | Loading a configuration folder with tiling rules, Workspaces and Bench recipes; reading the tiling settings from that folder, as each window shortcut does |
 
-The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book/) in `src/nimble/src-tauri/benches/performance.rs` with a fake desktop, so they time Nimble's own work and not the system's window moves. A Workspace switch there covers the new desk view and the retile; hiding and showing windows is platform code that the [desktop tests](#desktop-tests) time on macOS. The frontend benchmarks use Vitest in jsdom, in `src/nimble/benchmarks/`. The first run builds the optimised Rust benchmarks, which takes a few minutes.
+The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book/) in `src/nimble/src-tauri/benches/performance.rs` with a fake desktop, so they time Nimble's own work and not the system's window moves. A Workspace switch there covers the new desk view and the retile; hiding and showing windows is platform code that CI times on macOS [after each merge](#performance-after-a-merge). The frontend benchmarks use Vitest in jsdom, in `src/nimble/benchmarks/`. The first run builds the optimised Rust benchmarks, which takes a few minutes.
 
 ```sh
 ./build.sh perf                         # run, save as latest, compare with the baseline
@@ -157,13 +157,13 @@ The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book
 ./build.sh perf list                    # list the saved runs
 ```
 
-A run goes through each suite three times, one round after another, and keeps the middle of the three medians, so one busy or quiet moment on the machine cannot decide the result. A benchmark's noise is the larger of the spread between rounds and its usual variation within a round. Each run is saved in `src/nimble/.agent-check/` as `snapshot-latest.json`, and the run before it becomes `snapshot-previous.json`. A run records each benchmark's median latency, its noise and each round's median, with the commit, the time and the machine. A comparison prints a table grouped by area. When it compares with the baseline it also shows the change since the previous run. It writes the same comparison as Markdown to `.agent-check/report.md` for the PR, and as JSON beside it.
+A run goes through each suite three times, one round after another, and keeps the middle of the three medians, so one busy or quiet moment on the machine cannot decide the result. A benchmark's noise is the larger of the spread between rounds and its usual variation within a round. Each run is saved in `src/nimble/.agent-check/` as `snapshot-latest.json`, and the run before it becomes `snapshot-previous.json`. A run records each benchmark's median latency, its noise and each round's median, with the commit, the time and the machine. A comparison prints a table grouped by area. When it compares with the baseline it also shows the change since the previous run. It writes the same comparison as Markdown to `.agent-check/report.md`, and as JSON beside it.
 
 A change counts as **slower** or **faster** when it is beyond the sum of both runs' measured noise and at least 10% (set another limit with `--threshold <percent>`). Within a round, Criterion measures noise with the median's confidence interval, and Vitest with the median absolute deviation. Smaller changes are **the same**. Other options: `--only rust` or `--only frontend` runs half the benchmarks, `--rounds <count>` sets how many rounds to run, `--quick` runs one round for a first look, `--against <run>` compares `perf` and `perf check` with a saved run instead of the baseline, `--markdown` prints the report instead of the table and `--verbose` shows the full Cargo, Criterion and Vitest output. Run `./build.sh perf help` for the full list.
 
 #### Baselines
 
-`src/nimble/benchmarks/baselines/` holds one committed run per platform, such as `macos-arm64.json`. `./build.sh perf` and `./build.sh perf check` compare with the baseline for the platform they run on, and with the previous run when there is none. Timings depend on the machine, so the comparison warns when the baseline was recorded on a different processor. Record a new baseline with `./build.sh perf baseline` in a PR that changes performance on purpose or adds a benchmark, and commit the file with the change. `./build.sh perf baseline --from after` records a saved run instead of running again.
+`src/nimble/benchmarks/baselines/` holds one committed run per platform, such as `macos-arm64.json`. `./build.sh perf` and `./build.sh perf check` compare with the baseline for the platform they run on, and with the previous run when there is none. Timings depend on the machine, so the comparison warns when the baseline was recorded on a different processor. CI does not read these files. To refresh one, run `./build.sh perf baseline` and commit the file. `./build.sh perf baseline --from after` records a saved run instead of running again.
 
 #### Before and after a change
 
@@ -173,10 +173,10 @@ Compare runs from the same machine, made one after the other, so the code is the
 ./build.sh perf save before             # on the code before the change
 # make the change
 ./build.sh perf save after
-./build.sh perf compare before after --fail
+./build.sh perf compare before after
 ```
 
-Paste `src/nimble/.agent-check/report.md` in the PR. Close other busy apps while the benchmarks run, and run again when a result looks wrong.
+Close other busy apps while the benchmarks run, and run again when a result looks wrong.
 
 Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.toml --bench performance` or just the frontend benchmarks with `npm exec vitest -- bench --run` from `src/nimble/`. Benchmark runs are separate from the normal test and coverage commands.
 
@@ -196,7 +196,7 @@ The command builds the app, gives Nimble a throwaway home folder and closes ever
 - **KDE Plasma and Hyprland:** build the suite with `npm run test:desktop -- --build`, then run `.github/desktops/kwin/run.sh` or `.github/desktops/hyprland/run.sh` from the repository root. Both take part of a case's name and need only Docker. KWin 6 runs in a container, with its two displays as windows on a private X display so the tests can read the screen and press keys. `NIMBLE_DESKTOP_SESSION=kwin-virtual` uses KWin's own virtual displays instead and skips the cases that read the screen. Hyprland needs a graphics device, so it runs in a throwaway virtual machine with a virtual one. Without `/dev/kvm`, most Hyprland cases run out of time. None of this proves how a real graphics card or monitor behaves.
 - **GNOME:** build the suite the same way, then run `.github/desktops/gnome/run.sh` from the repository root. It needs only Docker and takes part of a case's name. GNOME Shell 50.1 runs headless in a container with two virtual displays and Nimble's extension, and the tests move the pointer and press keys through the shell's own virtual devices. The script runs the suite twice: with the extension this Nimble installs, then with the one from before the Workspace bar (`tests/desktop/gnome/older-extension`), as someone who hasn't chosen **Update** has it. That report is in `older-extension/` in the report folder. `NIMBLE_DESKTOP_SESSION=gnome` or `gnome-older-extension` runs one of them. The container has no graphics card, so the tests turn off WebKit's DMA-BUF renderer, which otherwise draws a frame every few seconds there.
 - **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
-- **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring, compares 90 interleaved switches with real windows, and captures the bar, Overview panel, zone preview and highlight on both builds. The screenshots use test builds; the timings use normal builds. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
+- **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 
 On Windows and X11 the leader cases use native text fields to check that the menu leaves focus in the current app and that text still reaches it after dismissal. The Windows case simulates the session lock notification so the desktop stays signed in. The X11 cases press keys on the virtual display's own keyboard, because Nimble replays keys on the separate XTEST keyboard.
 
@@ -244,19 +244,34 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 | --- | --- | --- |
 | Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
 | Rust tests | Windows | `cargo clippy` with warnings as errors and `cargo test`, so code behind `#[cfg(windows)]` is linted and tested as well as built |
-| Build | Ubuntu 24.04 (x86_64), Windows | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
+| Build | Ubuntu 24.04 (x86_64), Windows, macOS (Apple silicon) | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
 | Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails |
 | Desktop tests (Sway, KDE Plasma, Hyprland, GNOME) | Ubuntu 24.04 | Runs the same suite on each real compositor: Sway headless on the runner, KWin 6 and GNOME Shell 50.1 in containers and Hyprland in a virtual machine. GNOME also runs the Workspace bar cases, then the suite again with the extension from before the bar. Uploads each report as `desktop-tests-<desktop>` |
 | macOS tests | macOS (Apple silicon) | Runs the Rust tests. On pull requests and manual runs, also runs the desktop suite and uploads its report and screenshots as `macos-regression-report` |
-| macOS build and comparison | macOS (Apple silicon) | On pull requests and manual runs, links the app without bundling, times 90 interleaved Workspace switches against the base commit's build, takes screenshots of both, and uploads them as `macos-comparison-report` |
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
 
-Pull requests read Rust caches but never save them, since GitHub keeps 10 GB of caches per repository and a pull request's copy is no use to any other. [`warm-caches.yml`](../.github/workflows/warm-caches.yml) runs on each push to `main` and saves the caches for the Build, Desktop tests and macOS jobs, along with the macOS build that pull requests are compared with. A pull request opened before it finishes builds that itself. Keep the workflow-level `CARGO_*` variables the same in both files, because they are part of the cache key.
+Pull requests read Rust caches but never save them, since GitHub keeps 10 GB of caches per repository and a pull request's copy is no use to any other. [`warm-caches.yml`](../.github/workflows/warm-caches.yml) runs on each push to `main` and saves the caches for the Build, Desktop tests and macOS jobs when the toolchain or dependencies change. Keep the workflow-level `CARGO_*` variables the same in `ci.yml`, `warm-caches.yml` and `performance.yml`, because they are part of the cache key.
 
 GitHub runs at most five macOS jobs at a time per account, so a branch that repeats tests to track down a flaky one holds up every pull request. Run one such probe at a time, name its workflow `Probe` rather than `CI`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 
 On Linux, [`.github/scripts/install_linux_deps.py`](../.github/scripts/install_linux_deps.py) installs the Tauri build dependencies with bounded downloads, falling back to a second Ubuntu mirror when the first is slow or broken. It skips translated package descriptions so an out-of-sync translation index cannot block the build.
+
+### Performance after a merge
+
+[`.github/workflows/performance.yml`](../.github/workflows/performance.yml) compares each push to `main`, except docs-only ones, with the commit before it. It runs beside the release and does not hold it up.
+
+| Job | Runs on | What it does |
+| --- | --- | --- |
+| Benchmarks | Ubuntu 24.04 | Runs the [benchmarks](#performance-checks) on both commits, one after the other, with [`compare_benchmarks.py`](../.github/scripts/compare_benchmarks.py). When one is slower, it runs both again and counts only the benchmarks that are slower both times. Uploads `benchmark-report` |
+| macOS comparison | macOS (Apple silicon) | Times 90 interleaved Workspace switches with real windows on normal builds of both commits, and fails when the median is over 25% and over 25 ms slower. Then captures the bar, Overview panel, zone preview and highlight on test builds of both. Uploads `macos-comparison-report`. Nothing compares the screenshots automatically |
+| Open an issue | Ubuntu 24.04 | Opens an issue with the reports when either job found a slowdown. A run that breaks for another reason fails without one |
+
+To check a branch before merging, run it by hand. It compares the branch with the commit where it left `main`, and opens no issue:
+
+```sh
+gh workflow run performance.yml --ref my-branch
+```
 
 ### Packaging
 
@@ -348,6 +363,8 @@ Before publishing, the workflow cleans up GitHub's generated **What's Changed** 
 gh workflow run promote.yml                  # the newest Edge release
 gh workflow run promote.yml -f version=0.2.1 # a chosen one
 ```
+
+Check first that the [performance run](#performance-after-a-merge) for that commit passed and that no slowdown issue is open. The workflow does not check this.
 
 It runs in the `stable` environment, which only `main` may deploy to, and waits there until the owner approves it. [`.github/scripts/promote.py`](../.github/scripts/promote.py) picks the newest `v*` pre-release when no version is given, and refuses a draft or any version not newer than the current Stable release. [`.github/scripts/check_manifest.py`](../.github/scripts/check_manifest.py) checks that the release's `latest.json` has the right version and a signed HTTPS package for every platform. The workflow then drops the **Edge build** line from the notes, renames the release to its plain version, and marks the release as the latest and no longer a pre-release.
 

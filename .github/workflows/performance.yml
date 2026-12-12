@@ -1,0 +1,223 @@
+name: Performance
+
+# Compares each merge to main with the commit before it: the benchmarks on
+# Linux, and real Workspace switches and screenshots on macOS. Pull requests
+# and releases don't wait for it. A slowdown fails the run and opens an issue.
+# To check a branch before merging, run it on that branch:
+#   gh workflow run performance.yml --ref <branch>
+on:
+  push:
+    branches: [main]
+    # Kept in step with release.yml.
+    paths-ignore:
+      - src/nimble-docs/**
+      - docs/**
+      - '**/*.md'
+  workflow_dispatch:
+
+# Every merge keeps its own run, so a slowdown is always traced to one commit.
+concurrency:
+  group: performance-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions:
+  contents: read
+
+# Part of the Rust cache key: keep the CARGO_* values the same as in ci.yml.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  benchmarks:
+    name: Benchmarks
+    runs-on: ubuntu-24.04
+    # One comparison takes about 30 minutes, and a slower result runs a second.
+    timeout-minutes: 90
+    outputs:
+      slower: ${{ steps.compare.outputs.slower }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: build
+
+      - name: Check out the commit to compare with
+        run: .github/scripts/checkout_base.sh "$RUNNER_TEMP/base"
+
+      # Produces dist/ in both, which the Rust build embeds.
+      - name: Build both frontends
+        run: |
+          npm run build --prefix src/nimble
+          npm run build --prefix "$RUNNER_TEMP/base/src/nimble"
+
+      # A shared runner can slow down halfway, so a slower result counts only
+      # when the same benchmark is slower in a second pair of runs.
+      - name: Compare the benchmarks
+        id: compare
+        run: |
+          python3 .github/scripts/compare_benchmarks.py \
+            --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/performance"
+
+      - name: Upload the benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-report
+          path: ${{ runner.temp }}/performance/
+          if-no-files-found: warn
+
+  macos:
+    name: macOS comparison
+    runs-on: macos-latest
+    timeout-minutes: 45
+    outputs:
+      slower: ${{ steps.timing.outputs.slower }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: macos
+
+      # Both builds share the output folder, so each app is copied out of it.
+      - name: Build the app
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          npm run tauri -- build --no-bundle --target aarch64-apple-darwin
+          mkdir -p "$RUNNER_TEMP/nimble-branch"
+          cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/nimble" "$RUNNER_TEMP/nimble-branch/nimble"
+
+      - name: Build the app from the commit to compare with
+        working-directory: .
+        run: |
+          .github/scripts/checkout_base.sh "$RUNNER_TEMP/base"
+          .github/scripts/build_macos_base.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/nimble-base"
+
+      # On the runner's small display the Dock fills the width, so each test app
+      # that opens changes its height and the space left for windows.
+      - name: Keep the Dock one height
+        run: |
+          defaults write com.apple.dock tilesize -int 32
+          killall Dock
+
+      - name: Build the macOS harness and grant runner permissions
+        id: harness
+        shell: bash
+        run: |
+          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
+          import json, sys
+          paths = [event["executable"] for event in map(json.loads, sys.stdin)
+                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
+          if len(paths) != 1:
+              sys.exit("Expected exactly one native desktop harness executable")
+          print(paths[0])
+          ')"
+          test -x "$harness"
+          python3 ../../.github/scripts/macos_tcc.py \
+            --client "$harness" \
+            --client "$CARGO_TARGET_DIR/debug/nimble" \
+            --client "$RUNNER_TEMP/nimble-branch/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble-visual"
+
+      - name: Time interleaved Workspace switches
+        id: timing
+        working-directory: .
+        run: |
+          report="$PWD/.playwright-mcp/desktop-tests"
+          status=0
+          python3 .github/scripts/macos_regression.py \
+            --base-bin "$RUNNER_TEMP/nimble-base/nimble" \
+            --branch-bin "$RUNNER_TEMP/nimble-branch/nimble" \
+            --test-windows "$CARGO_TARGET_DIR/debug/examples/test-windows" \
+            --output "$report" || status=$?
+          # A run that breaks also fails, but only a slower one opens an issue.
+          if [ -f "$report/timing.json" ]; then
+            echo "slower=$(jq .regressed "$report/timing.json")" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      # Runs after a slower timing too, so one run reports both.
+      - name: Capture bar, panel, zone preview and highlight on both builds
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        run: |
+          report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
+          failed=0
+          # The light and dark bar and panel gallery has its own, longer limit.
+          for capture in --capture-comparison --capture-gallery; do
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$RUNNER_TEMP/nimble-base/nimble-visual" "$report/base" || failed=1
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$CARGO_TARGET_DIR/debug/nimble" "$report/branch" || failed=1
+          done
+          exit "$failed"
+
+      - name: Upload the timing report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-comparison-report
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  issue:
+    name: Open an issue
+    needs: [benchmarks, macos]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+      (needs.benchmarks.outputs.slower == 'true' || needs.macos.outputs.slower == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: reports
+
+      - name: Open an issue for the slower commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCHMARKS: ${{ needs.benchmarks.outputs.slower }}
+          MACOS: ${{ needs.macos.outputs.slower }}
+        run: |
+          title="Performance: Nimble got slower in ${GITHUB_SHA:0:10}"
+          # A re-run must not report the same commit twice.
+          if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "Already reported."
+            exit 0
+          fi
+          {
+            echo "$GITHUB_SHA made Nimble slower than the commit before it: ${MESSAGE%%$'\n'*}"
+            echo
+            echo "Fix it, or close this issue if the cost is worth it. Check it before promoting this commit's release to Stable."
+            echo
+            echo "[Full reports]($RUN_URL)"
+            echo
+            if [ "$BENCHMARKS" = true ]; then cat reports/benchmark-report/report.md; echo; fi
+            if [ "$MACOS" = true ]; then cat reports/macos-comparison-report/timing.md; fi
+          } > body.md
+          gh issue create --title "$title" --label bug --body-file body.md
