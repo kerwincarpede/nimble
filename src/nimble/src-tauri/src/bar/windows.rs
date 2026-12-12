@@ -1628,7 +1628,12 @@ fn wide(values: &[u16]) -> String {
 fn monitors() -> Vec<Monitor> {
     let mut measured: Vec<(Monitor, String)> = Vec::new();
     unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut measured as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM(&raw mut measured as isize),
+        );
     }
     let (mut found, connected): (Vec<Monitor>, Vec<(String, String)>) = measured
         .into_iter()
