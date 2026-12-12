@@ -7,7 +7,7 @@ import type { KeyLayout } from "../runtime/types";
 import KeySheet from "./KeySheet";
 import { planStyle } from "./keyStyles";
 
-const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false };
+const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 
 function show(leaders = false) {
   const { bound } = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["Code", "Web"], leaderKeys: [] });
@@ -34,5 +34,20 @@ describe("KeySheet", () => {
     await user.type(screen.getByRole("searchbox"), "firefox");
     expect(within(screen.getByRole("region", { name: "Main" })).getByText("Firefox")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Workspaces" })).not.toBeInTheDocument();
+  });
+
+  it("finds a key by any name for its modifier", async () => {
+    const user = userEvent.setup();
+    const { bound } = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "macos", layout, portal: false, workspaces: ["Code"], leaderKeys: [] });
+    render(<KeySheet bound={bound} leaders={[]} platform="macos" layout={layout} modifier="Alt" note="Nimble · Option ⌥" onClose={() => {}} />);
+    expect(screen.getByText("Nimble · Option ⌥")).toBeVisible();
+    for (const word of ["alt", "option", "opt"]) {
+      await user.clear(screen.getByRole("searchbox"));
+      await user.type(screen.getByRole("searchbox"), `${word} left`);
+      expect(screen.getByText("Focus left"), word).toBeVisible();
+    }
+    await user.clear(screen.getByRole("searchbox"));
+    await user.type(screen.getByRole("searchbox"), "command left");
+    expect(screen.getByRole("status")).toHaveTextContent("No keys match.");
   });
 });

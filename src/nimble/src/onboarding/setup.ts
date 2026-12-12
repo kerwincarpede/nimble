@@ -1,7 +1,8 @@
 import { leader as leaderRequest } from "../leader/api";
 import { newItem } from "../leader/keymap";
-import { suggestedTriggers, suggestKey, triggerProblem } from "../leader/triggers";
-import { newLeader, type LeaderConfig, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
+import { hyperConfigEqual, hyperConfigFromStatus } from "../leader/hyperOptions";
+import { suggestKey, triggerProblem } from "../leader/triggers";
+import { DEFAULT_HOLD_MS, newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { liveWorkspaces, saveTiling, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { applyStyle, currentStyle, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
@@ -32,8 +33,23 @@ export function startingDraft(platform: Platform, layout: KeyLayout, limited: bo
 
 export function leaderChoices(platform: Platform, wayland: boolean, status: LeaderStatus | null): Trigger[] {
   const native = !wayland && (platform !== "linux" || !!status?.nativeInput);
-  return suggestedTriggers(platform, native, status?.suggestions ?? [], status?.hyper)
-    .filter((trigger) => !triggerProblem(trigger, platform, wayland, status?.hyper));
+  const trigger = (key: string, mode: Trigger["mode"]): Trigger => ({ key, mode, holdMs: DEFAULT_HOLD_MS });
+  const keys = [trigger("Tab", "hold"), trigger("Space", "hold"), trigger("F12", "tap")];
+  const single = platform === "macos" ? [trigger("MetaRight", "tap"), ...keys] : [keys[1], keys[0], keys[2]];
+  const suggested = status?.suggestions ?? [];
+  const preferred = platform === "macos" ? suggested[0] : suggested.find((key) => key === "Control+Shift+Space") ?? suggested[0];
+  const shortcuts = (native ? [preferred] : [preferred, ...suggested.filter((key) => key !== preferred)]).filter(Boolean);
+  return [...(native ? single : []), ...shortcuts.slice(0, 3).map((key) => trigger(key, "shortcut"))]
+    .filter((choice) => !triggerProblem(choice, platform, wayland, status?.hyper));
+}
+
+export function mainLeader(config: LeaderConfig | null): Leader | null {
+  return config?.leaders.find(({ trigger }) => trigger.mode !== "hyper") ?? null;
+}
+
+export function opens(item: MenuItem, app: InstalledApp): boolean {
+  return item.type === "action" && Object.values(item.action.targets)
+    .some((target) => target.type === "app" && JSON.stringify(target.app) === JSON.stringify(app.app));
 }
 
 export function sameApp(a: InstalledApp, b: InstalledApp): boolean {
@@ -44,11 +60,12 @@ export function letterFor(apps: Record<string, InstalledApp>, app: InstalledApp)
   return Object.keys(apps).find((letter) => sameApp(apps[letter], app)) ?? null;
 }
 
-export function suggestLetters(chosen: Record<string, InstalledApp>, apps: InstalledApp[]): Record<string, InstalledApp> {
+export function suggestLetters(chosen: Record<string, InstalledApp>, apps: InstalledApp[], menu: MenuItem[] = []): Record<string, InstalledApp> {
   const letters = { ...chosen };
+  const taken = menu.map(({ key }) => key.toLowerCase());
   for (const app of apps) {
-    if (letterFor(letters, app)) continue;
-    const letter = suggestKey(app.name, [...Object.keys(letters), ..."0123456789"]);
+    if (letterFor(letters, app) || menu.some((item) => opens(item, app))) continue;
+    const letter = suggestKey(app.name, [...Object.keys(letters), ...taken, ..."0123456789"]);
     if (letter) letters[letter] = app;
   }
   return letters;
@@ -88,14 +105,15 @@ async function nameWorkspaces(start: WorkspaceSnapshot, wanted: string[]): Promi
 }
 
 function withLeader(config: LeaderConfig, draft: SetupDraft, platform: Platform): LeaderConfig {
-  const [first, ...rest] = config.leaders;
-  const leader = { ...(first ?? newLeader("Main")), trigger: draft.trigger ?? first.trigger };
-  const letters = new Set(Object.keys(draft.apps));
+  const saved = mainLeader(config);
+  const leader = { ...(saved ?? newLeader("Main")), ...(draft.trigger && { trigger: draft.trigger }) };
+  const taken = new Set(leader.items.map(({ key }) => key.toLowerCase()));
   const items = [
-    ...leader.items.filter((item) => !letters.has(item.key)),
-    ...Object.entries(draft.apps).map(([key, app]) => appItem(key, app, platform)),
+    ...leader.items,
+    ...Object.entries(draft.apps).filter(([key]) => !taken.has(key)).map(([key, app]) => appItem(key, app, platform)),
   ];
-  return { leaders: [{ ...leader, items }, ...rest] };
+  const next = { ...leader, items };
+  return { leaders: saved ? config.leaders.map((each) => (each === saved ? next : each)) : [next, ...config.leaders] };
 }
 
 export async function applySetup(draft: SetupDraft, { platform, layout, portal, leaders, saveLeaders }: Pick<StyleContext, "platform" | "layout" | "portal"> & {
@@ -111,20 +129,33 @@ export async function applySetup(draft: SetupDraft, { platform, layout, portal, 
   if (draft.style !== "none") {
     const context: StyleContext = { platform, layout, portal, workspaces: draft.tile ? snapshot.workspaces.map(({ name }) => name) : [], leaderKeys: snapshot.leaderKeys };
     const current = currentStyle(snapshot.tiling, context);
-    const styled = applyStyle(snapshot.tiling, planStyle(draft, context, snapshot.tiling, current), current, context);
+    const styled = applyStyle(snapshot.tiling, planStyle(draft, context, snapshot.tiling, current), context);
     const tiling = draft.tile ? { ...styled, layout: draft.style === "scrolling" ? "scrolling" as const : "tiles" as const } : styled;
-    await saveTiling(tiling, snapshot.revision, true);
     if (draft.modifier === HYPER) await turnOnHyper();
+    await saveTiling(tiling, snapshot.revision, true);
   }
   if (draft.tile) await startTiling();
-  else if (draft.tile === false) {
-    tileLater(false);
-    if (snapshot.status.enabled || snapshot.status.ownership === "manager") await liveWorkspaces({ kind: "manage", action: "disable" });
-  }
+  else if (draft.tile === false) await stopTiling(!!snapshot.status.enabled || snapshot.status.ownership === "manager");
 }
 
-export async function turnOnHyper(): Promise<void> {
-  await leaderRequest({ kind: "setHyper", enabled: true, key: "capsLock", quickPress: "none", includeShift: false, secureInput: false });
+async function setHyper(config: HyperConfig): Promise<void> {
+  const status = await leaderRequest({ kind: "setHyper", ...config });
+  if (status?.error) throw new Error(status.error);
+}
+
+export async function turnOnHyper(): Promise<(() => Promise<void>) | null> {
+  const { hyper } = await leaderRequest({ kind: "status" });
+  if (!hyper?.supported) throw new Error("Hyper isn’t available on this computer. Choose another modifier.");
+  const before = hyperConfigFromStatus(hyper);
+  const next = { ...before, enabled: true, includeShift: false };
+  if (hyperConfigEqual(before, next)) return null;
+  await setHyper(next);
+  return () => setHyper(before);
+}
+
+export async function stopTiling(managing: boolean): Promise<void> {
+  tileLater(false);
+  if (managing) await liveWorkspaces({ kind: "manage", action: "disable" });
 }
 
 export async function startTiling(): Promise<void> {

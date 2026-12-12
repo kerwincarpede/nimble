@@ -507,6 +507,7 @@ struct Manager {
     remember_choice: Option<ChoiceWriter>,
     conflict_check: ConflictCheck,
     snapped: Mutex<crate::tiling::snap::Originals>,
+    carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
 }
 
 fn join_reasons(note: &Option<String>, visibility: &Option<String>) -> Option<String> {
@@ -607,6 +608,7 @@ impl Manager {
             remember_choice: None,
             conflict_check: Box::new(|| None),
             snapped: Mutex::default(),
+            carried: Mutex::default(),
         }
     }
 
@@ -2772,7 +2774,7 @@ impl Manager {
     }
 
     fn display_action(&self, toward: Toward, send: bool) -> Result<(), String> {
-        let desk = {
+        let (desk, focused) = {
             let state = self.state.lock().unwrap();
             if !state.tiling() {
                 return Err("Turn on and resume window management first.".into());
@@ -2791,23 +2793,13 @@ impl Manager {
                 .ok_or("No displays available.")?;
             let target = crate::tiling::display_toward(&screens, &here, toward)?;
             match state.desks.active_on(&target.id, &screens) {
-                Some(desk) => desk.to_owned(),
+                Some(desk) => (desk.to_owned(), focused.map(|(id, _)| id)),
                 None if send => {
                     let (id, _) = focused.ok_or("No eligible window has focus.")?;
-                    tiler.sample()?;
-                    let window = tiler
-                        .observed
-                        .iter()
-                        .find(|window| window.id == id)
-                        .cloned()
-                        .ok_or("No eligible window has focus.")?;
-                    let moves: Vec<_> = desks::move_to(&window, target, &screens)
-                        .into_iter()
-                        .collect();
-                    tiler.place(&moves, &screens)?;
+                    let (target, held) = (target.clone(), tiler.holds(id));
+                    let config = state.tiling_config.clone();
                     drop((state, tiler));
-                    self.wake();
-                    return Ok(());
+                    return self.carry_to_display(id, &target, held, &config);
                 }
                 None => return tiler.focus_on_display(target, &screens),
             }
@@ -2817,7 +2809,46 @@ impl Manager {
         } else {
             "desk-switch"
         };
-        self.desk_command(verb, Some(&desk), false)
+        self.desk_command(verb, Some(&desk), false)?;
+        if send && focused.is_some_and(|id| self.carried.lock().unwrap().remove(&id)) {
+            let floats = focused.is_some_and(|id| !self.tiler.lock().unwrap().holds(id));
+            let config = self.state.lock().unwrap().tiling_config.clone();
+            if floats {
+                self.window_action(Action::Float, &config)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn carry_to_display(
+        &self,
+        id: crate::tiling::WindowId,
+        target: &Screen,
+        held: bool,
+        config: &crate::tiling::TilingConfig,
+    ) -> Result<(), String> {
+        if held {
+            self.window_action(Action::Float, config)?;
+            self.carried.lock().unwrap().insert(id);
+        }
+        let state = self.state.lock().unwrap();
+        let screens = state.screens().to_vec();
+        let mut tiler = self.tiler.lock().unwrap();
+        tiler.sample()?;
+        let window = tiler
+            .observed
+            .iter()
+            .find(|window| window.id == id)
+            .cloned()
+            .ok_or("No eligible window has focus.")?;
+        let moves: Vec<_> = desks::move_to(&window, target, &screens)
+            .into_iter()
+            .collect();
+        tiler.place(&moves, &screens)?;
+        tiler.acknowledge_placement(id);
+        drop((state, tiler));
+        self.wake();
+        Ok(())
     }
 
     fn snap(&self, snap: Snap) -> Result<(), String> {
@@ -2878,7 +2909,8 @@ impl Manager {
             .desktop()
             .place(&[crate::tiling::Move { id, frame: to }])?;
         if snap != Snap::Restore {
-            originals.snapped(id, from, to);
+            let settled = tiler.desktop().live_frame(id).unwrap_or(to);
+            originals.snapped(id, from, to, settled);
         }
         Ok(())
     }
@@ -9327,7 +9359,7 @@ mod tests {
     }
 
     #[derive(Clone)]
-    struct SnapDesktop(Arc<Mutex<crate::tiling::Rect>>);
+    struct SnapDesktop(Arc<Mutex<crate::tiling::Rect>>, i32);
 
     impl crate::tiling::Desktop for SnapDesktop {
         fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
@@ -9347,19 +9379,29 @@ mod tests {
         }
         fn apply(&mut self, moves: &[crate::tiling::Move]) {
             for change in moves {
-                *self.0.lock().unwrap() = change.frame;
+                *self.0.lock().unwrap() = crate::tiling::Rect {
+                    width: change.frame.width.max(self.1),
+                    ..change.frame
+                };
             }
         }
     }
 
     fn snap_manager(permission: bool) -> (Manager, SnapDesktop, crate::tiling::Rect) {
+        snap_manager_with(permission, 0)
+    }
+
+    fn snap_manager_with(
+        permission: bool,
+        least: i32,
+    ) -> (Manager, SnapDesktop, crate::tiling::Rect) {
         let start = crate::tiling::Rect {
             x: 40,
             y: 40,
-            width: 300,
+            width: 300.max(least),
             height: 200,
         };
-        let desktop = SnapDesktop(Arc::new(Mutex::new(start)));
+        let desktop = SnapDesktop(Arc::new(Mutex::new(start)), least);
         let manager = Manager::with_config(
             move || Observation {
                 displays: two_displays(),
@@ -9390,6 +9432,94 @@ mod tests {
         manager.snap(Snap::NextDisplay).unwrap();
         assert!(!area.contains(frame().centre().0, frame().centre().1));
         assert!(!manager.state.lock().unwrap().tiling());
+    }
+
+    #[test]
+    fn snap_restores_a_window_that_refuses_the_size_to_where_it_started() {
+        let (manager, desktop, start) = snap_manager_with(true, 450);
+        for snap in ["left-third", "right-third", "left"] {
+            manager.snap(Snap::parse(snap).unwrap()).unwrap();
+        }
+        manager.snap(Snap::Restore).unwrap();
+        assert_eq!(*desktop.0.lock().unwrap(), start);
+    }
+
+    fn on_the_second_display(setup: &EditorSetup, id: crate::tiling::WindowId) -> bool {
+        frame_in(&setup.desktop, id).centre().0 >= 1000
+    }
+
+    #[test]
+    fn display_commands_go_to_the_other_display_s_workspace() {
+        let setup = EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [\
+             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'Retina' }]\n",
+            vec![
+                observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
+                observed_win(2, "com.example.two", "Two", 400, 40, 300, 300),
+                observed_win(3, "com.example.three", "Three", 1050, 40, 300, 300),
+            ],
+        );
+        let tile = || {
+            setup
+                .manager
+                .tile(&mut Default::default(), || Ok(Default::default()))
+        };
+        tile();
+        assert!(on_the_second_display(&setup, 3));
+
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(3));
+        setup.manager.display_action(Toward::Left, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert!(setup.manager.display_action(Toward::Left, false).is_err());
+
+        setup.manager.display_action(Toward::Right, true).unwrap();
+        tile();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(setup.manager.hook_focus().focused().unwrap().desk, "Chat");
+        assert!(on_the_second_display(&setup, 1) && on_the_second_display(&setup, 3));
+        assert!(!on_the_second_display(&setup, 2));
+    }
+
+    #[test]
+    fn display_commands_work_on_a_display_without_a_workspace() {
+        let setup = EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [{ name = '1' }, { name = '2' }, { name = '3' }, { name = '4' }]\n",
+            two_windows(),
+        );
+        let tile = || {
+            setup
+                .manager
+                .tile(&mut Default::default(), || Ok(Default::default()))
+        };
+        tile();
+        let before = snapshot(&setup.manager)["tiledWindows"].clone();
+        assert_eq!(before, 2);
+        assert!(
+            setup
+                .manager
+                .display_action(Toward::Next, false)
+                .unwrap_err()
+                .contains("no windows")
+        );
+
+        setup.desktop.lock().unwrap().focused = Some(1);
+        setup.manager.display_action(Toward::Next, true).unwrap();
+        for _ in 0..3 {
+            tile();
+            assert!(on_the_second_display(&setup, 1));
+            assert!(!on_the_second_display(&setup, 2));
+        }
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+
+        setup.desktop.lock().unwrap().focused = Some(2);
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+
+        setup.manager.display_action(Toward::Next, true).unwrap();
+        tile();
+        assert!(!on_the_second_display(&setup, 1));
+        assert_eq!(snapshot(&setup.manager)["tiledWindows"], 2);
     }
 
     #[test]

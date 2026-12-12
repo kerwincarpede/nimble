@@ -1318,6 +1318,27 @@ mod tests {
     }
 
     #[test]
+    fn centring_a_column_evens_out_its_sides_and_brings_it_back() {
+        let config = ScrollingConfig::default();
+        let mut strip = strip(&config, &[]);
+        let mut tree = row_of(3);
+        strip.peek = Peek {
+            left: 20.0,
+            right: 4.0,
+        };
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Centre, 2),
+            Edit::Show(peek) if peek == Peek::all(12.0)
+        ));
+        strip.peek = Peek::all(12.0);
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Centre, 2),
+            Edit::Focus(2)
+        ));
+        assert_eq!(tree.windows(), vec![1, 2, 3]);
+    }
+
+    #[test]
     fn both_side_windows_show_their_left_side_and_the_rest_wait_behind() {
         let config = ScrollingConfig::default();
         let (strip, tree) = (strip(&config, &[]), row_of(5));

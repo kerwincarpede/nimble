@@ -25,7 +25,7 @@ import type { WorkspaceLayerDraft } from "./leader/useWorkspaceLayerEditor";
 import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed, setupResumes } from "./onboarding/dismissed";
-import FirstRun from "./onboarding/FirstRun";
+import FirstRun, { type SetupStart } from "./onboarding/FirstRun";
 import { useTileLater } from "./onboarding/useTileLater";
 import { MAIN_SHOWN_EVENT, runtime, SHOW_KEYS_EVENT } from "./runtime/api";
 import { workspace } from "./workspace/api";
@@ -64,11 +64,13 @@ function App() {
   const [pageRequest, setPageRequest] = useState(0);
   const [from, setFrom] = useState(0);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
-  const [setup, setSetup] = useState<"new" | "resume" | null>(null);
+  const [setup, setSetup] = useState<SetupStart | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  const keysBlocked = useRef(false);
   const [setupDecided, setSetupDecided] = useState(false);
   if (!setupDecided && leaders.config !== null && workspaces.snapshot !== null) {
     setSetupDecided(true);
+    setKeysOpen(false);
     if (setupResumes()) setSetup("resume");
     else if (!setupDismissed() && !leaders.config.leaders.length && !workspaces.profiles.length) setSetup("new");
   }
@@ -149,10 +151,15 @@ function App() {
 
   useEffect(() => {
     const stop = listen<{ toggle: boolean }>(SHOW_KEYS_EVENT, ({ payload }) => {
-      setKeysOpen((open) => !(open && payload?.toggle));
+      if (!keysBlocked.current) setKeysOpen((open) => !(open && payload?.toggle));
     }, { target: "main" });
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    keysBlocked.current = setup !== null;
+  }, [setup]);
+  const setupSettled = useCallback(() => { keysBlocked.current = false; }, []);
 
   const barShown = showsBar(host);
   useEffect(() => {
@@ -182,7 +189,7 @@ function App() {
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);
-  const openSetup = useCallback(() => setSetup("new"), []);
+  const openSetup = useCallback((start: SetupStart = "new") => setSetup(start), []);
   const openAppRules = useCallback(() => openPage({ kind: "rules" }), [openPage]);
 
   const showWorkspaces = useCallback(() => go("live-workspaces"), [go]);
@@ -204,19 +211,20 @@ function App() {
             <ToastProvider>
               <TextSizeKeys macos={host.platform === "macos"} step={textSize.step} />
               <ConflictNotice show={showWorkspaces} />
-              <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} landed={landed} />
+              <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} onKeys={() => setKeysOpen(true)} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
                   {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (
-                <FirstRun resume={setup === "resume"} onDone={(next) => {
+                <FirstRun start={setup} onSettled={setupSettled} onDone={(next, keys) => {
                   setSetup(null);
-                  go(next);
+                  if (keys) openPage({ kind: "keys" });
+                  else go(next);
                 }} />
               )}
-              {keysOpen && !setup && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
+              {keysOpen && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
               <SaveBar />
               {settings && <Settings section={settings} onSection={setSettings} onClose={() => setSettings(null)} updates={updates} textSize={textSize} />}
               {updates.dialog && <UpdateDialog updates={updates} />}

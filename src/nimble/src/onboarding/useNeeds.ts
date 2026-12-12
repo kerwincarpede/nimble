@@ -73,6 +73,15 @@ async function readGranted(platform: Platform, portal: boolean): Promise<Omit<Gr
   return { permissions, extension, leader: leaderStatus, status };
 }
 
+function needsFrom(wants: Wants, granted: Granted, platform: Platform, portal: boolean): Need[] {
+  const gnome = !!granted.extension && granted.extension.state !== "notNeeded";
+  return neededFor(wants, { platform, portal, gnome }).map((id): Need => ({ id, ...stateOf(id, granted) }));
+}
+
+export function unmet(needs: Need[]): boolean {
+  return needs.some(({ id, state }) => (state === "waiting" ? id === "shortcuts" : state !== "allowed"));
+}
+
 export function useNeeds(wants: Wants | null, active = true) {
   const host = useHost();
   const { platform } = host;
@@ -84,8 +93,10 @@ export function useNeeds(wants: Wants | null, active = true) {
     const next = await readGranted(platform, portal);
     const stalled = next.permissions?.inputMonitoring === "allowed" && !next.leader?.nativeInput;
     listeningSince.current = stalled ? listeningSince.current + 1 : 0;
-    setGranted({ ...next, settled: listeningSince.current > 2 });
+    const granted = { ...next, settled: listeningSince.current > 2 };
+    setGranted(granted);
     setChecked(true);
+    return (wants: Wants) => needsFrom(wants, granted, platform, portal);
   }, [platform, portal]);
   useEffect(() => {
     if (!active) return;
@@ -98,7 +109,6 @@ export function useNeeds(wants: Wants | null, active = true) {
       window.clearInterval(timer);
     };
   }, [active, check]);
-  const ids = wants ? neededFor(wants, { platform, portal, gnome: !!granted.extension && granted.extension.state !== "notNeeded" }) : [];
-  const needs = (checked ? ids : []).map((id): Need => ({ id, ...stateOf(id, granted) }));
+  const needs = wants && checked ? needsFrom(wants, granted, platform, portal) : [];
   return { needs, checked, check };
 }

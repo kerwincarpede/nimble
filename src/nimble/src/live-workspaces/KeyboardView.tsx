@@ -2,13 +2,32 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import type { KeyLayout, Platform } from "../runtime/types";
 import { canonicalKey, chordCaps, HYPER, keyCapText, keyLayers, modifierCaps, type BoundKey, type SkippedKey, type StylePlan } from "./keyStyles";
 
-const ROWS: [string, number?][][] = [
-  [["Backquote"], ["1"], ["2"], ["3"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["0"], ["Minus"], ["Equal"], ["Backspace", 2]],
-  [["Tab", 1.5], ["Q"], ["W"], ["E"], ["R"], ["T"], ["Y"], ["U"], ["I"], ["O"], ["P"], ["BracketLeft"], ["BracketRight"], ["Backslash", 1.5]],
-  [["CapsLock", 1.75], ["A"], ["S"], ["D"], ["F"], ["G"], ["H"], ["J"], ["K"], ["L"], ["Semicolon"], ["Quote"], ["Enter", 2.25]],
-  [["Shift", 2.25], ["Z"], ["X"], ["C"], ["V"], ["B"], ["N"], ["M"], ["Comma"], ["Period"], ["Slash"], ["ArrowUp"], ["PageUp", 1.75]],
-  [["Control", 1.25], ["Alt", 1.25], ["Super", 1.25], ["Space", 5.5], ["Escape", 1.5], ["ArrowLeft"], ["ArrowDown"], ["ArrowRight"], ["PageDown", 1.25]],
-];
+type KeyCell = [string, number?];
+
+function keyRows(platform: Platform): KeyCell[][] {
+  const left: KeyCell[] = platform === "macos" ? [["Control", 1.25], ["Alt", 1.25], ["Super", 1.25]] : [["Control", 1.25], ["Super", 1.25], ["Alt", 1.25]];
+  const right: KeyCell[] = platform === "macos" ? [["SuperRight", 1.5], ["AltRight", 1.5]] : [["AltRight", 1.5], ["ControlRight", 1.5]];
+  return [
+    [["Backquote"], ["1"], ["2"], ["3"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["0"], ["Minus"], ["Equal"], ["Backspace", 2], ["Home"]],
+    [["Tab", 1.5], ["Q"], ["W"], ["E"], ["R"], ["T"], ["Y"], ["U"], ["I"], ["O"], ["P"], ["BracketLeft"], ["BracketRight"], ["Backslash", 1.5], ["PageUp"]],
+    [["CapsLock", 1.75], ["A"], ["S"], ["D"], ["F"], ["G"], ["H"], ["J"], ["K"], ["L"], ["Semicolon"], ["Quote"], ["Enter", 2.25], ["PageDown"]],
+    [["Shift", 2.25], ["Z"], ["X"], ["C"], ["V"], ["B"], ["N"], ["M"], ["Comma"], ["Period"], ["Slash"], ["ShiftRight", 1.75], ["ArrowUp"], ["End"]],
+    [...left, ["Space", 5.25], ...right, ["fn"], ["ArrowLeft"], ["ArrowDown"], ["ArrowRight"]],
+  ];
+}
+
+const MODIFIER_KEY = /^(Control|Alt|Super|Shift)(Right)?$/;
+
+function printed(code: string, platform: Platform): string {
+  const modifier = MODIFIER_KEY.exec(code);
+  if (modifier) return modifierCaps(modifier[1], platform)[0];
+  if (code === "Space") return "";
+  if (code === "CapsLock") return platform === "macos" ? "⇪" : "Caps";
+  if (code === "Backspace") return platform === "macos" ? "⌫" : "Back";
+  if (code === "Tab" && platform === "macos") return "⇥";
+  if (code === "Enter" && platform === "macos") return "↩";
+  return keyCapText(code, platform);
+}
 
 const SHORT: Record<string, string> = {
   "Previous window": "Prev", "Next window": "Next", "Even out sizes": "Even", "Tiles or Accordion": "Group", "Float or tile": "Float", "Full screen": "Full",
@@ -50,14 +69,15 @@ export default function KeyboardView({ plan, modifier, platform, layout }: {
   const layer = layers.find(({ id }) => id === chosen) ?? layers[0];
   if (!layer) return null;
   const hyper = modifier === HYPER;
-  const name = (id: string) => (id === "service" ? "Service mode" : modifierCaps(id, platform, hyper).join(platform === "macos" ? " " : " + ") || "No modifier");
+  const rows = keyRows(platform);
+  const name = (id: string) => (id === "service" ? "Service mode" : modifierCaps(id, platform, hyper).join(platform === "macos" ? "" : " + ") || "No modifier");
   const held = new Set(layer.service ? [] : layer.id.split("+").filter(Boolean));
   const holds = (code: string) => {
     if (code === "CapsLock") return hyper && ["control", "alt", "super"].every((part) => held.has(part));
     return !(hyper && held.has("super")) && held.has(code.toLowerCase()) && ["Control", "Alt", "Super", "Shift"].includes(code);
   };
   const entry = plan.bound.find((key) => key.command === "service");
-  const codes = ROWS.flat().map(([code]) => code).filter((code) => layer.keys.has(canonicalKey(code)));
+  const codes = rows.flat().map(([code]) => code).filter((code) => layer.keys.has(canonicalKey(code)));
   const first = pointed && codes.includes(pointed) ? pointed : codes[0];
   const shown = pointed ? layer.keys.get(canonicalKey(pointed)) : undefined;
   const choose = (id: string) => {
@@ -65,10 +85,11 @@ export default function KeyboardView({ plan, modifier, platform, layout }: {
     setPointed(null);
   };
   const onTabs = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
+    const at = layers.indexOf(layer);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: layers.length - 1 }[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    const next = layers[(layers.indexOf(layer) + step + layers.length) % layers.length];
+    const next = layers[(to + layers.length) % layers.length];
     choose(next.id);
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[layers.indexOf(next)]?.focus();
   };
@@ -81,7 +102,7 @@ export default function KeyboardView({ plan, modifier, platform, layout }: {
     grid.current?.querySelector<HTMLButtonElement>(`[data-key="${next}"]`)?.focus();
   };
   const groups = [...new Map([...layer.keys.values()].map((key) => [groupClass(key), key.group === "Service mode" ? "Layouts & modes" : key.group]))];
-  const caps = (chord: string) => chordCaps(chord, platform, layout, hyper);
+  const caps = ({ chord, command }: BoundKey | SkippedKey) => chordCaps(chord, platform, layout, hyper, command);
   return (
     <div className="key-board">
       <div className="key-board-head">
@@ -93,17 +114,16 @@ export default function KeyboardView({ plan, modifier, platform, layout }: {
         <div className="key-legend" aria-hidden="true">{groups.map(([id, label]) => <span key={id}><i className={id} />{label}</span>)}</div>
       </div>
       <div ref={grid} className="key-rows" role="tabpanel" aria-label="Keyboard. Use the arrow keys to move between keys." onKeyDown={onGrid}>
-        {ROWS.map((row, index) => (
+        {rows.map((row, index) => (
           <div key={index}>{row.map(([code, width = 1]) => {
             const key = layer.keys.get(canonicalKey(code));
-            const cap = ["Control", "Alt", "Super", "Shift"].includes(code) ? modifierCaps(code, platform)[0]
-              : code === "Space" ? "" : code === "CapsLock" ? "Caps" : code === "Escape" ? "Esc" : keyCapText(code, platform);
+            const cap = printed(code, platform);
             if (!key) return <span key={code} className={`key-cell${holds(code) ? " held" : ""}`} style={{ flexGrow: width }} aria-hidden="true">{cap}{holds(code) && <small>Hold</small>}</span>;
             const reason = "reason" in key ? key.reason : null;
             return (
               <button key={code} type="button" data-key={code} tabIndex={code === first ? 0 : -1} style={{ flexGrow: width }}
                 className={`key-cell ${groupClass(key)}${reason ? " skip" : ""}${code === pointed ? " on" : ""}`}
-                aria-label={`${caps(key.chord).join(" ")}, ${key.label}${reason ? `, skipped. ${reason}` : ""}`}
+                aria-label={`${caps(key).join(" ")}, ${key.label}${reason ? `, skipped. ${reason}` : ""}`}
                 onMouseEnter={() => setPointed(code)} onFocus={() => setPointed(code)} onClick={() => setPointed(code)}>
                 {cap || "Space"}<small>{short(key)}</small>
               </button>
@@ -112,9 +132,9 @@ export default function KeyboardView({ plan, modifier, platform, layout }: {
         ))}
       </div>
       <p className="key-line" role="status">
-        {shown ? <><span className="key-set">{caps(shown.chord).map((cap) => <kbd key={cap} className="kc xs">{cap}</kbd>)}</span> {shown.label}
+        {shown ? <><span className="key-set">{caps(shown).map((cap) => <kbd key={cap} className="kc xs">{cap}</kbd>)}</span> {shown.label}
           {"reason" in shown ? <span className="pill warn">Skipped. {shown.reason}</span> : "own" in shown && shown.own ? <span className="pill">Yours</span> : null}</>
-          : layer.service ? <>Press {entry ? <span className="key-set">{caps(entry.chord).map((cap) => <kbd key={cap} className="kc xs">{cap}</kbd>)}</span> : "your service mode key"} first, then one of these. Esc leaves.</>
+          : layer.service ? <>Press {entry ? <span className="key-set">{caps(entry).map((cap) => <kbd key={cap} className="kc xs">{cap}</kbd>)}</span> : "your service mode key"} first, then one of these. Esc leaves.</>
             : "Point at a key to see what it does."}
       </p>
     </div>

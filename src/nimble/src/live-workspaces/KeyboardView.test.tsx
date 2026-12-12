@@ -5,7 +5,7 @@ import type { KeyLayout } from "../runtime/types";
 import KeyboardView from "./KeyboardView";
 import { planStyle } from "./keyStyles";
 
-const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false };
+const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 
 it("has a tab for each set of modifiers and moves between them with the arrow keys", async () => {
   const user = userEvent.setup();
@@ -20,4 +20,9 @@ it("has a tab for each set of modifiers and moves between them with the arrow ke
   await user.keyboard("{ArrowRight}");
   expect(screen.getAllByRole("tab")[1]).toHaveAttribute("aria-selected", "true");
   expect(screen.getAllByRole("tab")[1]).toHaveFocus();
+  await user.keyboard("{End}");
+  const last = screen.getAllByRole("tab").length - 1;
+  expect(screen.getAllByRole("tab")[last]).toHaveFocus();
+  await user.keyboard("{Home}");
+  expect(screen.getAllByRole("tab")[0]).toHaveFocus();
 });

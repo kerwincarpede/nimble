@@ -192,4 +192,5 @@ export interface KeyLayout {
   modifierTypes: boolean;
   question: string | null;
   gnome: boolean;
+  places: Partial<Record<string, number>>;
 }

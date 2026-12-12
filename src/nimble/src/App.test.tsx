@@ -495,7 +495,9 @@ describe("App", () => {
     await waitFor(() => expect(leaderRequests(calls, "status")).toHaveLength(1));
     await user.click(within(setup).getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
+    expect(screen.getByText("You skipped setup. Nothing changed.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Turn on with Quick start" })).toBeVisible();
     expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
     expect(leaderRequests(calls, "saveConfig").length).toBeGreaterThan(0);
 
@@ -525,6 +527,25 @@ describe("App", () => {
     expect(screen.getByRole("searchbox", { name: "Find a key or action" })).toHaveFocus();
     await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
     expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the cheat sheet closed until setup reaches Done, then shows it on top", async () => {
+    const user = userEvent.setup();
+    backend({ firstRun: true });
+    render(<App />);
+    await ready("Ctrl+,");
+    const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
+    await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
+    expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+    await user.click(within(setup).getByRole("button", { name: "Quick start" }));
+    expect(await screen.findByRole("heading", { name: "You’re set" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+    await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
+    const sheet = await screen.findByRole("dialog", { name: "Your keys" });
+    expect(sheet.parentElement).toHaveClass("top");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Set up Nimble" })).toBeInTheDocument();
   });
 
   it("remembers skipping setup when the configuration can't be saved", async () => {

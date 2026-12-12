@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GnomeExtensionState } from "../app/gnomeExtension";
 import { HostContext, type Host } from "../app/platform";
 import type { View } from "../app/Toolbar";
-import type { LeaderConfig, LeaderStatus } from "../leader/types";
+import { newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus } from "../leader/types";
 import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
 import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
@@ -12,14 +12,15 @@ import type { KeyLayout, Permissions } from "../runtime/types";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
-import { setupDismissed, setupResumes, tilesLater } from "./dismissed";
-import FirstRun from "./FirstRun";
+import { setupDismissed, setupResumes, tileLater, tilesLater } from "./dismissed";
+import FirstRun, { type SetupStart } from "./FirstRun";
+import { appItem } from "./setup";
 
 const MAC: Host = { platform: "macos", wayland: false };
 const WINDOWS: Host = { platform: "windows", wayland: false };
 const X11: Host = { platform: "linux", wayland: false };
 const WAYLAND: Host = { platform: "linux", wayland: true };
-const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false };
+const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { name } }));
 
 const row = (name: string): NamedWorkspace => ({ name, color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] });
@@ -31,6 +32,10 @@ interface Options {
   extension?: GnomeExtensionState;
   ownership?: ManagementStatus["ownership"];
   portal?: LeaderStatus["portal"];
+  leaders?: Leader[];
+  hyper?: Partial<HyperConfig>;
+  managing?: boolean;
+  running?: string[];
 }
 
 function backend(options: Options = {}) {
@@ -38,14 +43,21 @@ function backend(options: Options = {}) {
     permissions: options.permissions ?? { accessibility: "notNeeded", inputMonitoring: "notNeeded" } as Permissions,
     listens: options.listens ?? true,
     extension: options.extension ?? { state: "notNeeded" } as GnomeExtensionState,
-    leaders: { leaders: [] } as LeaderConfig,
+    leaders: { leaders: options.leaders ?? [] } as LeaderConfig,
     recording: false,
+    hyper: { enabled: false, key: "capsLock", quickPress: "none", includeShift: false, secureInput: false, ...options.hyper } as HyperConfig,
+    hyperError: null as string | null,
+    opened: [] as string[],
   };
+  const leaderStatus = (): LeaderStatus => ({
+    error: null, suggestions: ["Control+Alt+Space"], nativeInput: state.listens, portal: options.portal ?? { state: "notUsed" },
+    hyper: { supported: true, active: false, error: state.hyperError, ...state.hyper },
+  });
   let revision = 1;
   let value: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [], overlay: "", tiling: null, leaderKeys: [],
-    status: { ownership: options.ownership ?? "disabled", enabled: false, permission: true, workspaceMode: "focus", displays: [] },
+    status: { ownership: options.ownership ?? (options.managing ? "manager" : "disabled"), enabled: !!options.managing, permission: true, workspaceMode: "focus", displays: [] },
   };
   const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
   const calls = mockCommands({
@@ -67,6 +79,7 @@ function backend(options: Options = {}) {
           return bump({ workspaces: rows });
         }
         case "manage": {
+          if (request.action === "disable") return bump({ status: { ...value.status, enabled: false, ownership: "disabled" } });
           if (request.action !== "enable") throw new Error(`Unexpected ${JSON.stringify(request.action)}`);
           if (value.status.ownership === "unsupported") throw new Error("unsupported");
           if (state.permissions.accessibility === "needed" || (state.extension.state !== "ready" && state.extension.state !== "notNeeded")) throw new Error("permissionRequired");
@@ -94,13 +107,21 @@ function backend(options: Options = {}) {
     leader_request: ({ request }) => {
       switch (request.kind) {
         case "load": return { config: state.leaders, revision: "r1", recoveredFrom: null };
-        case "status": return { error: null, suggestions: ["Control+Alt+Space"], nativeInput: state.listens, portal: options.portal ?? { state: "notUsed" } };
+        case "status": return leaderStatus();
         case "saveConfig":
           state.leaders = request.config;
           bump({ leaderKeys: request.config.leaders.filter(({ trigger }) => trigger.mode === "shortcut").map(({ name, trigger }) => ({ name, key: trigger.key })) });
           return { revision: "r2" };
-        case "recordTrigger":
-        case "setHyper": return null;
+        case "recordTrigger": return null;
+        case "open":
+          state.opened.push(request.leaderId);
+          return null;
+        case "setHyper": {
+          const { kind, ...config } = request;
+          expect(kind).toBe("setHyper");
+          state.hyper = config;
+          return { supported: true, active: !state.hyperError, error: state.hyperError, ...config };
+        }
         default: throw new Error(`Unexpected leader ${request.kind}`);
       }
     },
@@ -108,7 +129,7 @@ function backend(options: Options = {}) {
       switch (request.kind) {
         case "displays": return { platform: "macos", displays: [], wayland: false, unavailable: null };
         case "load": return { folder: "/test/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
-        case "openWindows": return { available: false, reason: "Not here", displays: [], windows: [] };
+        case "openWindows": return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
         case "apps": return APPS as never;
         default: throw new Error(`Unexpected workspace ${request.kind}`);
       }
@@ -117,21 +138,22 @@ function backend(options: Options = {}) {
   return { calls, state, snapshot: () => value };
 }
 
-function Harness({ resume, onDone }: { resume?: boolean; onDone: (next: View) => void }) {
+function Harness({ start, onDone, onSettled }: { start?: SetupStart; onDone: (next: View, keys?: boolean) => void; onSettled: () => void }) {
   const leaders = useLeaderStore();
   const workspaces = useWorkspaceStore();
   return (
     <WorkspacesContext.Provider value={workspaces}>
-      <LeadersContext.Provider value={leaders}><FirstRun resume={resume} onDone={onDone} /></LeadersContext.Provider>
+      <LeadersContext.Provider value={leaders}><FirstRun start={start} onDone={onDone} onSettled={onSettled} /></LeadersContext.Provider>
     </WorkspacesContext.Provider>
   );
 }
 
-async function show(host: Host, resume = false) {
-  const onDone = vi.fn<(next: View) => void>();
-  const view = render(<HostContext.Provider value={host}><Harness resume={resume} onDone={onDone} /></HostContext.Provider>);
+async function show(host: Host, start?: SetupStart) {
+  const onDone = vi.fn<(next: View, keys?: boolean) => void>();
+  const onSettled = vi.fn();
+  const view = render(<HostContext.Provider value={host}><Harness start={start} onDone={onDone} onSettled={onSettled} /></HostContext.Provider>);
   await screen.findByRole("dialog", { name: "Set up Nimble" });
-  return { onDone, ...view };
+  return { onDone, onSettled, ...view };
 }
 
 const setup = () => within(screen.getByRole("dialog", { name: "Set up Nimble" }));
@@ -162,7 +184,7 @@ describe("FirstRun", () => {
     expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
     expect(setupResumes()).toBe(true);
     await press(user, /^Go to Workspaces/);
-    expect(onDone).toHaveBeenCalledWith("live-workspaces");
+    expect(onDone).toHaveBeenCalledWith("live-workspaces", true);
     expect(setupDismissed()).toBe(true);
     expect(setupResumes()).toBe(false);
   });
@@ -272,7 +294,7 @@ describe("FirstRun", () => {
     expect(snapshot().tiling).toBeNull();
     expect(state.leaders.leaders).toHaveLength(1);
     await press(user, /^Open Nimble/);
-    expect(onDone).toHaveBeenCalledWith("leaders");
+    expect(onDone).toHaveBeenCalledWith("leaders", false);
   });
 
   it("asks for macOS permissions once, updates as each is allowed, then finishes", async () => {
@@ -362,7 +384,7 @@ describe("FirstRun", () => {
     await press(user, "Quick start");
     await heading("You’re set");
     unmount();
-    await show(WINDOWS, true);
+    await show(WINDOWS, "resume");
     expect(await heading("You’re set")).toBeVisible();
     expect(setup().getByText("4 Workspaces · Tiles layout · Nimble keys")).toBeVisible();
     expect(fake.snapshot().status.enabled).toBe(true);
@@ -383,9 +405,195 @@ describe("FirstRun", () => {
     const { snapshot, calls } = backend();
     const { onDone } = await show(WINDOWS);
     await press(user, "Skip setup");
-    expect(onDone).toHaveBeenCalledWith("live-workspaces");
+    expect(onDone).toHaveBeenCalledWith("live-workspaces", true);
     expect(snapshot().tiling).toBeNull();
     expect(sent(calls, "manage")).toEqual([]);
     expect(setupDismissed()).toBe(true);
+  });
+
+  it("forgets the wish to tile later when windows are left alone, and turns management off", async () => {
+    const user = userEvent.setup();
+    tileLater(true);
+    const { snapshot } = backend({ managing: true });
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await user.click(screen.getByRole("radio", { name: "Leave my windows alone" }));
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(tilesLater()).toBe(false);
+    expect(snapshot().status.enabled).toBe(false);
+  });
+
+  it("keeps one radio in the tab order when a skipped step leaves none chosen", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await press(user, "Skip this step");
+    await press(user, /^Back/);
+    const windows = screen.getAllByRole("radio");
+    expect(windows.every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(windows.filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
+    windows[0].focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Leave my windows alone" })).toBeChecked();
+  });
+
+  it("keeps one style and one leader in the tab order when neither is among the choices", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, "Skip this step");
+    await press(user, /^Back/);
+    await heading("Choose a key style");
+    const styles = within(screen.getByRole("radiogroup", { name: "Key style" })).getAllByRole("radio");
+    expect(styles.filter((radio) => radio.getAttribute("aria-checked") === "true")).toHaveLength(0);
+    expect(styles.filter((radio) => radio.tabIndex === 0)).toEqual([styles[0]]);
+  });
+
+  it("turns on Hyper without changing its key or quick press", async () => {
+    const user = userEvent.setup();
+    const { state, snapshot } = backend({ hyper: { key: "rightOption", quickPress: "escape", secureInput: true, includeShift: true } });
+    await show(MAC);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(state.hyper).toEqual({ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true });
+    expect(direct(snapshot().tiling)["Control+Alt+Super+J"]).toBe("focus left");
+  });
+
+  it("says why Hyper couldn't start and saves no Hyper keys", async () => {
+    const user = userEvent.setup();
+    const { state, snapshot } = backend();
+    await show(MAC);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    state.hyperError = "Karabiner already uses Caps Lock.";
+    await press(user, /^Finish/);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Karabiner already uses Caps Lock.");
+    expect(snapshot().tiling).toBeNull();
+    expect(screen.queryByRole("heading", { name: "You’re set" })).not.toBeInTheDocument();
+  });
+
+  it("adds app keys to the menu already there and leaves the Hyper leader alone", async () => {
+    const user = userEvent.setup();
+    const hyper = newLeader("Hyper Key", { mode: "hyper" });
+    const work = { ...newLeader("Work", { key: "F9", mode: "tap" }), items: [appItem("f", { name: "Files", app: { name: "Files" } as never }, "windows"), appItem("t", { name: "Terminal", app: APPS[2].app as never }, "windows")] };
+    const { state } = backend({ leaders: [hyper, work], running: ["Firefox", "Terminal"] });
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await user.click(screen.getByRole("radio", { name: "Leave my windows alone" }));
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await heading("Leader and apps");
+    expect(screen.getByRole("radio", { name: "Tap F9" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Terminal/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Terminal/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
+    expect(screen.getByText("1 selected · 23 letters free")).toBeVisible();
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    const [first, main] = state.leaders.leaders;
+    expect(first).toEqual(hyper);
+    expect(main).toMatchObject({ id: work.id, name: "Work", trigger: { key: "F9", mode: "tap" } });
+    expect(main.items.slice(0, 2)).toEqual(work.items);
+    expect(main.items).toHaveLength(3);
+    expect(main.items[2].key).not.toMatch(/^[ft]$/);
+  });
+
+  it("refuses a leader shortcut that apps, the system or the key style already use", async () => {
+    const user = userEvent.setup();
+    const { state } = backend();
+    await show(MAC);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await heading("Leader and apps");
+    const record = async (keys: string) => {
+      const button = setup().queryByRole("button", { name: "Shortcut…" });
+      if (button) await user.click(button);
+      await setup().findByRole("button", { name: /^Press keys/ });
+      await user.keyboard(keys);
+    };
+    await record("{Meta>}l{/Meta}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Apps use ⌘L. Add another modifier.");
+    await record("{Alt>}j{/Alt}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/is already a key for Focus left/);
+    await record("l");
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Hold Ctrl, Alt or another modifier/);
+    await record("{Control>}{Meta>}l{/Meta}{/Control}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(state.leaders.leaders[0].trigger).toMatchObject({ key: "Control+Super+KeyL", mode: "shortcut" });
+  });
+
+  it("holds the key list back until setup reaches Done, and only then closes with Escape", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onDone, onSettled } = await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await user.keyboard("{Escape}");
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onSettled).not.toHaveBeenCalled();
+    await press(user, "Skip this step");
+    await press(user, "Skip this step");
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(onSettled).toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("opens permissions over the last step, moves focus to the next action and shows Done once they close", async () => {
+    const user = userEvent.setup();
+    const { state } = backend({ permissions: { accessibility: "needed", inputMonitoring: "needed" } });
+    await show(MAC);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    const dialog = within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
+    expect(setup().getByRole("heading", { name: "Leader and apps" })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Open System Settings for Accessibility" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Open System Settings for Input Monitoring" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Continue" })).toHaveFocus());
+    expect(state.permissions).toEqual({ accessibility: "allowed", inputMonitoring: "allowed" });
+    await user.keyboard("{Escape}");
+    expect(await heading("You’re set")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
+  });
+
+  it("sums up the keys on Done and lets every one be tried with a click", async () => {
+    const user = userEvent.setup();
+    const { state } = backend();
+    await show(WINDOWS, "quick");
+    await heading("You’re set");
+    for (const name of ["Open the Main menu", "Focus a window", "Move a window", "Switch Workspaces", "Send a window and follow it", "Tiles or Accordion"]) expect(setup().getByText(name)).toBeVisible();
+    await press(user, "Try it");
+    const dialog = within(screen.getByRole("dialog", { name: "Try your keys" }));
+    const said = () => dialog.getByRole("status").textContent;
+    for (const name of [/^Focus right with/, /^Move left with/, /^Go to 2,/, /^Next layout,/]) {
+      const before = said();
+      await user.click(dialog.getByRole("button", { name }));
+      expect(said(), String(name)).not.toBe(before);
+    }
+    await user.click(dialog.getByRole("button", { name: /^Open the Main menu/ }));
+    expect(state.opened).toEqual([state.leaders.leaders[0].id]);
   });
 });

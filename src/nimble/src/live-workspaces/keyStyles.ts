@@ -1,6 +1,6 @@
 import { keyName } from "../app/keys";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordId, commandFor, describe, directKeys, MODIFIER_ORDER, parseDesk, RESERVED, workspaceActionChords, workspaceLayer, WINDOW_NAMES, type KeyCell, type WindowCommand } from "./keyBindings";
+import { chordId, commandFor, describe, directKeys, MODIFIER_ORDER, parseDesk, RESERVED, workspaceLayer, WINDOW_NAMES, type KeyCell, type WindowCommand } from "./keyBindings";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
 export type TilingStyle = "nimble" | "vim" | "scrolling";
@@ -24,7 +24,15 @@ export const STYLE_HINTS: Record<StyleId, string> = {
   none: "Place windows yourself",
 };
 
-export const NO_LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false };
+export const STYLE_ABOUT: Record<StyleId, string> = {
+  nimble: "Nimble fits every window on the screen, side by side.",
+  vim: "Nimble fits every window on the screen, side by side.",
+  scrolling: "One window sits in the centre. Its neighbours show at each side.",
+  snap: "Windows stay where you put them until you press a key.",
+  none: "Window management stays off.",
+};
+
+export const NO_LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 
 export interface StyleContext {
   platform: Platform;
@@ -32,6 +40,7 @@ export interface StyleContext {
   portal: boolean;
   workspaces: string[];
   leaderKeys: { name: string; key: string }[];
+  hyperKey?: string;
 }
 
 export interface StyleChoice {
@@ -44,6 +53,7 @@ export interface StyleKey {
   label: string;
   chord: string;
   command: string;
+  sharedWith?: string;
 }
 
 export interface BoundKey extends StyleKey {
@@ -57,6 +67,8 @@ export interface SkippedKey extends StyleKey {
 }
 
 export interface Clash {
+  id: string;
+  service?: boolean;
   chord: string;
   label: string;
   own: string;
@@ -116,14 +128,50 @@ export function snapLetterModifier(key: string, { platform, layout }: Pick<Style
   return shifted ? "Control+Alt+Shift" : "Control+Alt";
 }
 
-function questionKey(style: StyleId, layout: KeyLayout): string {
-  const taken = style === "snap" ? [] : ["Comma", "Period", "Equal", "Semicolon"];
-  return layout.question && !taken.includes(layout.question) ? layout.question : "Slash";
+export function isQuestion(chord: string, command: string | undefined, layout: KeyLayout): boolean {
+  const parts = chord.split("+");
+  return command === "show-keys" && !!layout.question && parts.includes("Shift") && canonicalKey(chord) === canonicalKey(layout.question);
 }
 
-export function isQuestion(chord: string, layout: KeyLayout): boolean {
-  const parts = chord.split("+");
-  return parts.includes("Shift") && parts[parts.length - 1] === (layout.question ?? "Slash");
+const placesByKey = new WeakMap<KeyLayout, Map<string, number>>();
+
+export function placeId(chord: string, layout: KeyLayout): string {
+  let places = placesByKey.get(layout);
+  if (!places) {
+    places = new Map(Object.entries(layout.places ?? {}).map(([key, place]) => [canonicalKey(key), place ?? 0]));
+    placesByKey.set(layout, places);
+  }
+  const parts = chordId(chord).split("+");
+  const place = places.get(parts[parts.length - 1]);
+  return place === undefined ? parts.join("+") : [...parts.slice(0, -1), `#${place}`].join("+");
+}
+
+interface WantedKey extends StyleKey {
+  or: string[];
+}
+
+function claimOrder({ chord, command }: StyleKey): number {
+  if (command === "show-keys") return 3;
+  const main = chord.split("+").pop() ?? "";
+  if (main === "0") return 2;
+  return PUNCTUATION.has(main) ? 1 : 0;
+}
+
+const PUNCTUATION = new Set(["Comma", "Period", "Slash", "Semicolon", "Quote", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Backquote"]);
+
+function settle(wanted: WantedKey[], layout: KeyLayout): StyleKey[] {
+  const claimed = new Map<string, string>();
+  const settled = new Map<WantedKey, StyleKey>();
+  for (const key of [...wanted].sort((a, b) => claimOrder(a) - claimOrder(b))) {
+    const { or, ...plain } = key;
+    const place = (chord: string) => `${key.group === "Service mode"} ${placeId(chord, layout)}`;
+    const free = [key.chord, ...or].find((chord) => !claimed.has(place(chord)) && !layout.missing.includes(chord.split("+").pop() ?? ""));
+    const chord = free ?? key.chord;
+    const sharedWith = claimed.get(place(chord));
+    if (!sharedWith) claimed.set(place(chord), key.label);
+    settled.set(key, { ...plain, chord, ...(sharedWith && { sharedWith }) });
+  }
+  return wanted.map((key) => settled.get(key)!);
 }
 
 const SNAP_LETTERS: [string, WindowCommand][] = [
@@ -136,13 +184,16 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   const { style, modifier } = choice;
   if (style === "none") return [];
   const { platform, layout, workspaces } = context;
-  const keys: StyleKey[] = [];
-  const put = (group: KeyGroup, chord: string, command: string, label: string) =>
-    keys.push({ group, chord: joinChord(chord), command, label });
-  const window = (group: KeyGroup, chord: string, command: WindowCommand, label = WINDOW_NAMES[command]) => put(group, chord, command, label);
+  const keys: WantedKey[] = [];
+  const put = (group: KeyGroup, chord: string, command: string, label: string, or: string[] = []) =>
+    keys.push({ group, chord: joinChord(chord), command, label, or: or.map((other) => joinChord(other)) });
+  const window = (group: KeyGroup, chord: string, command: WindowCommand, label = WINDOW_NAMES[command], or: string[] = []) => put(group, chord, command, label, or);
   const directions = directionKeys(style, context);
   const shifted = `${modifier}+Shift`;
-  const help = () => window("Other", `${shifted}+${questionKey(style, layout)}`, "show-keys", "Show my keys");
+  const help = () => {
+    const [first, ...others] = [...(layout.question && layout.question !== "Slash" ? [layout.question] : []), "Slash", "Backslash", "F1"];
+    window("Other", `${shifted}+${first}`, "show-keys", "Show my keys", others.map((key) => `${shifted}+${key}`));
+  };
 
   if (style === "snap") {
     const halves = { left: "snap left", down: "snap bottom", up: "snap top", right: "snap right" } as const;
@@ -157,7 +208,7 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
     window("Displays", `${across}+${directions.left}`, "snap previous-display", "Previous display");
     window("Displays", `${across}+${directions.right}`, "snap next-display", "Next display");
     help();
-    return keys;
+    return settle(keys, layout);
   }
 
   const scrolling = style === "scrolling";
@@ -180,11 +231,11 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   }
   if (style === "nimble") {
     window("Windows", `${modifier}+T`, "toggle-layout");
-    window("Windows", `${modifier}+0`, "balance");
+    window("Windows", `${modifier}+0`, "balance", WINDOW_NAMES.balance, [`${shifted}+0`]);
     window("Windows", `${modifier}+X`, "toggle-float");
     window("Windows", `${modifier}+F`, "toggle-fullscreen", "Full screen");
   } else {
-    if (!scrolling) window("Windows", `${modifier}+Slash`, "toggle-layout");
+    if (!scrolling) window("Windows", `${modifier}+Slash`, "toggle-layout", WINDOW_NAMES["toggle-layout"], [`${modifier}+N`]);
     window("Windows", `${shifted}+Equal`, "balance");
     window("Windows", `${shifted}+Space`, "toggle-float");
     window("Windows", `${shifted}+F`, "toggle-fullscreen", "Full screen");
@@ -212,9 +263,9 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
     window("Displays", `${modifier}+O`, "focus-display next");
     window("Displays", `${shifted}+O`, "send-to-display next");
   }
-  window("Layouts & modes", `${modifier}+${style === "nimble" ? "Slash" : "T"}`, "cycle-layout", "Next layout");
+  window("Layouts & modes", `${modifier}+${style === "nimble" ? "Slash" : "T"}`, "cycle-layout", "Next layout", [`${modifier}+N`]);
   if (platform !== "windows") window("Layouts & modes", `${shifted}+T`, "choose-layout", "Choose a layout");
-  window("Layouts & modes", `${shifted}+Semicolon`, "service");
+  window("Layouts & modes", `${shifted}+Semicolon`, "service", WINDOW_NAMES.service, [`${shifted}+Quote`, `${shifted}+Backslash`]);
   for (const [key, command, label] of [
     ["T", "layout tiles"], ["A", "layout accordion"], ["S", "layout scrolling"], ["Z", "layout zones"],
     ["R", "balance"], ["F", "flatten", "Flatten"], ["Backspace", "close-others"],
@@ -227,7 +278,7 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   if (!scrolling) window("Other", `${modifier}+C`, "toggle-display-awake", "Keep display awake");
   if (platform === "macos") window("Other", `${modifier}+Backquote`, "toggle-nimble");
   help();
-  return keys;
+  return settle(keys, layout);
 }
 
 function desktopName({ platform, layout }: StyleContext): string {
@@ -235,18 +286,21 @@ function desktopName({ platform, layout }: StyleContext): string {
 }
 
 function unavailable(key: StyleKey, context: StyleContext, actions: Set<string>): Pick<SkippedKey, "reason" | "by"> | null {
-  const id = chordId(key.chord);
+  const { layout } = context;
   if (context.portal && (key.group === "Service mode" || key.command === "service")) {
     return { by: "desktop", reason: "Wayland doesn’t pass plain letters to Nimble" };
   }
+  const main = key.chord.split("+").pop() ?? "";
+  if (layout.missing.includes(main)) return { by: "keyboard", reason: "Your keyboard has no key for this" };
+  if (key.sharedWith) return { by: "keyboard", reason: `Same key as ${key.sharedWith} on your keyboard` };
   if (key.group === "Service mode") return null;
-  const leader = context.leaderKeys.find((leader) => chordId(leader.key) === id);
+  const place = placeId(key.chord, layout);
+  const leader = context.leaderKeys.find((leader) => placeId(leader.key, layout) === place);
   if (leader) return { by: "leader", reason: `Opens your ${leader.name} menu` };
-  if (actions.has(id)) return { by: "leader", reason: "Used by an action in Workspace shortcuts" };
+  if (actions.has(place)) return { by: "leader", reason: "Used by an action in Workspace shortcuts" };
+  const id = chordId(key.chord);
   if (id in RESERVED[context.platform]) return { by: "desktop", reason: `${desktopName(context)} already uses this key` };
   if (usesGnomeSnap(context) && id === "alt+`") return { by: "desktop", reason: "Switches windows of one app" };
-  const main = key.chord.split("+").pop() ?? "";
-  if (context.layout.missing.includes(main)) return { by: "keyboard", reason: "Your keyboard has no key for this" };
   return null;
 }
 
@@ -258,19 +312,30 @@ function same(value: ShortcutValue, command: string): boolean {
 }
 
 export function ownLabel(value: ShortcutValue): string {
-  if (typeof value !== "string") return "Run a command";
+  if (typeof value !== "string") return `Run ${value.run.length > 40 ? `${value.run.slice(0, 39)}…` : value.run}`;
   const text = describe(value);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): [string, ShortcutValue][] {
-  const styled = new Map((current ? styleKeys(current, context) : [])
-    .filter((key) => key.group !== "Service mode").map((key) => [chordId(key.chord), key.command]));
-  return Object.entries(directKeys(settings, context.platform)).filter(([chord, value]) => {
+type OwnKey = [string, ShortcutValue];
+
+function unstyled(entries: OwnKey[], keys: StyleKey[]): OwnKey[] {
+  const styled = new Map(keys.filter((key) => !key.sharedWith).map((key) => [chordId(key.chord), key.command]));
+  return entries.filter(([chord, value]) => {
     const command = styled.get(chordId(chord));
     return command === undefined || !same(value, command);
   });
 }
+
+export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): Record<"direct" | "service", OwnKey[]> {
+  const keys = current ? styleKeys(current, context) : [];
+  return {
+    direct: unstyled(Object.entries(directKeys(settings, context.platform)), keys.filter((key) => key.group !== "Service mode")),
+    service: unstyled(Object.entries(settings?.shortcuts?.service ?? {}), keys.filter((key) => key.group === "Service mode")),
+  };
+}
+
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 export function planStyle(
   choice: StyleChoice,
@@ -279,76 +344,85 @@ export function planStyle(
   current: StyleChoice | null = null,
   given: ReadonlySet<string> = new Set(),
 ): StylePlan {
-  const own = new Map(ownKeys(settings, current, context).map(([chord, value]) => [chordId(chord), { chord, value }]));
-  const actions = workspaceActionChords(settings);
-  const bound: BoundKey[] = [];
-  const skipped: SkippedKey[] = [];
-  const clashes: Clash[] = [];
-  const yielded: { chord: string; value: ShortcutValue; clash: Clash }[] = [];
-  for (const key of styleKeys(choice, context)) {
-    const id = chordId(key.chord);
-    const blocked = unavailable(key, context, actions);
-    if (blocked) {
-      skipped.push({ ...key, ...blocked });
-      continue;
-    }
-    const mine = key.group === "Service mode" ? undefined : own.get(id);
-    if (mine && !same(mine.value, key.command)) {
-      const clash: Clash = { chord: key.chord, label: key.label, own: ownLabel(mine.value) };
-      clashes.push(clash);
-      if (!given.has(id)) {
-        skipped.push({ ...key, by: "own", reason: `Yours: ${clash.own}` });
+  const { platform, layout } = context;
+  const { modifier } = choice;
+  const owned = ownKeys(settings, current, context);
+  const layer = workspaceLayer(settings);
+  const actions = new Set(layer.items.map((item) => placeId(`${layer.modifier}+${item.key}`, layout)));
+  const plan: StylePlan = { bound: [], skipped: [], clashes: [] };
+  const place = (chord: string) => placeId(chord, layout);
+  const accent = (chord: string) => platform === "macos" && modifier === "Alt"
+    && !chord.includes("Shift") && ACCENT_KEYS.includes(chord.split("+").pop() ?? "");
+
+  const fill = (keys: StyleKey[], service: boolean, spare: (main: string) => string[]) => {
+    const own = new Map((service ? owned.service : owned.direct).map(([chord, value]) => [place(chord), { chord, value }]));
+    const used = new Set<string>();
+    const yielded: { chord: string; value: ShortcutValue; clash: Clash }[] = [];
+    const mine = (chord: string, value: ShortcutValue) => plan.bound.push({
+      group: service ? "Service mode" : "Other", label: ownLabel(value), chord, command: typeof value === "string" ? value : "", own: true, value,
+    });
+    for (const key of keys) {
+      const id = place(key.chord);
+      const blocked = unavailable(key, context, actions);
+      if (blocked) {
+        plan.skipped.push({ ...key, ...blocked });
+        if (!key.sharedWith) used.add(id);
         continue;
       }
+      const there = own.get(id);
+      if (there && !same(there.value, key.command)) {
+        const clash: Clash = { id: service ? `service ${id}` : id, chord: key.chord, label: key.label, own: ownLabel(there.value), ...(service && { service }) };
+        plan.clashes.push(clash);
+        if (!given.has(clash.id)) {
+          plan.skipped.push({ ...key, by: "own", reason: `Yours: ${clash.own}` });
+          continue;
+        }
+        yielded.push({ ...there, clash });
+      }
       own.delete(id);
-      yielded.push({ ...mine, clash });
-    } else if (mine) {
-      own.delete(id);
+      used.add(id);
+      plan.bound.push(key);
     }
-    bound.push(key);
-  }
-  for (const { chord, value } of own.values()) {
-    bound.push({ group: "Other", label: ownLabel(value), chord, command: typeof value === "string" ? value : "", own: true, value });
-  }
-  const used = new Set([...bound.filter((key) => key.group !== "Service mode"), ...skipped].map((key) => chordId(key.chord)));
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-  for (const { chord, value, clash } of yielded) {
-    const main = chord.split("+").pop() ?? "";
-    const accent = (next: string) => context.platform === "macos" && choice.modifier === "Alt"
-      && !next.includes("Shift") && ACCENT_KEYS.includes(next.split("+").pop() ?? "");
-    const label = ownLabel(value);
-    const free = [`${choice.modifier}+Shift+${main}`, ...letters.map((letter) => `${choice.modifier}+${letter}`), ...letters.map((letter) => `${choice.modifier}+Shift+${letter}`)]
-      .map((next) => joinChord(next))
-      .find((next) => !used.has(chordId(next)) && !accent(next)
-        && !unavailable({ group: "Other", label, chord: next, command: "" }, context, actions));
-    if (!free) continue;
-    used.add(chordId(free));
-    clash.movedTo = free;
-    bound.push({ group: "Other", label, chord: free, command: typeof value === "string" ? value : "", own: true, value });
-  }
-  return { bound, skipped, clashes };
+    for (const [id, { chord, value }] of own) {
+      used.add(id);
+      mine(chord, value);
+    }
+    for (const { chord, value, clash } of yielded) {
+      const free = spare(chord.split("+").pop() ?? "").map((next) => joinChord(next))
+        .find((next) => !used.has(place(next)) && (service || (!accent(next)
+          && !unavailable({ group: "Other", label: "", chord: next, command: "" }, context, actions))));
+      if (!free) continue;
+      used.add(place(free));
+      clash.movedTo = free;
+      mine(free, value);
+    }
+  };
+
+  const keys = styleKeys(choice, context);
+  fill(keys.filter((key) => key.group !== "Service mode"), false, (main) => [
+    `${modifier}+Shift+${main}`, ...LETTERS.map((letter) => `${modifier}+${letter}`), ...LETTERS.map((letter) => `${modifier}+Shift+${letter}`),
+  ]);
+  const reachable = context.portal || plan.bound.some((key) => key.command === "service");
+  const inside = keys.filter((key) => key.group === "Service mode");
+  if (!reachable) plan.skipped.push(...inside.map((key) => ({ ...key, by: "keyboard" as const, reason: "Service mode has no key" })));
+  fill(reachable ? inside : [], true, () => LETTERS);
+  return plan;
 }
 
-export function applyStyle(settings: TilingSettings | null, plan: StylePlan, current: StyleChoice | null, context: StyleContext): TilingSettings {
+export function applyStyle(settings: TilingSettings | null, plan: StylePlan, context: StyleContext): TilingSettings {
   const base = settings ?? {};
-  const before = new Map(Object.keys(directKeys(settings, context.platform)).map((chord) => [chordId(chord), chord]));
-  const direct: Record<string, ShortcutValue> = {};
-  for (const key of plan.bound.filter((key) => key.group !== "Service mode")) {
-    direct[before.get(chordId(key.chord)) ?? key.chord] = key.value ?? key.command;
-  }
-  const old = new Map((current ? styleKeys(current, context) : [])
-    .filter((key) => key.group === "Service mode").map((key) => [chordId(key.chord), key.command]));
-  const service = Object.fromEntries(Object.entries(base.shortcuts?.service ?? {})
-    .filter(([chord, value]) => !same(value, old.get(chordId(chord)) ?? "")));
-  const kept = new Set(Object.keys(service).map(chordId));
-  for (const key of plan.bound.filter((key) => key.group === "Service mode")) {
-    if (!kept.has(chordId(key.chord))) service[key.chord] = key.command;
-  }
+  const write = (service: boolean, saved: Record<string, ShortcutValue>) => {
+    const before = new Map(Object.keys(saved).map((chord) => [chordId(chord), chord]));
+    return Object.fromEntries(plan.bound.filter((key) => (key.group === "Service mode") === service)
+      .map((key): [string, ShortcutValue] => [before.get(chordId(key.chord)) ?? key.chord, key.value ?? key.command]));
+  };
   const layered = !workspaceLayer(settings).enabled && plan.bound.some((key) => !key.own && key.group === "Workspaces");
   return {
     ...base,
     shortcuts: {
-      ...base.shortcuts, direct, service,
+      ...base.shortcuts,
+      direct: write(false, directKeys(settings, context.platform)),
+      service: write(true, base.shortcuts?.service ?? {}) as Record<string, string>,
       ...(layered && { workspaceLayer: { ...base.shortcuts?.workspaceLayer, enabled: true } }),
     },
   };
@@ -447,16 +521,14 @@ export function modifierCaps(modifiers: string, platform: Platform, hyper = fals
 }
 
 export function keyCapText(key: string, platform: Platform): string {
-  if (key === "Enter" && platform === "macos") return "↩";
-  if (key === "Backspace") return platform === "macos" ? "⌫" : "Back";
-  if (key === "Tab" && platform === "macos") return "⇥";
+  if (key === "Backspace" || key === "Tab") return key;
   return KEY_CAPS[key.toLowerCase()] ?? keyName(key, platform);
 }
 
-export function chordCaps(chord: string, platform: Platform, layout: KeyLayout, hyper = false): string[] {
+export function chordCaps(chord: string, platform: Platform, layout: KeyLayout, hyper = false, command?: string): string[] {
   const parts = chord.split("+");
   const main = parts.pop() ?? "";
-  if (isQuestion(chord, layout)) return [...modifierCaps(parts.filter((part) => part !== "Shift").join("+"), platform, hyper), "?"];
+  if (isQuestion(chord, command, layout)) return [...modifierCaps(parts.filter((part) => part !== "Shift").join("+"), platform, hyper), "?"];
   return [...modifierCaps(parts.join("+"), platform, hyper), keyCapText(main, platform)];
 }
 
@@ -488,38 +560,113 @@ export function keyLayers(plan: Pick<StylePlan, "bound" | "skipped">, modifier: 
   return [...layers.values()].sort((a, b) => rank(a) - rank(b));
 }
 
-export function accentNote({ style, modifier }: StyleChoice, { platform, layout }: StyleContext): string | null {
-  if (platform !== "macos" || modifier !== "Alt" || layout.modifierTypes || style === "none" || style === "snap") return null;
-  if (style === "nimble") return "⌥I and ⌥` normally start accents. Nimble uses them to focus up and to show its window.";
-  if (style === "scrolling") return "⌥` normally starts an accent, and so do ⌥U and ⌥I. Nimble uses ⌥` to show its window, and Page Up and Page Down for previous and next Workspace.";
-  return "⌥` normally starts an accent. Nimble uses it to show or hide its window.";
+export type NotePart = string | string[];
+
+export interface StyleNote {
+  id: string;
+  tone: "info" | "warn";
+  parts: NotePart[];
 }
 
-export function styleNotes(choice: StyleChoice, context: StyleContext): { tone: "info" | "warn"; text: string }[] {
+function accentNote({ style, modifier }: StyleChoice, { platform, layout }: StyleContext): NotePart[] | null {
+  if (platform !== "macos" || modifier !== "Alt" || layout.modifierTypes || style === "none" || style === "snap") return null;
+  const window = ["⌥", "`"];
+  if (style === "nimble") return [["⌥", "I"], " and ", window, " normally start accents. Nimble uses them to focus up and to show its window."];
+  const shown = [window, " normally starts an accent. Nimble uses it to show or hide its window."];
+  if (style !== "scrolling") return shown;
+  return [...shown, " ", ["⌥", "U"], " and ", ["⌥", "I"], " also start accents, so previous and next Workspace use Page Up and Page Down."];
+}
+
+export function styleNotes(choice: StyleChoice, context: StyleContext): StyleNote[] {
   const { style, modifier } = choice;
   const { platform, layout } = context;
-  const notes: { tone: "info" | "warn"; text: string }[] = [];
+  const notes: StyleNote[] = [];
+  const add = (id: string, tone: StyleNote["tone"], ...parts: NotePart[]) => notes.push({ id, tone, parts });
   if (style === "none") return notes;
   const accent = accentNote(choice, context);
-  if (accent) notes.push({ tone: "info", text: accent });
+  if (accent) add("accents", "info", ...accent);
   if (platform === "macos" && layout.modifierTypes && style !== "snap") {
-    notes.push(modifier === "Alt"
-      ? { tone: "warn", text: "Your keyboard types @ and brackets with Option, and these keys would replace them. Choose Control + Option or Hyper to keep them." }
-      : { tone: "info", text: `Your keyboard types @ and brackets with Option, so Nimble suggests ${modifier === HYPER ? "Hyper" : "⌃⌥"}.` });
+    if (modifier === "Alt") add("types", "warn", "Option types @ and brackets on your keyboard, and these keys would replace them.");
+    else add("types", "info", "Your keyboard types @ and brackets with Option, so Nimble suggests ", modifier === HYPER ? ["Hyper"] : ["⌃", "⌥"], ".");
   }
-  if (modifier === HYPER) notes.push({ tone: "info", text: "Hold Caps Lock for ⌃⌥⌘." });
+  if (modifier === HYPER) add("hyper", "info", "Hold ", [context.hyperKey ?? "Caps Lock"], " for ", ["⌃", "⌥", "⌘"], ".");
   if (modifier === "Alt" && platform !== "macos") {
-    notes.push({ tone: "info", text: "Some apps open menus with Alt and a letter. These keys control windows instead." });
+    add("menus", "info", "Some apps open menus with Alt and a letter. These keys control windows instead.");
   }
   if (style === "snap" && platform === "windows" && layout.modifierTypes) {
-    notes.push({ tone: "info", text: "Ctrl and Alt type characters such as € on your keyboard, so every letter adds Shift." });
+    add("characters", "info", "Ctrl and Alt type characters such as € on your keyboard, so every letter adds Shift.");
   }
   if (style === "snap" && platform === "linux") {
-    notes.push({ tone: "info", text: `${layout.gnome ? "GNOME uses Ctrl, Alt and the arrows, so halves use other keys. " : ""}Ctrl+Alt+T opens a terminal on many desktops, so that key adds Shift.` });
+    if (layout.gnome) add("gnome", "info", "GNOME uses Ctrl, Alt and the arrows, so halves use other keys.");
+    add("terminal", "info", ["Ctrl", "Alt", "T"], " opens a terminal on many desktops, so that key adds Shift.");
   }
   return notes;
 }
 
-export function helpCaps(modifier: string, platform: Platform): string[] {
-  return [...modifierCaps(modifier, platform, modifier === HYPER), "?"];
+export function helpCaps(bound: BoundKey[], platform: Platform, layout: KeyLayout, modifier?: string): string[] | null {
+  const key = bound.find(({ command }) => command === "show-keys");
+  return key ? chordCaps(key.chord, platform, layout, modifier === HYPER, key.command) : null;
+}
+
+export function modifierName(modifier: string, platform: Platform): string {
+  if (modifier === HYPER) return "Hyper";
+  if (platform !== "macos") return modifierCaps(modifier, platform).join(" + ");
+  return modifier === "Alt" ? "Option ⌥" : "Control + Option ⌃⌥";
+}
+
+export function styleSummary({ style, modifier }: StyleChoice, platform: Platform): string {
+  return `${STYLE_NAMES[style]} · ${modifierName(modifier, platform)}`;
+}
+
+export interface KeyRow {
+  name: string;
+  caps: string[];
+}
+
+function rowCaps(bound: BoundKey[], commands: string[], platform: Platform, hyper: boolean): string[] | null {
+  const chords = commands.flatMap((command) => bound.find((key) => key.group !== "Service mode" && !!key.command && same(key.command, command))?.chord ?? []);
+  if (!chords.length) return null;
+  const keys = chords.map((chord) => {
+    const parts = chord.split("+");
+    const main = parts.pop() ?? "";
+    return { held: parts.join("+"), main };
+  });
+  const first = chordId(`${keys[0].held}+x`);
+  const mains = keys.filter(({ held }) => chordId(`${held}+x`) === first).map(({ main }) => keyCapText(main, platform));
+  const numbered = mains.length > 1 && mains.every((main, index) => main === String(index + 1));
+  return [...modifierCaps(keys[0].held, platform, hyper), ...(numbered ? [`1–${mains.length}`] : mains)];
+}
+
+type RowContext = Pick<StyleContext, "platform" | "workspaces">;
+
+function rowsFor(choice: StyleChoice | null, bound: BoundKey[], { platform, workspaces }: RowContext) {
+  const style = choice?.style ?? "nimble";
+  const named = (verb: string) => workspaces.slice(0, 9).map((name) => `workspace-${verb} ${name}`);
+  const toward = (verb: string) => shownDirections(style).map((direction) => `${verb} ${direction}`);
+  const row = (name: string, commands: string[]) => ({ name, caps: rowCaps(bound, commands, platform, choice?.modifier === HYPER) });
+  return {
+    half: row("Snap to a half", ["snap left", "snap bottom", "snap top", "snap right"]),
+    maximise: row("Maximise", ["snap maximise"]),
+    corners: row("Corners", ["snap top-left", "snap top-right", "snap bottom-left", "snap bottom-right"]),
+    focus: row(style === "scrolling" ? "Focus a column" : "Focus a window", toward("focus")),
+    move: row("Move a window", toward("move")),
+    go: row("Switch Workspaces", named("switch")),
+    send: row("Send a window and follow it", named("send-and-follow")),
+    column: row("Take into or out of a column", ["column take-in", "column take-out"]),
+    group: row("Tiles or Accordion", ["toggle-layout"]),
+    layout: row("Next layout", ["cycle-layout"]),
+  };
+}
+
+export function previewRows(choice: StyleChoice, bound: BoundKey[], context: RowContext): { name: string; caps: string[] | null }[] {
+  const rows = rowsFor(choice, bound, context);
+  if (choice.style === "snap") return [rows.maximise, rows.corners];
+  return [rows.move, ...(context.workspaces.length ? [rows.go] : []), choice.style === "scrolling" ? rows.column : rows.group];
+}
+
+export function summaryRows(choice: StyleChoice | null, bound: BoundKey[], context: RowContext): KeyRow[] {
+  const rows = rowsFor(choice, bound, context);
+  const wanted = choice?.style === "snap" ? [rows.half, rows.maximise]
+    : [rows.focus, rows.move, rows.go, rows.send, choice?.style === "scrolling" ? rows.layout : rows.group];
+  return wanted.flatMap(({ name, caps }) => (caps ? [{ name, caps }] : []));
 }

@@ -7,6 +7,7 @@ use serde::Serialize;
 pub struct KeyLayout {
     pub labels: BTreeMap<&'static str, String>,
     pub missing: Vec<&'static str>,
+    pub places: BTreeMap<&'static str, u16>,
     pub modifier_types: bool,
     pub question: Option<&'static str>,
     pub gnome: bool,
@@ -26,12 +27,27 @@ pub const PUNCTUATION: [&str; 11] = [
     "Equal",
 ];
 
+pub const LETTERS_AND_DIGITS: [&str; 36] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
+    "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+];
+
+fn named_keys() -> impl Iterator<Item = &'static str> {
+    PUNCTUATION.into_iter().chain(LETTERS_AND_DIGITS)
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const NEEDED_TO_TYPE: &str = "@[]{}\\|";
 
 fn printable(character: char) -> Option<String> {
-    (!character.is_control() && !character.is_whitespace())
-        .then(|| character.to_uppercase().collect())
+    let upper = character.to_uppercase();
+    (!character.is_control() && !character.is_whitespace()).then(|| {
+        if upper.len() == 1 {
+            upper.collect()
+        } else {
+            character.into()
+        }
+    })
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -85,7 +101,7 @@ mod macos {
     use core_foundation::data::{CFData, CFDataRef};
     use core_foundation::string::CFStringRef;
 
-    use super::{KeyLayout, PUNCTUATION, needs_modifier, printable};
+    use super::{KeyLayout, PUNCTUATION, named_keys, needs_modifier, printable};
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
@@ -126,6 +142,42 @@ mod macos {
             "Backslash" => 0x2a,
             "Minus" => 0x1b,
             "Equal" => 0x18,
+            "A" => 0x00,
+            "S" => 0x01,
+            "D" => 0x02,
+            "F" => 0x03,
+            "H" => 0x04,
+            "G" => 0x05,
+            "Z" => 0x06,
+            "X" => 0x07,
+            "C" => 0x08,
+            "V" => 0x09,
+            "B" => 0x0b,
+            "Q" => 0x0c,
+            "W" => 0x0d,
+            "E" => 0x0e,
+            "R" => 0x0f,
+            "Y" => 0x10,
+            "T" => 0x11,
+            "1" => 0x12,
+            "2" => 0x13,
+            "3" => 0x14,
+            "4" => 0x15,
+            "6" => 0x16,
+            "5" => 0x17,
+            "9" => 0x19,
+            "7" => 0x1a,
+            "8" => 0x1c,
+            "0" => 0x1d,
+            "O" => 0x1f,
+            "U" => 0x20,
+            "I" => 0x22,
+            "P" => 0x23,
+            "L" => 0x25,
+            "J" => 0x26,
+            "K" => 0x28,
+            "N" => 0x2d,
+            "M" => 0x2e,
             _ => return None,
         })
     }
@@ -181,26 +233,20 @@ mod macos {
                 })
                 .collect(),
             missing: Vec::new(),
+            places: Default::default(),
             modifier_types: needs_modifier(&all(&[0, SHIFT]), &all(&[OPTION, OPTION | SHIFT])),
-            question: PUNCTUATION
-                .into_iter()
+            question: named_keys()
                 .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
             gnome: false,
         })
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 mod windows_keys {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyboardLayout, MAPVK_VK_TO_CHAR, MapVirtualKeyExW, VkKeyScanExW,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-
-    use super::{KeyLayout, PUNCTUATION, printable};
+    use super::{KeyLayout, PUNCTUATION, named_keys, printable};
 
     const SHIFT: u8 = 1;
-    const CONTROL_AND_ALT: u8 = 6;
 
     fn virtual_key(name: &str) -> Option<u32> {
         Some(match name {
@@ -215,38 +261,65 @@ mod windows_keys {
             "Backslash" => 0xdc,
             "BracketRight" => 0xdd,
             "Quote" => 0xde,
-            _ => return None,
+            _ => match name.as_bytes() {
+                [key] => u32::from(*key),
+                _ => return None,
+            },
         })
     }
 
-    pub(super) fn current() -> KeyLayout {
-        let layout =
-            unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
-        let character = |name| {
-            let typed =
-                unsafe { MapVirtualKeyExW(virtual_key(name)?, MAPVK_VK_TO_CHAR, Some(layout)) };
-            printable(char::from_u32(typed & 0xffff)?)
-        };
-        let labels = PUNCTUATION
-            .into_iter()
-            .filter_map(|name| Some((name, character(name)?)))
-            .collect();
-        let modifier_types = (0x21_u16..0x250).chain([0x20ac]).any(|character| {
-            let scan = unsafe { VkKeyScanExW(character, layout) };
-            scan != -1 && scan.to_be_bytes()[0] & CONTROL_AND_ALT == CONTROL_AND_ALT
-        });
-        let question = unsafe { VkKeyScanExW(u16::from(b'?'), layout) };
-        let question = PUNCTUATION.into_iter().find(|name| {
-            let [held, key] = question.to_be_bytes();
-            held == SHIFT && virtual_key(name) == Some(u32::from(key))
-        });
+    pub(super) struct Keyboard<C, S> {
+        pub character: C,
+        pub scan_code: S,
+        pub question: i16,
+        pub modifier_types: bool,
+    }
+
+    pub(super) fn read<C: Fn(u32) -> u32, S: Fn(u32) -> u32>(
+        keyboard: &Keyboard<C, S>,
+    ) -> KeyLayout {
+        let there =
+            |name: &str| virtual_key(name).is_some_and(|key| (keyboard.scan_code)(key) != 0);
+        let [held, key] = keyboard.question.to_be_bytes();
         KeyLayout {
-            labels,
-            missing: Vec::new(),
-            modifier_types,
-            question,
+            labels: PUNCTUATION
+                .into_iter()
+                .filter(|name| there(name))
+                .filter_map(|name| {
+                    let typed = (keyboard.character)(virtual_key(name)?);
+                    Some((name, printable(char::from_u32(typed & 0xffff)?)?))
+                })
+                .collect(),
+            missing: named_keys().filter(|name| !there(name)).collect(),
+            places: Default::default(),
+            modifier_types: keyboard.modifier_types,
+            question: named_keys()
+                .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
             gnome: false,
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn current() -> KeyLayout {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VkKeyScanExW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+
+        const CONTROL_AND_ALT: u8 = 6;
+        let layout =
+            unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
+        read(&Keyboard {
+            character: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, Some(layout)) },
+            scan_code: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, Some(layout)) },
+            question: unsafe { VkKeyScanExW(u16::from(b'?'), layout) },
+            modifier_types: (0x21_u16..0x250).chain([0x20ac]).any(|character| {
+                let scan = unsafe { VkKeyScanExW(character, layout) };
+                scan != -1 && scan.to_be_bytes()[0] & CONTROL_AND_ALT == CONTROL_AND_ALT
+            }),
+        })
     }
 }
 
@@ -255,7 +328,7 @@ mod x11 {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::ConnectionExt;
 
-    use super::{KeyLayout, PUNCTUATION, printable};
+    use super::{KeyLayout, PUNCTUATION, named_keys, printable};
 
     pub(super) fn current() -> Option<KeyLayout> {
         let (connection, _) = x11rb::connect(None).ok()?;
@@ -285,7 +358,10 @@ mod x11 {
             "Backslash" => b'\\',
             "Minus" => b'-',
             "Equal" => b'=',
-            _ => return None,
+            _ => match name.as_bytes() {
+                [key] => *key,
+                _ => return None,
+            },
         }))
     }
 
@@ -304,24 +380,28 @@ mod x11 {
 
     pub(super) fn read(keysyms: &[u32], columns: usize) -> KeyLayout {
         let mut layout = KeyLayout::default();
-        for name in PUNCTUATION {
+        let keys = || keysyms.chunks_exact(columns);
+        for name in named_keys() {
             let Some(wanted) = keysym(name) else {
                 continue;
             };
-            let key = (0..columns).find_map(|column| {
-                keysyms
-                    .chunks_exact(columns)
-                    .find(|key| key[column] == wanted)
-            });
-            match key {
-                Some(key) => {
-                    if let Some(label) = character(key[0]).and_then(printable) {
-                        layout.labels.insert(name, label);
-                    }
-                }
-                None => layout.missing.push(name),
+            let Some((place, key)) = keys().enumerate().find(|(_, key)| key.contains(&wanted))
+            else {
+                layout.missing.push(name);
+                continue;
+            };
+            layout.places.insert(name, place as u16);
+            if PUNCTUATION.contains(&name)
+                && let Some(label) = character(key[0]).and_then(printable)
+            {
+                layout.labels.insert(name, label);
             }
         }
+        let question = keys()
+            .position(|key| key.get(1) == Some(&u32::from(b'?')))
+            .map(|place| place as u16);
+        layout.question = named_keys()
+            .find(|name| question.is_some() && layout.places.get(name).copied() == question);
         layout
     }
 }
@@ -340,6 +420,7 @@ mod tests {
     #[test]
     fn labels_are_upper_case_and_never_blank() {
         assert_eq!(printable('ö').as_deref(), Some("Ö"));
+        assert_eq!(printable('ß').as_deref(), Some("ß"));
         assert_eq!(printable(';').as_deref(), Some(";"));
         assert_eq!(printable(' '), None);
         assert_eq!(printable('\0'), None);
@@ -351,6 +432,161 @@ mod tests {
         assert!(names_gnome("ubuntu:GNOME"));
         assert!(!names_gnome("KDE"));
         assert!(!names_gnome("X-GNOME-Lookalike"));
+    }
+
+    type WindowsLayout = (&'static str, i16, bool, &'static [(u32, u32, char)]);
+
+    const WINDOWS: [WindowsLayout; 4] = [
+        (
+            "us",
+            0x01bf,
+            false,
+            &[
+                (0xba, 0x27, ';'),
+                (0xbb, 0x0d, '='),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x0c, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x35, '/'),
+                (0xc0, 0x29, '`'),
+                (0xdb, 0x1a, '['),
+                (0xdc, 0x2b, '\\'),
+                (0xdd, 0x1b, ']'),
+                (0xde, 0x28, '\''),
+            ],
+        ),
+        (
+            "de",
+            0x01db,
+            true,
+            &[
+                (0xba, 0x1a, 'ü'),
+                (0xbb, 0x1b, '+'),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x35, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x2b, '#'),
+                (0xc0, 0x27, 'ö'),
+                (0xdb, 0x0c, 'ß'),
+                (0xdc, 0x29, '^'),
+                (0xdd, 0x0d, '´'),
+                (0xde, 0x28, 'ä'),
+            ],
+        ),
+        (
+            "fr",
+            0x01bc,
+            true,
+            &[
+                (0xba, 0x1b, '$'),
+                (0xbb, 0x0d, '='),
+                (0xbc, 0x32, ','),
+                (0xbe, 0x33, ';'),
+                (0xbf, 0x34, ':'),
+                (0xc0, 0x28, 'ù'),
+                (0xdb, 0x0c, ')'),
+                (0xdc, 0x2b, '*'),
+                (0xdd, 0x1a, '^'),
+                (0xde, 0x29, '²'),
+            ],
+        ),
+        (
+            "cz",
+            0x01bc,
+            true,
+            &[
+                (0xba, 0x27, 'ů'),
+                (0xbb, 0x0c, '='),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x35, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x0d, '´'),
+                (0xc0, 0x29, ';'),
+                (0xdb, 0x1a, 'ú'),
+                (0xdc, 0x2b, '¨'),
+                (0xdd, 0x1b, ')'),
+                (0xde, 0x28, '§'),
+            ],
+        ),
+    ];
+
+    fn windows_layouts() -> BTreeMap<String, KeyLayout> {
+        WINDOWS
+            .into_iter()
+            .map(|(name, question, modifier_types, table)| {
+                let find = |key: u32| table.iter().find(|(known, ..)| *known == key);
+                let plain = |key: u32| (0x30..=0x5a).contains(&key);
+                let layout = windows_keys::read(&windows_keys::Keyboard {
+                    character: |key| find(key).map_or(0, |(.., typed)| u32::from(*typed)),
+                    scan_code: |key| find(key).map_or(u32::from(plain(key)), |(_, scan, _)| *scan),
+                    question,
+                    modifier_types,
+                });
+                (format!("windows-{name}"), layout)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn windows_reports_keys_the_keyboard_does_not_have_and_where_the_question_mark_is() {
+        let layouts = windows_layouts();
+        assert_eq!(layouts["windows-fr"].missing, ["Minus"]);
+        assert_eq!(layouts["windows-fr"].question, Some("Comma"));
+        assert_eq!(layouts["windows-cz"].question, Some("Comma"));
+        assert_eq!(layouts["windows-de"].question, Some("BracketLeft"));
+        assert_eq!(layouts["windows-de"].labels["BracketLeft"], "ß");
+        assert!(layouts["windows-de"].missing.is_empty());
+        assert_eq!(layouts["windows-us"].question, Some("Slash"));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn x11_layouts() -> BTreeMap<String, KeyLayout> {
+        type Keyboard = BTreeMap<u8, Vec<u32>>;
+        let keyboards: BTreeMap<String, Keyboard> =
+            serde_json::from_str(include_str!("../../tests/fixtures/x11-keyboards.json")).unwrap();
+        keyboards
+            .into_iter()
+            .map(|(name, keyboard)| {
+                const COLUMNS: usize = 7;
+                let mut keysyms = vec![0; 248 * COLUMNS];
+                for (keycode, levels) in keyboard {
+                    let at = usize::from(keycode - 8) * COLUMNS;
+                    let level = |index: usize| levels.get(index).copied().unwrap_or(0);
+                    for (column, index) in [0, 1, 0, 1, 2, 3, 2].into_iter().enumerate() {
+                        keysyms[at + column] = level(index);
+                    }
+                }
+                (format!("x11-{name}"), x11::read(&keysyms, COLUMNS))
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_finds_the_keys_that_share_a_place() {
+        let layouts = x11_layouts();
+        let (de, fr, cz) = (&layouts["x11-de"], &layouts["x11-fr"], &layouts["x11-cz"]);
+        assert_eq!(de.places["Equal"], de.places["0"]);
+        assert_eq!(de.places["Semicolon"], de.places["Comma"]);
+        assert_eq!(de.question, Some("Backslash"));
+        assert_eq!(fr.places["Semicolon"], fr.places["Period"]);
+        assert_eq!(fr.question, Some("Comma"));
+        assert_eq!(cz.places["BracketLeft"], cz.places["Slash"]);
+        assert_eq!(layouts["x11-us"].question, Some("Slash"));
+        assert_eq!(layouts["x11-us"].places.len(), 47);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_setup_tests_use_the_layouts_these_keyboards_report() {
+        let mut layouts = windows_layouts();
+        layouts.extend(x11_layouts());
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/test/keyLayouts.json");
+        let reported = format!("{}\n", serde_json::to_string_pretty(&layouts).unwrap());
+        if std::env::var_os("NIMBLE_WRITE_FIXTURES").is_some() {
+            std::fs::write(path, &reported).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), reported);
     }
 
     #[cfg(target_os = "linux")]

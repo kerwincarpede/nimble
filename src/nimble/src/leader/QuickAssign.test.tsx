@@ -36,6 +36,8 @@ function show(start: MenuItem[]) {
   return () => Object.fromEntries(items.map((item) => [item.key, item.type === "action" ? item.action.label : item.label]));
 }
 
+const message = () => screen.getByRole("status").textContent?.replace(/(Ctrl|Alt)(?=\S)/g, "$1 ").replace(/\s+/g, " ").trim();
+
 describe("QuickAssign", () => {
   beforeEach(forgetInstalledApps);
 
@@ -45,7 +47,7 @@ describe("QuickAssign", () => {
     await screen.findByRole("option", { name: /Firefox/ });
     await user.keyboard("fire{Enter}w");
     expect(keys()).toEqual({ w: "Firefox" });
-    expect(screen.getByText(/then W opens Firefox/)).toBeVisible();
+    expect(message()).toMatch(/^Ctrl Alt Space then W opens Firefox\./);
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(keys()).toEqual({});
   });
@@ -56,7 +58,7 @@ describe("QuickAssign", () => {
     await screen.findByRole("option", { name: /Firefox/ });
     await user.keyboard("fire{Enter}f");
     expect(keys()).toEqual({ f: "Files" });
-    expect(screen.getByText(/F already opens Files/)).toBeVisible();
+    expect(message()).toMatch(/^F already opens Files\. Press F again to replace it, or Space to move Files to [A-Z]\s?\.$/);
     await user.keyboard("f");
     expect(keys()).toEqual({ f: "Firefox" });
   });

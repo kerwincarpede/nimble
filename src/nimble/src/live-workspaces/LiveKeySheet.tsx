@@ -2,7 +2,7 @@ import { useLeaders } from "../leader/useLeaders";
 import { useHost, waylandKeys } from "../app/platform";
 import { DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, describe } from "./keyBindings";
 import KeySheet from "./KeySheet";
-import { boundNow, currentStyle, STYLE_NAMES, type BoundKey, type StyleContext } from "./keyStyles";
+import { boundNow, currentStyle, styleSummary, type BoundKey, type StyleContext } from "./keyStyles";
 import { useReadKeyLayout } from "./useKeyLayout";
 import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
 
@@ -24,5 +24,5 @@ export default function LiveKeySheet({ onClose }: { onClose: () => void }) {
     ...builtIn(defaultCycleActive(tiling, platform), DEFAULT_CYCLE_LAYOUT, "cycle-layout"),
   ];
   return <KeySheet bound={bound} leaders={config?.leaders ?? []} platform={platform} layout={layout} modifier={current?.modifier}
-    note={current ? `${STYLE_NAMES[current.style]}. Change keys in Workspaces → Keys and Leader Cuts.` : undefined} onClose={onClose} />;
+    note={current ? styleSummary(current, platform) : undefined} onClose={onClose} />;
 }

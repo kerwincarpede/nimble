@@ -28,7 +28,7 @@ It is drawn on a 120 grid in `src/app/NimbleMark.tsx`:
 
 The logo is the mark beside the wordmark **nimble**: lowercase Instrument Sans at weight 650, tracked in to `-0.035em`, set at 0.92 of the mark's height with a gap of 0.3 of it. The i is dotless (`ı`) and dotted with its own stray tile: a small accent square, tilted like the one in the mark. `src/app/NimbleLogo.tsx` draws it as one image named "Nimble", so screen readers never spell out the wordmark.
 
-- The toolbar shows the logo with an 18 px mark; the first-run welcome shows it with a 56 px mark.
+- The toolbar shows the logo with an 18 px mark; the first-run welcome shows it with a 64 px mark.
 - Where the name is part of a sentence, write "Nimble" in plain text. The lowercase wordmark is only ever the logo.
 
 ### App icon
@@ -47,6 +47,7 @@ Colour is a role, not decoration. Each role has a token, redefined for dark mode
 | States | `--ok`, `--warn`, `--bad`, `--info`, each with `-soft` | Readiness and results. |
 | Action kinds | `--ty-app`, `--ty-folder`, `--ty-url`, `--ty-cmd`, `--ty-launch`, `--ty-rearrange`, `--ty-menu`, `--ty-workspace` | What a leader key does, on the keyboard map and in the overlay. `--ty-workspace` marks Workspace and window keys on the Workspace shortcuts map. |
 | Tints | `--t1`…`--t6` (`-bg`, `-fg`), `--c1`…`--c6` | `--t*`: an app's initials on a coloured tile. `--c*`: a workspace's colour plate. |
+| Sample desktop | `--demo-*` | The desktop drawn in setup and **Change key style**. It looks the same in light and dark. Use these nowhere else. |
 
 The Hyper mark blends accent into signal through OKLCH, the one place the two meet.
 

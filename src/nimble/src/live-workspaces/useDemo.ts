@@ -16,7 +16,7 @@ export interface DemoState {
 }
 
 const HOLD_KEYS_EVERY_MS = 10_000;
-const ORDER: DemoWindow[] = ["notes", "messages", "terminal"];
+const ORDER: DemoWindow[] = ["notes", "terminal", "messages"];
 const CYCLE = ["tiles", "accordion", "scrolling"] as const;
 
 export function demoKind(style: StyleId): DemoKind {
@@ -24,7 +24,7 @@ export function demoKind(style: StyleId): DemoKind {
 }
 
 export function startDemo(style: StyleId): DemoState {
-  return { kind: demoKind(style), order: ORDER, focused: "notes", workspace: 0, snap: "snap restore", said: "", pressed: null };
+  return { kind: demoKind(style), order: ORDER, focused: style === "scrolling" ? "terminal" : "notes", workspace: 0, snap: "snap left", said: "", pressed: null };
 }
 
 function toward(state: DemoState, direction: string): DemoWindow {

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import NimbleLogo from "./NimbleLogo";
 
 interface Props {
   title: ReactNode;
@@ -12,6 +13,8 @@ interface Props {
   top?: boolean;
   scrimCloses?: boolean;
   headerActions?: ReactNode;
+  page?: "titled" | "plain";
+  label?: string;
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
@@ -30,7 +33,7 @@ function underneath(own: HTMLElement | null): HTMLElement | null {
   return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
 }
 
-export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, onKeyDown: handleKey }: Props) {
+export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [before] = useState(() => document.activeElement as HTMLElement | null);
@@ -70,12 +73,17 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
   };
 
   return (
-    <div className={`dlg-layer${top ? " top" : ""}`} onKeyDown={onKeyDown}>
+    <div className={`dlg-layer${top ? " top" : ""}${page ? " page" : ""}`} onKeyDown={onKeyDown}>
       <div className="dlg-scrim" data-testid="scrim" onClick={() => {
         if (scrimCloses) close.current();
       }} />
-      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-        <header className="dlg-head">
+      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={label ? undefined : titleId} tabIndex={-1}>
+        {page === "plain" ? <h2 id={titleId} className="visually-hidden">{title}</h2> : page ? <header className="page-head">
+          <NimbleLogo size={18} />
+          <span aria-hidden="true">/</span>
+          <h2 id={titleId}>{title}</h2>
+          {headerActions}
+        </header> : <header className="dlg-head">
           <div>
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2 id={titleId}>{title}</h2>
@@ -84,7 +92,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => close.current()}>
             <Icon name="x" />
           </button>
-        </header>
+        </header>}
         {below}
         {children}
         {footer && <footer className="dlg-foot">{footer}</footer>}

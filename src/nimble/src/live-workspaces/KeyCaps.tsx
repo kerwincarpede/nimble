@@ -1,5 +1,6 @@
+import { Fragment } from "react";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordCaps, HYPER, keyCapText, modifierCaps } from "./keyStyles";
+import { chordCaps, HYPER, type KeyRow, type NotePart } from "./keyStyles";
 
 export function Caps({ caps, size = "sm", label }: { caps: string[]; size?: "xs" | "sm"; label?: string }) {
   return (
@@ -9,16 +10,21 @@ export function Caps({ caps, size = "sm", label }: { caps: string[]; size?: "xs"
   );
 }
 
-export function Chord({ chord, platform, layout, modifier, size = "xs" }: {
+export function Chord({ chord, command, platform, layout, modifier, size = "xs" }: {
   chord: string;
+  command?: string;
   platform: Platform;
   layout: KeyLayout;
   modifier?: string;
   size?: "xs" | "sm";
 }) {
-  return <Caps caps={chordCaps(chord, platform, layout, modifier === HYPER)} size={size} />;
+  return <Caps caps={chordCaps(chord, platform, layout, modifier === HYPER, command)} size={size} />;
 }
 
-export function KeyRange({ modifiers, keys, platform, modifier }: { modifiers: string; keys: string[]; platform: Platform; modifier?: string }) {
-  return <Caps caps={[...modifierCaps(modifiers, platform, modifier === HYPER), ...keys.map((key) => keyCapText(key, platform))]} size="xs" />;
+export function NoteText({ parts }: { parts: NotePart[] }) {
+  return parts.map((part, index) => <Fragment key={index}>{typeof part === "string" ? part : <Caps caps={part} size="xs" />}</Fragment>);
+}
+
+export function SummaryRows({ rows }: { rows: KeyRow[] }) {
+  return rows.map(({ name, caps }) => <div key={name} className="key-row"><span>{name}</span><Caps caps={caps} /></div>);
 }

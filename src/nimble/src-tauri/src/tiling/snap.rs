@@ -141,23 +141,42 @@ pub fn carry(frame: Rect, from: Rect, to: Rect) -> Rect {
     }
 }
 
+struct Snapped {
+    original: Rect,
+    asked: Rect,
+    settled: Rect,
+}
+
 #[derive(Default)]
-pub struct Originals(BTreeMap<WindowId, (Rect, Rect)>);
+pub struct Originals(BTreeMap<WindowId, Snapped>);
 
 impl Originals {
-    pub fn snapped(&mut self, id: WindowId, from: Rect, to: Rect) {
+    pub fn snapped(&mut self, id: WindowId, from: Rect, asked: Rect, settled: Rect) {
         let original = match self.0.get(&id) {
-            Some((original, last)) if near(*last, from) => *original,
+            Some(last)
+                if near(last.asked, from)
+                    || near(last.settled, from)
+                    || held_bigger(last.asked, from) =>
+            {
+                last.original
+            }
             _ => from,
         };
         if self.0.len() >= REMEMBERED && !self.0.contains_key(&id) {
             self.0.pop_first();
         }
-        self.0.insert(id, (original, to));
+        self.0.insert(
+            id,
+            Snapped {
+                original,
+                asked,
+                settled,
+            },
+        );
     }
 
     pub fn restore(&mut self, id: WindowId) -> Option<Rect> {
-        self.0.remove(&id).map(|(original, _)| original)
+        self.0.remove(&id).map(|snapped| snapped.original)
     }
 
     pub fn retain(&mut self, open: impl Fn(WindowId) -> bool) {
@@ -165,8 +184,16 @@ impl Originals {
     }
 }
 
+const CLOSE: i32 = 24;
+
+fn held_bigger(asked: Rect, now: Rect) -> bool {
+    (asked.x - now.x).abs() <= CLOSE
+        && (asked.y - now.y).abs() <= CLOSE
+        && now.width >= asked.width - CLOSE
+        && now.height >= asked.height - CLOSE
+}
+
 fn near(a: Rect, b: Rect) -> bool {
-    const CLOSE: i32 = 24;
     (a.x - b.x).abs() <= CLOSE
         && (a.y - b.y).abs() <= CLOSE
         && (a.width - b.width).abs() <= CLOSE
@@ -239,17 +266,35 @@ mod tests {
     #[test]
     fn restore_goes_back_to_before_the_first_snap_unless_the_window_was_moved() {
         let mut originals = Originals::default();
-        originals.snapped(1, FROM, at("left"));
-        originals.snapped(1, at("left"), at("right"));
+        originals.snapped(1, FROM, at("left"), at("left"));
+        originals.snapped(1, at("left"), at("right"), at("right"));
         assert_eq!(originals.restore(1), Some(FROM));
         assert_eq!(originals.restore(1), None);
-        originals.snapped(1, FROM, at("left"));
+        originals.snapped(1, FROM, at("left"), at("left"));
         let dragged = rect(500, 400, 300, 300);
-        originals.snapped(1, dragged, at("left"));
+        originals.snapped(1, dragged, at("left"), at("left"));
         assert_eq!(originals.restore(1), Some(dragged));
-        originals.snapped(1, FROM, at("left"));
+        originals.snapped(1, FROM, at("left"), at("left"));
         originals.retain(|id| id != 1);
         assert_eq!(originals.restore(1), None);
+    }
+
+    #[test]
+    fn a_window_that_refuses_the_size_still_restores_to_before_the_first_snap() {
+        let mut originals = Originals::default();
+        let wide = |snap: &str| Rect {
+            width: 500,
+            ..at(snap)
+        };
+        originals.snapped(1, FROM, at("left-third"), FROM);
+        originals.snapped(
+            1,
+            wide("left-third"),
+            at("right-third"),
+            rect(600, 30, 500, 701),
+        );
+        originals.snapped(1, rect(600, 30, 500, 701), at("left"), at("left"));
+        assert_eq!(originals.restore(1), Some(FROM));
     }
 
     #[test]

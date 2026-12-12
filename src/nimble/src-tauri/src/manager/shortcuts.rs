@@ -225,8 +225,8 @@ pub(super) fn reserved(platform: Platform, key: Shortcut) -> bool {
     match platform {
         Platform::Macos => false,
         Platform::Windows | Platform::Linux => {
-            (key.mods.contains(Modifiers::ALT)
-                && matches!(key.key, Code::Tab | Code::F4 | Code::Space))
+            (key.mods.contains(Modifiers::ALT) && matches!(key.key, Code::Tab | Code::F4))
+                || (key.mods == Modifiers::ALT && key.key == Code::Space)
                 || (platform == Platform::Windows && key.mods.contains(Modifiers::SUPER))
         }
     }
@@ -835,6 +835,39 @@ mod tests {
         assert!(!reserved(Platform::Linux, key("Super+E")));
         for chord in ["Alt+Tab", "Alt+F4", "Alt+Space", "Super+E"] {
             assert!(!reserved(Platform::Macos, key(chord)), "{chord}");
+        }
+    }
+
+    #[test]
+    fn every_key_style_binds_only_keys_the_system_leaves_free() {
+        type Scopes = BTreeMap<String, String>;
+        let styles: BTreeMap<String, BTreeMap<String, Scopes>> =
+            serde_json::from_str(include_str!("../../../src/test/styleChords.json")).unwrap();
+        for (system, name) in [
+            (Platform::Macos, "macos"),
+            (Platform::Windows, "windows"),
+            (Platform::Linux, "linux"),
+        ] {
+            assert!(!styles[name].is_empty(), "{name}");
+            for (style, scopes) in &styles[name] {
+                for (scope, chords) in scopes {
+                    let mut seen = BTreeSet::new();
+                    for chord in chords.split_whitespace() {
+                        let key = parse(chord).unwrap_or_else(|error| panic!("{style}: {error}"));
+                        assert!(!reserved(system, key), "{name} {style}: {chord}");
+                        assert!(seen.insert(key.id()), "{name} {style} twice: {chord}");
+                        assert!(
+                            scope == "service" || !key.mods.is_empty(),
+                            "{name} {style} without a modifier: {chord}"
+                        );
+                    }
+                    assert!(
+                        scope == "service" || seen.len() > 15,
+                        "{name} {style}: {}",
+                        seen.len()
+                    );
+                }
+            }
         }
     }
 

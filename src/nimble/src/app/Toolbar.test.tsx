@@ -37,19 +37,27 @@ function toolbar({ platform = "linux", saved = null, status = null, view = "work
   const onLeader = vi.fn();
   const onSettings = vi.fn();
   const onUpdates = vi.fn();
+  const onKeys = vi.fn();
   render(
     <HostContext.Provider value={{ platform, wayland: false }}>
       <LeadersContext.Provider value={leadersValue(saved, status)}>
-        <Toolbar view={view} onView={onView} onLeader={onLeader} onSettings={onSettings} updates={updates} onUpdates={onUpdates} />
+        <Toolbar view={view} onView={onView} onLeader={onLeader} onSettings={onSettings} onKeys={onKeys} updates={updates} onUpdates={onUpdates} />
       </LeadersContext.Provider>
     </HostContext.Provider>,
   );
-  return { onView, onLeader, onSettings, onUpdates };
+  return { onView, onLeader, onSettings, onUpdates, onKeys };
 }
 
 const STATUS: LeaderStatus = { error: null, suggestions: [], nativeInput: true, portal: { state: "notUsed" } };
 
 describe("Toolbar", () => {
+  it("opens the key list with My keys", async () => {
+    const user = userEvent.setup();
+    const { onKeys } = toolbar();
+    await user.click(screen.getByRole("button", { name: "My keys" }));
+    expect(onKeys).toHaveBeenCalledOnce();
+  });
+
   it("marks the current place and moves between Benches and Leader Cuts", async () => {
     const user = userEvent.setup();
     const { onView } = toolbar({ view: "workspaces" });

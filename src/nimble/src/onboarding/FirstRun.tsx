@@ -7,7 +7,8 @@ import NimbleLogo from "../app/NimbleLogo";
 import { useHost, waylandKeys } from "../app/platform";
 import { moveRadio } from "../app/radioGroup";
 import type { View } from "../app/Toolbar";
-import { triggerPhrase } from "../leader/triggers";
+import { hyperKeyCap } from "../leader/hyperOptions";
+import LeaderCaps from "../leader/LeaderCaps";
 import { useLeaders } from "../leader/useLeaders";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 import { ModifierSelect, StyleCards, StyleNotes } from "../live-workspaces/ChangeStyle";
@@ -16,7 +17,7 @@ import { Caps } from "../live-workspaces/KeyCaps";
 import KeySheet from "../live-workspaces/KeySheet";
 import StylePreview, { DirectionKeys } from "../live-workspaces/StylePreview";
 import {
-  currentStyle, defaultModifier, HYPER, joinChord, modifierCaps, modifiersFor, moveModifier, planStyle, STYLE_NAMES, TILING_STYLES,
+  currentStyle, defaultModifier, HYPER, joinChord, modifierCaps, modifiersFor, moveModifier, planStyle, STYLE_ABOUT, styleSummary, TILING_STYLES,
   type StyleContext, type StyleId,
 } from "../live-workspaces/keyStyles";
 import { startDemo, useDemo } from "../live-workspaces/useDemo";
@@ -31,18 +32,23 @@ import AppsStep from "./AppsStep";
 import { dismissSetup, resumeAtDone, tilesLater } from "./dismissed";
 import Done from "./Done";
 import PermissionsDialog from "./PermissionsDialog";
-import { applySetup, leaderChoices, nameProblem, NUMBERED, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
+import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
 import { setupSteps, SKIP_NOTES, STEP_LABELS, type Route, type StepId } from "./steps";
-import { neededFor, useNeeds } from "./useNeeds";
+import { neededFor, unmet, useNeeds } from "./useNeeds";
 import "../live-workspaces/keyStyles.css";
 import "./onboarding.css";
 
+export type SetupStart = "new" | "resume" | "quick";
+
 interface Props {
-  resume?: boolean;
-  onDone: (next: View) => void;
+  start?: SetupStart;
+  onDone: (next: View, keys?: boolean) => void;
+  onSettled?: () => void;
 }
 
-export default function FirstRun({ resume = false, onDone }: Props) {
+const nothing = () => {};
+
+export default function FirstRun({ start = "new", onDone, onSettled = nothing }: Props) {
   const host = useHost();
   const { snapshot, error, reload } = useWorkspaceSnapshot();
   const layout = useReadKeyLayout();
@@ -52,7 +58,7 @@ export default function FirstRun({ resume = false, onDone }: Props) {
     gnomeExtension().catch((): GnomeExtensionState => ({ state: "notNeeded" })).then(setExtension, () => {});
   }, []);
   if (!layout || !extension || !leaders.config || (!snapshot && !error)) return null;
-  return <Setup key={host.platform} resume={resume} onDone={onDone} snapshot={snapshot} reload={reload} layout={layout} extension={extension} />;
+  return <Setup key={host.platform} start={start} onDone={onDone} onSettled={onSettled} snapshot={snapshot} reload={reload} layout={layout} extension={extension} />;
 }
 
 function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensionState): boolean {
@@ -60,14 +66,16 @@ function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensio
   return extension.state === "notNeeded" && (!snapshot || snapshot.status.ownership === "unsupported");
 }
 
-function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
-  resume: boolean;
-  onDone: (next: View) => void;
+function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, extension }: {
+  start: SetupStart;
+  onDone: (next: View, keys?: boolean) => void;
+  onSettled: () => void;
   snapshot: WorkspaceSnapshot | null;
   reload: () => Promise<void>;
   layout: KeyLayout;
   extension: GnomeExtensionState;
 }) {
+  const resume = from === "resume";
   const host = useHost();
   const { platform } = host;
   const portal = waylandKeys(host);
@@ -76,15 +84,17 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
   const installed = useInstalledApps();
   const limited = cannotMove(snapshot, extension);
   const choices = leaderChoices(platform, portal, status);
+  const [applied, setApplied] = useState(resume);
+  const main = mainLeader(config);
   const fresh = () => startingDraft(platform, layout, limited, snapshot?.workspaces.map(({ name }) => name) ?? [],
-    config?.leaders[0]?.trigger.key ? config.leaders[0].trigger : choices[0] ?? null);
+    main?.trigger.key ? main.trigger : choices[0] ?? null);
   const [draft, setDraft] = useState<SetupDraft>(fresh);
+  const menu = (main?.items ?? []).filter((item) => !applied || !Object.values(draft.apps).some((app) => opens(item, app)));
   const [route, setRoute] = useState<Route>(resume ? "quick" : "welcome");
   const [step, setStep] = useState<StepId>("done");
   const [direction, setDirection] = useState(1);
   const [running, setRunning] = useState<InstalledApp[]>([]);
   const [displays, setDisplays] = useState<Displays | null>(null);
-  const [applied, setApplied] = useState(resume);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [allowing, setAllowing] = useState(false);
@@ -110,29 +120,27 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
   useEffect(() => {
     if (moved.current) title.current?.focus({ preventScroll: true });
   }, [step, route]);
+  const arrived = step === "done" && route !== "welcome";
+  useEffect(() => {
+    if (arrived) onSettled();
+  }, [arrived, onSettled]);
 
   const tiling = applied ? tilesLater() || !!snapshot?.status.enabled || snapshot?.status.ownership === "manager" : !!draft.tile;
   const names = applied ? snapshot?.workspaces.map(({ name }) => name) ?? [] : draft.names.map((name, index) => name.trim() || String(index + 1));
+  const hyperKey = status?.hyper?.key ? hyperKeyCap(status.hyper.key) : undefined;
   const context: StyleContext = {
-    platform, layout, portal, workspaces: tiling ? names : [],
+    platform, layout, portal, hyperKey, workspaces: tiling ? names : [],
     leaderKeys: draft.trigger?.mode === "shortcut" ? [{ name: "Main", key: draft.trigger.key }] : [],
   };
   const savedContext = { ...context, leaderKeys: snapshot?.leaderKeys ?? [] };
   const saved = applied ? currentStyle(snapshot?.tiling ?? null, savedContext) : null;
   const choice = applied ? saved : draft.style === "none" ? null : { style: draft.style, modifier: draft.modifier };
   const plan = choice ? planStyle(choice, applied ? savedContext : context, snapshot?.tiling ?? null, applied ? saved : currentStyle(snapshot?.tiling ?? null, savedContext)) : { bound: [], skipped: [], clashes: [] };
-  const main = config?.leaders.find(({ trigger }) => trigger.key) ?? null;
   const wants = applied
-    ? { tile: tiling, style: choice?.style ?? "none" as const, modifier: choice?.modifier ?? "Alt" as const, trigger: main?.trigger ?? null }
+    ? { tile: tiling, style: choice?.style ?? "none" as const, modifier: choice?.modifier ?? "Alt" as const, trigger: main?.trigger.key ? main.trigger : null }
     : { tile: !!draft.tile, style: draft.style, modifier: draft.modifier, trigger: draft.trigger };
   const { needs, checked, check } = useNeeds(wants, applied);
   const expected = neededFor(wants, { platform, portal, gnome: extension.state !== "notNeeded" });
-  const [asked, setAsked] = useState(false);
-  const unmet = needs.some(({ state }) => state !== "allowed" && state !== "waiting") || needs.some(({ id, state }) => id === "shortcuts" && state === "waiting");
-  if (applied && !resume && checked && !asked) {
-    setAsked(true);
-    if (unmet) setAllowing(true);
-  }
 
   const steps = setupSteps(limited, draft.tile);
   const index = steps.indexOf(step);
@@ -142,12 +150,18 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
     setProblem(null);
     if (to === "apps" && !chosenRunning.current && running.length) {
       chosenRunning.current = true;
-      setDraft((old) => ({ ...old, apps: Object.keys(old.apps).length ? old.apps : suggestLetters({}, running) }));
+      setDraft((old) => ({ ...old, apps: Object.keys(old.apps).length ? old.apps : suggestLetters({}, running, menu) }));
     }
     if (to === "apps") setDraft((old) => (old.trigger ? old : { ...old, trigger: choices[0] ?? null }));
     setStep(to);
   };
 
+  const arrive = () => {
+    setAllowing(false);
+    if (step === "done" && route !== "welcome") return;
+    setRoute((old) => (old === "welcome" ? "quick" : old));
+    go("done");
+  };
   const finish = async (next: SetupDraft) => {
     if (busy || !config) return;
     setBusy(true);
@@ -157,18 +171,19 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
       resumeAtDone();
       await reload();
       setApplied(true);
-      setRoute((old) => (old === "welcome" ? "quick" : old));
-      go("done");
+      const needsFor = await check();
+      if (unmet(needsFor({ tile: !!next.tile, style: next.style, modifier: next.modifier, trigger: next.trigger }))) setAllowing(true);
+      else arrive();
     } catch (reason) {
       setProblem(String(reason).replace(/^Error: /, ""));
     } finally {
       setBusy(false);
     }
   };
-  const leave = (next: View = tiling || !applied ? "live-workspaces" : "leaders") => {
+  const leave = (next: View = tiling || choice?.style === "snap" || !applied ? "live-workspaces" : "leaders") => {
     dismissSetup();
     if (!applied && config) void save(config);
-    onDone(next);
+    onDone(next, next === "live-workspaces");
   };
   const onward = (next: SetupDraft) => {
     const list = setupSteps(limited, next.tile);
@@ -201,15 +216,20 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
     ...old, style,
     modifier: modifiersFor(platform, style).includes(old.modifier) && old.style !== "snap" && old.style !== "none" ? old.modifier : defaultModifier(platform, layout, style),
   }));
-  const start = (next: Route) => {
+  const quick = () => {
+    const next = fresh();
+    setDraft(next);
+    return finish(next);
+  };
+  const quickly = useRef(from === "quick" ? quick : null);
+  useEffect(() => {
+    const run = quickly.current;
+    quickly.current = null;
+    if (run) void Promise.resolve().then(run);
+  }, []);
+  const customise = () => {
     moved.current = true;
-    if (next === "quick") {
-      const quick = fresh();
-      setDraft(quick);
-      void finish(quick);
-      return;
-    }
-    setRoute(next);
+    setRoute("custom");
     setStep(steps[0]);
     if (steps[0] === "apps") go("apps");
   };
@@ -222,14 +242,16 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
   };
 
   const heading = (text: string, sub?: string) => <div className="ob-heading"><h3 ref={title} tabIndex={-1}>{text}</h3>{sub && <p>{sub}</p>}</div>;
+  const said = problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>;
   let body: ReactNode;
-  if (route === "welcome") body = <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0} />;
+  let width = "";
+  if (route === "welcome") body = null;
   else if (step === "windows") {
     const demo = startDemo("nimble");
     const free = startDemo("none");
     const card = (on: boolean, name: string, text: string, picture: ReactNode) => (
       <button type="button" role="radio" aria-checked={draft.tile === on} tabIndex={draft.tile === on || (draft.tile === null && on) ? 0 : -1} aria-label={name} className="style-card ob-choice" onClick={() => tile(on)}>
-        {picture}<span><b>{name}</b></span><small>{text}</small>
+        {picture}<span><b>{name}</b><i className="radio" /></span><small>{text}</small>
       </button>
     );
     body = <>
@@ -241,15 +263,15 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
     </>;
   } else if (step === "style") {
     const styles: StyleId[] = draft.tile ? TILING_STYLES : ["snap", "none"];
-    const sub = draft.style === "snap" ? "Windows stay where you put them until you press a key." : draft.style === "none" ? "Window management stays off."
-      : draft.style === "scrolling" ? "One window sits in the centre. Its neighbours show at each side." : "Nimble fits every window on the screen, side by side.";
+    const modify = (modifier: typeof draft.modifier) => setDraft({ ...draft, modifier });
+    width = " wide";
     body = <>
-      <div className="ob-pair">{heading("Choose a key style", sub)}{choice && <ModifierSelect choice={choice} context={context} onChange={(modifier) => setDraft({ ...draft, modifier })} />}</div>
+      <div className="ob-pair">{heading("Choose a key style", STYLE_ABOUT[draft.style])}{choice && <ModifierSelect choice={choice} context={context} onChange={modify} />}</div>
       <StyleCards styles={styles} value={draft.style} defaultStyle={draft.tile ? "nimble" : undefined} onChange={pickStyle} />
       {choice ? <>
-        <StyleNotes choice={choice} context={context} />
+        <StyleNotes choice={choice} context={context} onModifier={modify} />
         <StylePreview key={choice.style} choice={choice} plan={plan} context={context} live={!sheet} onAllKeys={() => setSheet(true)} />
-      </> : <p className="notice info" role="note"><Icon name="info" /><span>You can still use a leader key to open apps.</span></p>}
+      </> : <p className="notice info" role="note"><span>You can still use a leader key to open apps.</span></p>}
     </>;
   } else if (step === "workspaces") {
     const count = draft.names.length;
@@ -270,21 +292,23 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
         return (
           <li key={at}><span className="ob-number" style={{ background: `var(--c${(at % 6) + 1})` }} aria-hidden="true">{at + 1}</span>
             <input aria-label={`Workspace ${at + 1}`} maxLength={32} value={name} placeholder={String(at + 1)} onChange={(event) => rename(at, event.target.value)} />
-            {key && (works ? <Caps size="xs" caps={[...modifierCaps(choice.modifier, platform, choice.modifier === HYPER), String(at + 1)]} /> : <span className="pill warn">Skipped</span>)}
+            {key && (works ? <Caps caps={[...modifierCaps(choice.modifier, platform, choice.modifier === HYPER), String(at + 1)]} /> : <span className="pill warn">Skipped</span>)}
           </li>
         );
       })}</ol>
-      {choice ? <p className="ob-small"><Caps size="xs" caps={[...modifierCaps(moveModifier(choice, platform), platform, choice.modifier === HYPER), "1"]} /> sends the focused window to the first Workspace and follows it.</p>
+      {choice ? <p className="ob-small"><Caps caps={[...modifierCaps(moveModifier(choice, platform), platform, choice.modifier === HYPER), "1"]} /> sends the focused window to the first Workspace and follows it.</p>
         : <p className="ob-small">Switch between them in the Workspace bar.</p>}
     </>;
   } else if (step === "apps") {
+    width = " wide";
     body = <>
       {heading("Leader and apps", "Open the Main menu with your leader, then press a letter to open an app.")}
-      <AppsStep trigger={draft.trigger} apps={draft.apps} installed={installed} running={running} choices={choices} status={status}
+      <AppsStep trigger={draft.trigger} apps={draft.apps} menu={menu} bound={plan.bound} installed={installed} running={running} choices={choices} status={status}
         onTrigger={(trigger) => setDraft({ ...draft, trigger })} onApps={(apps) => setDraft({ ...draft, apps })} />
     </>;
   } else {
-    body = <Done heading={heading} tiling={tiling} choice={choice} plan={plan} context={savedContext} main={main} needs={checked ? needs : []} onReview={() => setAllowing(true)} onBench={() => setCapturing(true)} />;
+    width = " mid";
+    body = <Done heading={heading} tiling={tiling} choice={choice} plan={plan} context={savedContext} main={main?.trigger.key ? main : null} needs={checked ? needs : []} onReview={() => setAllowing(true)} onBench={() => setCapturing(true)} />;
   }
 
   const rail = route === "custom" && (
@@ -297,35 +321,34 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
       })}
     </ol>
   );
-  const enter = <kbd className="kc xs" aria-hidden="true">{platform === "macos" ? "↩" : "Enter"}</kbd>;
-  const footer = route === "welcome" ? <>
-    <span className="ob-skip"><button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button><small>Leaves everything off.</small></span>
-    <button type="button" className="btn" disabled={busy} onClick={() => start("custom")}>Set it up my way <small>{limited ? "2 short steps" : "Up to 5 short steps"}</small></button>
-    <button type="button" className="btn ink" data-autofocus disabled={busy} onClick={() => start("quick")}>Quick start <Icon name="follow" /></button>
-  </> : step === "done" ? <>
-    <button type="button" className="btn ghost" onClick={() => setSheet(true)}>See all keys</button>
-    <button type="button" className="btn ink" onClick={() => leave()}>{tiling ? "Go to Workspaces" : "Open Nimble"} {enter}</button>
+  const enter = <kbd className="kc xs" aria-hidden="true">Enter</kbd>;
+  const footer = step === "done" ? <>
+    <button type="button" className="btn" onClick={() => setSheet(true)}>See all keys</button>
+    <button type="button" className="btn ink" data-autofocus onClick={() => leave()}>{tiling ? "Go to Workspaces" : "Open Nimble"} {enter}</button>
   </> : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
-    <span className="ob-skip"><button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button></span>
     <small className="ob-skip-note">{SKIP_NOTES[step]}</small>
     <button type="button" className="btn ghost" disabled={busy} onClick={skip}>Skip this step</button>
     <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "done" ? "Finish" : "Continue"} {enter}</button>
   </>;
+  const welcome = route === "welcome";
+  const atDone = step === "done";
 
   return (
     <>
-      <Dialog title="Set up Nimble" className="ob" onClose={() => leave()} scrimCloses={false} below={rail} footer={footer} onKeyDown={onKeyDown}>
-        <div className="dlg-body ob-body">
-          <div key={`${route} ${step}`} className="ob-pane" style={{ "--from": `${direction * 18}px` } as CSSProperties}>
-            {body}
-            {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
+      <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (atDone && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
+        headerActions={atDone ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
+          : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
+        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0} busy={busy} problem={said}
+          onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
+          <div className="dlg-body ob-body">
+            <div key={step} className={`ob-pane${width}`} style={{ "--from": `${direction * 18}px` } as CSSProperties}>{body}{said}</div>
           </div>
-        </div>
+        )}
       </Dialog>
-      {allowing && <PermissionsDialog needs={needs} onCheck={check} onClose={() => setAllowing(false)} />}
-      {sheet && <KeySheet bound={plan.bound} leaders={applied ? config?.leaders ?? [] : []} platform={platform} layout={layout} modifier={choice?.modifier}
-        note={choice ? `${STYLE_NAMES[choice.style]} · ${modifierCaps(choice.modifier, platform, choice.modifier === HYPER).join(" ")}` : undefined} onClose={() => setSheet(false)} />}
+      {allowing && <PermissionsDialog needs={needs} onCheck={check} onClose={arrive} />}
+      {sheet && <KeySheet bound={plan.bound} leaders={applied && config ? config.leaders : []} platform={platform} layout={layout} modifier={choice?.modifier}
+        note={choice ? styleSummary(choice, platform) : undefined} onClose={() => setSheet(false)} />}
       {capturing && <NewWorkspace profiles={profiles} displays={displays} start="capture" onClose={() => setCapturing(false)} onCreate={(profile) => {
         change((list) => [...list, profile]);
         setCapturing(false);
@@ -335,40 +358,50 @@ function Setup({ resume, onDone, snapshot, reload, layout, extension }: {
   );
 }
 
-function Welcome({ draft, context, limited, heading, permissions }: {
+function Welcome({ draft, context, limited, heading, permissions, busy, problem, onQuick, onCustom, onSkip }: {
   draft: SetupDraft;
   context: StyleContext;
   limited: boolean;
   heading: (title: string, text?: string) => ReactNode;
   permissions: boolean;
+  busy: boolean;
+  problem: ReactNode;
+  onQuick: () => void;
+  onCustom: () => void;
+  onSkip: () => void;
 }) {
   const { platform } = context;
   const choice = { style: draft.style, modifier: draft.modifier };
   const plan = planStyle(choice, context);
-  const { state, press } = useDemo(draft.style, plan.bound, context.workspaces, !limited);
+  const { state, press } = useDemo(draft.style, plan.bound, context.workspaces, !limited && !busy);
   const count = context.workspaces.length;
   return (
     <div className="ob-welcome">
       <div className="ob-intro">
-        <NimbleLogo size={56} enter />
+        <NimbleLogo size={64} enter />
         {heading("Welcome to Nimble", limited ? "Open your apps, folders and websites with a few keys." : "Keep windows side by side, switch between projects and open apps with a few keys.")}
         <ul className="ob-list">
-          {limited ? <li><Icon name="info" /><span>This desktop doesn’t let apps move windows, so setup covers opening apps.</span></li> : <>
+          {limited ? <li className="notice info">This desktop doesn’t let apps move windows, so setup covers opening apps.</li> : <>
             <li><Icon name="tiles" /><span>{count === 4 ? "Four" : count} Workspace{count === 1 ? "" : "s"} with the Tiles layout</span></li>
-            <li><Icon name="key" /><span>Nimble keys with <Caps size="xs" caps={modifierCaps(draft.modifier, platform)} />{platform === "macos" && draft.modifier === "Alt" && " Option"}</span></li>
+            <li><Icon name="key" /><span>Nimble keys with <Caps caps={modifierCaps(draft.modifier, platform)} />{platform === "macos" && draft.modifier === "Alt" && " Option"}</span></li>
           </>}
-          {draft.trigger && <li><Icon name="menu" /><span><kbd className="kc xs">{triggerPhrase(draft.trigger, platform)}</kbd> for your menu</span></li>}
+          {draft.trigger && <li><Icon name="stack" /><span><LeaderCaps trigger={draft.trigger} platform={platform} size="sm" /> for your menu</span></li>}
         </ul>
-        {!limited && <StyleNotes choice={choice} context={context} />}
-        <small>{permissions ? "Quick start sets all of this, then shows what to allow." : "Quick start sets all of this in one click."}</small>
+        {problem}
+        <div className="ob-start">
+          <button type="button" className="btn ink" data-autofocus aria-disabled={busy || undefined} onClick={onQuick}>Quick start <Icon name="follow" /></button>
+          <button type="button" className="btn" aria-disabled={busy || undefined} onClick={busy ? undefined : onCustom}>Set it up my way <small>{limited ? "2 short steps" : "Up to 5 short steps"}</small></button>
+          <small>{permissions ? "Sets all of this, then shows what to allow." : "Sets all of this in one click."}</small>
+        </div>
+        <div className="ob-pair"><button type="button" className="btn ghost" disabled={busy} onClick={onSkip}>Skip setup</button><small>Leaves everything off.</small></div>
       </div>
-      <div className="ob-stage">
+      <div className="ob-preview"><div className="ob-stage">
         <DemoDesktop {...state} workspaces={context.workspaces} />
         {limited ? <p>Open an app with your leader, then one letter.</p> : <>
-          <DirectionKeys choice={choice} plan={plan} context={context} pressed={state.pressed} onPress={press} />
-          <small role="status">{state.said || "Click a letter, or press it, to move between windows."}</small>
+          <DirectionKeys large choice={choice} plan={plan} context={context} pressed={state.pressed} onPress={press} />
+          <p role="status">{state.said || "Click a letter, or press it, to move between windows."}</p>
         </>}
-      </div>
+      </div></div>
     </div>
   );
 }

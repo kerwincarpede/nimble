@@ -50,7 +50,7 @@ Window commands include `focus left`, `move right`, `join down`, `next`, `previo
 | Command | What it does |
 | --- | --- |
 | `nimble focus-display next` | Move focus to another display. Use `next`, `previous`, `left` or `right`. |
-| `nimble send-to-display next` | Send the window to another display and follow it. Takes the same words. |
+| `nimble send-to-display next` | Send the window to another display and follow it. Takes the same words. On a display with no Workspace, the window floats until you send it back. |
 | `nimble layout tiles` | Use a layout by name: `tiles`, `accordion`, `scrolling` or `zones`. |
 | `nimble column take-in`, `nimble column take-out` | In Scrolling, pull the next window into the column or push one out. |
 | `nimble column cycle-width` | Step the main window through half, two-thirds and the width in your settings. |
@@ -73,6 +73,10 @@ Snap works while window management is off, so you can place one window without t
 
 ### Show your keys
 
-`nimble show-keys` opens a list of every key Nimble uses, with a search box. You can also assign `pause` to a key to pause and resume window management.
+`nimble show-keys` opens a list of every key Nimble uses, with a search box.
+
+### Pause
+
+Assign `pause` to a key to pause window management. Nimble's window keys stop while it's paused, so the key can't resume it. Choose **Resume** in **Workspaces**, or run `nimble resume`.
 
 The command talks to the running app locally, through a Unix socket on macOS and Linux or a user-only named pipe on Windows. For recent command results, open [Settings → About](/nimble/settings/#files-updates-and-logs).

@@ -8,6 +8,9 @@ import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
+import type { HyperConfig } from "../leader/types";
+import { tileLater, tilesLater } from "../onboarding/dismissed";
+import { planStyle, applyStyle, NO_LAYOUT, type StyleChoice, type StyleContext } from "./keyStyles";
 import WorkspacesPage from "./WorkspacesPage";
 import type { HookResult, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "./api";
 import type { TilingSettings } from "./tiling";
@@ -33,6 +36,8 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
   };
   let revision = 1;
   const saves: TilingSettings[] = [];
+  const hypers: HyperConfig[] = [];
+  let hyper: HyperConfig = { enabled: false, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true };
   const manages: string[] = [];
   const hookRuns = vi.fn((): HookResult => ({ at: Date.now(), ok: false, code: 127, message: "sh: sketchybr: command not found" }));
   const calls = mockCommands({
@@ -56,14 +61,24 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
         }
         case "manage":
           if (manageError) throw manageError;
-          value = { ...value, status: { ...value.status, paused: request.action === "pause" } };
+          value = { ...value, status: { ...value.status, paused: request.action === "pause",
+            ...(request.action === "enable" && { enabled: true, ownership: "manager" as const }), ...(request.action === "disable" && { enabled: false, ownership: "disabled" as const }) } };
           manages.push(JSON.stringify(request.action));
           return value;
         case "runHook": return hookRuns();
         case "recordKeys": return null;
       }
     },
+    leader_request: ({ request }) => {
+      if (request.kind === "status") return { error: null, suggestions: [], nativeInput: true, portal: { state: "notUsed" }, hyper: { supported: true, active: false, error: null, ...hyper } };
+      if (request.kind !== "setHyper") throw new Error(`Unexpected ${request.kind}`);
+      const { enabled, key, quickPress, includeShift, secureInput } = request;
+      hyper = { enabled, key, quickPress, includeShift, secureInput };
+      hypers.push(hyper);
+      return { supported: true, active: enabled, error: null, ...hyper };
+    },
     runtime_request: ({ request }) => {
+      if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
       if (request.kind !== "saveNamespace") throw new Error(`Unexpected ${request.kind}`);
       if (saveError) throw saveError;
       expect(request.basedOn).toBe(value.revision);
@@ -72,7 +87,7 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
       return { revision: value.revision };
     },
   });
-  return { calls, saves, manages, hookRuns, snapshot: () => value };
+  return { calls, saves, manages, hypers, hookRuns, snapshot: () => value };
 }
 
 function page(platform: Platform = "macos", wayland = false) {
@@ -86,6 +101,113 @@ async function open(user: UserEvent, setup: RegExp) {
 }
 
 const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}:`) });
+
+const STYLE_CONTEXT: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Web", "Mail"], leaderKeys: [] };
+const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT), STYLE_CONTEXT), ...(layout && { layout }) });
+const NIMBLE: StyleChoice = { style: "nimble", modifier: "Alt" };
+
+async function changeStyle(user: UserEvent) {
+  render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+  await open(user, /^Keys/);
+  await user.click(screen.getByRole("button", { name: "Change key style…" }));
+  return within(await screen.findByRole("dialog", { name: "Change key style" }));
+}
+
+describe("changing key style on Keys", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("turns tiling off for Snap keys, keeps the Workspaces, and turns it back on with Undo", async () => {
+    const user = userEvent.setup();
+    const before = styled(NIMBLE);
+    const { saves, manages, snapshot } = backend({ tiling: before });
+    tileLater(true);
+    const dialog = await changeStyle(user);
+    await user.click(dialog.getByRole("radio", { name: /^Snap keys/ }));
+    expect(dialog.getByText("This style turns off tiling. Your Workspaces are kept for later.")).toBeVisible();
+    expect(dialog.getByText(/^Tiles → Off/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(manages).toEqual(['"disable"']));
+    expect(tilesLater()).toBe(false);
+    expect(saves[0].shortcuts?.direct).toMatchObject({ "Control+Alt+ArrowLeft": "snap left" });
+    expect(Object.values(saves[0].shortcuts?.direct ?? {})).not.toContain("focus left");
+    expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["Code", "Web", "Mail"]);
+    expect(await screen.findByText(/^Snap keys · .* · Tiling off$/, {}, { timeout: 4000 })).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(manages).toEqual(['"disable"', '"enable"']));
+    expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
+    expect(await screen.findByText("Nimble · Option ⌥ · Tiles layout", {}, { timeout: 4000 })).toBeVisible();
+  });
+
+  it("changes the layout to Scrolling with its keys, and puts both back with Undo", async () => {
+    const user = userEvent.setup();
+    const { saves, manages } = backend({ tiling: styled(NIMBLE, "accordion") });
+    const dialog = await changeStyle(user);
+    await user.click(dialog.getByRole("radio", { name: /^Scrolling/ }));
+    expect(dialog.getByText(/^Accordion → Scrolling/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].layout).toBe("scrolling");
+    expect(saves[0].shortcuts?.direct).toMatchObject({ "Alt+BracketLeft": "column take-in" });
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].layout).toBe("accordion");
+    expect(manages).toEqual([]);
+  });
+
+  it("leaves the Scrolling layout when another style is chosen", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: styled({ style: "scrolling", modifier: "Alt" }, "scrolling") });
+    const dialog = await changeStyle(user);
+    await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
+    expect(dialog.getByText(/^Scrolling → Tiles/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].layout).toBe("tiles");
+  });
+
+  it("turns Hyper on with the key already chosen and puts it back with Undo", async () => {
+    const user = userEvent.setup();
+    const { saves, hypers } = backend({ tiling: styled(NIMBLE) });
+    const dialog = await changeStyle(user);
+    await user.selectOptions(dialog.getByRole("combobox", { name: "Modifier" }), "Hyper");
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(hypers).toEqual([{ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true }]));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(hypers).toHaveLength(2));
+    expect(hypers[1]).toEqual({ enabled: false, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true });
+    expect(saves).toHaveLength(2);
+  });
+
+  it("asks about a clash in service mode and shows where the user's key moves once the new one is chosen", async () => {
+    const user = userEvent.setup();
+    const tiling = styled(NIMBLE);
+    const { saves } = backend({ tiling: { ...tiling, shortcuts: { ...tiling.shortcuts, service: { ...tiling.shortcuts?.service, H: "toggle-float", X: "toggle-fullscreen" } } } });
+    const dialog = await changeStyle(user);
+    await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
+    const who = within(dialog.getByRole("radiogroup", { name: "Who gets service mode H" }));
+    expect(who.getByRole("radio", { name: "Keep mine" })).toBeChecked();
+    expect(dialog.queryByText(/moves to/)).not.toBeInTheDocument();
+    await user.click(who.getByRole("radio", { name: "Use Join group left" }));
+    expect(dialog.getByText(/moves to/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const service = saves[0].shortcuts?.service ?? {};
+    expect(service).toMatchObject({ H: "join left", X: "toggle-fullscreen" });
+    expect(Object.values(service)).toContain("toggle-float");
+  });
+
+  it("forgets the wish to tile later when window management is turned off by hand", async () => {
+    const user = userEvent.setup();
+    const { manages } = backend();
+    tileLater(true);
+    page();
+    await menu();
+    await user.click(screen.getByRole("button", { name: "More window management actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Turn off" }));
+    await waitFor(() => expect(manages).toEqual(['"disable"']));
+    await waitFor(() => expect(tilesLater()).toBe(false));
+  });
+});
 
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());

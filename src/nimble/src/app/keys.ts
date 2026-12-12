@@ -72,6 +72,13 @@ export function keyLabel(key: string, platform: Platform): string {
   return [...mods, keyName(main, platform)].join(mods.length ? names.join : "");
 }
 
+export function keyParts(key: string, platform: Platform): string[] {
+  const all = key.split("+").filter(Boolean);
+  const main = all.pop() ?? "";
+  return [...all.flatMap((part) => (part.toLowerCase() === "hyper" ? [...HYPER_PARTS] : [part]))
+    .map((part) => modifierLabel(part, platform)), keyName(main, platform)];
+}
+
 export function keycapLabel(key: string, platform: Platform): string {
   return keyLabel(key, platform).replace("Caps Lock", "Caps");
 }
