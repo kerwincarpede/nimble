@@ -133,6 +133,8 @@ scrolling = { peek = 18 }
 
 `peek` is the only Scrolling key a display can set. If you give only `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
 
+On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
+
 ## Layout commands
 
 Use these in key bindings under `[tiling.shortcuts]`:

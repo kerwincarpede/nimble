@@ -827,6 +827,10 @@ pub fn front_app(shell: &dyn Shell) -> Result<(), String> {
 pub fn system_panels_list_top_apps(shell: &dyn Shell) -> Result<(), String> {
     let mut nimble = Nimble::start_with_settings(BAR_ON)?;
     let _windows = nimble.open_shell_windows(shell, 1)?;
+    // A window that takes the keyboard after the panel opens closes it.
+    let app = title(1);
+    shell.focus(&app)?;
+    wait_until("the window has focus", || Ok(shell.focused()? == app))?;
     // Both lists come in the one reading a CPU or Memory panel asks for.
     wait_within(Duration::from_secs(20), "a bar opens its CPU panel", || {
         nimble

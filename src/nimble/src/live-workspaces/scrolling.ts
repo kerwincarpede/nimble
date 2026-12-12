@@ -1,5 +1,5 @@
 import type { WorkspaceLayout } from "./api";
-import { newRule, ruleFor, type DisplayInfo, type DisplayRule, type Gaps, type TilingSettings } from "./tiling";
+import { currentRule, newRule, ruleFor, type DisplayInfo, type DisplayRule, type Gaps, type TilingSettings } from "./tiling";
 
 export type Peek = number | { left?: number; right?: number };
 export type PeekSide = "left" | "right";
@@ -97,7 +97,7 @@ export function setOwnPeek(tiling: TilingSettings, display: DisplayInfo, display
   const rules = [...(tiling.displays ?? [])];
   const index = ruleFor(rules, display, displays);
   if (index < 0 && peek === null) return tiling;
-  const rule: DisplayRule = index < 0 ? newRule(display, displays) : { ...rules[index] };
+  const rule: DisplayRule = index < 0 ? newRule(display, displays) : currentRule(rules[index], display, displays);
   const scrolling: NonNullable<DisplayRule["scrolling"]> = { ...rule.scrolling };
   if (peek === null) delete scrolling.peek;
   else scrolling.peek = peek;

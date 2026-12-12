@@ -68,6 +68,8 @@ pub struct Screen {
     pub dpi: Option<u32>,
     #[serde(default)]
     pub bounds: Option<Rect>,
+    #[serde(default)]
+    pub former_name: Option<String>,
 }
 
 impl Screen {
@@ -3836,6 +3838,7 @@ mod tests {
             primary,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi: None,
             bounds: None,
         }

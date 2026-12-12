@@ -2810,7 +2810,10 @@ fn effective(
             names.push(display.name.as_str());
         }
     }
-    let mut config = config.clone().with_display_names(&names);
+    let mut config = config
+        .clone()
+        .with_former_names(screens)
+        .with_display_names(&names);
     if !overlay.is_empty() && !config.excludes_macos(Some(overlay), overlay) {
         config.float.push(crate::tiling::rules::AppRule {
             platform: Some(crate::runtime::action::Platform::Macos),

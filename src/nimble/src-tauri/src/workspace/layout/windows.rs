@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
     mem::size_of,
+    sync::{Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -66,8 +67,9 @@ use crate::{
 
 use super::{
     Display, Rect, RunningApp, Window, WindowAccess,
+    display_names::{MonitorName, NameCache, display_name},
     leader::{LeaderWindow, MinimiseRequest},
-    managed, real_display_name,
+    managed,
 };
 
 const FOCUS_REQUESTS: Duration = Duration::from_millis(900);
@@ -361,12 +363,6 @@ fn rectangle(rect: RECT) -> Rect {
     Rect::from_edges(rect.left, rect.top, rect.right, rect.bottom)
 }
 
-struct MonitorName {
-    source: String,
-    path: String,
-    model: String,
-}
-
 struct DisplayQuery {
     displays: Vec<Display>,
     names: Vec<MonitorName>,
@@ -402,6 +398,14 @@ fn display_paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
         }
     }
     Vec::new()
+}
+
+pub(crate) fn cached_display_names(connected: &[(String, String)]) -> Vec<String> {
+    static NAMES: Mutex<NameCache> = Mutex::new(NameCache::new());
+    NAMES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .names(connected, monitor_names)
 }
 
 fn monitor_names() -> Vec<MonitorName> {
@@ -446,24 +450,6 @@ fn monitor_names() -> Vec<MonitorName> {
         .collect()
 }
 
-fn model_for<'a>(names: &'a [MonitorName], source: &str, device_id: &str) -> Option<&'a str> {
-    let mut same_source = names
-        .iter()
-        .filter(|entry| entry.source.eq_ignore_ascii_case(source));
-    let first = same_source.next()?;
-    let chosen = if !device_id.is_empty() && first.path.eq_ignore_ascii_case(device_id) {
-        first
-    } else if device_id.is_empty() {
-        if same_source.next().is_some() {
-            return None;
-        }
-        first
-    } else {
-        same_source.find(|entry| entry.path.eq_ignore_ascii_case(device_id))?
-    };
-    real_display_name(&chosen.model)
-}
-
 unsafe extern "system" fn collect_display(
     monitor: HMONITOR,
     _: HDC,
@@ -497,15 +483,14 @@ unsafe extern "system" fn collect_display(
                 fallback_name.clone()
             };
             let query = &mut *(data.0 as *mut DisplayQuery);
-            let name = model_for(&query.names, &fallback_name, &device_id)
-                .unwrap_or(&fallback_name)
-                .to_owned();
+            let (name, former_name) = display_name(&query.names, &fallback_name, &device_id);
             let bounds = rectangle(info.monitorInfo.rcMonitor);
             query.displays.push(Display {
                 id,
                 name,
                 work_area: rectangle(info.monitorInfo.rcWork),
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                former_name,
                 screen: super::Screen {
                     built_in: false,
                     resolution: Some((bounds.width, bounds.height)),
@@ -950,27 +935,6 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn identifies_the_model_by_monitor_path_and_avoids_an_ambiguous_clone_source() {
-        let monitor = |source: &str, path: &str, model: &str| MonitorName {
-            source: source.into(),
-            path: path.into(),
-            model: model.into(),
-        };
-        let names = [
-            monitor("Display1", "Device A", "HISENSE"),
-            monitor("Display1", "Device B", "Dell U2723QE"),
-            monitor("Display2", "Device C", "Generic PnP Monitor"),
-        ];
-        assert_eq!(
-            model_for(&names, "display1", "device b"),
-            Some("Dell U2723QE")
-        );
-        assert_eq!(model_for(&names, "Display1", ""), None);
-        assert_eq!(model_for(&names, "Display2", "Device C"), None);
-        assert_eq!(model_for(&names, "Display1", "Unknown"), None);
-    }
 
     #[test]
     fn running_apps_fall_back_to_readable_names() {

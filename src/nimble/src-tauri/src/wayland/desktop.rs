@@ -570,6 +570,7 @@ mod tests {
             primary: true,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi: None,
             bounds: None,
         }];
@@ -699,6 +700,7 @@ mod tests {
             primary: true,
             built_in: false,
             app_kit_screen_index: None,
+            former_name: None,
             dpi: None,
             bounds: None,
         }];

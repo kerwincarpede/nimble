@@ -227,6 +227,7 @@ impl Desktop {
                 name,
                 work_area,
                 primary: output.primary,
+                former_name: None,
                 screen: super::Screen {
                     built_in,
                     resolution: Some((bounds.width, bounds.height)),
