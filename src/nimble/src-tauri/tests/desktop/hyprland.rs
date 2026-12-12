@@ -57,6 +57,14 @@ pub const CASES: &[(&str, Case)] = &[
     ("Hyprland: the bar names the app in front", || {
         on_hyprland(wayland::front_app)
     }),
+    (
+        "Hyprland: the CPU and Memory panels list the top apps",
+        || on_hyprland(wayland::system_panels_list_top_apps),
+    ),
+    (
+        "Hyprland: the bar's keyboard commands say the bar can't take the keyboard",
+        || on_hyprland(wayland::bar_keyboard_commands_say_why),
+    ),
     ("Hyprland: the bar reserves its space", || {
         on_hyprland(|shell| wayland::bar_reserves_space(shell, space_at_the_top))
     }),

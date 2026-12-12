@@ -28,6 +28,9 @@ pub const CASES: &[(&str, Case)] = &[
     ("GNOME: the bar names the app in front", || {
         on_gnome(wayland::front_app)
     }),
+    ("GNOME: the CPU and Memory panels list the top apps", || {
+        on_gnome(wayland::system_panels_list_top_apps)
+    }),
     ("GNOME: the bar reserves its space", || {
         on_gnome(|shell| wayland::bar_reserves_space(shell, space_at_the_top))
     }),
