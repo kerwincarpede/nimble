@@ -2953,9 +2953,8 @@ impl Tiler {
         let id = match self.desktop.focused() {
             Ok(id) => id,
             Err(error) => {
-                if let Some(app) = self.desktop.focused_window_app()
-                    && config.excludes(app.app())
-                {
+                let front = self.desktop.focused_window_app();
+                if let Some(app) = &front && config.excludes(app.app()) {
                     let name = app
                         .name
                         .as_deref()
@@ -2963,7 +2962,10 @@ impl Tiler {
                         .unwrap_or("This app");
                     return Err(NoFocus::Refused(format!("{name} is excluded.")));
                 }
-                return Err(NoFocus::Unmanaged(error));
+                if front.is_some_and(|app| app.window.is_none()) {
+                    return Err(NoFocus::Unmanaged(error));
+                }
+                return Err(NoFocus::Unsettled(error));
             }
         };
         let ineligible = || "Focus an eligible visible window first.".to_owned();
@@ -2989,9 +2991,9 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Option<Observed> {
         let pointer = self.desktop.pointer();
-        let pointed = screens.iter().find(|screen| {
-            pointer.is_some_and(|(x, y)| screen.bounds().contains(x, y))
-        });
+        let pointed = screens
+            .iter()
+            .find(|screen| pointer.is_some_and(|(x, y)| screen.bounds().contains(x, y)));
         let primary = screens.iter().find(|screen| screen.primary);
         let stale = self.desktop.stale();
         pointed.into_iter().chain(primary).find_map(|screen| {
@@ -3030,8 +3032,7 @@ impl Tiler {
                 Err(NoFocus::Refused(error)) => return Err(error),
                 Err(NoFocus::Unsettled(error)) => error,
                 Err(NoFocus::Unmanaged(error)) => {
-                    if reread
-                        && let Some(window) = self.remembered_focus(observed, screens, config)
+                    if reread && let Some(window) = self.remembered_focus(observed, screens, config)
                     {
                         return Ok(window);
                     }
@@ -4584,6 +4585,17 @@ mod tests {
             state.focused = id;
             state.unmanaged_in_front = false;
             Ok(())
+        }
+        fn focused_window_app(&self) -> Option<FocusedWindowApp> {
+            if !self.0.lock().unwrap().unmanaged_in_front {
+                return None;
+            }
+            Some(FocusedWindowApp {
+                window: None,
+                name: Some("Nimble".into()),
+                bundle_id: None,
+                app_ids: Vec::new(),
+            })
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             self.0.lock().unwrap().pointer

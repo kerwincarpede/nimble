@@ -6898,7 +6898,9 @@ mod tests {
         );
         assert_eq!(desktop.lock().unwrap().focused, None);
 
-        manager.desk_command("desk-switch", Some("1"), false).unwrap();
+        manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
         assert_eq!(workspace(), "1");
         assert_eq!(desktop.lock().unwrap().focused, Some(1));
     }
