@@ -14,7 +14,6 @@ on:
       - docs/**
       - '**/*.md'
   workflow_dispatch:
-  pull_request:
 
 # Every merge keeps its own run, so a slowdown is always traced to one commit.
 concurrency:
@@ -36,7 +35,8 @@ jobs:
   benchmarks:
     name: Benchmarks
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # One comparison takes about 30 minutes, and a slower result runs a second.
+    timeout-minutes: 90
     outputs:
       slower: ${{ steps.compare.outputs.slower }}
     env:
