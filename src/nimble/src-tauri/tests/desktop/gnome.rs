@@ -425,6 +425,8 @@ fn start_with_bar(shell: &dyn Shell, count: usize) -> Result<(Nimble, TestWindow
     label_of(&mut nimble, FIRST_BAR)?;
     let windows = nimble.open_shell_windows(shell, count)?;
     wayland::tiled(shell, &nimble, count)?;
+    // The bar's window shows before its page can answer Focus the Workspace bar.
+    part_point(&mut nimble, FIRST_BAR, ".bar-slot")?;
     shell.focus(&title(1))?;
     keys_with("the first window has the keyboard", &title(1))?;
     Ok((nimble, windows))
