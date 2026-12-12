@@ -267,7 +267,11 @@ pub fn focus_centred(system: &dyn Stage, area: Frame, tolerance: u32) -> Result<
             .frame(front)?
             .ok_or_else(|| format!("{front} is gone."))?;
         if (frame.x - area.x).abs_diff(right(area) - right(frame)) > tolerance {
-            return Err(format!("{front} is in front at {frame:?}."));
+            let frames: Vec<_> = names.iter().map(|name| system.frame(name)).collect();
+            return Err(format!(
+                "{front} is in front at {frame:?}. {:?} has focus. From the front: {shown:?}. Frames: {frames:?}.",
+                system.focused()
+            ));
         }
         let focused = system.focused()?;
         if focused != *front && names.contains(&focused) {

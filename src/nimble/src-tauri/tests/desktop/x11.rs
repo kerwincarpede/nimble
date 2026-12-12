@@ -632,7 +632,7 @@ impl System {
         ready.and(sent)
     }
 
-    fn openbox_windows(&self) -> Result<Vec<Window>, String> {
+    pub fn openbox_windows(&self) -> Result<Vec<Window>, String> {
         let check = self.atoms._NET_SUPPORTING_WM_CHECK;
         let manager = self
             .values(self.root, check, AtomEnum::WINDOW)

@@ -616,6 +616,37 @@ pub fn workspace_change_mid_glide() -> Result<(), String> {
     })
 }
 
+pub fn workspace_change_mid_drag() -> Result<(), String> {
+    let mut desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    desk.pick_up(&dragged, centre(right))?;
+    desk.expect_preview("the other tile is marked for a swap", |preview| {
+        preview.is_some_and(|preview| preview["swap"] == true)
+    })?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    desk.expect_preview("the preview goes with its Workspace", |preview| {
+        preview.is_none()
+    })?;
+    expect_hidden(&desk, &[(other.as_str(), true)])?;
+    desk.system.button(false)?;
+    expect_hidden(&desk, &[(dragged.as_str(), true), (other.as_str(), true)])?;
+    desk.nimble.cli(&["workspace-switch", "1"])?;
+    expect_hidden(&desk, &[(dragged.as_str(), false), (other.as_str(), false)])?;
+    let mut steady: Option<Instant> = None;
+    wait_until("both windows come back on the two tiles", || {
+        let now = [desk.frame(&dragged)?, desk.frame(&other)?];
+        let kept = now[0].near(left, TOLERANCE) && now[1].near(right, TOLERANCE);
+        let swapped = now[0].near(right, TOLERANCE) && now[1].near(left, TOLERANCE);
+        if !(kept || swapped) {
+            steady = None;
+            return Err(format!("Frames are {now:?}, not {left:?} and {right:?}."));
+        }
+        Ok(steady.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(400))
+    })?;
+    desk.expect_preview("no preview is left behind", |preview| preview.is_none())
+}
+
 fn strip<'a>(system: &'a System, area: Frame, order: &[usize]) -> Strip<'a> {
     Strip {
         system,

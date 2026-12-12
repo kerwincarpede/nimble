@@ -63,6 +63,18 @@ impl Keyboard {
         });
     }
 
+    fn focus_behind(&mut self, window: u32) -> bool {
+        let Some(hold) = &mut self.hold else {
+            return false;
+        };
+        if hold.bar == window {
+            return false;
+        }
+        hold.app = Some(window);
+        self.behind = Some(window);
+        true
+    }
+
     fn release(&mut self, label: Option<&str>) -> Option<Hold> {
         self.hold
             .take_if(|hold| label.is_none_or(|label| hold.label == label))
@@ -124,6 +136,10 @@ pub(super) fn app_behind(window: u32) -> u32 {
     } else {
         window
     }
+}
+
+pub(super) fn focus_behind(window: u32) -> bool {
+    lock(&KEYBOARD).focus_behind(window)
 }
 
 fn accept_focus(window: &WebviewWindow, accepts: bool) {
@@ -247,6 +263,21 @@ mod tests {
             keyboard.release(Some("left")).and_then(|hold| hold.app),
             Some(APP)
         );
+    }
+
+    #[test]
+    fn a_window_focused_under_an_open_panel_waits_for_the_panel_to_close() {
+        let mut keyboard = keyboard();
+        assert!(!keyboard.focus_behind(OTHER));
+        keyboard.take("left", LEFT, Some(APP));
+        assert!(keyboard.focus_behind(OTHER));
+        assert_eq!(keyboard.settle(true, Some(LEFT)), Verdict::Rest);
+        assert_eq!(keyboard.app_behind(Some(LEFT)), Some(OTHER));
+        assert_eq!(
+            keyboard.release(None).and_then(|hold| hold.app),
+            Some(OTHER)
+        );
+        assert!(!keyboard.focus_behind(APP));
     }
 
     #[test]

@@ -1960,6 +1960,9 @@ pub trait Desktop: Send {
     fn raise(&self, _: WindowId) -> Result<(), String> {
         Ok(())
     }
+    fn raises_arrive_late(&self) -> bool {
+        false
+    }
     fn close(&self, _: WindowId) -> Result<(), String> {
         Err("Close is unavailable.".into())
     }

@@ -857,6 +857,9 @@ impl Desktop for X11Desktop {
     fn focus(&self, id: WindowId) -> Result<(), String> {
         let window = self.handle(id)?;
         let x = self.x()?;
+        if crate::bar::x11_focus_behind(window) {
+            return Ok(());
+        }
         // Before the request, so the watcher cannot see the answer first.
         ASKED_FOCUS.ask(id, Instant::now());
         // Source 2 says a pager-like tool asked, so the window manager does
@@ -873,6 +876,10 @@ impl Desktop for X11Desktop {
         let x = self.x()?;
         // Above, with no sibling.
         x.message(window, x.atoms._NET_RESTACK_WINDOW, [2, 0, 0, 0, 0])
+    }
+
+    fn raises_arrive_late(&self) -> bool {
+        true
     }
 
     fn close(&self, id: WindowId) -> Result<(), String> {

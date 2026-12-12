@@ -12,6 +12,7 @@ pub(super) struct Strips {
     ungrouped: BTreeMap<String, Container>,
     centred: BTreeMap<String, Vec<WindowId>>,
     raise: Vec<WindowId>,
+    followed_focus: Vec<WindowId>,
     raised: BTreeSet<String>,
     pub(super) moved: BTreeSet<WindowId>,
     joined: BTreeMap<String, WindowId>,
@@ -24,6 +25,7 @@ impl Strips {
     pub(super) fn start_step(&mut self) {
         self.moved.clear();
         self.raise.clear();
+        self.followed_focus.clear();
         self.joined.clear();
         self.waits = false;
     }
@@ -348,6 +350,8 @@ impl Engine {
             self.strips.raise.extend(&centred);
         } else if moved && self.strips.raised.remove(key) {
             self.strips.raise.extend(&centred);
+        } else if moved {
+            self.strips.followed_focus.extend(&centred);
         }
         if moved {
             self.strips.centred.insert(key.to_owned(), centred);
@@ -565,7 +569,11 @@ impl Engine {
 
 impl Tiler {
     pub(super) fn raise_centre(&mut self) {
-        let raise = std::mem::take(&mut self.engine.strips.raise);
+        let mut raise = std::mem::take(&mut self.engine.strips.raise);
+        let followed_focus = std::mem::take(&mut self.engine.strips.followed_focus);
+        if self.desktop.raises_arrive_late() {
+            raise.extend(followed_focus);
+        }
         if raise.is_empty() {
             return;
         }
@@ -701,6 +709,7 @@ mod tests {
         step: Option<(i32, i32)>,
         focus_next: Option<WindowId>,
         focus_after_raise: Option<WindowId>,
+        raises_late: bool,
     }
 
     struct StripDesktop(Arc<Mutex<Display>>);
@@ -723,6 +732,9 @@ mod tests {
                 display.focused = next;
             }
             Ok(())
+        }
+        fn raises_arrive_late(&self) -> bool {
+            self.0.lock().unwrap().raises_late
         }
         fn button_down(&self) -> bool {
             self.0.lock().unwrap().button
@@ -1163,6 +1175,17 @@ mod tests {
         stage.settle();
         assert_eq!(stage.across(2), CENTRE);
         assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&2));
+    }
+
+    #[test]
+    fn a_late_raise_of_the_old_centre_cannot_cover_a_window_that_opens_focused() {
+        let mut stage = Stage::one(1);
+        stage.display.lock().unwrap().raises_late = true;
+        stage.open(2);
+        assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&2));
+        stage.open(3);
+        assert_eq!(stage.across(3), CENTRE);
+        assert_eq!(stage.display.lock().unwrap().raised.last(), Some(&3));
     }
 
     #[test]

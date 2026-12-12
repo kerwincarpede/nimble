@@ -325,6 +325,8 @@ pub(crate) fn release_keyboard() {
 
 #[cfg(target_os = "linux")]
 pub(crate) use x11::app_behind as x11_app_behind;
+#[cfg(target_os = "linux")]
+pub(crate) use x11::focus_behind as x11_focus_behind;
 
 /// Why a bar command found no bar: this window has none, or this system
 /// has no bar backend at all.
