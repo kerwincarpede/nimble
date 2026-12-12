@@ -4916,6 +4916,53 @@ mod tests {
     }
 
     #[test]
+    fn move_carries_the_window_into_a_scrolling_or_zones_display() {
+        use actions::{Action, Direction};
+        for (layout, landed) in [
+            ("scrolling", rect(1008, 0, 684, 500)),
+            ("zones", rect(1350, 0, 450, 500)),
+        ] {
+            let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                "inner": 0, "outer": 0, "displays": [{"id": "B", "layout": layout}]
+            }))
+            .unwrap();
+            let screens = [
+                screen("A", "Primary", rect(0, 0, 900, 500), true),
+                screen("B", "Second", rect(900, 0, 900, 500), false),
+            ];
+            let (state, mut tiler) = spread(
+                &screens,
+                vec![
+                    window(1, "Editor", rect(10, 10, 300, 300)),
+                    window(2, "Editor", rect(20, 10, 300, 300)),
+                    window(3, "Mail", rect(910, 10, 300, 300)),
+                ],
+                None,
+                &config,
+            );
+            state.lock().unwrap().focused = 2;
+            tiler
+                .action(Action::Move(Direction::Right), &screens, &config)
+                .unwrap();
+            settle_ticks(&mut tiler, &screens, &config);
+
+            let frames = frames_of(&state);
+            assert_eq!(frames[0].1, rect(0, 0, 900, 500), "{layout}: {frames:?}");
+            assert_eq!(frames[1].1, landed, "{layout}: {frames:?}");
+            assert!(frames[2].1.x >= 900, "{layout}: {frames:?}");
+            assert_eq!(state.lock().unwrap().focused, 2);
+
+            tiler
+                .action(Action::Focus(Direction::Left), &screens, &config)
+                .unwrap();
+            tiler
+                .action(Action::Focus(Direction::Left), &screens, &config)
+                .unwrap_or_default();
+            assert_eq!(state.lock().unwrap().focused, 1, "{layout}");
+        }
+    }
+
+    #[test]
     fn focus_navigation_reads_the_windows_when_focus_is_refused_or_an_accordion_must_move() {
         use actions::{Action, Direction};
         let config = no_gaps();
