@@ -142,6 +142,8 @@ enum DeskRequest<'a> {
         no_wrap: bool,
         bench: bool,
     },
+    /// Selects a Workspace again without giving the focus to one of its windows.
+    Reselect(&'a str),
     Restored(crate::tiling::WindowId),
     App(LeaderApp<'a>),
     #[cfg(any(target_os = "macos", test))]
@@ -154,7 +156,7 @@ enum DeskRequest<'a> {
 impl DeskRequest<'_> {
     fn unavailable(&self, error: impl Into<String>) -> Result<DeskOutcome, String> {
         match self {
-            Self::Command { .. } | Self::Restored(_) => Err(error.into()),
+            Self::Command { .. } | Self::Reselect(_) | Self::Restored(_) => Err(error.into()),
             #[cfg(any(target_os = "macos", test))]
             Self::Window { .. } => Err(error.into()),
             Self::App(_) => Ok(DeskOutcome::OpenApp),
@@ -1668,6 +1670,7 @@ impl Manager {
                 no_wrap,
                 bench,
             } => (verb, target, no_wrap, bench),
+            DeskRequest::Reselect(desk) => ("desk-switch", Some(desk), false, false),
             DeskRequest::Restored(_) => ("desk-switch", None, false, false),
             DeskRequest::App(_) if state.ownership() != "manager" || state.paused => {
                 return Ok(DeskOutcome::OpenApp);
@@ -1686,7 +1689,9 @@ impl Manager {
         let requested_app = match request {
             DeskRequest::App(app) => app.bundle().map(str::to_owned),
             DeskRequest::Window { id, .. } => state.isolation.parked_app(id).map(str::to_owned),
-            DeskRequest::Command { .. } | DeskRequest::Restored(_) => None,
+            DeskRequest::Command { .. } | DeskRequest::Reselect(_) | DeskRequest::Restored(_) => {
+                None
+            }
         };
         if state.ownership() != "manager" {
             return Err(state.ownership().into());
@@ -1844,7 +1849,7 @@ impl Manager {
             return Err(WINDOW_MINIMISED.into());
         }
         let switch = match request {
-            DeskRequest::Command { .. } => desks.switch(
+            DeskRequest::Command { .. } | DeskRequest::Reselect(_) => desks.switch(
                 command,
                 target,
                 no_wrap,
@@ -1863,7 +1868,9 @@ impl Manager {
                     DeskRequest::App(app) => app.owns(window),
                     #[cfg(any(target_os = "macos", test))]
                     DeskRequest::Window { id, .. } => window.id == id,
-                    DeskRequest::Command { .. } | DeskRequest::Restored(_) => false,
+                    DeskRequest::Command { .. }
+                    | DeskRequest::Reselect(_)
+                    | DeskRequest::Restored(_) => false,
                 };
                 let named = match &request {
                     DeskRequest::App(app) => app.windows(),
@@ -1994,7 +2001,7 @@ impl Manager {
                 )),
             };
         }
-        let focus_result = if sent.is_none() {
+        let focus_result = if sent.is_none() && !matches!(request, DeskRequest::Reselect(_)) {
             tiler.raise(&switch.raise);
             match switch.focus {
                 Some(id) => tiler.focus(id),
@@ -2504,7 +2511,8 @@ impl Manager {
 
     /// Selects each display's Workspace again, as a switch does, so windows
     /// that pausing brought back are hidden without the user switching. The
-    /// current Workspace goes last so it keeps the focus.
+    /// current Workspace goes last so it keeps the focus. When Nimble's own
+    /// window is in front, such as during setup, it stays there.
     fn rehide_after_resume(&self) {
         let (desks, previous) = {
             let mut state = self.state.lock().unwrap();
@@ -2524,11 +2532,15 @@ impl Manager {
             desks.push(current);
             (desks, state.desks.previous().to_owned())
         };
+        let window_in_front = self.tiler.lock().unwrap().desktop().focused().is_ok();
         for desk in desks {
-            if self
-                .desk_command("desk-switch", Some(&desk), false)
-                .is_err()
-            {
+            let selected = if window_in_front {
+                self.desk_command("desk-switch", Some(&desk), false)
+            } else {
+                self.execute_desk_action(DeskRequest::Reselect(&desk), |_| Ok(None))
+                    .map(|_| ())
+            };
+            if selected.is_err() {
                 break;
             }
         }
@@ -6489,6 +6501,23 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         assert!(journey.parked(2));
         assert!(!journey.parked(1));
+    }
+
+    #[test]
+    fn turning_management_on_from_nimbles_own_window_leaves_the_focus_there() {
+        let journey = FocusJourney::start();
+        for on in [false, true] {
+            journey.desktop.lock().unwrap().focused = None;
+            journey.desktop.lock().unwrap().raised.clear();
+            journey.manager.management(on).unwrap();
+            journey.wait_and_tick();
+            journey.wait_and_tick();
+        }
+        assert!(journey.parked(2));
+        assert!(!journey.parked(1));
+        let desktop = journey.desktop.lock().unwrap();
+        assert_eq!(desktop.focused, None);
+        assert!(desktop.raised.is_empty());
     }
 
     #[test]
