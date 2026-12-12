@@ -1,25 +1,18 @@
-import type { Platform } from "../runtime/types";
+export type StepId = "windows" | "style" | "workspaces" | "apps" | "done";
+export type Route = "welcome" | "quick" | "custom";
 
-export type StepId = "welcome" | "permissions" | "leader" | "workspace" | "done";
+export const STEP_LABELS: Record<StepId, string> = {
+  windows: "Windows", style: "Key style", workspaces: "Workspaces", apps: "Leader and apps", done: "Done",
+};
 
-export interface SetupStep {
-  id: StepId;
-  label: string;
-}
+export const SKIP_NOTES: Record<Exclude<StepId, "done">, string> = {
+  windows: "Skipping leaves your windows as they are.",
+  style: "Skipping leaves window keys unset.",
+  workspaces: "Skipping makes 4 numbered Workspaces.",
+  apps: "Skipping leaves the leader and app keys unset.",
+};
 
-export interface SetupExisting {
-  leader: boolean;
-  workspace: boolean;
-}
-
-export function setupSteps(platform: Platform, wayland: boolean, existing: SetupExisting = { leader: false, workspace: false }): SetupStep[] {
-  const permissions: SetupStep[] =
-    platform === "macos" ? [{ id: "permissions", label: "Permissions" }] : platform === "linux" && wayland ? [{ id: "permissions", label: "Shortcuts" }] : [];
-  return [
-    { id: "welcome", label: "Welcome" },
-    ...permissions,
-    ...(existing.leader ? [] : [{ id: "leader" as const, label: "Main leader" }]),
-    ...(existing.workspace ? [] : [{ id: "workspace" as const, label: "First Bench" }]),
-    { id: "done", label: "Done" },
-  ];
+export function setupSteps(limited: boolean, tile: boolean | null): StepId[] {
+  if (limited) return ["apps", "done"];
+  return ["windows", "style", ...(tile ? ["workspaces" as const] : []), "apps", "done"];
 }

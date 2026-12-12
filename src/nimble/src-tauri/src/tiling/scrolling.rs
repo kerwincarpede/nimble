@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::TOLERANCE;
-use super::actions::{Action, Direction, LEAVES_SCROLLING, NOTHING_THERE, RESIZE_STEP, neighbour};
+use super::actions::{
+    Action, Column, Direction, LEAVES_SCROLLING, NOTHING_THERE, RESIZE_STEP, neighbour,
+};
 use super::animation::{AnimationConfig, Easing};
 use super::dropzone;
 use super::tree::{
@@ -199,6 +201,7 @@ pub enum Edit {
     Changed,
     Balanced,
     Show(Peek),
+    SettingsWidth,
 }
 
 pub struct Strip<'a> {
@@ -597,8 +600,77 @@ impl Strip<'_> {
             }
             Action::Grow => Edit::Show(self.shown_less(RESIZE_STEP, tree.children.len())?),
             Action::Shrink => Edit::Show(self.shown_less(-RESIZE_STEP, tree.children.len())?),
+            Action::Column(column) => self.edit_column(tree, column, group, id)?,
             Action::Layout => return Err(LEAVES_SCROLLING.into()),
             _ => return Err("This command does not edit the layout.".into()),
+        })
+    }
+
+    fn edit_column(
+        &self,
+        tree: &mut Container,
+        column: Column,
+        group: usize,
+        id: WindowId,
+    ) -> Result<Edit, String> {
+        let groups = tree.children.len();
+        let sized = || {
+            if self.fills(groups) {
+                Err("The window already fills the display.".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        Ok(match column {
+            Column::TakeIn => {
+                let next = self
+                    .beside(groups, group, true)
+                    .or_else(|| self.beside(groups, group, false))
+                    .ok_or("There is no other column to take a window from.")?;
+                let (Some(&other), Some(&anchor)) = (
+                    group_windows(tree, next).first(),
+                    group_windows(tree, group).last(),
+                ) else {
+                    return Err("There is no other column to take a window from.".into());
+                };
+                tree.remove(other, self.axis);
+                insert_in_group(tree, anchor, other, true, self.axis.opposite());
+                Edit::Changed
+            }
+            Column::TakeOut => {
+                let mate = group_windows(tree, group)
+                    .into_iter()
+                    .find(|window| *window != id)
+                    .ok_or("This window already has its own column.")?;
+                tree.remove(id, self.axis);
+                insert_group(tree, mate, id, true);
+                Edit::Changed
+            }
+            Column::CycleWidth => {
+                sized()?;
+                const NARROWEST: f64 = 25.0;
+                const TWO_THIRDS: f64 = 100.0 / 6.0;
+                let shown = self.peek.left.max(self.peek.right);
+                if shown > TWO_THIRDS + 0.5 {
+                    Edit::Show(Peek::all(TWO_THIRDS))
+                } else if shown > TWO_THIRDS - 0.5 {
+                    Edit::SettingsWidth
+                } else {
+                    Edit::Show(Peek::all(NARROWEST))
+                }
+            }
+            Column::Maximise => {
+                sized()?;
+                if self.peek == Peek::all(0.0) {
+                    Edit::SettingsWidth
+                } else {
+                    Edit::Show(Peek::all(0.0))
+                }
+            }
+            Column::Centre if self.peek.left != self.peek.right => {
+                Edit::Show(Peek::all((self.peek.left + self.peek.right) / 2.0))
+            }
+            Column::Centre => Edit::Focus(id),
         })
     }
 
@@ -1188,6 +1260,85 @@ mod tests {
         width: 1000,
         height: 800,
     };
+
+    fn edit(strip: &Strip, tree: &mut Container, column: Column, id: WindowId) -> Edit {
+        strip
+            .edit(tree, Action::Column(column), id)
+            .expect("the column changes")
+    }
+
+    #[test]
+    fn a_column_takes_in_the_next_window_and_gives_it_its_own_column_again() {
+        let config = ScrollingConfig::default();
+        let strip = strip(&config, &[]);
+        let mut tree = row_of(3);
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::TakeIn, 1),
+            Edit::Changed
+        ));
+        assert_eq!(tree.children.len(), 2);
+        assert_eq!(group_windows(&tree, 0), vec![1, 2]);
+        edit(&strip, &mut tree, Column::TakeOut, 2);
+        assert_eq!(tree.children.len(), 3);
+        assert_eq!(tree.windows(), vec![1, 2, 3]);
+        assert!(
+            strip
+                .edit(&mut tree, Action::Column(Column::TakeOut), 2)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_column_steps_through_widths_and_back_from_the_full_display() {
+        let config = ScrollingConfig::default();
+        let mut strip = strip(&config, &[]);
+        let mut tree = row_of(3);
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            match edit(&strip, &mut tree, Column::CycleWidth, 2) {
+                Edit::Show(peek) => {
+                    seen.push(peek.left.round() as i32);
+                    strip.peek = peek;
+                }
+                Edit::SettingsWidth => {
+                    seen.push(-1);
+                    strip.peek = config.peek_for(None);
+                }
+                _ => panic!("the width changes"),
+            }
+        }
+        assert_eq!(seen, [25, 17, -1]);
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Maximise, 2),
+            Edit::Show(peek) if peek == Peek::all(0.0)
+        ));
+        strip.peek = Peek::all(0.0);
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Maximise, 2),
+            Edit::SettingsWidth
+        ));
+    }
+
+    #[test]
+    fn centring_a_column_evens_out_its_sides_and_brings_it_back() {
+        let config = ScrollingConfig::default();
+        let mut strip = strip(&config, &[]);
+        let mut tree = row_of(3);
+        strip.peek = Peek {
+            left: 20.0,
+            right: 4.0,
+        };
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Centre, 2),
+            Edit::Show(peek) if peek == Peek::all(12.0)
+        ));
+        strip.peek = Peek::all(12.0);
+        assert!(matches!(
+            edit(&strip, &mut tree, Column::Centre, 2),
+            Edit::Focus(2)
+        ));
+        assert_eq!(tree.windows(), vec![1, 2, 3]);
+    }
 
     #[test]
     fn both_side_windows_show_their_left_side_and_the_rest_wait_behind() {

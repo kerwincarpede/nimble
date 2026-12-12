@@ -104,6 +104,25 @@ Closing the window keeps Nimble running in the system tray. On GNOME, the tray n
 
 ## First launch
 
-The welcome dialog helps you choose a main leader and create your first Bench. On a Mac, it explains **Accessibility** and **Input Monitoring** and opens System Settings when you ask. On Wayland, your desktop may ask you to approve a shortcut. **Skip setup** dismisses the guide. You can set these up later from [Settings and permissions](/nimble/settings/) and [Get started](/nimble/get-started/).
+**Set up Nimble** opens the first time you start the app:
+
+- **Quick start** turns on window management with four Workspaces named 1 to 4, the Tiles layout, the Nimble [key style](/nimble/workspace-shortcuts/#key-styles) and a leader key.
+- **Set it up my way** goes through **Windows**, **Key style**, **Workspaces** and **Leader and apps**. Skip a step to leave that part unset. Try the keys on the sample windows before you continue.
+- **Skip setup** leaves everything off and opens **Workspaces → Keys**, where you can start setup again.
+
+Choose **Leave my windows alone** if you don't want tiling. You can still use Snap keys to place one window at a time. Where Nimble can't move windows, setup covers only your leader and apps.
+
+### Permissions
+
+One dialog lists what your system needs and updates as you allow each part. On macOS it opens before your first choice and asks for Accessibility. Nimble restarts by itself once you allow it, then setup starts. On Linux it opens after your last choice.
+
+| System | What you may need |
+| --- | --- |
+| macOS | **Accessibility**, to move windows and use a Tap or Hold leader, or Hyper. Some versions of macOS also ask for **Input Monitoring**. |
+| GNOME on Wayland | [Nimble's GNOME extension](/nimble/gnome/) to move windows, then sign out and in again. |
+| Other Wayland desktops | Approve Nimble's shortcuts when your desktop asks. |
+| Windows and Linux with X11 | Nothing. |
+
+Choose **Not now** to go on without them. **Review** on the last page, or in **Workspaces → Keys**, opens the list again. If you restart or sign in again after your last choice, setup carries on from the last page.
 
 See [Updates](/nimble/updates/) for how Nimble keeps itself up to date.

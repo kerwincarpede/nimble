@@ -19,6 +19,7 @@ interface Props {
   onSettings: () => void;
   updates: Pick<Updates, "version" | "channel" | "available" | "installing" | "openDialog">;
   onUpdates: () => void;
+  onKeys: () => void;
   landed?: number;
 }
 
@@ -40,7 +41,7 @@ function UpdateChip({ updates }: { updates: Props["updates"] }) {
   );
 }
 
-export default function Toolbar({ view, onView, onLeader, onSettings, updates, onUpdates, landed = 0 }: Props) {
+export default function Toolbar({ view, onView, onLeader, onSettings, updates, onUpdates, onKeys, landed = 0 }: Props) {
   const host = useHost();
   const { platform } = host;
   const { saved, status } = useLeaders();
@@ -89,6 +90,7 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
             })}
           </div>
         )}
+        <button type="button" className="btn sm tb-keys" aria-label="My keys" title="My keys" onClick={onKeys}><Icon name="key" /><span>My keys</span></button>
         <button type="button" className="gear" aria-label="Settings" title={`Settings (${settingsShortcut(platform)})`} onClick={onSettings}>
           <Icon name="gear" />
         </button>

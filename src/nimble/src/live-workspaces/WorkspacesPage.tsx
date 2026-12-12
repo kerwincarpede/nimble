@@ -23,6 +23,7 @@ import { bindDigit, chordsFor, freeDigits, refusedChords, switchDigit, unbindDig
 import KeysPage from "./KeysPage";
 import LayoutPage from "./LayoutPage";
 import { conflictNotice } from "./managementState";
+import { tileLater } from "../onboarding/dismissed";
 import ManagementStrip from "./ManagementStrip";
 import DesktopMap from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
@@ -250,6 +251,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     setFailure((current) => current?.kind === "save" ? current : null);
     try {
       accept(await liveWorkspaces({ kind: "manage", action }));
+      if (action === "disable" || action === "restore") tileLater(false);
       return true;
     } catch (error) {
       if (action === "enable" && String(error) === "conflict") {

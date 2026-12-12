@@ -21,6 +21,12 @@ const ALIASES: Record<string, keyof (typeof MODIFIERS)["macos"]> = {
 
 export const HYPER_PARTS = ["Control", "Alt", "Shift", "Super"] as const;
 
+let layoutLabels: Partial<Record<string, string>> = {};
+
+export function rememberKeyLabels(labels: Partial<Record<string, string>>) {
+  layoutLabels = labels;
+}
+
 export function keyName(code: string, platform: Platform): string {
   const sided = /^(Meta|Alt|Control|Shift)(Left|Right)$/.exec(code);
   if (sided) {
@@ -34,6 +40,7 @@ export function keyName(code: string, platform: Platform): string {
   if (letter) return letter[1];
   const digit = /^Digit([0-9])$/.exec(code);
   if (digit) return digit[1];
+  if (layoutLabels[code]) return layoutLabels[code];
   if (code === "Comma") return ",";
   if (code === "Period") return ".";
   if (code === "Slash") return "/";
@@ -44,6 +51,7 @@ export function keyName(code: string, platform: Platform): string {
   if (code === "BracketLeft") return "[";
   if (code === "BracketRight") return "]";
   if (code === "Backquote") return "`";
+  if (code === "Backslash") return "\\";
   return code;
 }
 
@@ -62,6 +70,13 @@ export function keyLabel(key: string, platform: Platform): string {
     return alias ? names[alias] : part;
   });
   return [...mods, keyName(main, platform)].join(mods.length ? names.join : "");
+}
+
+export function keyParts(key: string, platform: Platform): string[] {
+  const all = key.split("+").filter(Boolean);
+  const main = all.pop() ?? "";
+  return [...all.flatMap((part) => (part.toLowerCase() === "hyper" ? [...HYPER_PARTS] : [part]))
+    .map((part) => modifierLabel(part, platform)), keyName(main, platform)];
 }
 
 export function keycapLabel(key: string, platform: Platform): string {

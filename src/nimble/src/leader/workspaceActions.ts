@@ -1,5 +1,5 @@
 import type { IconName } from "../app/icons";
-import { WINDOW_NAMES, windowHint, type WindowCommand } from "../live-workspaces/keyBindings";
+import { WINDOW_COMMANDS, WINDOW_NAMES, windowHint, type WindowCommand } from "../live-workspaces/keyBindings";
 import type { Platform } from "../runtime/types";
 import { KINDS, type Kind } from "./keymap";
 import { DESK_ACTIONS } from "./workspaceLayerModel";
@@ -44,7 +44,14 @@ export function workspaceActions({ named, actions, run, platform }: { named: boo
     ] },
     { name: "Windows", icon: "float", rows: windowOptions(["previous", "next", "resize grow", "resize shrink", "toggle-float", "toggle-fullscreen", "close-others"]) },
     { name: "Layout", icon: "tiles", rows: windowOptions(["cycle-layout", "choose-layout", "toggle-layout", "balance", "flatten"]) },
-    { name: "Nimble", icon: "gear", rows: windowOptions(["toggle-nimble", "bar-focus", "toggle-display-awake"]) },
+    { name: "Set layout", icon: "tiles", rows: windowOptions(["layout tiles", "layout accordion", "layout scrolling", "layout zones"]) },
+    { name: "Columns", icon: "rearrange", rows: windowOptions(["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"]) },
+    { name: "Displays", icon: "laptop", rows: windowOptions([
+      "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
+      "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
+    ]) },
+    { name: "Snap", icon: "capture", rows: windowOptions(WINDOW_COMMANDS.filter((command) => command.startsWith("snap "))) },
+    { name: "Nimble", icon: "gear", rows: windowOptions(["toggle-nimble", "show-keys", "service", "bar-focus", "toggle-display-awake"]) },
     ...(actions || run ? [{ name: "Open or run", icon: "app" as const, rows: [...(actions ? (["app", "folder", "url", "cmd", "menu"] as const).map(kindOption) : []), ...(run ? [RUN] : [])] }] : []),
     ...(actions ? [{ name: "Benches", icon: "bench" as const, rows: (["launch", "switch", "rearrange", "back", "reapply"] as const).map(kindOption) }] : []),
   ];

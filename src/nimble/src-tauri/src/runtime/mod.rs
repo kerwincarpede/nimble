@@ -2,6 +2,7 @@ pub mod action;
 pub mod code_editor;
 pub mod config;
 pub mod executor;
+pub mod key_layout;
 pub mod known_displays;
 pub mod leaders_file;
 pub mod permissions;
@@ -281,6 +282,13 @@ pub enum RuntimeRequest {
     OpenPermission {
         which: Permission,
     },
+    KeyLayout,
+    PrepareRestart {
+        #[serde(default)]
+        before_setup: bool,
+    },
+    ShowWindow,
+    SignOut,
     KeyboardHelper,
     SetKeyboardHelper {
         on: bool,
@@ -530,6 +538,34 @@ pub async fn handle<R: Runtime>(
         RuntimeRequest::Permissions => to_value(blocking(permissions::current).await?),
         RuntimeRequest::OpenPermission { which } => {
             blocking(move || permissions::request(which)).await??;
+            Ok(Value::Null)
+        }
+        RuntimeRequest::KeyLayout => {
+            let (sent, read) = std::sync::mpsc::channel();
+            app.run_on_main_thread(move || {
+                let _ = sent.send(key_layout::current());
+            })
+            .map_err(|error| error.to_string())?;
+            to_value(
+                blocking(move || read.recv())
+                    .await?
+                    .map_err(|error| error.to_string())?,
+            )
+        }
+        RuntimeRequest::PrepareRestart { before_setup } => {
+            if before_setup {
+                crate::manager::stay_off_until_chosen(app)?;
+            }
+            crate::manager::prepare_for_restart().await;
+            Ok(Value::Null)
+        }
+        RuntimeRequest::ShowWindow => {
+            let app = app.clone();
+            blocking(move || crate::main_window::come_forward(&app)).await??;
+            Ok(Value::Null)
+        }
+        RuntimeRequest::SignOut => {
+            blocking(crate::gnome::sign_out).await??;
             Ok(Value::Null)
         }
         #[cfg(target_os = "linux")]

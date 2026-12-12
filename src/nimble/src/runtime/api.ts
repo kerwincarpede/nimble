@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { BackgroundStatus, BarSupport, ConfigSnapshot, PermissionName, Permissions, Platform } from "./types";
+import type { BackgroundStatus, BarSupport, ConfigSnapshot, KeyLayout, PermissionName, Permissions, Platform } from "./types";
 
 export type RuntimeRequest =
   | { kind: "platform" }
@@ -28,6 +28,10 @@ export type RuntimeRequest =
   | { kind: "firstRun" }
   | { kind: "permissions" }
   | { kind: "openPermission"; which: PermissionName }
+  | { kind: "keyLayout" }
+  | { kind: "prepareRestart"; beforeSetup?: boolean }
+  | { kind: "showWindow" }
+  | { kind: "signOut" }
   | { kind: "keyboardHelper" }
   | { kind: "setKeyboardHelper"; on: boolean };
 
@@ -60,9 +64,15 @@ export interface RuntimeResults {
   firstRun: boolean;
   permissions: Permissions;
   openPermission: null;
+  keyLayout: KeyLayout;
+  prepareRestart: null;
+  showWindow: null;
+  signOut: null;
   keyboardHelper: KeyboardHelper;
   setKeyboardHelper: KeyboardHelper;
 }
+
+export const SHOW_KEYS_EVENT = "main-window://show-keys";
 
 export const MAIN_SHOWN_EVENT = "main-window://shown";
 

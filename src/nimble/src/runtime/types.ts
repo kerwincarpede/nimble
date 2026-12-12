@@ -185,3 +185,12 @@ export function changeApp(target: Target, app: AppId): Target {
     ...(before?.args?.length && takesArgs(app) ? { args: before.args } : {}),
   };
 }
+
+export interface KeyLayout {
+  labels: Partial<Record<string, string>>;
+  missing: string[];
+  modifierTypes: boolean;
+  question: string | null;
+  gnome: boolean;
+  places: Partial<Record<string, number>>;
+}

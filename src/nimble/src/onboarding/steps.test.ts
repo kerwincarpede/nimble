@@ -1,25 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { setupSteps } from "./steps";
 
-const ids = (platform: Parameters<typeof setupSteps>[0], wayland: boolean) => setupSteps(platform, wayland).map((step) => step.label);
-
 describe("setupSteps", () => {
-  it("asks for permissions on macOS", () => {
-    expect(ids("macos", false)).toEqual(["Welcome", "Permissions", "Main leader", "First Bench", "Done"]);
+  it("asks for Workspaces only when Nimble tiles windows", () => {
+    expect(setupSteps(false, true)).toEqual(["windows", "style", "workspaces", "apps", "done"]);
+    expect(setupSteps(false, false)).toEqual(["windows", "style", "apps", "done"]);
+    expect(setupSteps(false, null)).toEqual(["windows", "style", "apps", "done"]);
   });
 
-  it("approves shortcuts on Wayland", () => {
-    expect(ids("linux", true)).toEqual(["Welcome", "Shortcuts", "Main leader", "First Bench", "Done"]);
-  });
-
-  it("has nothing to allow on Windows and X11", () => {
-    expect(ids("windows", false)).toEqual(["Welcome", "Main leader", "First Bench", "Done"]);
-    expect(ids("linux", false)).toEqual(["Welcome", "Main leader", "First Bench", "Done"]);
-  });
-
-  it("skips the leader and bench steps when they already existed", () => {
-    const labels = (leader: boolean, workspace: boolean) => setupSteps("macos", false, { leader, workspace }).map((step) => step.label);
-    expect(labels(true, false)).toEqual(["Welcome", "Permissions", "First Bench", "Done"]);
-    expect(labels(true, true)).toEqual(["Welcome", "Permissions", "Done"]);
+  it("has two steps where Nimble can’t move windows", () => {
+    expect(setupSteps(true, null)).toEqual(["apps", "done"]);
   });
 });

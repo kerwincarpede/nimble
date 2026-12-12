@@ -21,8 +21,9 @@ import { freeKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, paste
 import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
 import { itemsAt } from "./navigation";
-import { capsLockTapStatusProblem, conflicts, countItems, leaderSummary, triggerPhrase } from "./triggers";
+import { capsLockTapStatusProblem, conflicts, countItems, leaderSummary, suggestedTriggers, triggerPhrase } from "./triggers";
 import { canonicalLeader, HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
+import QuickAssign from "./QuickAssign";
 import SaveStatus from "./SaveStatus";
 import { useAutosave } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
@@ -72,6 +73,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ mode: "add" | "edit"; leader: Leader; focus: "name" | "key" } | null>(null);
   const [hyperOpen, setHyperOpen] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
   const addRoot = useRef<HTMLDivElement>(null);
@@ -152,6 +154,17 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     }
   };
   const addLeader = () => setDialog({ mode: "add", leader: newLeader(`Leader ${leaders.length + 1}`), focus: "name" });
+  const main = !isHyper && leader ? leader : leaders.find(({ trigger }) => trigger.mode !== "hyper");
+  const quickAssign = () => {
+    if (main) chooseLeader(main.id);
+    else {
+      const native = !wayland && (platform !== "linux" || !!status?.nativeInput);
+      const next = newLeader("Main", suggestedTriggers(platform, native, status?.suggestions ?? [], status?.hyper)[0]);
+      edit({ leaders: [next, ...leaders] });
+      chooseLeader(next.id);
+    }
+    setAssigning(true);
+  };
   const editLeader = (which: Leader, focus: "name" | "key" = "name") => {
     if (which.trigger.mode === "hyper") {
       if (status?.hyper?.supported && !wayland) setHyperOpen(true);
@@ -301,6 +314,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
 
   return (
     <div className="lc" style={{ "--band": band.value } as CSSProperties}>
+      {assigning && main && <QuickAssign leader={main} onItems={(items) => setLeader({ ...main, items })} onClose={() => setAssigning(false)} />}
       <PanelRow panel="leaders" first={
         <aside className="lc-left" aria-label="Leaders">
           <div className="lp-head">
@@ -385,6 +399,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
               </li>
             )}
           </ul>
+          <div><button type="button" className="btn ink sm" onClick={quickAssign}><Icon name="app" />Quick assign</button></div>
           <div><button type="button" className="btn sm" onClick={addLeader}><Icon name="plus" />Add leader</button></div>
           {hyperSupported && !hyperConfigured && !hyperLeader && (
             <div><button type="button" className="btn sm" onClick={() => setHyperOpen(true)}>Configure Hyper key</button></div>

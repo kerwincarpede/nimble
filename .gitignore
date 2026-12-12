@@ -25,6 +25,9 @@ Desktop.ini
 # Review & automation artifacts
 .playwright-mcp/
 
+# The throwaway home of ./build.sh dev --fresh
+/.nimble-fresh/
+
 # Environment & local overrides
 .env
 .env.local

@@ -37,11 +37,46 @@ These work on macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/com
 | `nimble bring-all-back` | Turn management off and bring hidden windows back for recovery. |
 | `nimble workspace-switch "Writing"` | Switch to a Workspace by its name or [ID](/nimble/workspaces/#workspace-ids), such as `writing`. |
 | `nimble workspace-next`, `nimble workspace-previous` | Step through Workspaces. Add `--no-wrap` to stop at the ends. |
+| `nimble workspace-send-next`, `nimble workspace-send-previous` | Send the window to the next or previous Workspace and follow it. `--no-wrap` works here too. |
 | `nimble workspace-back` | Return to the previous Workspace. |
 | `nimble workspace-send "Writing"` | Send the focused window there. |
 | `nimble workspace-send-and-follow "Writing"` | Send the window and follow it. |
 | `nimble workspace-move-all-then-switch "Writing"` | Move the current Workspace's windows there and switch. |
 
-Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `close-others`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout`, `choose-layout`, `bar-focus`, `toggle-display-awake` and `toggle-nimble`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your computer.
+Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `close-others`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout`, `choose-layout`, `bar-focus`, `toggle-display-awake`, `show-keys` and `toggle-nimble`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your computer.
+
+### Displays, layouts and columns
+
+| Command | What it does |
+| --- | --- |
+| `nimble focus-display next` | Move focus to another display. Use `next`, `previous`, `left` or `right`. |
+| `nimble send-to-display next` | Send the window to another display and follow it. Takes the same words. On a display with no Workspace, the window floats until you send it back. |
+| `nimble layout tiles` | Use a layout by name: `tiles`, `accordion`, `scrolling` or `zones`. |
+| `nimble column take-in`, `nimble column take-out` | In Scrolling, pull the next window into the column or push one out. |
+| `nimble column cycle-width` | Step the main window through half, two-thirds and the width in your settings. |
+| `nimble column maximise`, `nimble column centre` | Fill the display with the column, or bring it back to the middle. |
+
+### Snap windows
+
+Snap works while window management is off, so you can place one window without tiling the rest. While Nimble manages windows, it works on floating windows only. On Wayland, Snap needs a desktop [Nimble can move windows on](/nimble/platforms/).
+
+| Command | What it does |
+| --- | --- |
+| `nimble snap left` | Fill half of the display. Use `left`, `right`, `top` or `bottom`. |
+| `nimble snap top-left` | Fill a corner. Use `top-left`, `top-right`, `bottom-left` or `bottom-right`. |
+| `nimble snap left-third` | Fill a third. Use `left-third`, `middle-third` or `right-third`. |
+| `nimble snap left-two-thirds` | Fill two-thirds. Use `left-two-thirds` or `right-two-thirds`. |
+| `nimble snap maximise`, `nimble snap centre` | Fill the display, or centre the window at its size. |
+| `nimble snap shrink`, `nimble snap grow` | Make the window smaller or bigger. |
+| `nimble snap previous-display`, `nimble snap next-display` | Move the window to another display. |
+| `nimble snap restore` | Put the window back where it was before Snap. |
+
+### Show your keys
+
+`nimble show-keys` opens a list of every key Nimble uses, with a search box.
+
+### Pause
+
+Assign `pause` to a key to pause window management. Nimble's window keys stop while it's paused, so the key can't resume it. Choose **Resume** in **Workspaces**, or run `nimble resume`.
 
 The command talks to the running app locally, through a Unix socket on macOS and Linux or a user-only named pipe on Windows. For recent command results, open [Settings → About](/nimble/settings/#files-updates-and-logs).

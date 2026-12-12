@@ -441,6 +441,9 @@ impl Engine {
             Edit::Show(peek) => {
                 self.strips.peeks.insert(key.to_owned(), peek);
             }
+            Edit::SettingsWidth => {
+                self.strips.peeks.remove(key);
+            }
         }
         self.areas.remove(key);
         Ok(None)
@@ -1596,6 +1599,26 @@ mod tests {
             );
         }
         assert!(stage.centred().is_empty());
+    }
+
+    #[test]
+    fn choosing_a_layout_by_name_sets_it_and_stays_when_chosen_again() {
+        use super::super::tree::Mode;
+        let mut stage = Stage::one(3);
+        stage.show_desk("Code");
+        for mode in [Mode::Accordion, Mode::Accordion, Mode::Zones, Mode::Tiles] {
+            stage
+                .tiler
+                .choose_workspace_mode(&stage.screens, &stage.config, "Code", mode)
+                .unwrap();
+            assert_eq!(
+                stage
+                    .tiler
+                    .engine
+                    .current_mode(&stage.screens, &stage.config, "Code"),
+                mode
+            );
+        }
     }
 
     fn steps() -> impl Strategy<Value = Vec<u8>> {

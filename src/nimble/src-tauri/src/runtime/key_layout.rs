@@ -1,0 +1,609 @@
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyLayout {
+    pub labels: BTreeMap<&'static str, String>,
+    pub missing: Vec<&'static str>,
+    pub places: BTreeMap<&'static str, u16>,
+    pub modifier_types: bool,
+    pub question: Option<&'static str>,
+    pub gnome: bool,
+}
+
+pub const PUNCTUATION: [&str; 11] = [
+    "BracketLeft",
+    "BracketRight",
+    "Semicolon",
+    "Quote",
+    "Backquote",
+    "Comma",
+    "Period",
+    "Slash",
+    "Backslash",
+    "Minus",
+    "Equal",
+];
+
+pub const LETTERS_AND_DIGITS: [&str; 36] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
+    "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+];
+
+fn named_keys() -> impl Iterator<Item = &'static str> {
+    PUNCTUATION.into_iter().chain(LETTERS_AND_DIGITS)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const NEEDED_TO_TYPE: &str = "@[]{}\\|";
+
+fn printable(character: char) -> Option<String> {
+    let upper = character.to_uppercase();
+    (!character.is_control() && !character.is_whitespace()).then(|| {
+        if upper.len() == 1 {
+            upper.collect()
+        } else {
+            character.into()
+        }
+    })
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn needs_modifier(plain: &str, modified: &str) -> bool {
+    NEEDED_TO_TYPE
+        .chars()
+        .any(|wanted| !plain.contains(wanted) && modified.contains(wanted))
+}
+
+#[cfg(target_os = "macos")]
+pub fn current() -> KeyLayout {
+    macos::current().unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+pub fn current() -> KeyLayout {
+    windows_keys::current()
+}
+
+#[cfg(target_os = "linux")]
+pub fn current() -> KeyLayout {
+    let layout = if crate::leader::menu::wayland() {
+        KeyLayout::default()
+    } else {
+        x11::current().unwrap_or_default()
+    };
+    KeyLayout {
+        gnome: std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| names_gnome(&desktops)),
+        ..layout
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn names_gnome(desktops: &str) -> bool {
+    desktops
+        .split(':')
+        .any(|desktop| desktop.eq_ignore_ascii_case("gnome"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub fn current() -> KeyLayout {
+    let _ = printable;
+    KeyLayout::default()
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::c_void;
+
+    use core_foundation::base::{CFRelease, TCFType};
+    use core_foundation::data::{CFData, CFDataRef};
+    use core_foundation::string::CFStringRef;
+
+    use super::{KeyLayout, PUNCTUATION, named_keys, needs_modifier, printable};
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+        fn TISCopyCurrentKeyboardLayoutInputSource() -> *const c_void;
+        fn TISGetInputSourceProperty(source: *const c_void, key: CFStringRef) -> *const c_void;
+        fn LMGetKbdType() -> u8;
+        fn UCKeyTranslate(
+            layout: *const u8,
+            key: u16,
+            action: u16,
+            modifiers: u32,
+            keyboard: u32,
+            options: u32,
+            dead: *mut u32,
+            longest: usize,
+            length: *mut usize,
+            out: *mut u16,
+        ) -> i32;
+    }
+
+    const DISPLAY: u16 = 3;
+    const NO_DEAD_KEYS: u32 = 1;
+    const SHIFT: u32 = 2;
+    const OPTION: u32 = 8;
+    const TYPING_KEYS: std::ops::Range<u16> = 0..51;
+
+    fn code(name: &str) -> Option<u16> {
+        Some(match name {
+            "BracketLeft" => 0x21,
+            "BracketRight" => 0x1e,
+            "Semicolon" => 0x29,
+            "Quote" => 0x27,
+            "Backquote" => 0x32,
+            "Comma" => 0x2b,
+            "Period" => 0x2f,
+            "Slash" => 0x2c,
+            "Backslash" => 0x2a,
+            "Minus" => 0x1b,
+            "Equal" => 0x18,
+            "A" => 0x00,
+            "S" => 0x01,
+            "D" => 0x02,
+            "F" => 0x03,
+            "H" => 0x04,
+            "G" => 0x05,
+            "Z" => 0x06,
+            "X" => 0x07,
+            "C" => 0x08,
+            "V" => 0x09,
+            "B" => 0x0b,
+            "Q" => 0x0c,
+            "W" => 0x0d,
+            "E" => 0x0e,
+            "R" => 0x0f,
+            "Y" => 0x10,
+            "T" => 0x11,
+            "1" => 0x12,
+            "2" => 0x13,
+            "3" => 0x14,
+            "4" => 0x15,
+            "6" => 0x16,
+            "5" => 0x17,
+            "9" => 0x19,
+            "7" => 0x1a,
+            "8" => 0x1c,
+            "0" => 0x1d,
+            "O" => 0x1f,
+            "U" => 0x20,
+            "I" => 0x22,
+            "P" => 0x23,
+            "L" => 0x25,
+            "J" => 0x26,
+            "K" => 0x28,
+            "N" => 0x2d,
+            "M" => 0x2e,
+            _ => return None,
+        })
+    }
+
+    fn typed(layout: &[u8], key: u16, modifiers: u32) -> String {
+        let mut dead = 0;
+        let mut length = 0;
+        let mut out = [0_u16; 4];
+        let status = unsafe {
+            UCKeyTranslate(
+                layout.as_ptr(),
+                key,
+                DISPLAY,
+                modifiers,
+                u32::from(LMGetKbdType()),
+                NO_DEAD_KEYS,
+                &mut dead,
+                out.len(),
+                &mut length,
+                out.as_mut_ptr(),
+            )
+        };
+        if status != 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&out[..length.min(out.len())])
+    }
+
+    pub(super) fn current() -> Option<KeyLayout> {
+        let data = unsafe {
+            let source = TISCopyCurrentKeyboardLayoutInputSource();
+            if source.is_null() {
+                return None;
+            }
+            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+            let data = (!data.is_null()).then(|| CFData::wrap_under_get_rule(data as CFDataRef));
+            CFRelease(source);
+            data?
+        };
+        let layout = data.bytes();
+        let all = |modifiers: &[u32]| -> String {
+            modifiers
+                .iter()
+                .flat_map(|modifier| TYPING_KEYS.map(|key| typed(layout, key, *modifier)))
+                .collect()
+        };
+        Some(KeyLayout {
+            labels: PUNCTUATION
+                .into_iter()
+                .filter_map(|name| {
+                    let character = typed(layout, code(name)?, 0).chars().next()?;
+                    Some((name, printable(character)?))
+                })
+                .collect(),
+            missing: Vec::new(),
+            places: Default::default(),
+            modifier_types: needs_modifier(&all(&[0, SHIFT]), &all(&[OPTION, OPTION | SHIFT])),
+            question: named_keys()
+                .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
+            gnome: false,
+        })
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+mod windows_keys {
+    use super::{KeyLayout, PUNCTUATION, named_keys, printable};
+
+    const SHIFT: u8 = 1;
+
+    fn virtual_key(name: &str) -> Option<u32> {
+        Some(match name {
+            "Semicolon" => 0xba,
+            "Equal" => 0xbb,
+            "Comma" => 0xbc,
+            "Minus" => 0xbd,
+            "Period" => 0xbe,
+            "Slash" => 0xbf,
+            "Backquote" => 0xc0,
+            "BracketLeft" => 0xdb,
+            "Backslash" => 0xdc,
+            "BracketRight" => 0xdd,
+            "Quote" => 0xde,
+            _ => match name.as_bytes() {
+                [key] => u32::from(*key),
+                _ => return None,
+            },
+        })
+    }
+
+    pub(super) struct Keyboard<C, S> {
+        pub character: C,
+        pub scan_code: S,
+        pub question: i16,
+        pub modifier_types: bool,
+    }
+
+    pub(super) fn read<C: Fn(u32) -> u32, S: Fn(u32) -> u32>(
+        keyboard: &Keyboard<C, S>,
+    ) -> KeyLayout {
+        let there =
+            |name: &str| virtual_key(name).is_some_and(|key| (keyboard.scan_code)(key) != 0);
+        let [held, key] = keyboard.question.to_be_bytes();
+        KeyLayout {
+            labels: PUNCTUATION
+                .into_iter()
+                .filter(|name| there(name))
+                .filter_map(|name| {
+                    let typed = (keyboard.character)(virtual_key(name)?);
+                    Some((name, printable(char::from_u32(typed & 0xffff)?)?))
+                })
+                .collect(),
+            missing: named_keys().filter(|name| !there(name)).collect(),
+            places: Default::default(),
+            modifier_types: keyboard.modifier_types,
+            question: named_keys()
+                .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
+            gnome: false,
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn current() -> KeyLayout {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VkKeyScanExW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+
+        const CONTROL_AND_ALT: u8 = 6;
+        let layout =
+            unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
+        read(&Keyboard {
+            character: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, Some(layout)) },
+            scan_code: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, Some(layout)) },
+            question: unsafe { VkKeyScanExW(u16::from(b'?'), layout) },
+            modifier_types: (0x21_u16..0x250).chain([0x20ac]).any(|character| {
+                let scan = unsafe { VkKeyScanExW(character, layout) };
+                scan != -1 && scan.to_be_bytes()[0] & CONTROL_AND_ALT == CONTROL_AND_ALT
+            }),
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod x11 {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt;
+
+    use super::{KeyLayout, PUNCTUATION, named_keys, printable};
+
+    pub(super) fn current() -> Option<KeyLayout> {
+        let (connection, _) = x11rb::connect(None).ok()?;
+        let setup = connection.setup();
+        let (first, last) = (setup.min_keycode, setup.max_keycode);
+        let mapping = connection
+            .get_keyboard_mapping(first, last - first + 1)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(read(
+            &mapping.keysyms,
+            usize::from(mapping.keysyms_per_keycode),
+        ))
+    }
+
+    fn keysym(name: &str) -> Option<u32> {
+        Some(u32::from(match name {
+            "BracketLeft" => b'[',
+            "BracketRight" => b']',
+            "Semicolon" => b';',
+            "Quote" => b'\'',
+            "Backquote" => b'`',
+            "Comma" => b',',
+            "Period" => b'.',
+            "Slash" => b'/',
+            "Backslash" => b'\\',
+            "Minus" => b'-',
+            "Equal" => b'=',
+            _ => match name.as_bytes() {
+                [key] => *key,
+                _ => return None,
+            },
+        }))
+    }
+
+    fn character(keysym: u32) -> Option<char> {
+        match keysym {
+            0x20..=0xff => char::from_u32(keysym),
+            0x0100_0000..=0x0110_ffff => char::from_u32(keysym - 0x0100_0000),
+            0xfe50 => Some('`'),
+            0xfe51 => Some('´'),
+            0xfe52 => Some('^'),
+            0xfe53 => Some('~'),
+            0xfe57 => Some('¨'),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read(keysyms: &[u32], columns: usize) -> KeyLayout {
+        let mut layout = KeyLayout::default();
+        let keys = || keysyms.chunks_exact(columns);
+        for name in named_keys() {
+            let Some(wanted) = keysym(name) else {
+                continue;
+            };
+            let Some((place, key)) = keys().enumerate().find(|(_, key)| key.contains(&wanted))
+            else {
+                layout.missing.push(name);
+                continue;
+            };
+            layout.places.insert(name, place as u16);
+            if PUNCTUATION.contains(&name)
+                && let Some(label) = character(key[0]).and_then(printable)
+            {
+                layout.labels.insert(name, label);
+            }
+        }
+        let question = keys()
+            .position(|key| key.get(1) == Some(&u32::from(b'?')))
+            .map(|place| place as u16);
+        layout.question = named_keys()
+            .find(|name| question.is_some() && layout.places.get(name).copied() == question);
+        layout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_modifier_types_when_a_needed_character_has_no_plain_key() {
+        assert!(!needs_modifier("[]{}\\|@", "[]@"));
+        assert!(needs_modifier("{}\\|", "@[]"));
+        assert!(!needs_modifier("abc", "åß∂"));
+    }
+
+    #[test]
+    fn labels_are_upper_case_and_never_blank() {
+        assert_eq!(printable('ö').as_deref(), Some("Ö"));
+        assert_eq!(printable('ß').as_deref(), Some("ß"));
+        assert_eq!(printable(';').as_deref(), Some(";"));
+        assert_eq!(printable(' '), None);
+        assert_eq!(printable('\0'), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gnome_is_found_among_the_session_s_desktops() {
+        assert!(names_gnome("ubuntu:GNOME"));
+        assert!(!names_gnome("KDE"));
+        assert!(!names_gnome("X-GNOME-Lookalike"));
+    }
+
+    type WindowsLayout = (&'static str, i16, bool, &'static [(u32, u32, char)]);
+
+    const WINDOWS: [WindowsLayout; 4] = [
+        (
+            "us",
+            0x01bf,
+            false,
+            &[
+                (0xba, 0x27, ';'),
+                (0xbb, 0x0d, '='),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x0c, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x35, '/'),
+                (0xc0, 0x29, '`'),
+                (0xdb, 0x1a, '['),
+                (0xdc, 0x2b, '\\'),
+                (0xdd, 0x1b, ']'),
+                (0xde, 0x28, '\''),
+            ],
+        ),
+        (
+            "de",
+            0x01db,
+            true,
+            &[
+                (0xba, 0x1a, 'ü'),
+                (0xbb, 0x1b, '+'),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x35, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x2b, '#'),
+                (0xc0, 0x27, 'ö'),
+                (0xdb, 0x0c, 'ß'),
+                (0xdc, 0x29, '^'),
+                (0xdd, 0x0d, '´'),
+                (0xde, 0x28, 'ä'),
+            ],
+        ),
+        (
+            "fr",
+            0x01bc,
+            true,
+            &[
+                (0xba, 0x1b, '$'),
+                (0xbb, 0x0d, '='),
+                (0xbc, 0x32, ','),
+                (0xbe, 0x33, ';'),
+                (0xbf, 0x34, ':'),
+                (0xc0, 0x28, 'ù'),
+                (0xdb, 0x0c, ')'),
+                (0xdc, 0x2b, '*'),
+                (0xdd, 0x1a, '^'),
+                (0xde, 0x29, '²'),
+            ],
+        ),
+        (
+            "cz",
+            0x01bc,
+            true,
+            &[
+                (0xba, 0x27, 'ů'),
+                (0xbb, 0x0c, '='),
+                (0xbc, 0x33, ','),
+                (0xbd, 0x35, '-'),
+                (0xbe, 0x34, '.'),
+                (0xbf, 0x0d, '´'),
+                (0xc0, 0x29, ';'),
+                (0xdb, 0x1a, 'ú'),
+                (0xdc, 0x2b, '¨'),
+                (0xdd, 0x1b, ')'),
+                (0xde, 0x28, '§'),
+            ],
+        ),
+    ];
+
+    fn windows_layouts() -> BTreeMap<String, KeyLayout> {
+        WINDOWS
+            .into_iter()
+            .map(|(name, question, modifier_types, table)| {
+                let find = |key: u32| table.iter().find(|(known, ..)| *known == key);
+                let plain = |key: u32| (0x30..=0x5a).contains(&key);
+                let layout = windows_keys::read(&windows_keys::Keyboard {
+                    character: |key| find(key).map_or(0, |(.., typed)| u32::from(*typed)),
+                    scan_code: |key| find(key).map_or(u32::from(plain(key)), |(_, scan, _)| *scan),
+                    question,
+                    modifier_types,
+                });
+                (format!("windows-{name}"), layout)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn windows_reports_keys_the_keyboard_does_not_have_and_where_the_question_mark_is() {
+        let layouts = windows_layouts();
+        assert_eq!(layouts["windows-fr"].missing, ["Minus"]);
+        assert_eq!(layouts["windows-fr"].question, Some("Comma"));
+        assert_eq!(layouts["windows-cz"].question, Some("Comma"));
+        assert_eq!(layouts["windows-de"].question, Some("BracketLeft"));
+        assert_eq!(layouts["windows-de"].labels["BracketLeft"], "ß");
+        assert!(layouts["windows-de"].missing.is_empty());
+        assert_eq!(layouts["windows-us"].question, Some("Slash"));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn x11_layouts() -> BTreeMap<String, KeyLayout> {
+        type Keyboard = BTreeMap<u8, Vec<u32>>;
+        let keyboards: BTreeMap<String, Keyboard> =
+            serde_json::from_str(include_str!("../../tests/fixtures/x11-keyboards.json")).unwrap();
+        keyboards
+            .into_iter()
+            .map(|(name, keyboard)| {
+                const COLUMNS: usize = 7;
+                let mut keysyms = vec![0; 248 * COLUMNS];
+                for (keycode, levels) in keyboard {
+                    let at = usize::from(keycode - 8) * COLUMNS;
+                    let level = |index: usize| levels.get(index).copied().unwrap_or(0);
+                    for (column, index) in [0, 1, 0, 1, 2, 3, 2].into_iter().enumerate() {
+                        keysyms[at + column] = level(index);
+                    }
+                }
+                (format!("x11-{name}"), x11::read(&keysyms, COLUMNS))
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_finds_the_keys_that_share_a_place() {
+        let layouts = x11_layouts();
+        let (de, fr, cz) = (&layouts["x11-de"], &layouts["x11-fr"], &layouts["x11-cz"]);
+        assert_eq!(de.places["Equal"], de.places["0"]);
+        assert_eq!(de.places["Semicolon"], de.places["Comma"]);
+        assert_eq!(de.question, Some("Backslash"));
+        assert_eq!(fr.places["Semicolon"], fr.places["Period"]);
+        assert_eq!(fr.question, Some("Comma"));
+        assert_eq!(cz.places["BracketLeft"], cz.places["Slash"]);
+        assert_eq!(layouts["x11-us"].question, Some("Slash"));
+        assert_eq!(layouts["x11-us"].places.len(), 47);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_setup_tests_use_the_layouts_these_keyboards_report() {
+        let mut layouts = windows_layouts();
+        layouts.extend(x11_layouts());
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/test/keyLayouts.json");
+        let reported = format!("{}\n", serde_json::to_string_pretty(&layouts).unwrap());
+        if std::env::var_os("NIMBLE_WRITE_FIXTURES").is_some() {
+            std::fs::write(path, &reported).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), reported);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_labels_name_the_key_that_types_the_character() {
+        let keys = [
+            [u32::from(b'8'), u32::from(b'('), u32::from(b'[')],
+            [0xf6, 0xd6, 0],
+            [u32::from(b','), u32::from(b';'), 0],
+            [u32::from(b'-'), u32::from(b'_'), 0],
+        ]
+        .concat();
+        let layout = x11::read(&keys, 3);
+        assert_eq!(layout.labels["BracketLeft"], "8");
+        assert_eq!(layout.labels["Comma"], ",");
+        assert_eq!(layout.labels["Semicolon"], ",");
+        assert!(layout.missing.contains(&"Slash"));
+        assert!(!layout.missing.contains(&"Minus"));
+    }
+}

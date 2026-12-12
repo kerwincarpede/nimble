@@ -19,12 +19,24 @@ pub(super) enum Binding {
     Window(Action),
     Desk(DeskCommand),
     Run(String),
+    Pause,
+    Stay(Action),
     WorkspaceLayer { key: String, shortcut: Shortcut },
     Escape,
 }
 type Bindings = BTreeMap<u32, (Shortcut, Binding)>;
 
 fn command(text: &str) -> Result<Binding, String> {
+    if text.trim() == "pause" {
+        return Ok(Binding::Pause);
+    }
+    if let Some(action) = text
+        .strip_suffix(" --stay")
+        .and_then(|text| Action::parse(text.trim_end()))
+        .filter(|action| action.repeats())
+    {
+        return Ok(Binding::Stay(action));
+    }
     if let Some(action) = Action::parse(text) {
         return Ok(Binding::Window(action));
     }
@@ -72,6 +84,33 @@ fn add_workspace_layer(out: &mut Bindings, config: &ShortcutConfig) {
     }
 }
 
+fn names_cycle_layout(config: &ShortcutConfig) -> bool {
+    let named = |text: &str| Action::parse(text.trim()) == Some(Action::CycleLayout);
+    config
+        .direct
+        .values()
+        .any(|value| matches!(value, ShortcutValue::Command(text) if named(text)))
+        || config.service.values().any(|text| named(text))
+}
+
+pub(super) fn matching(config: &ShortcutConfig) -> Result<impl FnMut() -> usize + use<>, String> {
+    let mut keys = Shortcuts {
+        registered: bindings(config, false)?,
+        ..Shortcuts::default()
+    };
+    let ids: Vec<u32> = keys.registered.keys().copied().collect();
+    let now = Instant::now();
+    Ok(move || {
+        ids.iter()
+            .filter(|id| {
+                let found = keys.key(**id, true, now).is_some();
+                keys.key(**id, false, now);
+                found
+            })
+            .count()
+    })
+}
+
 fn suppressed(config: &ShortcutConfig, key: Shortcut, binding: &Binding) -> bool {
     !config.workspace_layer.enabled
         && config.workspace_layer.owns(key)
@@ -84,6 +123,7 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
     } else {
         None
     };
+    let cycles = cycle_key.is_some() && names_cycle_layout(config);
     let mut out = Bindings::new();
     if service {
         let escape = parse("Escape")?;
@@ -118,6 +158,7 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
         }
         let mut binding = binding?;
         if cycle_key == Some(key)
+            && !cycles
             && matches!(
                 binding,
                 Binding::Window(Action::Layout | Action::ChooseLayout)
@@ -164,9 +205,9 @@ fn standing(config: &ShortcutConfig) -> Bindings {
         taken.insert(key.id());
         if let ShortcutValue::Command(text) = value
             && !key.mods.is_empty()
-            && Action::parse(text.trim()) == Some(Action::ToggleNimble)
+            && let Some(action) = Action::parse(text.trim()).filter(|action| action.standing())
         {
-            out.insert(key.id(), (key, Binding::Window(Action::ToggleNimble)));
+            out.insert(key.id(), (key, Binding::Window(action)));
         }
     }
     if let Some((key, binding)) = default_toggle(config, |id| taken.contains(&id)) {
@@ -184,8 +225,8 @@ pub(super) fn reserved(platform: Platform, key: Shortcut) -> bool {
     match platform {
         Platform::Macos => false,
         Platform::Windows | Platform::Linux => {
-            (key.mods.contains(Modifiers::ALT)
-                && matches!(key.key, Code::Tab | Code::F4 | Code::Space))
+            (key.mods.contains(Modifiers::ALT) && matches!(key.key, Code::Tab | Code::F4))
+                || (key.mods == Modifiers::ALT && key.key == Code::Space)
                 || (platform == Platform::Windows && key.mods.contains(Modifiers::SUPER))
         }
     }
@@ -574,12 +615,15 @@ impl Shortcuts {
         if !self.held.insert(id) {
             return None;
         }
-        let one_shot = self.service;
-        self.service = false;
+        let one_shot = self.service && !matches!(binding, Binding::Stay(_));
+        if one_shot {
+            self.service = false;
+        }
         if binding == Binding::Escape {
             return None;
         }
-        if let Binding::Window(action @ (Action::Grow | Action::Shrink)) = binding
+        if let Binding::Window(action) | Binding::Stay(action) = binding
+            && action.repeats()
             && !one_shot
         {
             self.repeat = Some((id, action, now + Duration::from_millis(350)));
@@ -791,6 +835,39 @@ mod tests {
         assert!(!reserved(Platform::Linux, key("Super+E")));
         for chord in ["Alt+Tab", "Alt+F4", "Alt+Space", "Super+E"] {
             assert!(!reserved(Platform::Macos, key(chord)), "{chord}");
+        }
+    }
+
+    #[test]
+    fn every_key_style_binds_only_keys_the_system_leaves_free() {
+        type Scopes = BTreeMap<String, String>;
+        let styles: BTreeMap<String, BTreeMap<String, Scopes>> =
+            serde_json::from_str(include_str!("../../../src/test/styleChords.json")).unwrap();
+        for (system, name) in [
+            (Platform::Macos, "macos"),
+            (Platform::Windows, "windows"),
+            (Platform::Linux, "linux"),
+        ] {
+            assert!(!styles[name].is_empty(), "{name}");
+            for (style, scopes) in &styles[name] {
+                for (scope, chords) in scopes {
+                    let mut seen = BTreeSet::new();
+                    for chord in chords.split_whitespace() {
+                        let key = parse(chord).unwrap_or_else(|error| panic!("{style}: {error}"));
+                        assert!(!reserved(system, key), "{name} {style}: {chord}");
+                        assert!(seen.insert(key.id()), "{name} {style} twice: {chord}");
+                        assert!(
+                            scope == "service" || !key.mods.is_empty(),
+                            "{name} {style} without a modifier: {chord}"
+                        );
+                    }
+                    assert!(
+                        scope == "service" || seen.len() > 15,
+                        "{name} {style}: {}",
+                        seen.len()
+                    );
+                }
+            }
         }
     }
 
@@ -1340,5 +1417,71 @@ mod tests {
                 .is_err()
         );
         assert_eq!(keys.rebuilds, 5);
+    }
+
+    #[test]
+    fn pause_runs_from_a_key_and_a_staying_resize_keeps_service_mode_on() {
+        let config: ShortcutConfig = serde_json::from_value(serde_json::json!({
+            "service": {"P": "pause", "Equal": "resize grow --stay", "R": "resize grow"}
+        }))
+        .unwrap();
+        let mut keys = Shortcuts {
+            registered: bindings(&config, true).unwrap(),
+            ..Shortcuts::default()
+        };
+        let id = |chord| parse(chord).unwrap().id();
+        let now = Instant::now();
+        keys.service();
+        assert_eq!(
+            keys.key(id("Equal"), true, now),
+            Some(Binding::Stay(Action::Grow))
+        );
+        assert!(keys.in_service());
+        keys.key(id("Equal"), false, now);
+        assert_eq!(
+            keys.key(id("R"), true, now),
+            Some(Binding::Window(Action::Grow))
+        );
+        assert!(!keys.in_service());
+        keys.service();
+        assert_eq!(keys.key(id("P"), true, now), Some(Binding::Pause));
+        assert!(!keys.in_service());
+        assert!(command("focus left --stay").is_err());
+    }
+
+    #[test]
+    fn snap_and_key_list_keys_stand_when_management_is_off() {
+        let config = direct(serde_json::json!({
+            "Control+Alt+ArrowLeft": "snap left",
+            "Alt+Shift+Slash": "show-keys",
+            "Alt+H": "focus left"
+        }));
+        let idle = standing(&config);
+        let id = |chord| parse(chord).unwrap().id();
+        assert!(idle.contains_key(&id("Control+Alt+ArrowLeft")));
+        assert!(idle.contains_key(&id("Alt+Shift+Slash")));
+        assert!(!idle.contains_key(&id("Alt+H")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn option_t_keeps_its_own_layout_command_when_another_key_cycles() {
+        let config = direct(serde_json::json!({
+            "Alt+T": "toggle-layout", "Alt+Slash": "cycle-layout"
+        }));
+        let active = bindings(&config, false).unwrap();
+        assert_eq!(
+            active[&parse("Alt+T").unwrap().id()].1,
+            Binding::Window(Action::Layout)
+        );
+    }
+
+    #[test]
+    fn measuring_key_matching_presses_every_direct_key() {
+        let config = direct(serde_json::json!({"Alt+H": "focus left", "Alt+L": "focus right"}));
+        let expected = bindings(&config, false).unwrap().len();
+        let mut press = matching(&config).unwrap();
+        assert_eq!(press(), expected);
+        assert_eq!(press(), expected);
     }
 }

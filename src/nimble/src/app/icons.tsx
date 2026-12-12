@@ -5,6 +5,7 @@ const PATHS = {
   cmd: <><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M5 7l2 1.5L5 10M8.5 10.5H11" /></>,
   launch: <path d="M5 3.5v9l7-4.5z" />,
   rearrange: <><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M8 3v10M8 8h6" /></>,
+  stack: <path d="m1.5 5.5 6.5-3.3 6.5 3.3L8 8.8ZM1.5 8.2 8 11.5l6.5-3.3M1.5 10.9 8 14.2l6.5-3.3" />,
   menu: <path d="M3 4.5h10M3 8h10M3 11.5h6" />,
   shield: <><path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4C5.2 13 3 10.8 3 7.8v-4z" /><path d="M5.8 8l1.6 1.6 3-3" /></>,
   x: <path d="M4 4l8 8M12 4l-8 8" />,

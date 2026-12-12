@@ -1,21 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import { Segmented } from "../app/controls";
+import { OpenSetupContext } from "../app/openSetup";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useHost, waylandKeys } from "../app/platform";
+import { useToast } from "../app/toast";
+import { mainLeader, startTiling, stopTiling, turnOnHyper } from "../onboarding/setup";
+import { setupDismissed, tilesLater } from "../onboarding/dismissed";
+import { hyperKeyCap } from "../leader/hyperOptions";
+import LeaderCaps from "../leader/LeaderCaps";
+import { useLeaders } from "../leader/useLeaders";
+import { useNeeds } from "../onboarding/useNeeds";
+import PermissionsDialog from "../onboarding/PermissionsDialog";
 import { recordedKey } from "../leader/triggers";
-import { liveWorkspaces } from "./api";
+import { liveWorkspaces, type WorkspaceLayout } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand,
+  setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
 } from "./keyBindings";
+import ChangeStyle, { type StyleChange } from "./ChangeStyle";
+import { Chord, SummaryRows } from "./KeyCaps";
+import { applyStyle, boundNow, currentStyle, HYPER, planStyle, styleSummary, summaryRows, type StyleContext } from "./keyStyles";
 import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
 import type { TilingSettings } from "./tiling";
+import { useKeyLayout } from "./useKeyLayout";
 
 function cellId(cell: KeyCell): string {
   if (cell.kind === "window") return `window:${cell.command}`;
@@ -25,7 +38,13 @@ function cellId(cell: KeyCell): string {
 const DIRECTIONS = ["left", "down", "up", "right"] as const;
 const DIRECTION_NAMES = { left: "Left", down: "Down", up: "Up", right: "Right" } as const;
 const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"], ["move", "Move", "Swap with the neighbouring window or move into an empty zone"], ["join", "Join", "Group the window with its neighbour"]] as const;
-const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble"];
+const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble", "show-keys", "service"];
+const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
+  { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right"] },
+  { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones"] },
+  { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
+  { title: "Snap", snap: true, commands: WINDOW_COMMANDS.filter((command) => command.startsWith("snap ")) },
+];
 
 function cellName(cell: KeyCell): string {
   switch (cell.kind) {
@@ -35,6 +54,8 @@ function cellName(cell: KeyCell): string {
     case "previous": return "Previous Workspace";
     case "next": return "Next Workspace";
     case "back": return "Back to the last Workspace";
+    case "sendPrevious": return "Send window to the previous Workspace and follow";
+    case "sendNext": return "Send window to the next Workspace and follow";
   }
 }
 
@@ -137,6 +158,8 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 }
 
 const RECORD_FOR_MS = 14_000;
+const OWN_SHOWN = 8;
+const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones" };
 
 export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const host = useHost();
@@ -150,6 +173,58 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const [clearing, setClearing] = useState(false);
   const clearButton = useRef<HTMLButtonElement>(null);
   const [skipped, setSkipped] = useState<Planned[]>([]);
+  const toast = useToast();
+  const openSetup = useContext(OpenSetupContext);
+  const layout = useKeyLayout();
+  const [changing, setChanging] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const { config, status: leaderStatus } = useLeaders();
+  const hyperKey = leaderStatus?.hyper?.key ? hyperKeyCap(leaderStatus.hyper.key) : undefined;
+  const styleContext: StyleContext = { platform, layout, portal: waylandKeys(host), workspaces: names, leaderKeys: snapshot.leaderKeys, hyperKey };
+  const style = currentStyle(tiling, styleContext);
+  const managing = !!snapshot.status.enabled || snapshot.status.ownership === "manager";
+  const { needs, check } = useNeeds(style && { ...style, tile: managing || style.style !== "snap", trigger: null }, !!style && !disabled);
+  const main = mainLeader(config);
+  const nowBound = boundNow(tiling, style, styleContext);
+  const own = style ? nowBound.filter((key) => key.own) : [];
+  const blank = !nowBound.length && !config?.leaders.some((leader) => leader.trigger.key || leader.items.length);
+  const off = needs.some(({ state }) => state !== "allowed" && state !== "waiting");
+  const applyStyleChange = async ({ choice, given, current }: StyleChange) => {
+    const before = tiling;
+    const wasManaging = managing || tilesLater();
+    let restoreHyper: (() => Promise<void>) | null = null;
+    const fill = (settings: TilingSettings | null, leaderKeys: StyleContext["leaderKeys"]) => {
+      const now = { ...styleContext, leaderKeys };
+      const next = applyStyle(settings, planStyle(choice, now, settings, current, given), now);
+      if (choice.style === "scrolling") return { ...next, layout: "scrolling" as const };
+      return choice.style !== "snap" && next.layout === "scrolling" ? { ...next, layout: "tiles" as const } : next;
+    };
+    setApplying(true);
+    const done = await save((settings, latest) => fill(settings, latest.leaderKeys), { checkLeaderRevision: true });
+    if (!done) return setApplying(false);
+    try {
+      if (choice.modifier === HYPER) restoreHyper = await turnOnHyper();
+      if (choice.style === "snap") await stopTiling(managing);
+      else if (!managing) await startTiling();
+    } catch (error) {
+      toast(String(error).replace(/^Error: /, ""), "warn");
+    }
+    setApplying(false);
+    setChanging(false);
+    toast("Key style saved.", "ok", { label: "Undo", run: () => {
+      void save((settings) => ({
+        ...settings, layout: before?.layout,
+        shortcuts: { ...settings.shortcuts, direct: before?.shortcuts?.direct ?? {}, service: before?.shortcuts?.service ?? {}, workspaceLayer: before?.shortcuts?.workspaceLayer },
+      })).then(async (undone) => {
+        if (!undone) return;
+        await restoreHyper?.();
+        if (wasManaging && choice.style === "snap") await startTiling();
+        if (!wasManaging && choice.style !== "snap") await stopTiling(true);
+        toast("Key style put back.");
+      }).catch((error: unknown) => toast(String(error).replace(/^Error: /, ""), "warn"));
+    } });
+  };
   const wrap = wrapState(tiling, platform);
   const [stopPreference, setStopPreference] = useState(true);
   const stop = wrap === null || wrap === "mixed" ? stopPreference : wrap === "stop";
@@ -261,16 +336,28 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   return (
     <div className="wp-page wp-keys">
       <PageHead title="Keys" scope="Everywhere" saveStatus={saveStatus}
-        sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; ${platform === "macos" ? "Delete" : "Backspace"} clears.`}
+        sub={blank ? setupDismissed() ? "You skipped setup. Nothing changed." : "Choose a key style to get started."
+          : style ? `${styleSummary(style, platform)} · ${managing ? `${LAYOUT_NAMES[tiling?.layout ?? "tiles"]} layout` : "Tiling off"}` : "Your own keys."}
         tools={<>
-          {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
-            setSkipped(renumber(tiling, names, platform).skipped);
-            focusOn(TITLE_ID);
-            void apply((current) => renumber(current, names, platform).settings);
-          }}>Match digit keys to the order</button>}
-          <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
-          <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
+          <button type="button" className={blank ? "btn" : "btn ink"} disabled={disabled} onClick={() => setChanging(true)}>Change key style…</button>
+          {blank && <button type="button" className="btn ink" onClick={() => openSetup("quick")}>Turn on with Quick start</button>}
         </>} />
+      {blank ? <>
+        <p className="notice info" role="note"><span>No keys yet. Add keys in Workspaces or Leader Cuts.</span></p>
+        <div className="key-summary-end"><button type="button" className="btn ghost" onClick={() => openSetup()}>Set up Nimble…</button></div>
+      </> : <section className="key-summary" aria-label="Your main keys">
+        {managing && names.length > 0 && <ul className="key-chips" aria-label="Workspaces">{names.map((name, index) => <li key={name} className="pill">{index + 1} · {name}</li>)}</ul>}
+        <div className="ob-summary">
+          {main?.trigger.key && <div className="key-row"><span>Open the {main.name} menu</span><LeaderCaps trigger={main.trigger} platform={platform} size="sm" /></div>}
+          <SummaryRows rows={summaryRows(style, nowBound, styleContext)} />
+          {own.slice(0, OWN_SHOWN).map((key) => <div key={`${key.group} ${key.chord}`} className="key-row"><span>{key.label}<span className="pill">Yours</span></span><Chord chord={key.chord} command={key.command} platform={platform} layout={layout} modifier={style?.modifier} size="sm" /></div>)}
+          {own.length > OWN_SHOWN && <small>{own.length - OWN_SHOWN} more of your keys are in My keys.</small>}
+        </div>
+      </section>}
+      {off && <p className="notice warn" role="note"><Icon name="warn" /><span>Some keys aren’t working yet. They need your permission.</span><button type="button" className="btn sm" onClick={() => setReviewing(true)}>Review</button></p>}
+      {reviewing && <PermissionsDialog needs={needs} onCheck={check} onClose={() => setReviewing(false)} />}
+      {changing && <ChangeStyle snapshot={snapshot} context={styleContext} current={style} tiling={managing} movable={snapshot.status.ownership !== "unsupported"} busy={applying || !!disabled}
+        onApply={(change) => void applyStyleChange(change)} onClose={() => setChanging(false)} />}
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
       {works && !workspaceLayer(tiling).enabled && <p className="notice info" role="note"><Icon name="info" /><span>The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</span></p>}
@@ -305,6 +392,20 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           <ul className="ws-links">{skipped.map((step) => <li key={`${cellId(step.cell)} ${step.chord}`}>{cellName(step.cell)} · {keyLabel(step.chord, platform)} · {step.skipped}</li>)}</ul>
         </div>
       </section>}
+      <section className="key-editor" aria-labelledby="key-editor-title">
+        <div className="ob-pair">
+          <div><h2 id="key-editor-title">Edit keys</h2>
+            <p className="ws-muted">{works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; {platform === "macos" ? "Delete" : "Backspace"} clears.</p></div>
+          <div className="wp-head-tools">
+            {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
+              setSkipped(renumber(tiling, names, platform).skipped);
+              focusOn(TITLE_ID);
+              void apply((current) => renumber(current, names, platform).settings);
+            }}>Match digit keys to the order</button>}
+            <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
+            <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
+          </div>
+        </div>
       <div className="wp-keys-grid">
         <div className="wp-col">
           <Card id="ws-workspace-keys" title="Workspaces">
@@ -330,6 +431,14 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
                   <span>{kind === "previous" ? "Previous" : kind === "next" ? "Next" : "Back"}</span>
                   <ChordButton {...cellProps({ kind })} />
                   {kind === "back" && <small className="ws-muted">Last Workspace you were on</small>}
+                  {inline({ kind })}
+                </div>
+              ))}
+              {(["sendPrevious", "sendNext"] as const).map((kind) => (
+                <div key={kind} className="ws-step">
+                  <span>{kind === "sendPrevious" ? "Send to previous" : "Send to next"}</span>
+                  <ChordButton {...cellProps({ kind })} />
+                  <small className="ws-muted">Moves the window and follows it</small>
                   {inline({ kind })}
                 </div>
               ))}
@@ -383,8 +492,26 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
               );
             })}
           </div>
+          {MORE_COMMANDS.map(({ title, commands, snap }) => (
+            <details key={title} className="key-more">
+              <summary>{title}<small className="ws-muted">{plural(commands.filter((command) => chordsFor(tiling, windowCell(command), platform).length).length, "key")} set{snap ? " · works with management off" : ""}</small></summary>
+              <div className="wp-singles">{commands.map((command) => {
+                const cell = windowCell(command);
+                const hint = windowHint(command, platform);
+                return (
+                  <div key={command} className="ws-step wp-single">
+                    <span>{WINDOW_NAMES[command]}</span>
+                    <ChordButton {...cellProps(cell)} />
+                    {hint && <small className="ws-muted">{hint}</small>}
+                    {inline(cell)}
+                  </div>
+                );
+              })}</div>
+            </details>
+          ))}
         </Card>
       </div>
+      </section>
     </div>
   );
 }
