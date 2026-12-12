@@ -36,6 +36,8 @@ const LATE_SIZE_CORRECTIONS: u8 = 3;
 
 struct Asked {
     frame: Rect,
+    /// The size the window had before Nimble asked for this frame.
+    before: Option<(i32, i32)>,
     settled: Option<Rect>,
     arrived: bool,
     at: Instant,
@@ -56,10 +58,15 @@ impl Asked {
         let shrank = self.arrived
             && (real.width + SIZE_STEP <= self.frame.width
                 || real.height + SIZE_STEP <= self.frame.height);
+        // Sway 1.9 can show a window that just floated at the asked size and
+        // then at its old tile size, though it takes the asked size when
+        // asked again.
+        let size = (real.width, real.height);
+        let went_back = self.before == Some(size) && size != (self.frame.width, self.frame.height);
         now.duration_since(self.at) < SETTLING
             && self.corrections < LATE_SIZE_CORRECTIONS
             && (real.x, real.y) == (self.frame.x, self.frame.y)
-            && (shrank || !self.frame.contains(x, y))
+            && (shrank || went_back || !self.frame.contains(x, y))
     }
 }
 
@@ -485,12 +492,16 @@ impl Desktop for WaylandDesktop {
         }
         self.released = false;
         let at = Instant::now();
+        let known = &self.known;
         self.asked
             .get_mut()
             .unwrap_or_else(|p| p.into_inner())
             .extend(moves.iter().map(|change| {
                 let asked = Asked {
                     frame: change.frame,
+                    before: known
+                        .get(&change.id)
+                        .map(|window| (window.frame.width, window.frame.height)),
                     settled: None,
                     arrived: false,
                     at,
@@ -815,6 +826,73 @@ mod tests {
         fake.windows.lock().unwrap()[0].frame = frame(900, 0, 400, 800);
         let moved = desktop.windows().unwrap();
         assert_eq!(moved[0].frame, frame(900, 0, 400, 800).into());
+    }
+
+    #[test]
+    fn a_window_back_at_its_old_size_is_asked_again_before_tiling_sees_it() {
+        let mut tiled = window(2, 40, "editor");
+        tiled.frame = frame(427, 8, 427, 800);
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        desktop.windows().unwrap();
+        let target = Rect {
+            x: 432,
+            y: 8,
+            width: 416,
+            height: 784,
+        };
+        desktop.apply(&[Move {
+            id: 2,
+            frame: target,
+        }]);
+        assert_eq!(desktop.windows().unwrap()[1].frame, target);
+        fake.moves.lock().unwrap().clear();
+        // Sway 1.9 shows a window that just floated at the asked size, then
+        // at its old tile size where it was asked to go.
+        let old_size = || {
+            fake.windows.lock().unwrap()[1].frame = frame(432, 8, 427, 800);
+        };
+
+        old_size();
+        assert_eq!(desktop.windows().unwrap()[1].frame, target);
+        assert_eq!(*fake.moves.lock().unwrap(), [(2, target)]);
+
+        for _ in 1..LATE_SIZE_CORRECTIONS {
+            old_size();
+            assert_eq!(desktop.windows().unwrap()[1].frame, target);
+        }
+        old_size();
+        assert_eq!(
+            desktop.windows().unwrap()[1].frame,
+            frame(432, 8, 427, 800).into()
+        );
+    }
+
+    #[test]
+    fn a_window_resized_to_another_size_after_it_arrived_is_left_alone() {
+        let mut tiled = window(2, 40, "editor");
+        tiled.frame = frame(427, 8, 427, 800);
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        desktop.windows().unwrap();
+        let target = Rect {
+            x: 432,
+            y: 8,
+            width: 416,
+            height: 784,
+        };
+        desktop.apply(&[Move {
+            id: 2,
+            frame: target,
+        }]);
+        desktop.windows().unwrap();
+        fake.moves.lock().unwrap().clear();
+
+        fake.windows.lock().unwrap()[1].frame = frame(432, 8, 500, 784);
+
+        assert_eq!(
+            desktop.windows().unwrap()[1].frame,
+            frame(432, 8, 500, 784).into()
+        );
+        assert!(fake.moves.lock().unwrap().is_empty());
     }
 
     #[test]
