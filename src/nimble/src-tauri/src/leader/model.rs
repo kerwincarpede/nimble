@@ -223,18 +223,21 @@ pub struct LeaderConfig {
 }
 
 impl LeaderConfig {
+    /// `default` is the trigger for an old menu saved without one. With
+    /// nothing saved there is no leader: setup offers one, and no key is
+    /// watched before the user chooses it.
     pub fn from_namespace(
         namespace: Option<&Value>,
         default: Option<LeaderTrigger>,
     ) -> Result<Self, String> {
-        match namespace {
+        match namespace.filter(|value| value.as_object().is_none_or(|saved| !saved.is_empty())) {
             Some(value) if value.get("leaders").is_some() => {
                 serde_json::from_value(value.clone()).map_err(|e| e.to_string())
             }
             Some(value) => serde_json::from_value::<LegacyConfig>(value.clone())
                 .map(|legacy| legacy.migrate(default))
                 .map_err(|e| e.to_string()),
-            None => Ok(LegacyConfig::default().migrate(default)),
+            None => Ok(Self::default()),
         }
     }
 
@@ -961,31 +964,14 @@ mod tests {
     }
 
     #[test]
-    fn nothing_saved_gives_the_platform_default_leader() {
-        let main = Leader {
-            id: "leader-1".into(),
-            name: "Main".into(),
-            description: None,
-            trigger: Trigger {
-                key: "MetaRight".into(),
-                mode: TriggerMode::Tap,
-                hold_ms: 300,
-            },
-            help_mode: HelpMode::Delayed,
-            help_delay_ms: 2000,
-            items: Vec::new(),
-        };
+    fn nothing_saved_gives_no_leader_so_setup_opens_on_every_platform() {
         for namespace in [None, Some(json!({}))] {
-            let mac = LeaderConfig::from_namespace(namespace.as_ref(), mac_default()).unwrap();
-            assert_eq!(mac, config(vec![main.clone()]));
-            let other = LeaderConfig::from_namespace(namespace.as_ref(), None).unwrap();
-            assert_eq!(other, LeaderConfig::default());
-            assert!(other.leaders.is_empty());
+            for default in [mac_default(), None] {
+                let fresh = LeaderConfig::from_namespace(namespace.as_ref(), default).unwrap();
+                assert!(fresh.leaders.is_empty());
+                assert!(fresh.bindings(true).is_empty());
+            }
         }
-        assert_eq!(
-            LeaderConfig::from_namespace(None, default_trigger()).unwrap(),
-            read(json!({}), default_trigger())
-        );
     }
 
     #[test]

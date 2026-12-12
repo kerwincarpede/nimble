@@ -2265,19 +2265,8 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_namespace_is_the_platform_default() {
-        let config = read_config(None).unwrap();
-        assert_eq!(config.leaders.len(), usize::from(cfg!(target_os = "macos")));
-        assert_eq!(
-            config.bindings(true),
-            model::default_trigger()
-                .map(|trigger| LeaderTrigger {
-                    path: vec!["leader-1".into()],
-                    ..trigger
-                })
-                .into_iter()
-                .collect::<Vec<_>>()
-        );
+    fn a_missing_namespace_has_no_leaders() {
+        assert_eq!(read_config(None).unwrap(), LeaderConfig::default());
         assert!(read_config(Some(&json!({ "items": 3 }))).is_err());
     }
 
