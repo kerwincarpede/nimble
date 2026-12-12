@@ -129,7 +129,7 @@
 .kk.rsv .kk-n { color: var(--ink-3); }
 .kk.na { cursor: default; background: transparent; border-style: dotted; box-shadow: none; opacity: 0.55; }
 .kk.na .kk-l { color: var(--ink-3); font-weight: 500; }
-.kk:disabled { cursor: default; }
+.kk:disabled, .kk[aria-disabled="true"] { cursor: default; }
 .kk.rsv:active, .kk.na:active, .kk.trig:active { transform: none; }
 .kk.trig { cursor: default; }
 .kk.shift-key { cursor: pointer; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 export const SHIFT_HOLD_MS = 150;
 
@@ -19,11 +19,11 @@ interface HeldShift {
 
 export function useHeldShift(options: HeldShift) {
   const latest = useRef(options);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = options;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const held = new Set<string>();
     let pressing = false;
     let timer: number | undefined;
