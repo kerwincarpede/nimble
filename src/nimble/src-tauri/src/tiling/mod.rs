@@ -2954,7 +2954,9 @@ impl Tiler {
             Ok(id) => id,
             Err(error) => {
                 let front = self.desktop.focused_window_app();
-                if let Some(app) = &front && config.excludes(app.app()) {
+                if let Some(app) = &front
+                    && config.excludes(app.app())
+                {
                     let name = app
                         .name
                         .as_deref()
@@ -3025,27 +3027,23 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Result<Observed, String> {
         let deadline = std::time::Instant::now() + FOCUS_WAIT;
-        let mut reread = false;
         loop {
-            let error = match self.action_focus(observed, config) {
+            let (error, unmanaged) = match self.action_focus(observed, config) {
                 Ok(window) => return Ok(window),
                 Err(NoFocus::Refused(error)) => return Err(error),
-                Err(NoFocus::Unsettled(error)) => error,
-                Err(NoFocus::Unmanaged(error)) => {
-                    if reread && let Some(window) = self.remembered_focus(observed, screens, config)
-                    {
-                        return Ok(window);
-                    }
-                    error
-                }
+                Err(NoFocus::Unsettled(error)) => (error, false),
+                Err(NoFocus::Unmanaged(error)) => (error, true),
             };
             if std::time::Instant::now() >= deadline {
+                if unmanaged && let Some(window) = self.remembered_focus(observed, screens, config)
+                {
+                    return Ok(window);
+                }
                 return Err(error);
             }
             std::thread::sleep(FOCUS_RETRY);
             let windows = self.desktop.reread_windows()?;
             *observed = self.logical_windows(windows)?;
-            reread = true;
         }
     }
 
