@@ -283,7 +283,10 @@ pub enum RuntimeRequest {
         which: Permission,
     },
     KeyLayout,
-    PrepareRestart,
+    PrepareRestart {
+        #[serde(default)]
+        before_setup: bool,
+    },
     ShowWindow,
     SignOut,
     KeyboardHelper,
@@ -549,12 +552,16 @@ pub async fn handle<R: Runtime>(
                     .map_err(|error| error.to_string())?,
             )
         }
-        RuntimeRequest::PrepareRestart => {
+        RuntimeRequest::PrepareRestart { before_setup } => {
+            if before_setup {
+                crate::manager::stay_off_until_chosen(app)?;
+            }
             crate::manager::prepare_for_restart().await;
             Ok(Value::Null)
         }
         RuntimeRequest::ShowWindow => {
-            crate::main_window::show(app);
+            let app = app.clone();
+            blocking(move || crate::main_window::come_forward(&app)).await??;
             Ok(Value::Null)
         }
         RuntimeRequest::SignOut => {

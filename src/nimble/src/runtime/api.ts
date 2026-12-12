@@ -29,7 +29,7 @@ export type RuntimeRequest =
   | { kind: "permissions" }
   | { kind: "openPermission"; which: PermissionName }
   | { kind: "keyLayout" }
-  | { kind: "prepareRestart" }
+  | { kind: "prepareRestart"; beforeSetup?: boolean }
   | { kind: "showWindow" }
   | { kind: "signOut" }
   | { kind: "keyboardHelper" }

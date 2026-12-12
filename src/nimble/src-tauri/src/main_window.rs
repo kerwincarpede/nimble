@@ -387,6 +387,27 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Shows the main window in front of the app in use. macOS refuses that to an
+/// app that started in the background, so there it opens Nimble's own bundle,
+/// as a click in the Dock does.
+pub fn come_forward<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    show(app);
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = std::env::current_exe().ok().as_deref().and_then(bundle_of) {
+        use crate::runtime::executor::{Launcher, SystemLauncher};
+        SystemLauncher.spawn_detached("/usr/bin/open", &[bundle])?;
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn bundle_of(program: &std::path::Path) -> Option<String> {
+    let contents = program.parent()?.parent()?;
+    let bundle = contents.parent()?;
+    (contents.ends_with("Contents") && bundle.extension()? == "app")
+        .then(|| bundle.to_string_lossy().into_owned())
+}
+
 pub fn show_keys<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let was_focused = focused(app);
     if !was_focused {
@@ -478,6 +499,17 @@ mod tests {
     use super::*;
     use std::sync::{Arc, atomic::AtomicUsize};
     use tauri::Listener as _;
+
+    #[test]
+    fn only_a_program_inside_an_app_bundle_has_one_to_open() {
+        let bundle = |path: &str| bundle_of(std::path::Path::new(path));
+        assert_eq!(
+            bundle("/Applications/Nimble.app/Contents/MacOS/nimble").as_deref(),
+            Some("/Applications/Nimble.app")
+        );
+        assert_eq!(bundle("/repo/target/debug/nimble"), None);
+        assert_eq!(bundle("/repo/Nimble.app/other/MacOS/nimble"), None);
+    }
 
     #[test]
     fn the_page_hears_the_window_come_back_only_after_it_went_away() {

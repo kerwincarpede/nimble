@@ -65,7 +65,7 @@ export default function PermissionsDialog({ needs, first, onCheck, onClose }: Pr
   const restartNow = () => attempt(async () => {
     setRestarting(true);
     try {
-      await runtime({ kind: "prepareRestart" });
+      await runtime({ kind: "prepareRestart", beforeSetup: !!first });
       openInFrontNextTime(true);
       await relaunch();
     } catch (error) {

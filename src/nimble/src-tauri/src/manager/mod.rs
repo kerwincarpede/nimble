@@ -3112,6 +3112,19 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 }
             }));
         }
+        #[cfg(target_os = "macos")]
+        {
+            use tauri::Manager as _;
+            let folder = app
+                .state::<crate::runtime::RuntimeState>()
+                .data_folder()
+                .to_path_buf();
+            manager.remember_choice = Some(Box::new(move |enabled| {
+                if enabled && let Err(error) = last_choice::release(&folder) {
+                    eprintln!("Could not save that window management is on: {error}");
+                }
+            }));
+        }
         if support.management {
             use tauri::Manager as _;
             let runtime = app.state::<crate::runtime::RuntimeState>();
@@ -3198,11 +3211,14 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             {
                 use tauri::Manager as _;
                 let runtime = app.state::<crate::runtime::RuntimeState>();
-                manager.manage_at_launch(
-                    login_launch,
-                    login_item,
-                    crate::background::resume_window_management_at_login(runtime.data_folder()),
-                );
+                let folder = runtime.data_folder();
+                if !last_choice::held(folder) {
+                    manager.manage_at_launch(
+                        login_launch,
+                        login_item,
+                        crate::background::resume_window_management_at_login(folder),
+                    );
+                }
             }
             #[cfg(not(target_os = "macos"))]
             if support.management {
@@ -4241,6 +4257,21 @@ pub(crate) fn recover() -> Result<(), String> {
         return manager.recover(true);
     }
     Err("Window management is unavailable in this session.".into())
+}
+
+/// Keeps window management off after a restart that comes before setup's
+/// first choice. Elsewhere Nimble already starts with the last choice.
+pub(crate) fn stay_off_until_chosen<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager as _;
+        last_choice::hold(app.state::<crate::runtime::RuntimeState>().data_folder())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
 }
 
 pub(crate) async fn prepare_for_restart() {

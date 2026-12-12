@@ -326,7 +326,7 @@ describe("FirstRun", () => {
     await user.keyboard("{Enter}");
     await waitFor(() => expect(restarts(calls)).toHaveLength(1));
     expect(dialog.getByRole("status")).toHaveTextContent("Everything is allowed. Restarting Nimble…");
-    expect(sent(calls, "prepareRestart")).toHaveLength(1);
+    expect(sent(calls, "prepareRestart")).toEqual([expect.objectContaining({ payload: { request: { kind: "prepareRestart", beforeSetup: true } } })]);
     expect(sent(calls, "saveConfig")).toHaveLength(0);
     expect(onDone).not.toHaveBeenCalled();
     expect(setupDismissed()).toBe(false);
@@ -446,7 +446,7 @@ describe("FirstRun", () => {
       await act(() => vi.advanceTimersByTimeAsync(8000));
       await user.click(await dialog.findByRole("button", { name: "Restart Nimble" }));
       await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("plugin:process|restart"));
-      expect(sent(calls, "prepareRestart")).toHaveLength(1);
+      expect(sent(calls, "prepareRestart")).toEqual([expect.objectContaining({ payload: { request: { kind: "prepareRestart", beforeSetup: false } } })]);
       expect(setupResumes()).toBe(true);
     } finally {
       vi.useRealTimers();
