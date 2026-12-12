@@ -304,7 +304,7 @@ pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
     }
 }
 
-#[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const NO_KEYBOARD: &str = "The Workspace bar can’t take the keyboard on this system.";
 
 #[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
