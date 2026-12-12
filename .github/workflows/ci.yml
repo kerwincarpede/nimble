@@ -46,8 +46,75 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 jobs:
+  # Finds the jobs a pull request cannot affect, so they are skipped. Manual
+  # runs have no base to compare with and run everything.
+  changes:
+    if: inputs.release_id == ''
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      gnome-shell: ${{ steps.paths.outputs.gnome-shell }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull request is checked out merged into its base branch, so the
+          # merge's first parent is the base.
+          fetch-depth: 2
+
+      - name: Find what the pull request changed
+        id: paths
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: |
+          gnome_shell=true
+          if [ "$PULL_REQUEST" = true ] && git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
+            git diff --name-only 'HEAD^1' HEAD > "$RUNNER_TEMP/changed"
+            cat "$RUNNER_TEMP/changed"
+            # The GNOME Shell jobs read only the extension and their own scripts.
+            grep --quiet --extended-regexp \
+              '^(src/nimble/src-tauri/gnome/|\.github/scripts/gnome_shell_(bar_)?check\.py$|\.github/workflows/ci\.yml$)' \
+              "$RUNNER_TEMP/changed" || gnome_shell=false
+          fi
+          echo "gnome-shell=$gnome_shell" >> "$GITHUB_OUTPUT"
+
+  # The frontend and script checks. Rust checks runs beside it.
   checks:
     name: Checks
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci
+      - run: npm run lint
+      - name: Test the release scripts
+        working-directory: .
+        run: python3 -m unittest discover .github/scripts
+      # Fails below the floors in vitest.config.ts.
+      - run: npm run test:coverage
+
+      # Uploaded even when a test or a floor fails, to show what dropped.
+      - name: Upload the frontend coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-frontend
+          path: src/nimble/coverage/
+
+  # Formats, lints and tests the Rust code on Linux, with coverage.
+  rust-checks:
+    name: Rust checks
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -72,6 +139,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/nimble/src-tauri
+          # The key these steps had as part of Checks, so main's cache still fits.
+          shared-key: checks
           # A pull request's copy would push main's caches out of the 10 GB limit.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -82,13 +151,7 @@ jobs:
       - name: Install dependencies
         working-directory: .
         run: npm ci
-      - run: npm run lint
-      - name: Test the release scripts
-        working-directory: .
-        run: python3 -m unittest discover .github/scripts
-      # Fails below the floors in vitest.config.ts.
-      - run: npm run test:coverage
-      # Also produces dist/, which the Rust build embeds.
+      # Produces dist/, which the Rust build embeds.
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
@@ -104,20 +167,19 @@ jobs:
           cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path src-tauri/target/llvm-cov/lcov.info
           cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 59
 
-      # Uploaded even when a test or a floor fails, to show what dropped.
-      - name: Upload coverage reports
+      # Uploaded even when a test or the floor fails, to show what dropped.
+      - name: Upload the Rust coverage reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: coverage
+          name: coverage-rust
           path: |
-            src/nimble/coverage/
             src/nimble/src-tauri/target/llvm-cov/html/
             src/nimble/src-tauri/target/llvm-cov/lcov.info
 
   # Runs Clippy and the Rust tests on Windows, so code behind #[cfg(windows)]
-  # is linted and tested as well as built. Checks runs them on Linux, and the
-  # macos job runs the tests on macOS.
+  # is linted and tested as well as built. Rust checks runs them on Linux, and
+  # the macos job runs the tests on macOS.
   rust-tests:
     name: Rust tests (${{ matrix.platform }})
     strategy:
@@ -198,14 +260,20 @@ jobs:
           fi
 
   # Opens, places, focuses and minimises real windows with a test build of
-  # Nimble. Releases skip it, so a slow runner can't hold one up.
+  # Nimble. Releases skip it, so a slow runner can't hold one up. Windows runs
+  # the cases slowest, so two jobs each run every second one.
   desktop-tests:
     if: inputs.release_id == ''
-    name: Desktop tests (${{ matrix.platform }})
+    name: Desktop tests (${{ matrix.platform }}${{ matrix.part && format(', part {0} of 2', matrix.part) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-24.04, windows-latest]
+        include:
+          - platform: ubuntu-24.04
+          - platform: windows-latest
+            part: 1
+          - platform: windows-latest
+            part: 2
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 45
     steps:
@@ -220,19 +288,24 @@ jobs:
 
       - name: Test on a real desktop
         working-directory: src/nimble
+        env:
+          NIMBLE_DESKTOP_SHARD: ${{ matrix.part && format('{0}/2', matrix.part) || '' }}
         run: npm run test:desktop
 
       - name: Upload the report and screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-tests-${{ matrix.platform }}
+          name: desktop-tests-${{ matrix.platform }}${{ matrix.part && format('-part-{0}', matrix.part) || '' }}
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
 
       - name: Test drags with a compositor and with Xfwm
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         working-directory: src/nimble
+        env:
+          # dist/ is already built. Writing it again recompiles Nimble.
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
         run: |
           NIMBLE_DESKTOP_COMPOSITOR=1 npm run test:desktop -- 'a Workspace change during'
           NIMBLE_DESKTOP_WINDOW_MANAGER=xfwm4 npm run test:desktop -- 'a Workspace change during'
@@ -314,9 +387,11 @@ jobs:
   # distributions that ship the two supported GNOME versions. Ubuntu 26.04
   # ships GNOME Shell 50.1, where an actor the extension adds to the top
   # window group stops the shell placing windows; its snapshot keeps the
-  # check on that release.
+  # check on that release. Pull requests that change neither the extension nor
+  # these checks skip it.
   gnome-shell:
-    if: inputs.release_id == ''
+    needs: changes
+    if: inputs.release_id == '' && needs.changes.outputs.gnome-shell == 'true'
     name: GNOME Shell ${{ matrix.name || matrix.gnome }}
     strategy:
       fail-fast: false
