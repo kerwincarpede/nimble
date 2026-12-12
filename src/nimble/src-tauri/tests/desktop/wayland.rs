@@ -286,6 +286,38 @@ pub fn layouts(shell: &dyn Shell) -> Result<(), String> {
     .map(drop)
 }
 
+pub fn fixed_size(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_shell_windows(shell, 2)?;
+    let open = |command: &str, number: usize| {
+        windows.tell(command)?;
+        wait_until(&format!("{} is open", title(number)), || {
+            Ok(shell.find(&title(number))?.is_some())
+        })
+    };
+    let keeps = |count: usize| {
+        nimble
+            .keeps_tiling(count)
+            .map_err(|error| explain(shell, &error))
+    };
+    keeps(2)?;
+    open("open-fixed", 3)?;
+    keeps(2)?;
+    let opened = shell.require(&title(3))?.frame;
+    open("open-fixed-borderless", 4)?;
+    keeps(3)?;
+    open("open", 5)?;
+    keeps(4)?;
+    let now = shell.require(&title(3))?.frame;
+    if now == opened {
+        Ok(())
+    } else {
+        Err(format!(
+            "The fixed-size window opened at {opened:?} and moved to {now:?}."
+        ))
+    }
+}
+
 pub fn displays_are(count: usize, now: impl Fn() -> Result<usize, String>) -> Result<(), String> {
     wait_until(&format!("{count} displays are on"), || Ok(now()? == count))
 }

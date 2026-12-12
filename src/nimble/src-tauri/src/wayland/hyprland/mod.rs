@@ -459,6 +459,7 @@ impl Hyprland {
                     normal: true,
                     transient,
                     resizable: true,
+                    fixed_size: false,
                     fullscreen: client.fullscreen >= 2,
                     nimble: client.pid == self.own,
                     current_workspace: Some(parked || (desk.showing(client) && !client.hidden)),

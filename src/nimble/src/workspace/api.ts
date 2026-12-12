@@ -128,12 +128,27 @@ export interface PendingExclusionRelease {
   reason?: string;
 }
 
+export interface BuiltInEntry {
+  id: string;
+  label: string;
+  on: boolean;
+}
+
+export interface BuiltInGroup {
+  id: string;
+  label: string;
+  hint: string;
+  on: boolean;
+  entries: BuiltInEntry[];
+}
+
 export interface AppRulesSnapshot {
   folder: string;
   revision: string;
   problem: string | null;
   float: AppRule[];
   exclude: AppRule[];
+  builtInExclusions: BuiltInGroup[];
   pendingReleases: PendingExclusionRelease[];
   problems: string[];
 }
@@ -216,6 +231,7 @@ export type WorkspaceRequest =
   | { kind: "appRules" }
   | { kind: "excludedApps"; apps: AppId[] }
   | { kind: "saveAppRule"; folder: string; basedOn: string; change: RuleChange }
+  | { kind: "saveBuiltInExclusion"; folder: string; basedOn: string; id: string; on: boolean }
   | { kind: "lastApp" }
   | { kind: "activate"; profileId: string; folder: string; basedOn: string }
   | { kind: "switch"; profileId: string; folder: string; basedOn: string }
@@ -240,6 +256,7 @@ export interface WorkspaceResults {
   appRules: AppRulesSnapshot;
   excludedApps: boolean[];
   saveAppRule: AppRulesSnapshot;
+  saveBuiltInExclusion: AppRulesSnapshot;
   lastApp: InstalledApp | null;
   activate: Activation;
   switch: Activation;

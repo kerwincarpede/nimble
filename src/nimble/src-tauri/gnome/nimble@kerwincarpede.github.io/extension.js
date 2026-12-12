@@ -130,6 +130,16 @@ function maximised(win) {
     return Boolean(win.get_maximized?.() || win.is_maximized?.());
 }
 
+function borderless(win) {
+    if (win.decorated && win.get_client_type?.() === Meta.WindowClientType?.X11)
+        return false;
+    return win.get_frame_rect().equal(win.get_buffer_rect());
+}
+
+function fixedSize(win) {
+    return !win.allows_resize() && !maximised(win) && !win.is_fullscreen() && !borderless(win);
+}
+
 function maximize(win) {
     if (Meta.MaximizeFlags)
         win.maximize(Meta.MaximizeFlags.BOTH);
@@ -520,6 +530,7 @@ export default class NimbleExtension extends Extension {
                 transient: Boolean(win.get_transient_for()),
                 resizable: win.allows_resize(),
                 fullscreen: win.is_fullscreen(),
+                fixedSize: fixedSize(win),
                 nimble: Boolean(this._ownerPid) && win.get_pid() === this._ownerPid,
                 currentWorkspace: this._onCurrentWorkspace(win),
                 shown: !this._pending.has(win.get_id()),

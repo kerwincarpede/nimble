@@ -12,6 +12,10 @@ type Case = fn() -> Result<(), String>;
 pub const CASES: &[(&str, Case)] = &[
     ("GNOME: Workspace layouts", || on_gnome(wayland::layouts)),
     (
+        "GNOME: only a fixed-size window with a title bar is left untiled",
+        || on_gnome(wayland::fixed_size),
+    ),
+    (
         "GNOME: Workspace switching leaves your minimised windows alone",
         || on_gnome(wayland::switching),
     ),

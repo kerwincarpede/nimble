@@ -4,6 +4,7 @@ use crate::runtime::action::{AppId, Platform};
 
 use super::Screen;
 use super::animation::AnimationConfig;
+use super::built_in::{BuiltInExclusions, WindowTraits};
 use super::scrolling::{DisplayScrolling, Peek, PeekInput, ScrollingConfig};
 use super::tree::{InnerGaps, Mode, Rect};
 use super::zones::{ZoneLayout, ZoneSpacing, preset};
@@ -194,6 +195,7 @@ pub struct AppRef<'a> {
     pub bundle_id: Option<&'a str>,
     pub app_ids: &'a [AppId],
     pub name: &'a str,
+    pub traits: &'a WindowTraits,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -518,6 +520,7 @@ pub struct TilingConfig {
     pub displays: Vec<DisplayRule>,
     pub float: Vec<AppRule>,
     pub exclude: Vec<AppRule>,
+    pub built_in_exclusions: BuiltInExclusions,
     pub shortcuts: ShortcutConfig,
     pub hooks: HookConfig,
     #[serde(skip)]
@@ -542,6 +545,7 @@ impl Default for TilingConfig {
             displays: Vec::new(),
             float: Vec::new(),
             exclude: Vec::new(),
+            built_in_exclusions: BuiltInExclusions::default(),
             shortcuts: ShortcutConfig::default(),
             hooks: HookConfig::default(),
             problems: Vec::new(),
@@ -620,7 +624,24 @@ impl TilingConfig {
     }
 
     pub fn excludes(&self, app: AppRef<'_>) -> bool {
+        self.excludes_by_rule(app) || self.excludes_by_default(app)
+    }
+
+    pub fn excludes_by_rule(&self, app: AppRef<'_>) -> bool {
         self.exclude.iter().any(|rule| rule.matches(app))
+    }
+
+    fn excludes_by_default(&self, app: AppRef<'_>) -> bool {
+        self.built_in_exclusions.matches(app) && !self.float.iter().any(|rule| rule.matches(app))
+    }
+
+    pub fn excludes_beside_overlay(&self, app: AppRef<'_>, overlay: &str) -> bool {
+        self.excludes_by_rule(app)
+            || (self.excludes_by_default(app) && !names_overlay(overlay, app))
+    }
+
+    pub fn same_exclusions(&self, other: &Self) -> bool {
+        self.exclude == other.exclude && self.built_in_exclusions == other.built_in_exclusions
     }
 
     pub fn floats_app(&self, app: AppRef<'_>) -> bool {
@@ -1330,6 +1351,7 @@ mod tests {
                 bundle_id: None,
                 app_ids: ids,
                 name: "Notes",
+                traits: &crate::tiling::built_in::UNKNOWN_TRAITS,
             };
             assert_eq!(config.excludes(app), excluded, "{ids:?}");
             assert_eq!(config.floats_app(app), floating, "{ids:?}");
@@ -1359,6 +1381,7 @@ mod tests {
                     bundle_id: None,
                     app_ids: ids,
                     name,
+                    traits: &crate::tiling::built_in::UNKNOWN_TRAITS,
                 },
             )
         };
@@ -1403,6 +1426,7 @@ mod tests {
                 bundle_id: Some("com.openwhispr.app"),
                 app_ids: &[],
                 name: "OpenWhispr",
+                traits: &crate::tiling::built_in::UNKNOWN_TRAITS,
             }
         ));
     }

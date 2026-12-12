@@ -5,6 +5,10 @@ import { workspace, type AppRulesSnapshot, type RuleChange } from "../workspace/
 
 export type SaveQueue = <T>(task: () => Promise<T>) => Promise<T>;
 
+type RuleRequest =
+  | { kind: "saveAppRule"; change: RuleChange }
+  | { kind: "saveBuiltInExclusion"; id: string; on: boolean };
+
 const now: SaveQueue = (task) => task();
 
 export function useAppRules({ queue = now, revision, saved }: {
@@ -46,7 +50,7 @@ export function useAppRules({ queue = now, revision, saved }: {
       window.removeEventListener("focus", read);
     };
   }, [reload]);
-  const save = useCallback((change: RuleChange) => {
+  const send = useCallback((request: RuleRequest) => {
     if (!current.current) return Promise.resolve(false);
     setSaving(true);
     setError(null);
@@ -55,7 +59,7 @@ export function useAppRules({ queue = now, revision, saved }: {
       if (!base) return false;
       generation.current += 1;
       try {
-        const next = await workspace({ kind: "saveAppRule", folder: base.folder, basedOn: revision?.() ?? base.revision, change });
+        const next = await workspace({ ...request, folder: base.folder, basedOn: revision?.() ?? base.revision });
         current.current = next;
         setRules(next);
         await saved?.().catch(() => {});
@@ -68,7 +72,9 @@ export function useAppRules({ queue = now, revision, saved }: {
       }
     });
   }, [queue, revision, saved]);
-  return { rules, error: error?.message ?? null, saveFailed: error?.kind === "save", saving, reload, save };
+  const save = useCallback((change: RuleChange) => send({ kind: "saveAppRule", change }), [send]);
+  const switchBuiltIn = useCallback((id: string, on: boolean) => send({ kind: "saveBuiltInExclusion", id, on }), [send]);
+  return { rules, error: error?.message ?? null, saveFailed: error?.kind === "save", saving, reload, save, switchBuiltIn };
 }
 
 export type AppRulesState = ReturnType<typeof useAppRules>;

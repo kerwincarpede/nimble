@@ -881,6 +881,47 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
 }
 
 #[test]
+fn switching_a_built_in_exclusion_saves_only_what_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(dir.path());
+    std::fs::write(dir.path().join("tiling.toml"), "version = 1\ninner = 4\n").unwrap();
+    let all_on = |rules: &AppRulesSnapshot| {
+        rules
+            .built_in_exclusions
+            .iter()
+            .all(|group| group.on && group.entries.iter().all(|entry| entry.on))
+    };
+    let save = |id: &str, on: bool| {
+        let revision = app_rules(&store, Vec::new()).unwrap().revision;
+        save_rules(&store, &revision, |raw| {
+            crate::tiling::built_in::switch(raw, id, on)
+        })
+        .unwrap();
+    };
+    assert!(all_on(&app_rules(&store, Vec::new()).unwrap()));
+    save("launchers", false);
+    let rules = app_rules(&store, Vec::new()).unwrap();
+    let launchers = rules
+        .built_in_exclusions
+        .iter()
+        .find(|group| group.id == "launchers")
+        .unwrap();
+    assert!(!launchers.on);
+    assert_eq!(
+        read_tiling_config(&store).built_in_exclusions.off,
+        ["launchers"]
+    );
+    save("launchers", true);
+    assert!(all_on(&app_rules(&store, Vec::new()).unwrap()));
+    assert!(
+        read_tiling_config(&store)
+            .built_in_exclusions
+            .off
+            .is_empty()
+    );
+}
+
+#[test]
 fn app_rules_save_on_the_current_file_keep_its_spelling_and_refuse_stale_or_broken_files() {
     use crate::tiling::rule_edit::RuleChange;
     use crate::tiling::rules::{AppPlacementRule, AppRule};

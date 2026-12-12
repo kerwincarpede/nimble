@@ -230,7 +230,7 @@ impl Desks {
     ) {
         self.excluded = windows
             .iter()
-            .filter(|w| config.excludes(w.app()))
+            .filter(|w| config.excludes_beside_overlay(w.app(), &self.config.overlay))
             .map(|w| w.id)
             .collect();
     }
@@ -959,6 +959,7 @@ mod tests {
             app_ids: Vec::new(),
             id,
             app_name: name.into(),
+            traits: Default::default(),
             bundle_id: None,
             frame: Rect {
                 x,

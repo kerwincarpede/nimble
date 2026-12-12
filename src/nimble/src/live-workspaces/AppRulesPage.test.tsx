@@ -7,7 +7,7 @@ import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
-import type { AppRule, AppRulesSnapshot, InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
+import type { AppRule, AppRulesSnapshot, BuiltInGroup, InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { forgetInstalledApps } from "../workspace/apps";
 import { sameRule } from "./ruleModel";
 import type { Management, ManagementStatus, WorkspaceEdit, WorkspaceSnapshot } from "./api";
@@ -28,6 +28,22 @@ const bundleRequests = (calls: CommandCall[]) => calls.filter((call) => call.cmd
 
 const builtin = { id: "built-in-uuid", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 100, height: 80 } };
 
+const EXCLUSIONS: BuiltInGroup[] = [
+  { id: "launchers", label: "Launchers", hint: "Apps that open other apps from a search box.", on: true, entries: [
+    { id: "launchers.raycast", label: "Raycast", on: true },
+    { id: "launchers.alfred", label: "Alfred", on: true },
+  ] },
+  { id: "fixed-size-windows", label: "Fixed-size windows", hint: "Windows with a title bar that can’t be resized.", on: true, entries: [] },
+];
+
+function switched(groups: BuiltInGroup[], id: string, on: boolean): BuiltInGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    on: group.id === id ? on : group.on,
+    entries: group.entries.map((entry) => entry.id === id ? { ...entry, on } : entry),
+  }));
+}
+
 function apply(rules: AppRulesSnapshot, change: RuleChange): AppRulesSnapshot {
   const gone = (rule: AppRule) => change.apps.some((app) => sameRule(app, rule)) || (change.remove ?? []).some((app) => sameRule(app, rule));
   const target = change.rule === "floatOnWorkspace" ? "float" : change.rule === "excludeFromManagement" ? "exclude" : null;
@@ -47,7 +63,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
   platform?: Platform;
   loadError?: string;
 } = {}) {
-  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, pendingReleases: pending, problems };
+  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, pendingReleases: pending, problems };
   let fail: string | null = null;
   const status: ManagementStatus = managing
     ? { ownership: "manager", enabled: true, paused: false, permission: true, workspaceMode: "isolated", displays: [builtin], workspaces: [], pendingExclusionReleases: pending }
@@ -57,6 +73,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
     overlay: "OpenWhispr", workspaces: [], status, tiling: null, leaderKeys: [],
   };
   const changes: RuleChange[] = [];
+  const switches: { id: string; on: boolean }[] = [];
   const edits: WorkspaceEdit[] = [];
   const manages: Management[] = [];
   const calls = mockCommands({
@@ -89,12 +106,19 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
           rules = apply(rules, request.change);
           snapshot = { ...snapshot, revision: rules.revision };
           return rules;
+        case "saveBuiltInExclusion":
+          if (fail) throw fail;
+          expect(request.basedOn).toBe(snapshot.revision);
+          switches.push({ id: request.id, on: request.on });
+          rules = { ...rules, builtInExclusions: switched(rules.builtInExclusions, request.id, request.on), revision: `${rules.revision}+` };
+          snapshot = { ...snapshot, revision: rules.revision };
+          return rules;
         default: return [];
       }
     },
   });
   return {
-    calls, changes, edits, manages,
+    calls, changes, switches, edits, manages,
     fail: (error: string | null) => { fail = error; },
     external: (next: Partial<AppRulesSnapshot>) => {
       rules = { ...rules, ...next, revision: "outside" };
@@ -498,5 +522,50 @@ describe("App rules", () => {
     await user.click(within(rule).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(fake.changes).toEqual([{ label: "jetbrains-rider", apps: [{ wmClass: "jetbrains-rider" }], rule: "floatOnWorkspace" }]));
     expect(await screen.findByText(/Rules match this computer’s desktop entry IDs or window classes\./)).toBeInTheDocument();
+  });
+
+  it("switches off a built-in group or one of its entries, and keeps the choice", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    const section = await screen.findByRole("region", { name: "Excluded by default" });
+    const toggle = (name: string) => within(section).getByRole("switch", { name });
+    expect(within(section).getAllByRole("switch").every((item) => item.getAttribute("aria-checked") === "true")).toBe(true);
+    await user.click(toggle("Raycast in Launchers"));
+    await waitFor(() => expect(toggle("Raycast in Launchers")).not.toBeChecked());
+    expect(toggle("Launchers")).toBeChecked();
+    expect(toggle("Alfred in Launchers")).toBeChecked();
+    expect(screen.getByText("Raycast: no longer excluded by default.")).toBeInTheDocument();
+    await user.click(toggle("Launchers"));
+    await waitFor(() => expect(toggle("Launchers")).not.toBeChecked());
+    expect(toggle("Alfred in Launchers")).toBeDisabled();
+    expect(toggle("Alfred in Launchers")).not.toBeChecked();
+    await user.click(toggle("Launchers"));
+    await waitFor(() => expect(toggle("Alfred in Launchers")).toBeChecked());
+    expect(toggle("Raycast in Launchers")).not.toBeChecked();
+    expect(fake.switches).toEqual([
+      { id: "launchers.raycast", on: false },
+      { id: "launchers", on: false },
+      { id: "launchers", on: true },
+    ]);
+  });
+
+  it("explains a group and reports a switch that could not be saved", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    const fixed = await screen.findByRole("switch", { name: "Fixed-size windows" });
+    expect(fixed).toHaveAccessibleDescription("Windows with a title bar that can’t be resized.");
+    fake.fail("The file changed outside Nimble.");
+    await user.click(fixed);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The file changed outside Nimble.");
+    expect(fixed).toBeChecked();
+  });
+
+  it("locks the built-in exclusions while the configuration is broken", async () => {
+    const user = userEvent.setup();
+    backend({ problem: "The file is broken." });
+    await openRules(user);
+    expect(await screen.findByRole("switch", { name: "Launchers" })).toBeDisabled();
   });
 });
