@@ -1,42 +1,49 @@
 {
-  "version": "0.70.18",
-  "notes": "- Keep tiles, focus and the bar steady on Windows and X11",
-  "pub_date": "2026-12-12T18:48:21Z",
+  "version": "0.70.19",
+  "notes": "- Keep tiles, focus and the bar steady on Windows and X11\n- Make tiling, moving and focusing windows fast again",
+  "pub_date": "2026-12-12T18:58:09Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajk1cTdiOUoyMXNORUVUV2NUVE03UURPMUdTOFJNTTZNbXdrQnNiMXE5aUJkY0pKZkpZc1ZqWDI1b0FyRFV5OTlFdUhaOFpVdU9LOGdYenRFOVJ5VFE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMTEzCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjcwLjE4Cm0rOGxOTHRRblBlbkhFZW9HdVljRDEzMUxwbkFZd3BRNG0wdFBpeEpacGJUZEt4dWxvcjdsdkhFS0ZNNkQrREpyVkFDWnBpWVlDMHE5Um41b3pZZ0JnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIandqNk5qcW8ranVFK0VPbUhFZjhaWW1ZOFlMdjJBdXM5aTMyTXU2MWpKOUpDUUtUOGRCOU4xR3ZsMTdVMnhBN1lhaHBxcnRVL0w3dFNyV0p1YkNFZVFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxODYyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjcwLjE5CkZacGFQN3VnS3lHUVFVODVOcHlkR0lOZnZwczcyUFI4OEs4Q3AzVy80c3Y5R2QxYWNTTEdSaFBCZ0sxbE15RXpUT2lJb3RNZU9kM2VxS01WbHc1RUR3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_aarch64.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajk1cTdiOUoyMXNORUVUV2NUVE03UURPMUdTOFJNTTZNbXdrQnNiMXE5aUJkY0pKZkpZc1ZqWDI1b0FyRFV5OTlFdUhaOFpVdU9LOGdYenRFOVJ5VFE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMTEzCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjcwLjE4Cm0rOGxOTHRRblBlbkhFZW9HdVljRDEzMUxwbkFZd3BRNG0wdFBpeEpacGJUZEt4dWxvcjdsdkhFS0ZNNkQrREpyVkFDWnBpWVlDMHE5Um41b3pZZ0JnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIandqNk5qcW8ranVFK0VPbUhFZjhaWW1ZOFlMdjJBdXM5aTMyTXU2MWpKOUpDUUtUOGRCOU4xR3ZsMTdVMnhBN1lhaHBxcnRVL0w3dFNyV0p1YkNFZVFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxODYyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjcwLjE5CkZacGFQN3VnS3lHUVFVODVOcHlkR0lOZnZwczcyUFI4OEs4Q3AzVy80c3Y5R2QxYWNTTEdSaFBCZ0sxbE15RXpUT2lJb3RNZU9kM2VxS01WbHc1RUR3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajBhRXFsbEt3RXVLai9yd0ppc1Z5b1RFUlM2aCtFRXE1dktQM0xsUkxkSEhLaTVCNFo2VUZxWFZNRnpTK294QlY1QW5WM1hjNk1FZm1heGFySzJkVlFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUwCWZpbGU6TmltYmxlXzAuNzAuMThfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjcwLjE4Ci93N0NkVWdVQWJLNWRLY0ZNTDlVbU1rOFNZUTMvcHNNZVM2b3U4K2NhR3YxanZlb3JmdzQ0RWVJTDN2RXBXZ1ZKU08vZS8xRUhpWXJUZkdCd0pSWUJRPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_0.70.18_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhMK3M0bFFpYWsxQllJakkvMXRaN0JPdWh1c3RkMldDdC80alRhLzVMNHRoWXhDQytubk52MUV3dnhJK1dPcGpHT3BXN3RWUzB6YTJva3JsWlBIUGdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzg5CWZpbGU6TmltYmxlXzAuNzAuMTlfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjcwLjE5CkZnVXFPOE1LVk5oNHdiSUZBR1NXemUzQzNMbTc5Q0h5VFJRSmZDM2t4cEtCSklsYWw4OTFQMHZuNEVRM1NYSzg2bzEzb255VGp6NnFCdGNmRXZlT0J3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_0.70.19_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajBhRXFsbEt3RXVLai9yd0ppc1Z5b1RFUlM2aCtFRXE1dktQM0xsUkxkSEhLaTVCNFo2VUZxWFZNRnpTK294QlY1QW5WM1hjNk1FZm1heGFySzJkVlFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUwCWZpbGU6TmltYmxlXzAuNzAuMThfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjcwLjE4Ci93N0NkVWdVQWJLNWRLY0ZNTDlVbU1rOFNZUTMvcHNNZVM2b3U4K2NhR3YxanZlb3JmdzQ0RWVJTDN2RXBXZ1ZKU08vZS8xRUhpWXJUZkdCd0pSWUJRPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_0.70.18_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhMK3M0bFFpYWsxQllJakkvMXRaN0JPdWh1c3RkMldDdC80alRhLzVMNHRoWXhDQytubk52MUV3dnhJK1dPcGpHT3BXN3RWUzB6YTJva3JsWlBIUGdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzg5CWZpbGU6TmltYmxlXzAuNzAuMTlfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjcwLjE5CkZnVXFPOE1LVk5oNHdiSUZBR1NXemUzQzNMbTc5Q0h5VFJRSmZDM2t4cEtCSklsYWw4OTFQMHZuNEVRM1NYSzg2bzEzb255VGp6NnFCdGNmRXZlT0J3PT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_0.70.19_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajNyK1FyR0M4MWdZTDhhVXM3WVZaUzlqRFAwWjgrYktNRFlCNDg5N0kvTlluVXRjdlpDaStENmFYWWMzWW94V3ExeDNCVjFhYVZINEFLL2crY0JHclFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUwCWZpbGU6TmltYmxlXzAuNzAuMThfYW1kNjQuZGViCXZlcnNpb246MC43MC4xOApUcld6Qkl4SzJnOGhBS1JDeUhydG8xSjFYYSswSHNuQi9ZQlNTQlNOMzRvbCtzRGhUMERzazZTWkdnUEtmNWhnYnQ0ejl4Z0lyT3dDc1B2NXFUYVdBZz09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_0.70.18_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIait0SEZGOGUzcmw5SUZTaTE2Q1BBek44SitKbVZyZWZqSFBEMDdWTGp0ei9UY2RnWWtDQ0ErVDNPb0xzWllkWSsyWE16SWFDTnJ2d1p0QXVkdkhJUWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzg5CWZpbGU6TmltYmxlXzAuNzAuMTlfYW1kNjQuZGViCXZlcnNpb246MC43MC4xOQo3WkFQb3BoWXhSYTh2bjBRWEdLcnVyaWxxVDBUTkFyME85eCtGdThUSStRM0dVdlkwVDFkOHF4cFJEVEVXTWpwM2VCRGR3MlhRMXoyRjl2azloU2VBZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_0.70.19_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajd3SDVwWTN1L1FNaXVJdVdidlVxOFF0ZlRUR1NrWkR4bmsyYjBJMkVuVG81aXdMTCt0cERWS0Znd2ZWZWJNUnl2NnRPWms5WDRHNzlGLzY3bElmQ3djPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUwCWZpbGU6TmltYmxlLTAuNzAuMTgtMS54ODZfNjQucnBtCXZlcnNpb246MC43MC4xOAp1eDBFTHMwS1dXWkRtc3hiZFZKZW44a3pIdkhTdUxiU1RyTmlrbWRiN1NDczhEUmJPMUFOdE4wK3lqWGxwdHVvbmN5ajZ0VXJCbEVwbEF2K1J5Z21DUT09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble-0.70.18-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIandSNllRYUhJN0p6WUZTMmFXMkRuZlM5Qk1YTnFJOGtWNzUvUjVTZzg2aERVZHNrVkNNcjZ0c3dCQU0xQmoxd3pXMGg4MWoydE52UXA2UGdGM1VCV2dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzg5CWZpbGU6TmltYmxlLTAuNzAuMTktMS54ODZfNjQucnBtCXZlcnNpb246MC43MC4xOQpSMkFLV2lUaFRycHZQWTNaZnBodGFUUmlPUXJSbkpMZ2RMRUlDd2R2SUlFOHhuQThwMk9sdm1jaTNPRTdGNUZxMTBrYzBtN2hVRkJWK2czSm1Vb2xEZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble-0.70.19-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanc1MG5IeEhVQngrdzlRK0dSNitWV3UzMmJOTitTekV6aC9kTFNKVTdQblJYMWFWQk0xYVVsREl4NnlXaWprTnFWczRWVVJHREdNem80Qm4raWcxclFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUzCWZpbGU6TmltYmxlXzAuNzAuMThfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjAuNzAuMTgKVUtzZ0g5dFh0VVJHYnFuczJzclVGNVVjSDY4UERYVjEzS1pqcHlzclIyME9FU3dzc0NTRml1R3MyTFZiNElzRTFhN1FaV2FibEZqWjU1VUQrSW8zQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_0.70.18_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIait1WlU1dGlPelUzaDhmVzgrV0VRSm9EeUFnanRzSW85S3lWOGRQdWpmVGR0cTczQ0VsVXRLRk1OaGg5eGQ0dDNFcGxNc1FIVXpLVFd3aVRwNERtS1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzY1CWZpbGU6TmltYmxlXzAuNzAuMTlfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjAuNzAuMTkKTXdoTHRyOEVQRStsald4bjZ2SkVpbmhrWVppcjNWNEsxQ3NZZ0dod1ZrUm52UWptakZWVHFoUFI3eG90d0dxdTRxMWtwbll0VTVXWW5ZVnBEeEV0RHc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_0.70.19_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanc1MG5IeEhVQngrdzlRK0dSNitWV3UzMmJOTitTekV6aC9kTFNKVTdQblJYMWFWQk0xYVVsREl4NnlXaWprTnFWczRWVVJHREdNem80Qm4raWcxclFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAwNzUzCWZpbGU6TmltYmxlXzAuNzAuMThfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjAuNzAuMTgKVUtzZ0g5dFh0VVJHYnFuczJzclVGNVVjSDY4UERYVjEzS1pqcHlzclIyME9FU3dzc0NTRml1R3MyTFZiNElzRTFhN1FaV2FibEZqWjU1VUQrSW8zQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.18/Nimble_0.70.18_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIait1WlU1dGlPelUzaDhmVzgrV0VRSm9EeUFnanRzSW85S3lWOGRQdWpmVGR0cTczQ0VsVXRLRk1OaGg5eGQ0dDNFcGxNc1FIVXpLVFd3aVRwNERtS1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTAxMzY1CWZpbGU6TmltYmxlXzAuNzAuMTlfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjAuNzAuMTkKTXdoTHRyOEVQRStsald4bjZ2SkVpbmhrWVppcjNWNEsxQ3NZZ0dod1ZrUm52UWptakZWVHFoUFI3eG90d0dxdTRxMWtwbll0VTVXWW5ZVnBEeEV0RHc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.70.19/Nimble_0.70.19_x64_en-US.msi"
     }
   },
   "changes": [
+    {
+      "version": "0.70.19",
+      "items": [
+        "Keep tiles, focus and the bar steady on Windows and X11",
+        "Make tiling, moving and focusing windows fast again"
+      ]
+    },
     {
       "version": "0.70.18",
       "items": [
@@ -347,13 +354,6 @@
       "items": [
         "Give Nimble a black app icon and a logo that shuffles",
         "Stabilise the volume test that blocked the release"
-      ]
-    },
-    {
-      "version": "0.51.0",
-      "items": [
-        "Keep your app focused under the leader menu",
-        "Focus or hide apps on Windows and X11"
       ]
     }
   ]
