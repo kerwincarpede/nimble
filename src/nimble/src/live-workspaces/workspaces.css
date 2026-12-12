@@ -97,6 +97,12 @@
 .ar-row.float .ar-rule > .i:first-child { color: var(--accent); }
 .ar-down { transform: rotate(90deg); color: var(--ink-3); }
 .ar-rule[aria-expanded="true"] .ar-down { transform: rotate(-90deg); }
+.ar-builtin { margin-top: 14px; }
+.ar-builtin p { margin: 0; }
+.ar-builtin ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.ar-builtin-group { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.ar-builtin-group > ul { gap: 8px; padding-inline-start: 16px; }
+.ar-builtin-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .ar-pending { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding: 7px 10px; border-radius: 7px; background: var(--info-soft); color: var(--ink); font-size: .94em; }
 .ar-pending.bad { align-items: flex-start; background: var(--bad-soft); }
 .ar-pending.bad > .i { color: var(--bad); margin-top: 2px; }

@@ -48,6 +48,7 @@ fn windows(ids: impl Iterator<Item = WindowId>) -> Vec<Observed> {
             id,
             bundle_id: Some("com.example.Editor".into()),
             app_name: "Editor".into(),
+            traits: Default::default(),
             frame: Rect {
                 x: 80 + (index % 20) as i32 * 48,
                 y: 80 + (index / 20) as i32 * 48,

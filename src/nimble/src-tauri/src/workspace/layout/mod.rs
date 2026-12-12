@@ -29,7 +29,7 @@ pub(super) use macos::{Desktop, focused_app, last_app, window_manager_conflict};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::cached_display_names;
 #[cfg(target_os = "windows")]
-pub(super) use windows::{Desktop, display_dpi};
+pub(super) use windows::{Desktop, display_dpi, frame_app_id};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

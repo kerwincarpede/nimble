@@ -30,6 +30,7 @@ pub(crate) struct Candidate {
     /// `_NET_WM_DESKTOP`, if set.
     pub desktop: Option<u32>,
     pub own_process: bool,
+    pub fixed_size: bool,
 }
 
 impl Candidate {
@@ -153,6 +154,33 @@ pub(crate) fn resize_steps(hints: &[u32]) -> (i32, i32) {
             .map_or(1, |step| (*step).clamp(1, 256) as i32)
     };
     (step(9), step(10))
+}
+
+pub(crate) fn fixed_size(hints: &[u32], motif: &[u32], shadow: &[u32]) -> bool {
+    const MIN_AND_MAX_SIZE: u32 = 1 << 4 | 1 << 5;
+    const DECORATIONS: u32 = 1 << 1;
+    let [
+        flags,
+        _,
+        _,
+        _,
+        _,
+        min_width,
+        min_height,
+        max_width,
+        max_height,
+        ..,
+    ] = *hints
+    else {
+        return false;
+    };
+    let one_size = flags & MIN_AND_MAX_SIZE == MIN_AND_MAX_SIZE
+        && min_width > 0
+        && min_height > 0
+        && (min_width, min_height) == (max_width, max_height);
+    let undecorated = matches!(*motif, [flags, _, 0, ..] if flags & DECORATIONS != 0);
+    let draws_its_own_frame = shadow.iter().any(|side| *side > 0);
+    one_size && (!undecorated || draws_its_own_frame)
 }
 
 /// The front window among `candidates`, from the window manager's stacking
@@ -362,6 +390,23 @@ mod tests {
     use crate::tiling::rules::{AppRef, AppRule};
 
     #[test]
+    fn a_decorated_window_with_one_size_is_fixed() {
+        let hints = |flags, max_width| [flags, 0, 0, 0, 0, 400, 300, max_width, 300];
+        let one_size = hints(1 << 4 | 1 << 5, 400);
+        let undecorated = [1 << 1, 0, 0, 0, 0];
+        assert!(fixed_size(&one_size, &[], &[]));
+        assert!(fixed_size(&one_size, &[1 << 1, 0, 1, 0, 0], &[]));
+        assert!(
+            fixed_size(&one_size, &undecorated, &[20, 20, 20, 20]),
+            "a window that draws its own title bar"
+        );
+        assert!(!fixed_size(&one_size, &undecorated, &[]), "borderless");
+        assert!(!fixed_size(&hints(1 << 4 | 1 << 5, 800), &[], &[]));
+        assert!(!fixed_size(&hints(1 << 4, 400), &[], &[]));
+        assert!(!fixed_size(&[], &[], &[]));
+    }
+
+    #[test]
     fn a_window_class_rule_applies_to_an_x11_window_with_a_desktop_entry() {
         let desktop = |id: &str| AppId::DesktopId { id: id.into() };
         let ids = app_ids(Some(desktop("org.gnome.Calculator")), "Gnome-calculator");
@@ -369,6 +414,7 @@ mod tests {
             bundle_id: None,
             app_ids: &ids,
             name: "Calculator",
+            traits: &crate::tiling::built_in::UNKNOWN_TRAITS,
         };
         let by_class = AppRule {
             wm_class: Some("Gnome-calculator".into()),

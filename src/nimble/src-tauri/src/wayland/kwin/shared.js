@@ -41,6 +41,7 @@ function describe(window) {
     transient: window.transient,
     resizable: window.resizeable,
     fullscreen: window.fullScreen,
+    fixedSize: !window.resizeable && !window.fullScreen && !window.noBorder,
     nimble: window.pid === nimble.pid,
     currentWorkspace: here(window),
     everywhere: Array.from(window.desktops || []).length === 0,

@@ -1154,6 +1154,7 @@ impl AxDesktop {
                 id,
                 bundle_id: app.bundle_id.clone(),
                 app_name: app.name.clone(),
+                traits: Default::default(),
                 frame,
             });
         }
