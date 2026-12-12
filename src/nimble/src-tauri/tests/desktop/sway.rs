@@ -269,7 +269,25 @@ fn second_display(on: bool) -> Result<(), String> {
             .flatten()
             .filter(|output| output["active"] == true)
             .count())
+    })?;
+    if on { drawn("HEADLESS-2") } else { Ok(()) }
+}
+
+/// Sway 1.9 draws a headless display it turns back on only once something on
+/// it changes, and until then grim waits for that display forever. Setting
+/// its background again, as `scripts/test-desktop.mjs` sets it, draws it.
+fn drawn(output: &str) -> Result<(), String> {
+    let mut last = String::new();
+    wait_until(&format!("Sway draws {output} again"), || {
+        swaymsg(&["-r", &format!("output {output} bg #3a6ea5 solid_color")])?;
+        let read = wayland::capture_within(
+            Command::new("grim").args(["-o", output, "-t", "ppm", "-"]),
+            Duration::from_secs(1),
+        );
+        last = read.as_ref().err().cloned().unwrap_or_default();
+        Ok(read.is_ok())
     })
+    .map_err(|error| format!("{error} {last}"))
 }
 
 fn your_scratchpad(shell: &dyn Shell) -> Result<(), String> {
