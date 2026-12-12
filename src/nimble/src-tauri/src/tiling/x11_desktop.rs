@@ -26,7 +26,7 @@ use x11rb::{
 };
 
 use super::{
-    Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, WindowHandle,
+    Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, WindowHandle, WindowTraits,
     animation::AnimationConfig,
     glide::Glides,
     isolation::{Identity, IdentityError, Topology},
@@ -58,6 +58,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_FRAME_EXTENTS,
+        _GTK_FRAME_EXTENTS,
+        _MOTIF_WM_HINTS,
         _NET_MOVERESIZE_WINDOW,
         _NET_ACTIVE_WINDOW,
         _NET_CLOSE_WINDOW,
@@ -242,6 +244,15 @@ impl Connected {
                     request(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM),
                     request(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW),
                     request(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL),
+                    [
+                        request(
+                            window,
+                            AtomEnum::WM_NORMAL_HINTS.into(),
+                            AtomEnum::WM_SIZE_HINTS,
+                        ),
+                        request(window, self.atoms._MOTIF_WM_HINTS, AtomEnum::ANY),
+                        request(window, self.atoms._GTK_FRAME_EXTENTS, AtomEnum::CARDINAL),
+                    ],
                 )
             })
             .collect();
@@ -253,17 +264,21 @@ impl Connected {
         };
         pending
             .into_iter()
-            .filter_map(|(window, pid, kinds, states, transient, desktop)| {
+            .filter_map(|(window, pid, kinds, states, transient, desktop, shape)| {
                 let pid = values(pid).first().copied().unwrap_or_default();
                 let kinds = values(kinds);
                 let states = values(states);
                 let transient = values(transient);
                 let desktop = values(desktop).first().copied();
+                let [hints, motif, shadow] = shape.map(values);
                 (pid != 0).then(|| {
                     (
                         window,
                         pid,
-                        self.candidate_from(pid, &kinds, &states, &transient, desktop),
+                        Candidate {
+                            fixed_size: x11::fixed_size(&hints, &motif, &shadow),
+                            ..self.candidate_from(pid, &kinds, &states, &transient, desktop)
+                        },
                     )
                 })
             })
@@ -285,6 +300,7 @@ impl Connected {
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop,
+            fixed_size: false,
             own_process: pid == std::process::id(),
         }
     }
@@ -301,6 +317,7 @@ impl Connected {
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop: self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL),
+            fixed_size: false,
             own_process: pid == std::process::id(),
         }
     }
@@ -600,7 +617,7 @@ impl X11Desktop {
 
     /// One pass over the client list: the windows to tile on the current
     /// virtual desktop, and every window recovery can find on any desktop.
-    fn scan(&mut self) -> (Vec<(u32, Known)>, BTreeSet<WindowId>) {
+    fn scan(&mut self) -> (Vec<(u32, Known, bool)>, BTreeSet<WindowId>) {
         let Some(x) = self.x.as_ref() else {
             return (Vec::new(), BTreeSet::new());
         };
@@ -632,7 +649,8 @@ impl X11Desktop {
                 if candidate.fullscreen {
                     self.covering.insert(id);
                 }
-                listed.push((window, known));
+                let fixed_size = candidate.fixed_size && !candidate.fullscreen;
+                listed.push((window, known, fixed_size));
             }
         }
         (listed, live)
@@ -658,12 +676,17 @@ impl X11Desktop {
         }
     }
 
-    fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
+    fn observed(id: WindowId, known: &Known, fixed_size: bool, frame: Rect) -> Observed {
         Observed {
             id,
             bundle_id: None,
             app_ids: x11::app_ids(known.app.clone(), &known.class),
             app_name: known.name.clone(),
+            traits: WindowTraits {
+                class: known.class.clone(),
+                title: String::new(),
+                fixed_size,
+            },
             frame,
         }
     }
@@ -742,7 +765,7 @@ impl Desktop for X11Desktop {
             .scan()
             .0
             .into_iter()
-            .map(|(window, _)| window)
+            .map(|(window, _, _)| window)
             .collect();
         let Some(x) = self.x.as_ref() else {
             return Ok(false);
@@ -779,10 +802,10 @@ impl Desktop for X11Desktop {
         let x = self.x()?;
         Ok(windows
             .into_iter()
-            .filter_map(|(window, known)| {
+            .filter_map(|(window, known, fixed_size)| {
                 let id = WindowId::from(window);
                 let frame = self.reported(id, x.frame(window)?);
-                Some(Self::observed(id, &known, frame))
+                Some(Self::observed(id, &known, fixed_size, frame))
             })
             .collect())
     }
@@ -1118,8 +1141,8 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
     };
     windows
         .into_iter()
-        .filter(|(window, _)| !x.minimised(*window))
-        .filter_map(|(window, known)| {
+        .filter(|(window, _, _)| !x.minimised(*window))
+        .filter_map(|(window, known, _)| {
             let frame = x.frame(window)?;
             x11::overlaps(frame, area).then_some(super::zone_overlay::ZoneReferenceWindow {
                 app: known.name,

@@ -7,6 +7,7 @@ import type { Platform } from "../runtime/types";
 import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
 import AddRuleDialog from "./AddRuleDialog";
+import BuiltInExclusions from "./BuiltInExclusions";
 import ManualId from "./ManualId";
 import { plural } from "./page";
 import { PageHead } from "./PageParts";
@@ -212,7 +213,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
   onRetry: () => void;
   onCode: () => void;
 }) {
-  const { rules, error, saving, save, reload } = state;
+  const { rules, error, saving, save, switchBuiltIn, reload } = state;
   const apps = useInstalledApps();
   const [filter, setFilter] = useState<RuleFilter>("all");
   const [text, setText] = useState("");
@@ -248,6 +249,9 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
     }
     focusLabel.current = null;
     return false;
+  };
+  const switchExclusion = async (id: string, on: boolean, label: string) => {
+    if (await switchBuiltIn(id, on)) setAnnouncement(`${label}: ${on ? "excluded by default" : "no longer excluded by default"}.`);
   };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
     return rule.rule === "useWorkspaceLayout" ? `Removed the rule for ${name}. It uses the Workspace layout.`
@@ -353,6 +357,8 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
             {MATCHES[platform]} Rules for other computers’ apps in the same file are kept and shown when you use Nimble there.
             {others > 0 && ` ${plural(others, "rule")} here ${others === 1 ? "is" : "are"} for another computer.`}
           </p>
+          <BuiltInExclusions groups={rules.builtInExclusions} disabled={!!rules.problem}
+            onSwitch={(id, on, label) => void switchExclusion(id, on, label)} />
         </>
       )}
       </div>

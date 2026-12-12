@@ -98,6 +98,12 @@ pub enum WorkspaceRequest {
         based_on: String,
         change: crate::tiling::rule_edit::RuleChange,
     },
+    SaveBuiltInExclusion {
+        folder: String,
+        based_on: String,
+        id: String,
+        on: bool,
+    },
     LastApp,
     Activate {
         profile_id: String,
@@ -147,6 +153,7 @@ struct AppRulesSnapshot {
     problem: Option<String>,
     float: Vec<crate::tiling::AppRule>,
     exclude: Vec<crate::tiling::AppRule>,
+    built_in_exclusions: Vec<crate::tiling::built_in::BuiltInGroup>,
     pending_releases: Vec<crate::tiling::PendingExclusionRelease>,
     problems: Vec<String>,
 }
@@ -190,6 +197,7 @@ fn app_rules(
         revision,
         problem,
         problems: tiling.rule_problems(),
+        built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
         float: tiling.float,
         exclude: tiling.exclude,
         pending_releases: pending,
@@ -201,10 +209,18 @@ fn save_app_rule(
     based_on: &str,
     change: &crate::tiling::rule_edit::RuleChange,
 ) -> Result<(), String> {
+    save_rules(store, based_on, |raw| change.apply(raw))
+}
+
+fn save_rules(
+    store: &ConfigStore,
+    based_on: &str,
+    apply: impl Fn(Option<Value>) -> Result<Value, String>,
+) -> Result<(), String> {
     let mut refused = None;
     store
         .update_namespace("tiling", based_on, |raw| {
-            change.apply(raw).map_err(|error| {
+            apply(raw).map_err(|error| {
                 refused = Some(error.clone());
                 crate::runtime::config::ConfigError::Invalid(error)
             })
@@ -312,6 +328,30 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
                     &folder,
                     |store| {
                         save_app_rule(store, &based_on, &change)?;
+                        app_rules(store, crate::manager::pending_exclusion_releases())
+                    },
+                )
+            })
+            .await?;
+            announce_change(&app, &rules.revision);
+            crate::manager::rules_changed();
+            Ok(json!(rules))
+        }
+        WorkspaceRequest::SaveBuiltInExclusion {
+            folder,
+            based_on,
+            id,
+            on,
+        } => {
+            let handle = app.clone();
+            let rules = blocking(move || {
+                in_current_folder(
+                    || handle.state::<RuntimeState>().store(),
+                    &folder,
+                    |store| {
+                        save_rules(store, &based_on, |raw| {
+                            crate::tiling::built_in::switch(raw, &id, on)
+                        })?;
                         app_rules(store, crate::manager::pending_exclusion_releases())
                     },
                 )
@@ -1484,6 +1524,11 @@ pub(crate) fn window_manager_conflict() -> Option<String> {
 #[cfg(windows)]
 pub(crate) fn app_of_pid(pid: u32) -> Option<AppId> {
     apps::windows::app_of_pid(pid, &mut vec![0; 32_768])
+}
+
+#[cfg(windows)]
+pub(crate) fn app_of_frame(window: ::windows::Win32::Foundation::HWND) -> Option<AppId> {
+    layout::frame_app_id(window).map(|id| AppId::Aumid { id })
 }
 
 /// The desktop entry that launched a Linux process.

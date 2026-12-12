@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod animation;
 mod backend;
+pub mod built_in;
 pub(crate) mod drag;
 pub mod dropzone;
 mod glide;
@@ -47,6 +48,7 @@ use serde::Deserialize;
 use crate::runtime::action::AppId;
 
 pub use backend::{Hiding, Support, WindowHandle};
+pub use built_in::WindowTraits;
 pub use rules::{AppRef, AppRule, PendingExclusionRelease, TilingConfig};
 use tree::{Container, InnerGaps, Orientation};
 pub use tree::{Rect, WindowId};
@@ -85,6 +87,7 @@ pub struct Observed {
     pub bundle_id: Option<String>,
     pub app_ids: Vec<AppId>,
     pub app_name: String,
+    pub traits: WindowTraits,
     pub frame: Rect,
 }
 
@@ -94,6 +97,7 @@ impl Observed {
             bundle_id: self.bundle_id.as_deref(),
             app_ids: &self.app_ids,
             name: &self.app_name,
+            traits: &self.traits,
         }
     }
 }
@@ -103,6 +107,7 @@ struct TrackedApp {
     bundle_id: Option<String>,
     app_ids: Vec<AppId>,
     name: String,
+    traits: WindowTraits,
 }
 
 impl TrackedApp {
@@ -111,6 +116,7 @@ impl TrackedApp {
             bundle_id: window.bundle_id.clone(),
             app_ids: window.app_ids.clone(),
             name: window.app_name.clone(),
+            traits: window.traits.clone(),
         }
     }
 
@@ -118,6 +124,7 @@ impl TrackedApp {
         self.bundle_id == window.bundle_id
             && self.app_ids == window.app_ids
             && self.name == window.app_name
+            && self.traits == window.traits
     }
 
     fn app(&self) -> AppRef<'_> {
@@ -125,6 +132,7 @@ impl TrackedApp {
             bundle_id: self.bundle_id.as_deref(),
             app_ids: &self.app_ids,
             name: &self.name,
+            traits: &self.traits,
         }
     }
 }
@@ -395,7 +403,7 @@ impl Drop {
 
 impl Engine {
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
-        config.excludes(window.app())
+        config.excludes_beside_overlay(window.app(), &self.overlay)
     }
 
     fn is_overlay(&self, window: &Observed, config: &TilingConfig) -> bool {
@@ -816,7 +824,7 @@ impl Engine {
                 self.change_scrolling(screens, previous, config);
             }
             if let Some(prev) = &previous
-                && (prev.float != config.float || prev.exclude != config.exclude)
+                && (prev.float != config.float || !prev.same_exclusions(config))
             {
                 for window in observed {
                     if prev.floats_app(window.app()) != config.floats_app(window.app())
@@ -2017,6 +2025,7 @@ impl FocusedWindowApp {
             bundle_id: self.bundle_id.as_deref(),
             app_ids: &self.app_ids,
             name: self.name.as_deref().unwrap_or(""),
+            traits: &built_in::UNKNOWN_TRAITS,
         }
     }
 }
@@ -3954,6 +3963,7 @@ mod tests {
             id,
             bundle_id: Some(format!("com.example.{app}")),
             app_name: app.into(),
+            traits: Default::default(),
             frame,
         }
     }
@@ -5660,6 +5670,7 @@ mod tests {
             id,
             bundle_id: None,
             app_name: class.into(),
+            traits: Default::default(),
             frame,
         };
         let calculator = rect(300, 200, 240, 320);
@@ -6070,6 +6081,7 @@ mod tests {
                 bundle_id: None,
                 app_ids: Vec::new(),
                 name: "Safari".into(),
+                traits: Default::default(),
             }),
         );
         tiler.engine.apps.insert(
@@ -6078,6 +6090,7 @@ mod tests {
                 bundle_id: None,
                 app_ids: Vec::new(),
                 name: "Mail".into(),
+                traits: Default::default(),
             }),
         );
         tiler.observed = vec![window(1, "Notes", rect(0, 0, 10, 10))];
@@ -7485,6 +7498,7 @@ mod tests {
                     app_ids: Vec::new(),
                     id: 1,
                     app_name: "Ghostty".into(),
+                    traits: Default::default(),
                     bundle_id: Some("com.mitchellh.ghostty".into()),
                     frame: rect(10, 10, 400, 400),
                 },
@@ -7492,6 +7506,7 @@ mod tests {
                     app_ids: Vec::new(),
                     id: 2,
                     app_name: "Safari".into(),
+                    traits: Default::default(),
                     bundle_id: Some("com.apple.Safari".into()),
                     frame: rect(40, 40, 400, 400),
                 },
@@ -7499,6 +7514,7 @@ mod tests {
                     app_ids: Vec::new(),
                     id: 3,
                     app_name: "Grab-it".into(),
+                    traits: Default::default(),
                     bundle_id: Some("com.grabit.app".into()),
                     frame: excl_frame,
                 },
@@ -7506,6 +7522,7 @@ mod tests {
                     app_ids: Vec::new(),
                     id: 4,
                     app_name: "OpenWhispr".into(),
+                    traits: Default::default(),
                     bundle_id: Some("com.openwhispr.app".into()),
                     frame: stranded_excl,
                 },

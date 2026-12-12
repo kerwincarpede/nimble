@@ -103,6 +103,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("Workspace layouts", workspace_layouts),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "a fixed-size window opens without being tiled",
+        fixed_size_window,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "Scrolling keeps four windows in their places",
         scrolling_four_windows,
     ),
@@ -870,6 +875,37 @@ fn tiled_across(system: &System, area: Frame) -> Result<Option<[Frame; 2]>, Stri
 fn frames_note(system: &System, error: String, tiles: Option<[Frame; 2]>) -> String {
     let now = (system.frame(&title(1)), system.frame(&title(2)));
     format!("{error} Windows now: {now:?}. Tiles baseline: {tiles:?}.")
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn fixed_size_window() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open-fixed")?;
+    wait_until("the fixed-size window opens", || {
+        Ok(system.frame(&title(3))?.is_some())
+    })?;
+    nimble.keeps_tiling(2)?;
+    let opened = require(&system, 3)?;
+    windows.tell("open")?;
+    wait_until("a fourth window opens", || {
+        Ok(system.frame(&title(4))?.is_some())
+    })?;
+    nimble.keeps_tiling(3)?;
+    let now = require(&system, 3)?;
+    if now == opened {
+        Ok(())
+    } else {
+        Err(format!(
+            "The fixed-size window opened at {opened:?} and moved to {now:?}."
+        ))
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

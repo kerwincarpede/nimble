@@ -24,6 +24,26 @@ pub(crate) struct Candidate {
     pub elevated: bool,
 }
 
+pub(crate) const APP_FRAME: &str = "ApplicationFrameWindow";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FrameStyle {
+    pub title_bar: bool,
+    pub resize_border: bool,
+    pub maximise_button: bool,
+}
+
+impl FrameStyle {
+    pub(crate) fn fixed_size(self) -> bool {
+        self.title_bar && !self.resize_border && !self.maximise_button
+    }
+}
+
+pub(crate) fn app_settled(class: &str, app: Option<&crate::runtime::action::AppId>) -> bool {
+    use crate::runtime::action::AppId;
+    class != APP_FRAME || matches!(app, Some(AppId::Aumid { .. }))
+}
+
 const SHELL_CLASSES: &[&str] = &[
     "Progman",
     "WorkerW",
@@ -380,6 +400,42 @@ mod tests {
         assert_eq!((placed.x, placed.y), (-7, 8));
         assert_eq!((placed.width, placed.height), (514, 711));
         assert_eq!(insets.visible(placed), wanted);
+    }
+
+    #[test]
+    fn only_a_title_bar_without_resizing_or_maximising_is_fixed_size() {
+        let dialog = FrameStyle {
+            title_bar: true,
+            ..FrameStyle::default()
+        };
+        assert!(dialog.fixed_size());
+        assert!(!FrameStyle::default().fixed_size(), "borderless");
+        for resizable in [
+            FrameStyle {
+                resize_border: true,
+                ..dialog
+            },
+            FrameStyle {
+                maximise_button: true,
+                ..dialog
+            },
+        ] {
+            assert!(!resizable.fixed_size(), "{resizable:?}");
+        }
+    }
+
+    #[test]
+    fn a_store_app_is_known_once_its_frame_names_it() {
+        let shared = AppId::Exe {
+            path: "C:\\Windows\\System32\\ApplicationFrameHost.exe".into(),
+        };
+        let own = AppId::Aumid {
+            id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(),
+        };
+        assert!(!app_settled(APP_FRAME, Some(&shared)));
+        assert!(!app_settled(APP_FRAME, None));
+        assert!(app_settled(APP_FRAME, Some(&own)));
+        assert!(app_settled("Notepad", Some(&shared)));
     }
 
     #[test]

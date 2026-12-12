@@ -135,6 +135,26 @@ scrolling = { peek = 18 }
 
 On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
 
+## Built-in exclusions
+
+Nimble leaves [some system windows](/nimble/workspace-rules/#excluded-by-default) alone. To manage them, list the group or entry IDs to switch off under `[tiling.builtInExclusions]`:
+
+```toml
+[tiling.builtInExclusions]
+off = ["launchers", "installers.inno-setup"]
+```
+
+| Group | Entries |
+| --- | --- |
+| `system-settings` | `.macos`, `.windows`, `.control-panel`, `.gnome`, `.kde`, `.cinnamon` |
+| `installers` | `.macos`, `.windows-installer`, `.windows-update`, `.inno-setup`, `.smart-install-maker`, `.gdebi`, `.captain` |
+| `system-prompts` | `.windows-security`, `.git-credential-manager`, `.kde-polkit` |
+| `file-dialogs` | `.copy-progress`, `.windows-dialogs`, `.gtk-portal`, `.gnome-portal`, `.kde-portal` |
+| `launchers` | `.raycast`, `.alfred`, `.powertoys-run`, `.command-palette`, `.ueli`, `.ulauncher`, `.vicinae`, `.albert` |
+| `fixed-size-windows` | None |
+
+An entry's full ID is its group followed by the ending above, such as `launchers.raycast`. Nimble keeps IDs it doesn't know and ignores them.
+
 ## Layout commands
 
 Use these in key bindings under `[tiling.shortcuts]`:

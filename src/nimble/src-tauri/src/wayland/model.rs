@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::action::AppId;
-use crate::tiling::{Observed, Rect, WindowId};
+use crate::tiling::{Observed, Rect, WindowId, WindowTraits};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Frame {
@@ -109,6 +109,7 @@ pub struct Window {
     pub transient: bool,
     pub resizable: bool,
     pub fullscreen: bool,
+    pub fixed_size: bool,
     pub nimble: bool,
     pub current_workspace: Option<bool>,
     pub shown: Option<bool>,
@@ -165,6 +166,11 @@ impl Window {
                 .into_iter()
                 .collect(),
             app_name: self.app_name(),
+            traits: WindowTraits {
+                class: self.wm_class.clone(),
+                title: String::new(),
+                fixed_size: self.fixed_size && !self.fullscreen,
+            },
             frame: self.frame.into(),
         }
     }
@@ -216,6 +222,24 @@ mod tests {
             ..Window::default()
         };
         assert_eq!(desktop.desktop_id().as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn a_fixed_size_window_counts_only_outside_fullscreen() {
+        let fixed = Window {
+            wm_class: "wizard".into(),
+            fixed_size: true,
+            ..Window::default()
+        };
+        assert!(fixed.observed().traits.fixed_size);
+        assert_eq!(fixed.observed().traits.class, "wizard");
+        let fullscreen = Window {
+            fullscreen: true,
+            ..fixed
+        };
+        assert!(!fullscreen.observed().traits.fixed_size);
+        let older: Window = serde_json::from_str(r#"{"id":1,"resizable":false}"#).unwrap();
+        assert!(!older.observed().traits.fixed_size);
     }
 
     #[test]

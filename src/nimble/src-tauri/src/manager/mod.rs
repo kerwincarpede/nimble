@@ -21,7 +21,7 @@ const RELEASE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Clone, PartialEq)]
 struct BlockedRelease {
-    exclude: Vec<crate::tiling::AppRule>,
+    rules: crate::tiling::TilingConfig,
     displays: Value,
     retry_at: std::time::Instant,
 }
@@ -1062,6 +1062,7 @@ impl Manager {
         tiler: &mut Tiler,
         screens: &[Screen],
     ) -> Result<(), String> {
+        state.isolation.note_traits(&tiler.observed);
         let excluded_pending = state.isolation.pending_for_excluded(
             |app| state.tiling_config.excludes(app),
             ReleaseState::Releasing,
@@ -1076,11 +1077,13 @@ impl Manager {
             return Ok(());
         }
         let seen = (
-            state.tiling_config.exclude.clone(),
+            state.tiling_config.clone(),
             state.observation.displays.clone(),
         );
         if let Some(blocked) = &state.blocked_release
-            && (&blocked.exclude, &blocked.displays) == (&seen.0, &seen.1)
+            && blocked.rules.same_exclusions(&seen.0)
+            && blocked.rules.float == seen.0.float
+            && blocked.displays == seen.1
             && std::time::Instant::now() < blocked.retry_at
             && !state.pending_exclusion_releases.is_empty()
         {
@@ -1131,7 +1134,7 @@ impl Manager {
             Err((error, blocked)) => {
                 tiler.set_parked(&state.isolation);
                 state.blocked_release = Some(BlockedRelease {
-                    exclude: seen.0,
+                    rules: seen.0,
                     displays: seen.1,
                     retry_at: std::time::Instant::now() + RELEASE_RETRY,
                 });
@@ -1816,7 +1819,14 @@ impl Manager {
         desks.update_exclusions(&tiler.observed, &effective_config);
         desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
-        if bench && sent.is_some_and(|id| desks.is_excluded(id)) {
+        if bench
+            && sent.is_some_and(|id| {
+                tiler
+                    .observed
+                    .iter()
+                    .any(|w| w.id == id && effective_config.excludes_by_rule(w.app()))
+            })
+        {
             return Err("Excluded · not positioned".into());
         }
         desks.observe_with_mode(
@@ -1911,7 +1921,9 @@ impl Manager {
         if let Some(topology) = &topology {
             let view = desks.view(&screens);
             let candidates = tiler.isolation_candidates(&effective_config);
-            if sent.is_some_and(|id| !candidates.iter().any(|window| window.id == id)) {
+            if sent.is_some_and(|id| {
+                !desks.is_excluded(id) && !candidates.iter().any(|window| window.id == id)
+            }) {
                 return Err("Nimble can't move this Bench window into its Workspace.".into());
             }
             let unparked_transfers = tiler
@@ -2164,7 +2176,7 @@ impl Manager {
             && tiler
                 .observed
                 .iter()
-                .any(|w| w.id == id && state.tiling_config.excludes(w.app()))
+                .any(|w| w.id == id && state.tiling_config.excludes_by_rule(w.app()))
         {
             return Err("Excluded · not positioned".into());
         }
@@ -2550,6 +2562,7 @@ impl Manager {
                 let mut layout = config.clone();
                 layout.hooks = next.hooks.clone();
                 layout.exclude = next.exclude.clone();
+                layout.built_in_exclusions = next.built_in_exclusions.clone();
                 layout.problems = next.problems.clone();
                 if layout != next {
                     state.isolation.reset_gate();
@@ -4070,7 +4083,7 @@ impl Manager {
             && tiler
                 .observed
                 .iter()
-                .any(|w| w.id == matched_ids[0] && state.tiling_config.excludes(w.app()))
+                .any(|w| w.id == matched_ids[0] && state.tiling_config.excludes_by_rule(w.app()))
         {
             return (Err("Excluded · not positioned".into()), None);
         }
@@ -5002,6 +5015,7 @@ mod tests {
                 id: 1,
                 bundle_id: None,
                 app_name: "Editor".into(),
+                traits: Default::default(),
                 frame: crate::tiling::Rect {
                     x: 5,
                     y: 5,
@@ -5218,6 +5232,7 @@ mod tests {
             id: 1,
             bundle_id: None,
             app_name: "Editor".into(),
+            traits: Default::default(),
             frame: crate::tiling::Rect {
                 x,
                 y: 5,
@@ -5399,6 +5414,7 @@ mod tests {
                         id,
                         bundle_id: Some("test.editor".into()),
                         app_name: "Editor".into(),
+                        traits: Default::default(),
                         frame: Rect {
                             x,
                             y: 20,
@@ -5533,6 +5549,7 @@ mod tests {
                     id,
                     bundle_id: None,
                     app_name: "Editor".into(),
+                    traits: Default::default(),
                     frame: Rect {
                         x,
                         y: 5,
@@ -5733,6 +5750,7 @@ mod tests {
                         id,
                         bundle_id: None,
                         app_name: "Editor".into(),
+                        traits: Default::default(),
                         frame: Rect {
                             x,
                             y: 5,
@@ -5846,6 +5864,7 @@ mod tests {
             id: 1,
             bundle_id: None,
             app_name: "TextEdit".into(),
+            traits: Default::default(),
             frame: Rect {
                 x: 10,
                 y: 10,
@@ -6263,6 +6282,7 @@ mod tests {
             id,
             bundle_id: Some(bundle_id.into()),
             app_name: app_name.into(),
+            traits: Default::default(),
             frame: crate::tiling::Rect {
                 x,
                 y,
@@ -7173,6 +7193,109 @@ mod tests {
         assert!(!manager.opens_on_elsewhere("gone"));
         manager.state.lock().unwrap().requested = false;
         assert!(!manager.opens_on_elsewhere("mail"));
+    }
+
+    fn fixed_size_window(id: crate::tiling::WindowId, app: &str) -> crate::tiling::Observed {
+        let mut window = local_window(id, app, 20);
+        window.traits.fixed_size = true;
+        window
+    }
+
+    fn tile_with(manager: &Manager, off: &[&str]) {
+        let config = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                "inner": 0,
+                "outer": 0,
+                "builtInExclusions": {"off": off}
+            })))
+            .unwrap()
+        };
+        manager.tile(&mut config(), || Ok(config()));
+    }
+
+    #[test]
+    fn switching_a_built_in_exclusion_on_brings_its_hidden_window_back() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            fixed_size_window(2, "wizard"),
+        ]);
+        let hidden = || desktop.lock().unwrap().minimised.clone().unwrap();
+        tile_with(&manager, &["fixed-size-windows"]);
+        manager
+            .desk_command("desk-switch", Some("mail"), false)
+            .unwrap();
+        assert_eq!(hidden(), [1, 2].into());
+        tile_with(&manager, &[]);
+        assert_eq!(hidden(), [1].into());
+        assert_eq!(
+            manager.state.lock().unwrap().isolation.parked_ids(),
+            [1].into()
+        );
+        manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
+        manager
+            .desk_command("desk-switch", Some("mail"), false)
+            .unwrap();
+        assert_eq!(hidden(), [1].into(), "it stays in view on every Workspace");
+    }
+
+    #[test]
+    fn a_window_that_becomes_fixed_size_while_hidden_comes_back() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "wizard", 20),
+        ]);
+        let hidden = || desktop.lock().unwrap().minimised.clone().unwrap();
+        tile_with(&manager, &[]);
+        manager
+            .desk_command("desk-switch", Some("mail"), false)
+            .unwrap();
+        assert_eq!(hidden(), [1, 2].into());
+        desktop
+            .lock()
+            .unwrap()
+            .windows
+            .iter_mut()
+            .find(|window| window.id == 2)
+            .unwrap()
+            .traits
+            .fixed_size = true;
+        for _reread_notice_release in 0..3 {
+            tile_with(&manager, &[]);
+        }
+        assert_eq!(hidden(), [1].into());
+    }
+
+    #[test]
+    fn benches_place_built_in_excluded_windows() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            fixed_size_window(2, "wizard"),
+        ]);
+        tile_with(&manager, &[]);
+        manager.send_bench("mail", |_| Ok(2)).unwrap();
+        assert_eq!(
+            manager.state.lock().unwrap().desks.member(2),
+            Some("Post"),
+            "the window joins the Bench's Workspace"
+        );
+        assert_eq!(
+            desktop.lock().unwrap().minimised.clone().unwrap(),
+            [].into(),
+            "and stays in view"
+        );
+        let placed = std::cell::Cell::new(false);
+        manager
+            .bench_frame(
+                |_| Ok(2),
+                || {
+                    placed.set(true);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(placed.get());
     }
 
     #[test]
@@ -9011,6 +9134,7 @@ mod tests {
                         id,
                         bundle_id: Some("test.editor".into()),
                         app_name: "Editor".into(),
+                        traits: Default::default(),
                         frame: Rect {
                             x,
                             y: 20,
@@ -9471,6 +9595,7 @@ mod tests {
                 bundle_id: Some("test.app".into()),
                 app_name: "App".into(),
                 frame: *self.0.lock().unwrap(),
+                traits: Default::default(),
             }])
         }
         fn focused(&self) -> Result<crate::tiling::WindowId, String> {
@@ -9645,6 +9770,7 @@ mod tests {
                     id,
                     bundle_id: Some("test.app".into()),
                     app_name: "App".into(),
+                    traits: Default::default(),
                     frame: crate::tiling::Rect {
                         x,
                         y: 20,

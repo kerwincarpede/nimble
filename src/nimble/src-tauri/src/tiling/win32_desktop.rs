@@ -49,7 +49,7 @@ use windows::{
                 SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
                 SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD,
-                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -58,7 +58,9 @@ use windows::{
 
 use super::{
     Desktop, FocusedWindowApp, Hiding, Move, Observed, Support, TOLERANCE, WindowHandle,
+    WindowTraits,
     animation::AnimationConfig,
+    built_in::lasting_title,
     glide::Glides,
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
@@ -84,6 +86,7 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
+    title: String,
     elevated: bool,
 }
 
@@ -178,19 +181,26 @@ impl Win32Desktop {
     fn learn(&mut self, window: HWND, pid: u32) -> Option<Known> {
         let id = id_of(window);
         let started = process_start(pid)?;
-        if let Some(known) = self.known.get(&id)
+        if let Some(known) = self.known.get_mut(&id)
             && known.pid == pid
             && known.started == started
+            && win32::app_settled(&known.class, known.app.as_ref())
         {
+            known.title = lasting_title(&known.title, window_title(window));
             return Some(known.clone());
         }
-        let app = crate::workspace::app_of_pid(pid);
+        let class = class_name(window);
+        let frame_app = (class == win32::APP_FRAME)
+            .then(|| crate::workspace::app_of_frame(window))
+            .flatten();
+        let app = frame_app.or_else(|| crate::workspace::app_of_pid(pid));
         let known = Known {
             pid,
             started,
             name: app.as_ref().map_or_else(String::new, win32::app_name),
             app,
-            class: class_name(window),
+            class,
+            title: window_title(window),
             elevated: !self.elevated_self && pid_elevated(pid),
         };
         self.known.insert(id, known.clone());
@@ -304,6 +314,11 @@ impl Win32Desktop {
             bundle_id: None,
             app_ids: known.app.iter().cloned().collect(),
             app_name: known.name.clone(),
+            traits: WindowTraits {
+                class: known.class.clone(),
+                title: known.title.clone(),
+                fixed_size: frame_style(hwnd(id)).fixed_size(),
+            },
             frame,
         }
     }
@@ -856,6 +871,21 @@ fn covers_monitor(window: HWND) -> bool {
             outer,
             rectangle(info.rcMonitor),
         )
+    }
+}
+
+fn window_title(window: HWND) -> String {
+    let mut title = [0u16; 256];
+    let length = unsafe { InternalGetWindowText(window, &mut title) };
+    String::from_utf16_lossy(&title[..length.max(0) as usize])
+}
+
+fn frame_style(window: HWND) -> win32::FrameStyle {
+    let style = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32;
+    win32::FrameStyle {
+        title_bar: style & WS_CAPTION.0 == WS_CAPTION.0,
+        resize_border: style & WS_THICKFRAME.0 != 0,
+        maximise_button: style & WS_MAXIMIZEBOX.0 != 0,
     }
 }
 

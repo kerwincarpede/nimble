@@ -383,6 +383,7 @@ mod tests {
                     id: *id,
                     bundle_id: Some("app".into()),
                     app_name: "Editor".into(),
+                    traits: Default::default(),
                     frame: Rect {
                         x: 20,
                         y: 20,

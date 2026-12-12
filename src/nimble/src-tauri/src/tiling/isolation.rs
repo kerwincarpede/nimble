@@ -1,6 +1,7 @@
 use super::rules::{PendingExclusionRelease, ReleaseState};
 use super::{
-    AppRef, DeskView, Desktop, Hiding, Move, Observed, Rect, Screen, WindowId, screen_for,
+    AppRef, DeskView, Desktop, Hiding, Move, Observed, Rect, Screen, WindowId, WindowTraits,
+    screen_for,
 };
 use crate::runtime::action::AppId;
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,8 @@ struct Entry {
     app_name: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     app_ids: Vec<AppId>,
+    #[serde(default, skip_serializing_if = "WindowTraits::is_unknown")]
+    traits: WindowTraits,
     desk: String,
     display: String,
     original: Rect,
@@ -78,6 +81,7 @@ impl Entry {
             bundle_id: Some(&self.identity.bundle_id),
             app_ids: &self.app_ids,
             name: &self.app_name,
+            traits: &self.traits,
         }
     }
 }
@@ -1042,6 +1046,7 @@ impl Isolation {
                 identity: identity.clone(),
                 app_name: window.app_name.clone(),
                 app_ids: window.app_ids.clone(),
+                traits: window.traits.clone(),
                 desk: desk.clone(),
                 display: screen.id.clone(),
                 original: before,
@@ -1183,6 +1188,24 @@ impl Isolation {
         self.skipped.extend(skipped);
         self.topology = Some(topology);
         Ok(())
+    }
+
+    pub(crate) fn note_traits(&mut self, windows: &[Observed]) {
+        for window in windows {
+            let Some(entry) = self
+                .parked
+                .get_mut(&window.id)
+                .filter(|entry| entry.traits != window.traits)
+            else {
+                continue;
+            };
+            entry.traits = window.traits.clone();
+            for held in &mut self.journal.entries {
+                if held.identity == entry.identity {
+                    held.traits = window.traits.clone();
+                }
+            }
+        }
     }
 
     pub(crate) fn pending_for_excluded(
@@ -1615,6 +1638,7 @@ mod tests {
             id,
             bundle_id: None,
             app_name: "Fixture".into(),
+            traits: Default::default(),
             frame: rect(x, y, 90, 80),
         }
     }
@@ -2676,6 +2700,7 @@ mod tests {
             id,
             bundle_id: None,
             app_name: app_name.into(),
+            traits: Default::default(),
             frame,
         };
         let windows = vec![

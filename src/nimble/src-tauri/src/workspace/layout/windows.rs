@@ -754,7 +754,7 @@ fn on_virtual_desktop(window: HWND, desktops: Option<&IVirtualDesktopManager>) -
     })
 }
 
-fn frame_app_id(window: HWND) -> Option<String> {
+pub(in crate::workspace) fn frame_app_id(window: HWND) -> Option<String> {
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
         let mut value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;

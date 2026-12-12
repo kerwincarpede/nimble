@@ -702,6 +702,7 @@ mod tests {
                         id: 1,
                         bundle_id: Some("app.editor".into()),
                         app_name: "Editor".into(),
+                        traits: Default::default(),
                         frame: Rect {
                             x: 0,
                             y: 0,
@@ -714,6 +715,7 @@ mod tests {
                         id: 2,
                         bundle_id: Some("app.mail".into()),
                         app_name: "Mail".into(),
+                        traits: Default::default(),
                         frame: Rect {
                             x: 800,
                             y: 0,
@@ -887,6 +889,7 @@ mod tests {
                         app_ids: Vec::new(),
                         id,
                         app_name: format!("App {id}"),
+                        traits: Default::default(),
                         bundle_id: Some(format!("app.{id}")),
                         frame: Rect {
                             x: 20,
@@ -948,6 +951,7 @@ mod tests {
                         app_ids: Vec::new(),
                         id,
                         app_name: "Editor".into(),
+                        traits: Default::default(),
                         bundle_id: Some("app.editor".into()),
                         frame: Rect {
                             x: if id == 3 { 820 } else { 20 },

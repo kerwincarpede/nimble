@@ -425,6 +425,7 @@ mod tests {
             "displays",
             "float",
             "exclude",
+            "builtInExclusions",
             "shortcuts",
             "hooks",
             "desks",

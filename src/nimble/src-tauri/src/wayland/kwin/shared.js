@@ -28,6 +28,20 @@ function listed(window) {
   return Boolean(window) && window.managed && !window.deleted && !window.popupWindow;
 }
 
+function apart(a, b) {
+  return (
+    Boolean(a && b) &&
+    [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].some((side) => Math.abs(side) >= 1)
+  );
+}
+
+function framed(window) {
+  return (
+    apart(window.frameGeometry, window.clientGeometry) ||
+    apart(window.frameGeometry, window.bufferGeometry)
+  );
+}
+
 function describe(window) {
   return {
     id: number(window),
@@ -41,6 +55,7 @@ function describe(window) {
     transient: window.transient,
     resizable: window.resizeable,
     fullscreen: window.fullScreen,
+    fixedSize: !window.resizeable && !window.fullScreen && framed(window),
     nimble: window.pid === nimble.pid,
     currentWorkspace: here(window),
     everywhere: Array.from(window.desktops || []).length === 0,
