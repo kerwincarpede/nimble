@@ -47,7 +47,9 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const [path, setPath] = useState<string[]>([]);
   const [selected, setSelected] = useState<Selected>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  const [shifted, setShifted] = useState(false);
+  const [chosenShift, setChosenShift] = useState(false);
+  const [holdingShift, setHoldingShift] = useState(false);
+  const shifted = chosenShift || holdingShift;
   const [direction, setDirection] = useState(0);
   const [clipboard, setClipboard] = useKeyClipboard();
   const [copiedShortcut, setCopiedShortcut] = useState<ShortcutValue | null>(null);
@@ -140,19 +142,27 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     setAdding(null);
     setSelected(null);
   };
+  const chooseSet = (nextShifted: boolean) => {
+    setChosenShift(nextShifted);
+    setHoldingShift(false);
+  };
+  const keepShift = () => {
+    if (holdingShift) chooseSet(true);
+  };
   const goTo = (next: string[]) => {
     reset();
+    if (next.length) chooseSet(false);
     setDirection(Math.sign(next.length - path.length));
     setPath(next);
   };
   const show = (nextShifted: boolean) => {
     goTo([]);
     setDirection(0);
-    setShifted(nextShifted);
+    chooseSet(nextShifted);
   };
   const selectShortcut = (chord: string) => {
     const binding = bindings.find((entry) => entry.chord === chord);
-    if (binding?.grouped && (path.length || binding.shifted !== shifted)) show(binding.shifted);
+    if (binding?.grouped && (path.length || holdingShift || binding.shifted !== shifted)) show(binding.shifted);
     reset();
     setSelected({ chord });
   };
@@ -180,14 +190,14 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     setError(reason);
     return true;
   };
-  const place = (base: TilingSettings, key: string, value: ShortcutValue | MenuItem) => {
+  const place = (base: TilingSettings, key: string, value: ShortcutValue | MenuItem, onShift = shifted) => {
     reset();
     if (typeof value !== "string" && "key" in value) {
       const current = workspaceLayer(base);
       change(withWorkspaceLayer(base, { ...current, items: insertAt(current.items, path, value) }));
       setSelected({ path: [...path, key] });
     } else {
-      const chord = directChord(layer.modifier, key, shifted);
+      const chord = directChord(layer.modifier, key, onShift);
       change(setShortcut(base, chord, value));
       setSelected({ chord });
     }
@@ -247,6 +257,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     changeItems(moved.items);
     if (selected && "path" in selected && selected.path.join(" ") === from.join(" ")) {
       setDirection(0);
+      if (drop.menu.length) chooseSet(false);
       setPath(drop.menu);
       setSelected({ path: moved.path });
     }
@@ -277,7 +288,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const rebind = (chord: string, next: string) => {
     if (!apply(rebindWorkspaceShortcut(settings, chord, next, leaderKeys, platform))) return;
     const binding = workspaceBindings(setShortcut({ shortcuts: { workspaceLayer: layer } }, next, "back")).find((entry) => entry.chord === next);
-    if (binding?.grouped && binding.shifted !== shifted) show(binding.shifted);
+    if (binding?.grouped && (holdingShift || binding.shifted !== shifted)) show(binding.shifted);
     setSelected({ chord: next });
   };
   const convert = (chord: string, key: string, kind: Kind) => {
@@ -285,7 +296,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     const reason = itemKeyProblem(base, key, leaderKeys, layer.items, platform);
     if (!refuse(reason)) place(base, key, newItem(kind, key, platform));
   };
-  const replaceItem = (key: string, value: ShortcutValue) => place(without(key), key, value);
+  const replaceItem = (key: string, value: ShortcutValue) => place(withWorkspaceLayer(settings, { ...layer, items: removeAt(layer.items, [key])[0] }), key, value, false);
   const discard = () => {
     goTo([]);
     setSaveError(null);
@@ -294,13 +305,20 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
 
   const binding = selected && "chord" in selected ? bindings.find(({ chord }) => chord === selected.chord) : undefined;
   const itemPath = selected && "path" in selected ? selected.path : null;
+  const bindingKey = binding?.grouped && binding.shifted === shifted ? binding.key : null;
+  const itemKey = itemPath && !shifted ? itemPath[itemPath.length - 1] : null;
+  const usedKeys = path.length ? [] : [...new Set([...layer.items.map(({ key }) => key), ...bindings.filter(({ grouped }) => grouped).map(({ key }) => key)])];
   return {
     snapshot, loadError, settings, layer, leaderKeys, bindings, board, path, shifted, adding, direction, binding, itemPath,
     item: itemPath ? itemAt(layer.items, itemPath) : undefined,
-    selectedKey: binding?.grouped ? binding.key : itemPath?.[itemPath.length - 1] ?? null,
+    selectedKey: bindingKey ?? itemKey, usedKeys,
     draft, autosave, saving, problem, incomplete, error, saveError, unsaved: !!draft && (!autosave || !!held),
     clipboard: canPaste ? clipboard : null, copiedShortcut: canPaste ? copiedShortcut : null,
-    setAdding, setError, change, goTo, show, reset, selectShortcut, selectItem, remove, copy, paste, moveKey, moveItem, addItem, addShortcut,
+    setAdding: (key: string | null) => {
+      if (key) keepShift();
+      setAdding(key);
+    },
+    keepShift, setHoldingShift, setError, change, goTo, show, reset, selectShortcut, selectItem, remove, copy, paste, moveKey, moveItem, addItem, addShortcut,
     updateItem, removeItem, rebind, convert, replaceItem, discard, save,
     setShortcut: (chord: string, value: ShortcutValue) => change(setShortcut(settings, chord, value)),
     removeShortcut: (chord: string) => { change(setShortcut(settings, chord, null)); reset(); },

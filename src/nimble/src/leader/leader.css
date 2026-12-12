@@ -129,9 +129,13 @@
 .kk.rsv .kk-n { color: var(--ink-3); }
 .kk.na { cursor: default; background: transparent; border-style: dotted; box-shadow: none; opacity: 0.55; }
 .kk.na .kk-l { color: var(--ink-3); font-weight: 500; }
-.kk:disabled { cursor: default; }
+.kk:disabled, .kk[aria-disabled="true"] { cursor: default; }
 .kk.rsv:active, .kk.na:active, .kk.trig:active { transform: none; }
 .kk.trig { cursor: default; }
+.kk.shift-key { cursor: pointer; }
+.kk.shift-key:hover { background: var(--fill); }
+.kk.shift-key:active, .kk.shift-key[aria-pressed="true"] { transform: translateY(3px); box-shadow: 0 0 0 var(--key-edge), 0 1px 0 var(--key-edge); }
+.kk.shift-key[aria-pressed="true"] { background: var(--accent-soft); }
 .kk.trig .kk-l { color: var(--ink); font-weight: 600; white-space: nowrap; }
 .kk-n.hyper-label { display: flex; align-items: center; gap: 3px; color: var(--ink-2); }
 .hyper-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

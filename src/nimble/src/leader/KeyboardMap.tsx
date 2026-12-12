@@ -63,6 +63,8 @@ interface Props {
   allowAdd?: boolean;
   tools?: ReactNode;
   heldCodes?: readonly string[];
+  usedKeys?: readonly string[];
+  shiftKeys?: { shown: boolean; onPress: (held: boolean) => void };
 }
 
 const DRAG_START = 6;
@@ -110,7 +112,7 @@ function sized(slot: Slot | undefined, cap: string): string {
   return `${slot.w > 1.5 ? " wide" : ""}${slot.h < 1 ? " short" : ""}${tight(cap, slot.w)}`;
 }
 
-export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, onAddDirect, directOnly = false, copied, allowAdd = true, tools, heldCodes = [] }: Props) {
+export default function KeyboardMap({ leader, leaders, path, selectedKey, adding, direction, onPath, onSelect, onOpen, onFree, onAdd, hyper = false, hyperIncludeShift = true, onHyper, clipboard = null, onCopy, onCut, onPaste, onDelete, onMoveKey, direct, onAddDirect, directOnly = false, copied, allowAdd = true, tools, heldCodes = [], usedKeys = [], shiftKeys }: Props) {
   const { platform } = useHost();
   const level = itemsAt(leader.items, path) ?? [];
   const hyperRoot = leader.trigger.mode === "hyper" && !path.length;
@@ -120,7 +122,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const board = keyboardBoard(platform, keyboard);
   const slots = board.slots;
   const onMap = new Set(slots.map((slot) => slot.key).filter(Boolean));
-  const others = [...new Set([...level.map((item) => item.key), ...(direct?.keys() ?? [])])].filter((key) => !onMap.has(key));
+  const others = [...new Set([...usedKeys, ...level.map((item) => item.key), ...(direct?.keys() ?? [])])].filter((key) => !onMap.has(key));
   const marks = new Map<string, Mark[]>();
   for (const other of leaders) {
     if (!other.trigger.key || other.trigger.mode === "hyper") continue;
@@ -307,6 +309,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
     const assigned = !!item || !!bound;
     const selected = assigned ? selectedKey === ch : adding === ch;
     const found = slot ? marks.get(slot.code) : undefined;
+    const locked = !allowAdd && !assigned;
     const cap = slot?.cap ?? keyCap(ch, platform);
     const drag = dragging?.from === ch ? " lifted" : dragging?.over === ch ? (assigned ? " swap-to" : " drop-to") : "";
     return (
@@ -318,11 +321,12 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
         aria-label={`${hyperRoot ? "Hyper + " : ""}${slot?.name ?? keySpoken(ch, platform)}, ${name}${leaderWords(found)}`}
         aria-pressed={selected || undefined}
         title={item ? label : bound?.name}
-        disabled={!allowAdd && !assigned}
+        disabled={locked && !shiftKeys}
+        aria-disabled={locked || undefined}
         data-key={ch}
         onPointerDown={kind ? (event) => pressKey(event, ch, { label, kind }, cap) : undefined}
         onClick={() => {
-          if (dropped.current) return;
+          if (dropped.current || locked) return;
           if (assigned) onSelect(ch);
           else onFree(adding === ch ? null : ch);
         }}
@@ -353,7 +357,27 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const hyperSlot = hyper === true ? "CapsLock" : hyper ? hyperKeySlotCode(hyper) : null;
   const hyperMods = hyperModifiersLabel(hyperIncludeShift, platform);
 
+  const shiftKey = (slot: Slot, { shown, onPress }: NonNullable<Props["shiftKeys"]>) => {
+    const found = marks.get(slot.code);
+    return (
+      <button
+        key={slot.code}
+        type="button"
+        className={`kk trig shift-key${markClass(found)}${sized(slot, slot.cap)}`}
+        style={place(slot)}
+        aria-label={`${slot.name}, show the Shift keys${leaderWords(found?.filter(({ me }) => !me))}`}
+        aria-pressed={shown}
+        title={shown ? "Hide the Shift keys" : "Show the Shift keys"}
+        onClick={(event) => onPress(event.shiftKey)}
+      >
+        <span className="kk-l">{slot.cap}</span>
+        {leaderBadges(found)}
+      </button>
+    );
+  };
+
   const fixed = (slot: Slot) => {
+    if (shiftKeys && (slot.code === "ShiftLeft" || slot.code === "ShiftRight")) return shiftKey(slot, shiftKeys);
     const found = marks.get(slot.code);
     const why = slot.reserved ? `kept in every menu: ${slot.reserved}` : "not used in menus";
     const isHyper = hyperSlot !== null && slot.code === hyperSlot;
@@ -491,6 +515,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       </div>
       <p className="kbhint">
         {"Click a key to edit it, or a dashed key to add one. Drag a key to move it, or right-click it to copy, paste or delete. A kind's tag shows only its keys. Double-click a menu to open it. Striped keys are kept for every menu, and a tagged key opens a leader."}
+        {shiftKeys && " Click Shift on the map, or hold Shift, to see the Shift keys."}
         {path.length > 0 && <> <kbd className="kc xs">⌫</kbd> or a breadcrumb goes up.</>}
       </p>
     </>

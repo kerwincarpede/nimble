@@ -18,8 +18,9 @@ import { recordedKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
 import ActionPicker from "./ActionPicker";
 import { rowOptions, workspaceActions, type ActionGroup } from "./workspaceActions";
+import { useHeldShift } from "./useHeldShift";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
-import { deskCommand, physicalMenuKey, shortcutName, windowCommandOf, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, type WorkspaceBinding } from "./workspaceLayerModel";
+import { deskCommand, physicalMenuKey, shortcutName, windowCommandOf, WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, workspaceSetLabels, type WorkspaceBinding } from "./workspaceLayerModel";
 
 function editorLeader({ layer }: WorkspaceLayerEditor): Leader {
   return {
@@ -39,6 +40,16 @@ function stopRecording() {
 export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: WorkspaceLayerEditor; leaders: Leader[]; onEditKey: () => void }) {
   const { platform } = useHost();
   const { snapshot, layer, path, shifted, problem, error, saveError, incomplete, goTo } = editor;
+  const manages = platform === "macos" || !!snapshot?.status.capabilities?.management;
+  const labels = workspaceSetLabels(layer.modifier, platform);
+
+  useHeldShift({
+    ready: manages && !!snapshot && !path.length && !shifted,
+    companions: MODIFIER_CODES[layer.modifier],
+    onHold: () => editor.setHoldingShift(true),
+    onKeep: editor.keepShift,
+    onRelease: () => editor.setHoldingShift(false),
+  });
 
   useEffect(() => {
     if (!path.length) return;
@@ -52,7 +63,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (platform !== "macos" && !snapshot?.status.capabilities?.management) {
+  if (!manages) {
     return <p className="sub">{snapshot || editor.loadError ? "Workspace shortcuts work where Nimble manages windows. Other Leader Cuts work here as usual." : "Loading Workspace shortcuts…"}</p>;
   }
   if (!snapshot) return <p role={editor.loadError ? "alert" : "status"}>{editor.loadError ?? "Loading Workspace shortcuts…"}</p>;
@@ -71,12 +82,14 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
         direction={editor.direction}
         direct={new Map(editor.board.map(({ key, label, name }) => [key, { label, name }]))}
         directOnly={shifted}
+        usedKeys={editor.usedKeys}
+        shiftKeys={path.length ? undefined : { shown: shifted, onPress: (held) => editor.show(held || !shifted) }}
         heldCodes={layer.enabled ? [...MODIFIER_CODES[layer.modifier], ...(shifted ? ["ShiftLeft", "ShiftRight"] : [])] : []}
         allowAdd={!problem}
         tools={
           <div className="row layer-controls">
             <Segmented<"primary" | "shift"> label="Show Workspace shortcuts" value={shifted ? "shift" : "primary"} size="sm" onChange={(next) => editor.show(next === "shift")}
-              options={[{ value: "primary", label: modifierLabel(layer.modifier, platform) }, { value: "shift", label: modifierLabel(`${layer.modifier}+Shift`, platform) }]} />
+              options={[{ value: "primary", label: labels.primary }, { value: "shift", label: labels.shift }]} />
             {editor.unsaved && <>
               {!editor.autosave && <button type="button" className="btn ink sm" disabled={!!problem || !!incomplete || editor.saving} title={incomplete ?? undefined} onClick={() => void editor.save()}>Save Workspace shortcuts</button>}
               <button type="button" className="btn ghost sm" disabled={editor.saving} onClick={editor.discard}>Discard changes</button>

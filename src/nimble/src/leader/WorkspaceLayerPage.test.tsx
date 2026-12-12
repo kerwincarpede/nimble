@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, useHost } from "../app/platform";
 import type { ManagementStatus, WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
@@ -12,15 +12,16 @@ import { mockCommands } from "../test/mockCommands";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { resetSettings } from "../runtime/settingStore";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
+import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
-function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false) {
+function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false, changes: Partial<WorkspaceSnapshot> = {}) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [{ name: "Mail", color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
     tiling: { shortcuts: { direct: { "Alt+4": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back" } } },
-    leaderKeys: [{ name: "Launcher", key: "Alt+L" }], status: { ownership: "manager", displays: [], capabilities },
+    leaderKeys: [{ name: "Launcher", key: "Alt+L" }], status: { ownership: "manager", displays: [], capabilities }, ...changes,
   };
   const saves: TilingSettings[] = [];
   const recording: string[] = [];
@@ -359,5 +360,364 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.keyboard("{Escape}");
     await user.click(dialog.getByRole("button", { name: "Restore Workspace defaults…" }));
     expect(screen.getByText(/^This sets the Workspace key to Alt and/)).toBeVisible();
+  });
+});
+
+describe("Shift keys on the Workspace shortcuts map", () => {
+  beforeEach(() => resetSettings({ autosave: false }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    resetSettings();
+    localStorage.clear();
+  });
+
+  const mapShift = (name: "Shift" | "Right Shift" = "Shift") => key(new RegExp(`^${name}, show the Shift keys`));
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const expectSet = (set: "primary" | "shift") => {
+    const shift = set === "shift";
+    const [primaryOption, shiftOption] = within(screen.getByRole("radiogroup", { name: "Show Workspace shortcuts" })).getAllByRole("radio");
+    expect(primaryOption).toHaveAttribute("aria-checked", String(!shift));
+    expect(shiftOption).toHaveAttribute("aria-checked", String(shift));
+    expect(mapShift()).toHaveAttribute("aria-pressed", String(shift));
+    expect(mapShift("Right Shift")).toHaveAttribute("aria-pressed", String(shift));
+    expect(key(shift ? /^4, Send window to Mail and follow/ : /^4, Switch to Mail/)).toBeVisible();
+  };
+  const stopClock = () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("jest", { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+  };
+  const ready = async (changes?: Partial<WorkspaceSnapshot>) => {
+    const { saves } = backend(undefined, undefined, false, changes);
+    const view = await open();
+    stopClock();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const press = async (code = "ShiftLeft") => {
+      await user.keyboard(`[${code}>]`);
+      wait(SHIFT_HOLD_MS);
+    };
+    return { user, press, letGo: (code = "ShiftLeft") => user.keyboard(`[/${code}]`), saves, view };
+  };
+
+  it.each([
+    ["macos", "Control (⌃)", ["⌥ Option", "⌥⇧ with Shift"], ["⌃ Control", "⌃⇧ with Shift"]],
+    ["windows", "Ctrl", ["Alt", "Alt + Shift"], ["Ctrl", "Ctrl + Shift"]],
+    ["linux", "Ctrl", ["Alt", "Alt + Shift"], ["Ctrl", "Ctrl + Shift"]],
+  ] as const)("names both sets after the Workspace key on %s", async (platform, control, before, after) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    render(<Editor platform={platform} />);
+    await screen.findByRole("heading", { name: "Keyboard map" });
+    const names = () => within(screen.getByRole("radiogroup", { name: "Show Workspace shortcuts" })).getAllByRole("radio").map((option) => option.textContent);
+    expect(names()).toEqual(before);
+    await user.click(button("Workspace key"));
+    await choose(user, screen.getByRole("combobox", { name: "Workspace key" }), control);
+    await user.click(button("Done"));
+    expect(names()).toEqual(after);
+  });
+
+  it.each(["Shift", "Right Shift"] as const)("changes the set and stays when %s on the map is clicked", async (name) => {
+    const { user } = await ready();
+    expect(screen.getByText(/Click Shift on the map, or hold Shift, to see the Shift keys/)).toBeVisible();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(mapShift(name));
+    expectSet("shift");
+    expect(inspector().getByText("Pick a key")).toBeVisible();
+    await user.click(mapShift(name));
+    expectSet("primary");
+  });
+
+  it("works the on-screen Shift key with Enter and Space", async () => {
+    const { user } = await ready();
+    act(() => mapShift().focus());
+    await user.keyboard("{Enter}");
+    expectSet("shift");
+    expect(mapShift()).toHaveFocus();
+    await user.keyboard(" ");
+    expectSet("primary");
+  });
+
+  it("stays on the set chosen with the switch", async () => {
+    const { user, press, letGo } = await ready();
+    await user.click(screen.getByRole("radio", { name: "⌥⇧ with Shift" }));
+    expectSet("shift");
+    await press();
+    await letGo();
+    expectSet("shift");
+    await user.click(screen.getByRole("radio", { name: "⌥ Option" }));
+    expectSet("primary");
+    await press();
+    await user.click(screen.getByRole("radio", { name: "⌥⇧ with Shift" }));
+    await letGo();
+    expectSet("shift");
+  });
+
+  it.each(["ShiftLeft", "ShiftRight"])("shows the Shift keys while %s is held, and keeps the picked key and unsaved changes", async (code) => {
+    const { user, press, letGo } = await ready();
+    await user.click(key(/^4, Switch to Mail/));
+    await does(user, "Workspaces", "Last Workspace");
+    act(() => key(/^4, Last Workspace/).focus());
+    await press(code);
+    expect(key(/^4, Send window to Mail and follow/)).not.toHaveAttribute("aria-pressed");
+    expect(key(/^4, Send window to Mail and follow/)).toHaveFocus();
+    expect(inspector().getByRole("button", { name: "Does" })).toHaveTextContent("Last Workspace");
+    await letGo(code);
+    expect(key(/^4, Last Workspace/)).toHaveAttribute("aria-pressed", "true");
+    expect(key(/^4, Last Workspace/)).toHaveFocus();
+    expect(inspector().getByRole("button", { name: "Does" })).toHaveTextContent("Last Workspace");
+    expect(button("Save Workspace shortcuts")).toBeEnabled();
+  });
+
+  it("keeps focus and refuses new keys while the configuration has a problem", async () => {
+    const { user, press, letGo } = await ready({ problem: "The configuration can't be read.", tiling: { shortcuts: { direct: { "Alt+4": "workspace-switch Mail" } } } });
+    act(() => key(/^4, Switch to Mail/).focus());
+    await press();
+    expect(key(/^4, free/)).toHaveFocus();
+    expect(key(/^4, free/)).toHaveAttribute("aria-disabled", "true");
+    expect(key(/^4, free/)).not.toHaveProperty("disabled", true);
+    await letGo();
+    expect(key(/^4, Switch to Mail/)).toHaveFocus();
+    await user.click(key(/^J, free/));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    act(() => key(/^J, free/).focus());
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("adds to the Shift keys when Enter picks a free key while Shift is held", async () => {
+    const { user, press, letGo, saves } = await ready();
+    act(() => key(/^K, free/).focus());
+    await press();
+    await user.keyboard("{Enter}");
+    await letGo();
+    expectSet("shift");
+    await menuItem(user, "Workspace or window action");
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toHaveProperty("Alt+Shift+K", "workspace-switch Mail"));
+    expect(saves[0]?.shortcuts?.direct).not.toHaveProperty("Alt+K");
+  });
+
+  it("stays on the Shift keys when Enter picks an assigned key while Shift is held", async () => {
+    const { user, press, letGo } = await ready();
+    act(() => key(/^4, Switch to Mail/).focus());
+    await press();
+    await user.keyboard("{Enter}");
+    await letGo();
+    expectSet("shift");
+    expect(key(/^4, Send window to Mail and follow/)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("waits before showing the Shift keys, and another key cancels it", async () => {
+    backend();
+    await open();
+    vi.useFakeTimers();
+    const shift = { key: "Shift", code: "ShiftLeft", shiftKey: true };
+    const release = { ...shift, shiftKey: false };
+    fireEvent.keyDown(document.body, shift);
+    wait(SHIFT_HOLD_MS - 1);
+    expectSet("primary");
+    wait(1);
+    expectSet("shift");
+    fireEvent.keyUp(document.body, release);
+    expectSet("primary");
+
+    fireEvent.keyDown(document.body, shift);
+    wait(SHIFT_HOLD_MS - 1);
+    fireEvent.keyDown(document.body, { key: "Tab", code: "Tab", shiftKey: true });
+    wait(1000);
+    expectSet("primary");
+    fireEvent.keyUp(document.body, release);
+
+    fireEvent.keyDown(document.body, shift);
+    fireEvent.keyUp(document.body, release);
+    wait(1000);
+    expectSet("primary");
+  });
+
+  it.each([["AltLeft", "ShiftLeft"], ["ShiftLeft", "AltLeft"]])("shows the Shift keys when the Workspace key is held too, pressing %s first", async (first, second) => {
+    const { user, letGo } = await ready();
+    await user.keyboard(`[${first}>][${second}>]`);
+    wait(SHIFT_HOLD_MS);
+    expectSet("shift");
+    await letGo();
+    expectSet("primary");
+  });
+
+  it("keeps showing the Shift keys until both Shift keys are let go", async () => {
+    const { user, press, letGo } = await ready();
+    await press("ShiftLeft");
+    await user.keyboard("[ShiftRight>]");
+    await letGo("ShiftLeft");
+    expectSet("shift");
+    await letGo("ShiftRight");
+    expectSet("primary");
+  });
+
+  it("returns to the earlier set when the window loses focus", async () => {
+    const { press, letGo } = await ready();
+    await press();
+    expectSet("shift");
+    fireEvent.blur(window);
+    expectSet("primary");
+    await letGo();
+    expectSet("primary");
+  });
+
+  it("drops a pending change when the window loses focus", async () => {
+    backend();
+    await open();
+    vi.useFakeTimers();
+    fireEvent.keyDown(document.body, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    fireEvent.blur(window);
+    wait(1000);
+    expectSet("primary");
+  });
+
+  it("returns to the earlier set when the key was let go out of sight", async () => {
+    const { press } = await ready();
+    await press();
+    expectSet("shift");
+    fireEvent.pointerMove(window, { shiftKey: false });
+    expectSet("primary");
+  });
+
+  it("moves focus backwards with Shift+Tab, also while the Shift keys show", async () => {
+    const { user, press, letGo } = await ready();
+    act(() => key(/^4, Switch to Mail/).focus());
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    wait(1000);
+    expect(key(/^3, free/)).toHaveFocus();
+    expectSet("primary");
+    await press();
+    expectSet("shift");
+    await user.keyboard("{Tab}");
+    expect(key(/^2, free/)).toHaveFocus();
+    await letGo();
+    expectSet("primary");
+    expect(key(/^2, free/)).toHaveFocus();
+  });
+
+  it("keeps focus on a key the chosen keyboard doesn't have", async () => {
+    const { saves, user, press, letGo } = await ready();
+    expect(saves).toHaveLength(0);
+    await user.click(key(/^Page Down, free/));
+    await menuItem(user, "Workspace or window action");
+    await user.click(button(/^Keyboard/));
+    await user.click(screen.getByRole("menuitemradio", { name: /^60%/ }));
+    act(() => key(/^Page Down, Switch to Mail/).focus());
+    await press();
+    expect(key(/^Page Down, free/)).toHaveFocus();
+    await letGo();
+    expect(key(/^Page Down, Switch to Mail/)).toHaveFocus();
+  });
+
+  it("stays on the Shift keys when a key is clicked while Shift is held", async () => {
+    const { user, press, letGo } = await ready();
+    await press();
+    await user.click(key(/^4, Send window to Mail and follow/));
+    await letGo();
+    expectSet("shift");
+    expect(key(/^4, Send window to Mail and follow/)).toHaveAttribute("aria-pressed", "true");
+    await user.click(mapShift());
+    await press();
+    await user.click(key(/^K, free/));
+    await letGo();
+    expectSet("shift");
+    await menuItem(user, "Workspace or window action");
+    expect(key(/^K, Switch to Mail/)).toBeVisible();
+  });
+
+  it("stays on the Shift keys when an on-screen Shift key is clicked while Shift is held", async () => {
+    const { user, press, letGo } = await ready();
+    await user.click(key(/^4, Switch to Mail/));
+    await press();
+    await user.click(mapShift());
+    expectSet("shift");
+    expect(inspector().getByText("Pick a key")).toBeVisible();
+    await letGo();
+    expectSet("shift");
+  });
+
+  it("changes the picked action, not the Shift key, from its details while Shift is held", async () => {
+    const { user, press, letGo, saves } = await ready();
+    await user.click(key(/^T, free/));
+    await menuItem(user, "Previous Bench");
+    await press();
+    expectSet("shift");
+    await user.click(inspector().getByRole("button", { name: "Does" }));
+    expectSet("primary");
+    const picker = within(screen.getByRole("dialog", { name: "Choose an action" }));
+    await user.click(picker.getByRole("tab", { name: "Layout" }));
+    await user.click(picker.getByRole("button", { name: "Even out sizes" }));
+    await letGo();
+    expect(key(/^T, Even out sizes/)).toBeVisible();
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toHaveProperty("Alt+T", "balance"));
+    expect(saves[0]?.shortcuts?.direct).not.toHaveProperty("Alt+Shift+T");
+  });
+
+  describe("ignores held Shift", () => {
+    it("in a field", async () => {
+      const { user, press } = await ready();
+      await user.click(key(/^T, free/));
+      await menuItem(user, "Previous Bench");
+      await user.click(inspector().getByLabelText("Label"));
+      await press();
+      expectSet("primary");
+    });
+
+    it("while a shortcut is recorded, but not once recording stops", async () => {
+      const { user, press, letGo } = await ready();
+      await user.click(key(/^4, Switch to Mail/));
+      await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+      await press();
+      expectSet("primary");
+      await letGo();
+      await user.keyboard("{Escape}");
+      await press();
+      expectSet("shift");
+    });
+
+    it("with a dialog open", async () => {
+      const { user, press } = await ready();
+      await user.click(button("Workspace key"));
+      await press();
+      expectSet("primary");
+    });
+
+    it("with a key's menu open", async () => {
+      const { user, press, letGo } = await ready();
+      await user.click(key(/^J, free/));
+      await press();
+      expectSet("primary");
+      expect(screen.getByRole("menu", { name: "Add on j" })).toBeVisible();
+      await letGo();
+      await user.keyboard("{Escape}");
+      await user.pointer({ keys: "[MouseRight]", target: key(/^4, Switch to Mail/) });
+      await press();
+      expectSet("primary");
+      expect(screen.getByRole("menu", { name: "Key 4" })).toBeVisible();
+    });
+
+    it("inside a submenu, where the on-screen Shift keys are off", async () => {
+      const { user, press } = await ready();
+      await user.click(key(/^M, free/));
+      await menuItem(user, "Open menu");
+      await user.click(inspector().getByRole("button", { name: /Open menu/ }));
+      await press();
+      expect(screen.getByRole("radio", { name: "⌥ Option" })).toBeChecked();
+      expect(key(/^Shift, not used in menus/)).toBeDisabled();
+      expect(key(/^Right Shift, not used in menus/)).toBeDisabled();
+      expect(screen.queryByText(/hold Shift, to see the Shift keys/)).not.toBeInTheDocument();
+    });
+
+    it("while a key is dragged", async () => {
+      const { press } = await ready();
+      fireEvent.pointerDown(key(/^4, Switch to Mail/), { isPrimary: true, pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 40, clientY: 0 });
+      await press();
+      expectSet("primary");
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 40, clientY: 0 });
+    });
   });
 });
