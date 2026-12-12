@@ -419,10 +419,13 @@ impl Desktop for Win32Desktop {
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
+        let maximised_tile = |window: HWND| {
+            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
+        };
         self.covering = windows
             .iter()
             .map(|(window, _)| *window)
-            .filter(|window| covers_monitor(*window))
+            .filter(|window| covers_monitor(*window) || maximised_tile(*window))
             .map(id_of)
             .collect();
         Ok(windows
@@ -629,6 +632,7 @@ impl Desktop for Win32Desktop {
 
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         let mut finished = self.glides.finished_glides();
+        self.placed.extend(finished.iter().copied());
         // Windows can report a drag once the window has already left its tile.
         finished.extend(
             picked_up().map(|(id, frame)| (id, self.placed.get(&id).copied().unwrap_or(frame))),

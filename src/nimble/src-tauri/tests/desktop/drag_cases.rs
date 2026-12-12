@@ -745,6 +745,55 @@ pub fn scrolling_strip() -> Result<(), String> {
     })
 }
 
+#[cfg(target_os = "windows")]
+pub fn maximised() -> Result<(), String> {
+    let desk = Desk::open("", false)?;
+    let (left, right) = (desk.left, desk.right);
+    let (maximised, other) = (desk.on_right.clone(), desk.on_left.clone());
+    maximise_and_restore(&desk)?;
+
+    desk.system.maximise(&maximised, true)?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    expect_hidden(&desk, &[(&maximised, true), (&other, true)])?;
+    desk.nimble.cli(&["workspace-switch", "1"])?;
+    expect_hidden(&desk, &[(&maximised, false), (&other, false)])?;
+    desk.system.maximise(&maximised, false)?;
+    desk.expect(
+        "both windows are on their tiles after a Workspace switch",
+        [(&other, left), (&maximised, right)],
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub fn maximised_after_a_glide() -> Result<(), String> {
+    let desk = Desk::open(ANIMATED, false)?;
+    glide_back_to_tiles(&desk)?;
+    desk.expect(
+        "both windows glide back to their tiles",
+        [(&desk.on_left, desk.left), (&desk.on_right, desk.right)],
+    )?;
+    maximise_and_restore(&desk)
+}
+
+#[cfg(target_os = "windows")]
+fn maximise_and_restore(desk: &Desk) -> Result<(), String> {
+    let (left, right) = (desk.left, desk.right);
+    let (maximised, other) = (desk.on_right.as_str(), desk.on_left.as_str());
+    desk.system.maximise(maximised, true)?;
+    desk.expect(
+        "the other window keeps its tile while one is maximised",
+        [(other, left), (other, left)],
+    )?;
+    if !desk.system.maximised(maximised)? {
+        return Err("Nimble took the window out of its maximised state.".into());
+    }
+    desk.system.maximise(maximised, false)?;
+    desk.expect(
+        "the window goes back to its tile and the other keeps its own",
+        [(other, left), (maximised, right)],
+    )
+}
+
 /// Windows Snap halves a window let go at the side of the screen and
 /// maximises one let go at the top.
 #[cfg(target_os = "windows")]

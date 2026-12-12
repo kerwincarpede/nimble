@@ -788,6 +788,9 @@ impl Engine {
                     && target.is_some_and(|target| window.frame.near(target, TOLERANCE))
             })
         });
+        if let Some(drop) = &self.dropped {
+            self.covering.remove(&drop.id);
+        }
         if screens.is_empty() {
             self.focus_display = None;
             return Vec::new();
@@ -7748,6 +7751,45 @@ mod tests {
         assert_eq!(frames, tiles);
         let (moves, _) = scenario.step();
         assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn a_maximised_tile_leaves_every_share_alone_and_a_dragged_one_tiles_back() {
+        let area = rect(0, 0, 1200, 600);
+        let screens = vec![screen("A", "Built-in", area, true)];
+        let windows = vec![
+            window(1, "Editor", rect(10, 10, 300, 300)),
+            window(2, "Notes", rect(20, 10, 300, 300)),
+            window(3, "Mail", rect(30, 10, 300, 300)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, tiles) = scenario.step();
+
+        scenario.windows[1].frame = area;
+        scenario.engine.covering = [2].into();
+        for _ in 0..3 {
+            let (moves, frames) = scenario.step();
+            assert!(
+                moves.is_empty(),
+                "tiles moved for a maximised one: {moves:?}"
+            );
+            assert_eq!(frames[&1], tiles[&1]);
+            assert_eq!(frames[&3], tiles[&3]);
+        }
+        scenario.windows[1].frame = tiles[&2];
+        scenario.engine.covering.clear();
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames, tiles);
+
+        scenario.windows[1].frame = area;
+        scenario.engine.covering = [2].into();
+        scenario.engine.held_move = Some(2);
+        scenario.engine.record_drop(2, area, 600, 2);
+        scenario.step();
+        let (_, frames) = scenario.step();
+        assert_eq!(frames, tiles);
     }
 
     #[test]
