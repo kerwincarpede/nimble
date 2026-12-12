@@ -127,7 +127,6 @@ mod focus;
 mod hooks;
 #[cfg_attr(windows, path = "install_windows.rs")]
 mod install;
-#[cfg(any(test, not(target_os = "macos")))]
 mod last_choice;
 mod shortcuts;
 #[cfg(any(test, windows))]
