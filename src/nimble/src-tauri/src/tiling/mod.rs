@@ -1683,6 +1683,52 @@ impl Engine {
         vec![from.to_owned(), to]
     }
 
+    fn entry_edge(
+        &self,
+        screens: &[Screen],
+        key: &str,
+        direction: actions::Direction,
+    ) -> dropzone::Edge {
+        use actions::Direction::{Down, Left, Right, Up};
+        use dropzone::Edge;
+        let own = self
+            .trees
+            .get(key)
+            .and_then(|tree| tree.orientation)
+            .unwrap_or_else(|| self.orientation(screens, key));
+        match (direction, own) {
+            (Left, Orientation::Horizontal) => Edge::Right,
+            (Up, Orientation::Vertical) => Edge::Bottom,
+            (Right | Up | Down, Orientation::Horizontal) => Edge::Left,
+            (Left | Right | Down, Orientation::Vertical) => Edge::Top,
+        }
+    }
+
+    fn move_across(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        id: WindowId,
+        from: &str,
+        to: &str,
+        hit: Option<dropzone::Hit>,
+    ) {
+        if let Some(hit) = hit {
+            self.drop_on(screens, config, id, from, hit);
+        } else {
+            self.leave(screens, id, from);
+            self.join_window(screens, config, to, id);
+            self.transfer(id, to);
+            self.tree_focus.insert(to.to_owned(), id);
+            if self.scrolls(to) {
+                self.centre(to, id);
+            }
+        }
+        self.areas.remove(from);
+        self.areas.remove(to);
+        self.focus = Some(id);
+    }
+
     fn transfer(&mut self, id: WindowId, key: &str) {
         let key: Arc<str> = key.into();
         let member = self.windows.get(&id).and_then(|t| t.member.clone());
@@ -1760,6 +1806,47 @@ impl Engine {
             .filter(|(key, _)| self.desks.shown(key))
             .map(|(_, tree)| tree.windows().len())
             .sum()
+    }
+}
+
+fn shared_span((a, a_length): (i32, i32), (b, b_length): (i32, i32)) -> i32 {
+    (a + a_length).min(b + b_length) - a.max(b)
+}
+
+fn next_screen<'a>(
+    screens: &'a [Screen],
+    from: &Screen,
+    direction: actions::Direction,
+) -> Option<&'a Screen> {
+    use actions::Direction::{Down, Left, Right, Up};
+    let here = from.bounds();
+    let rows = |there: Rect| shared_span((here.y, here.height), (there.y, there.height));
+    let columns = |there: Rect| shared_span((here.x, here.width), (there.x, there.width));
+    screens
+        .iter()
+        .filter(|screen| screen.id != from.id)
+        .filter_map(|screen| {
+            let there = screen.bounds();
+            let (gap, shared) = match direction {
+                Right => (there.x - here.x - here.width, rows(there)),
+                Left => (here.x - there.x - there.width, rows(there)),
+                Down => (there.y - here.y - here.height, columns(there)),
+                Up => (here.y - there.y - there.height, columns(there)),
+            };
+            (gap >= 0 && shared > 0).then_some((gap, -shared, screen))
+        })
+        .min_by_key(|&(gap, shared, _)| (gap, shared))
+        .map(|(_, _, screen)| screen)
+}
+
+fn landing_frame(frame: Rect, area: Rect) -> Rect {
+    let width = frame.width.min(area.width);
+    let height = frame.height.min(area.height);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
     }
 }
 
@@ -3123,6 +3210,115 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<(), String> {
+        let result = self.action_on_display(action, screens, config);
+        if let actions::Action::Focus(direction) | actions::Action::Move(direction) = action
+            && result.as_ref().is_err_and(|error| actions::at_edge(error))
+            && let Some(crossed) = self.across_displays(action, direction, screens, config)
+        {
+            return crossed;
+        }
+        result
+    }
+
+    fn across_displays(
+        &mut self,
+        action: actions::Action,
+        direction: actions::Direction,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Option<Result<(), String>> {
+        let id = self.engine.focus?;
+        let tracked = self.engine.windows.get(&id)?;
+        let from = tracked.tree.as_deref()?.to_owned();
+        let frame = tracked.target.or_else(|| self.desktop.live_frame(id).ok())?;
+        let display = self.engine.desks.display(&from);
+        let here = screens.iter().find(|screen| screen.id == display)?;
+        let there = next_screen(screens, here, direction)?;
+        let to = self
+            .engine
+            .desks
+            .selected
+            .get(&there.id)
+            .map_or_else(|| there.id.clone(), String::clone);
+        let beside = self.nearest_across(id, frame, &to, there, direction);
+        let moving = matches!(action, actions::Action::Move(_));
+        if moving {
+            let mode = self.engine.trees.get(&to).map(|tree| tree.mode);
+            let inserts = matches!(mode, Some(tree::Mode::Tiles | tree::Mode::Accordion));
+            let edge = self.engine.entry_edge(screens, &to, direction);
+            let hit = match beside {
+                Some((target, rect)) if inserts => Some(dropzone::Hit {
+                    target,
+                    zone: dropzone::Zone::Insert(edge),
+                    rect,
+                }),
+                _ => None,
+            };
+            self.engine
+                .move_across(screens, config, id, &from, &to, hit);
+        } else {
+            let (target, _) = beside?;
+            if let Err(error) = self.desktop.focus(target) {
+                return Some(Err(error));
+            }
+            self.engine.focus = Some(target);
+            self.engine.tree_focus.insert(to.clone(), target);
+            if self.engine.scrolls(&to) {
+                self.engine.centre(&to, target);
+            }
+        }
+        self.settled_until = None;
+        let landing = landing_frame(frame, there.work_area);
+        Some(
+            self.desktop
+                .windows()
+                .and_then(|observed| self.logical_windows(observed))
+                .map(|mut observed| {
+                    if moving
+                        && let Some(window) = observed.iter_mut().find(|window| window.id == id)
+                    {
+                        window.frame = landing;
+                    }
+                    self.finish_action(screens, observed, config);
+                }),
+        )
+    }
+
+    fn nearest_across(
+        &self,
+        id: WindowId,
+        frame: Rect,
+        to: &str,
+        there: &Screen,
+        direction: actions::Direction,
+    ) -> Option<(WindowId, Rect)> {
+        let bounds = there.bounds();
+        let stale = self.desktop.stale();
+        let mut frames: Vec<(WindowId, Rect)> = self
+            .engine
+            .trees
+            .get(to)?
+            .windows()
+            .into_iter()
+            .filter(|window| !self.engine.parked.contains(window) && !stale.contains(window))
+            .filter_map(|window| {
+                let target = self.engine.windows.get(&window)?.target?;
+                let (x, y) = target.centre();
+                bounds.contains(x, y).then_some((window, target))
+            })
+            .collect();
+        frames.push((id, frame));
+        let target = actions::neighbour(&frames, id, direction)?;
+        let target = front_of_zone(&frames, target, &*self.desktop);
+        frames.into_iter().find(|(window, _)| *window == target)
+    }
+
+    fn action_on_display(
+        &mut self,
+        action: actions::Action,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Result<(), String> {
         use actions::Action::{CloseOthers, Float, Fullscreen, Layout};
         if screens.is_empty() {
             return Err("No displays available.".into());
@@ -3291,7 +3487,7 @@ impl Tiler {
                         .collect::<Vec<_>>();
                     let target = actions::neighbour(&frames, id, direction)
                         .map(|target| front_of_zone(&frames, target, &*self.desktop))
-                        .ok_or("No tiled window in that direction.")?;
+                        .ok_or(actions::NOTHING_THERE)?;
                     self.desktop.focus(target)?;
                     self.engine.focus = Some(target);
                     self.engine.tree_focus.insert(key.to_string(), target);
@@ -4571,6 +4767,150 @@ mod tests {
             Err("No tiled window in that direction.".into())
         );
         assert_eq!(state.lock().unwrap().scans, 1);
+    }
+
+    fn spread(
+        screens: &[Screen],
+        windows: Vec<Observed>,
+        desks: Option<DeskView>,
+        config: &TilingConfig,
+    ) -> (Arc<Mutex<Navigation>>, Tiler) {
+        let state = Arc::new(Mutex::new(Navigation {
+            windows,
+            focused: 1,
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        if let Some(desks) = desks {
+            tiler.set_desks(desks);
+        }
+        settle_ticks(&mut tiler, screens, config);
+        (state, tiler)
+    }
+
+    fn settle_ticks(tiler: &mut Tiler, screens: &[Screen], config: &TilingConfig) {
+        for _ in 0..3 {
+            tiler
+                .run(Command::Tick { active: true }, screens, config)
+                .unwrap();
+        }
+    }
+
+    fn frames_of(state: &Arc<Mutex<Navigation>>) -> Vec<(WindowId, Rect)> {
+        let mut frames: Vec<_> = state
+            .lock()
+            .unwrap()
+            .windows
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect();
+        frames.sort_by_key(|(id, _)| *id);
+        frames
+    }
+
+    #[test]
+    fn focus_crosses_to_the_nearest_window_on_the_next_display_at_an_edge() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Portrait", rect(900, -100, 500, 900), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+                window(3, "Mail", rect(910, 10, 300, 300)),
+                window(4, "Mail", rect(920, 20, 300, 300)),
+            ],
+            None,
+            &config,
+        );
+        let focus = |tiler: &mut Tiler, from, direction| {
+            state.lock().unwrap().focused = from;
+            tiler
+                .action(Action::Focus(direction), &screens, &config)
+                .map(|()| state.lock().unwrap().focused)
+        };
+        let nothing = || Err("No tiled window in that direction.".to_owned());
+
+        assert_eq!(focus(&mut tiler, 1, Direction::Right), Ok(2));
+        assert_eq!(focus(&mut tiler, 2, Direction::Right), Ok(3));
+        assert_eq!(focus(&mut tiler, 4, Direction::Left), Ok(2));
+        assert_eq!(focus(&mut tiler, 3, Direction::Up), nothing());
+        assert_eq!(focus(&mut tiler, 1, Direction::Left), nothing());
+    }
+
+    #[test]
+    fn move_carries_the_window_to_the_next_display_beside_its_nearest_window() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Second", rect(900, 0, 900, 500), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+                window(3, "Mail", rect(910, 10, 300, 300)),
+                window(4, "Mail", rect(920, 10, 300, 300)),
+            ],
+            None,
+            &config,
+        );
+        state.lock().unwrap().focused = 2;
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_ticks(&mut tiler, &screens, &config);
+        assert_eq!(
+            frames_of(&state),
+            [
+                (1, rect(0, 0, 900, 500)),
+                (2, rect(900, 0, 300, 500)),
+                (3, rect(1200, 0, 300, 500)),
+                (4, rect(1500, 0, 300, 500)),
+            ]
+        );
+        assert_eq!(state.lock().unwrap().focused, 2);
+
+        state.lock().unwrap().focused = 4;
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Right), &screens, &config),
+            Err("No tiled window in that direction.".into())
+        );
+    }
+
+    #[test]
+    fn move_carries_a_workspace_window_to_an_empty_display_without_workspaces() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("C", "Below", rect(0, 500, 900, 500), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+            ],
+            Some(desks(&[(1, "1"), (2, "1")], &[("1", "A")], &[("A", "1")])),
+            &config,
+        );
+        state.lock().unwrap().focused = 2;
+        tiler
+            .action(Action::Move(Direction::Down), &screens, &config)
+            .unwrap();
+        settle_ticks(&mut tiler, &screens, &config);
+        assert_eq!(
+            frames_of(&state),
+            [(1, rect(0, 0, 900, 500)), (2, rect(0, 500, 900, 500))]
+        );
+        assert_eq!(state.lock().unwrap().focused, 2);
     }
 
     #[test]
